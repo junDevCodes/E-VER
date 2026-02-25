@@ -104,7 +104,7 @@ Colab baseline as of 2026-01-20: torch 2.9.0, torchvision 0.24.0, torchaudio 2.9
 - **Pose Hull AND (옵션)** — 상체 keypoints(neck, shoulders, elbows, wrists, hips) convex hull + expand 20px. person bbox보다 타이트하여 정밀 제한 가능하나 기본 비활성화(오탐 위험).
 - **Hood 조건부 합성** — SegFormer hat(1) 레이블이 후드를 포함하나 TARGET_LABELS에 미포함이었음. 무조건 포함 시 배경 모자까지 마스킹. 해결: upper-clothes(4) 인접(dilation radius=15) hat 픽셀만 조건부 합성. PERSON_BBOX_AND가 최종 단계에서 배경 hat도 필터링.
 - **Face/Hair/Neck 제외 강화** — 기존 SegFormer face(11) dilation만으로 부족. (1) DWPose face keypoints(nose, eyes, ears) → 타원 근사 → exclude 추가, (2) hair(2) 완전 제외 추가. FACE_EXCLUDE_MODE="segformer+dwpose"가 기본.
-... (55 more lines)
+... (56 more lines)
 
 ```
 
@@ -171,7 +171,7 @@ Colab baseline as of 2026-01-20: torch 2.9.0, torchvision 0.24.0, torchaudio 2.9
 ## Mask Precision PRs
 
 ### PR-1: Debug Dump + Metrics
-... (121 more lines)
+... (140 more lines)
 
 ```
 
@@ -179,10 +179,14 @@ Colab baseline as of 2026-01-20: torch 2.9.0, torchvision 0.24.0, torchaudio 2.9
 
 ```
 M .claude/_context_pack.md
- M .claude/_edited_files.log
  M .claude/settings.local.json
+ M outputs/notebooks/swifttry_A100.ipynb
+ M recipes/swifttry/docs/context.md
+ M recipes/swifttry/docs/tasks.md
+ M recipes/swifttry/notebook_manifest.yaml
 ?? .claude/hooks/__pycache__/
 ?? __pycache__/
+?? outputs/notebooks/swifttry.ipynb
 ?? recipes/swifttry/patches/__pycache__/
 ?? scripts/__pycache__/
 ?? tools/__pycache__/
@@ -191,8 +195,11 @@ M .claude/_context_pack.md
 ## Git Diff (stat)
 
 ```
-.claude/_context_pack.md    | 16 ++--------------
- .claude/_edited_files.log   | 15 ---------------
- .claude/settings.local.json |  4 +++-
- 3 files changed, 5 insertions(+), 30 deletions(-)
+.claude/_context_pack.md                | 21 ++++++++++-----
+ .claude/settings.local.json             |  3 ++-
+ outputs/notebooks/swifttry_A100.ipynb   | 45 +++++++++++++++++++++++++++++++--
+ recipes/swifttry/docs/context.md        |  1 +
+ recipes/swifttry/docs/tasks.md          | 19 ++++++++++++++
+ recipes/swifttry/notebook_manifest.yaml | 45 +++++++++++++++++++++++++++++++--
+ 6 files changed, 123 insertions(+), 11 deletions(-)
 ```

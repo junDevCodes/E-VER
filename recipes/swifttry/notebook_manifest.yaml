@@ -713,6 +713,7 @@ cells:
 
           # v2: Garment-adaptive arms — 긴팔 가먼트일 때만 arm 자동 포함
           GARMENT_ADAPTIVE_ARMS = True   #@param {type:"boolean"}
+          ARM_TUBE_WIDTH = 0.12          #@param {type:"number"}
 
           USER_DIR = "/content/user_data"
           sid = USER_SAMPLE_ID
@@ -834,6 +835,26 @@ cells:
               if expand_px > 0:
                   from scipy.ndimage import binary_dilation
                   mask = binary_dilation(mask, iterations=expand_px).astype(np.uint8)
+              return mask
+
+          def make_arm_tube_mask(kps, scores, H, W, width_ratio=0.12):
+              """DWPose 키포인트 기반 팔 튜브 마스크 생성 (shoulder→elbow→wrist polyline)."""
+              mask = np.zeros((H, W), dtype=np.uint8)
+              if kps is None or len(kps) == 0:
+                  return mask
+              pk = kps[0] if len(kps.shape) == 3 else kps
+              ps = scores[0] if len(scores.shape) == 2 else scores
+              _RS, _LS, _RE, _LE, _RW, _LW = 2, 5, 3, 6, 4, 7
+              # 어깨 간 거리 기반 팔 두께 추정
+              if ps[_RS] > 0.3 and ps[_LS] > 0.3:
+                  sd = float(np.linalg.norm(pk[_RS][:2].astype(float) - pk[_LS][:2].astype(float)))
+                  aw = max(int(sd * width_ratio), 15)
+              else:
+                  aw = max(int(W * 0.06), 15)
+              for chain in [(_RS, _RE, _RW), (_LS, _LE, _LW)]:
+                  pts = [pk[ki][:2].astype(int) for ki in chain if ki < len(pk) and ps[ki] > 0.3]
+                  if len(pts) >= 2:
+                      cv2.polylines(mask, [np.array(pts)], False, 1, thickness=aw*2)
               return mask
 
           # --- stickwidth 변경 감지 ---
@@ -1076,7 +1097,7 @@ cells:
                                       arm_added += new_px
                               print(f"    → 긴팔 감지 → INCLUDE_ARMS=True 자동 활성화 (+{arm_added:,}px)")
                           else:
-                              print(f"    → 긴팔 감지 → INCLUDE_ARMS=True (SAM2 wrist negative 제거)")
+                              print(f"    → 긴팔 감지 → INCLUDE_ARMS=True (SAM2: DWPose arm tube 합성)")
                       else:
                           print(f"    → 반팔/민소매 → 원본 팔 피부 유지")
                   else:
@@ -1101,6 +1122,7 @@ cells:
                   # 8=R_hip, 11=L_hip, 14=L_eye, 15=R_eye, 16=L_ear, 17=R_ear
                   KP_NECK, KP_RSHOULDER, KP_LSHOULDER = 1, 2, 5
                   KP_RWRIST, KP_LWRIST = 4, 7
+                  KP_RELBOW, KP_LELBOW = 3, 6
                   KP_RHIP, KP_LHIP = 8, 11
                   KP_NOSE, KP_LEYE, KP_REYE, KP_LEAR, KP_REAR = 0, 14, 15, 16, 17
 
@@ -1197,6 +1219,22 @@ cells:
                   del sam2_predictor
                   torch.cuda.empty_cache()
                   print(f"  ✓ SAM2 마스크 {n_frames}프레임 완료")
+
+                  # ── SAM2 + arm tube 합성 (INCLUDE_ARMS=True) ──
+                  if INCLUDE_ARMS:
+                      print(f"\n  [Arm tube merge] DWPose 기반 팔 마스크 합성...")
+                      arm_tube_total = 0
+                      for i in range(n_frames):
+                          arm_tube = make_arm_tube_mask(
+                              person_keypoints_all[i], person_kp_scores_all[i],
+                              H, W, width_ratio=ARM_TUBE_WIDTH)
+                          new_px = int(arm_tube.sum() - (raw_masks[i] * arm_tube).sum())
+                          raw_masks[i] = np.maximum(raw_masks[i], arm_tube)
+                          arm_tube_total += new_px
+                          if DEBUG_DUMP:
+                              dump_mask(arm_tube, debug_dir, "arm_tube", i, True)
+                      avg = arm_tube_total // max(n_frames, 1)
+                      print(f"    width_ratio={ARM_TUBE_WIDTH}, avg +{avg:,}px/frame")
 
               # ── sam2_mode 후처리 오버라이드 ──
               if sam2_mode:
@@ -1514,7 +1552,10 @@ cells:
               if HAIR_EXCLUDE and not sam2_mode:
                   print(f"    + hair exclude (hood-protected)")
               if INCLUDE_ARMS:
-                  print(f"    + arms included (TARGET_LABELS has 14/15)")
+                  if sam2_mode:
+                      print(f"    + arms included (DWPose arm tube, width_ratio={ARM_TUBE_WIDTH})")
+                  else:
+                      print(f"    + arms included (TARGET_LABELS has 14/15)")
               print(f"    consensus: mode={CONSENSUS_MODE}, pad_x={CONSENSUS_PAD_X}, threshold={CONSENSUS_THRESHOLD}")
 
               # PR-1: Metrics 계산 + 저장

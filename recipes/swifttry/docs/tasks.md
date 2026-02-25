@@ -160,6 +160,25 @@
 - [ ] Colab 테스트: MASK_ENGINE="segformer" → v2 동작 확인
 - [ ] Colab 테스트: MASK_ENGINE="sam2" → 마스크 의류 형태, 얼굴 제외 확인
 
+### Part C: SAM2 긴팔 마스크 — 팔 positive 포인트 누락 수정
+- [x] C-1: KP_RELBOW, KP_LELBOW 상수 추가
+- [x] C-2: INCLUDE_ARMS=True → elbow/wrist positive 포인트 추가
+- [x] C-3: 로그 메시지 개선
+- [x] docs 업데이트 (context.md, tasks.md)
+- [x] YAML 검증 + 노트북 재생성 + smoke_test
+- [x] Colab 테스트 결과: elbow/wrist positive → **실패** (SAM2 시각적 경계 한계)
+
+### Part D: SAM2 긴팔 — Hybrid Torso + DWPose Arm Tube
+- [x] D-1: ARM_TUBE_WIDTH Colab form 파라미터 추가
+- [x] D-2: make_arm_tube_mask() 헬퍼 (shoulder→elbow→wrist polyline)
+- [x] D-3: elbow/wrist positive 블록 삭제 (SAM2는 torso만)
+- [x] D-4: SAM2 루프 직후 arm tube union (INCLUDE_ARMS=True 시)
+- [x] D-5: 로그 메시지 업데이트 (detection + summary)
+- [x] docs 업데이트 (context.md, tasks.md)
+- [x] YAML 검증 + 노트북 재생성 + smoke_test
+- [ ] Colab 테스트: SAM2 + 긴팔 맨투맨 + 반팔 영상 → 팔 전체 마스킹 확인
+- [ ] Colab 테스트: SAM2 + 반팔 가먼트 → regression 없음 확인 (arm tube 미생성)
+
 ### Phase 4: SAM3 실험 (미래)
 - [ ] SAM3 안정화 확인 후 MASK_ENGINE에 "sam3" 옵션 추가
 - [ ] SAM3 텍스트 프롬프트 경로 구현
