@@ -1,0 +1,20 @@
+stages:
+  - review
+
+pr-agent:
+  stage: review
+  image:
+    name: codiumai/pr-agent:latest
+    entrypoint: [""]
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+  script:
+    - cd /app
+    - export MR_URL="$CI_MERGE_REQUEST_PROJECT_URL/-/merge_requests/$CI_MERGE_REQUEST_IID"
+    - export config__git_provider="gitlab"
+    - export gitlab__url="$CI_SERVER_PROTOCOL://$CI_SERVER_FQDN"
+    - export gitlab__PERSONAL_ACCESS_TOKEN="$GITLAB_PERSONAL_ACCESS_TOKEN"
+    - export google__gemini_api_key="$GEMINI_API_KEY"
+    - python -m pr_agent.cli --pr_url="$MR_URL" describe
+    - python -m pr_agent.cli --pr_url="$MR_URL" review
+    - python -m pr_agent.cli --pr_url="$MR_URL" improve
