@@ -3,6 +3,7 @@ import { useWebcam } from "../hooks/useWebcam";
 import { useFpsCounter } from "../hooks/useFpsCounter";
 import { useServerTryOn } from "../hooks/useServerTryOn";
 import { DebugOverlay } from "./DebugOverlay";
+import { useARStore } from "../stores/arStore";
 import type { FrameStats } from "../types";
 
 interface Props {
@@ -16,7 +17,10 @@ const TARGET_FPS = 30;
 const MAX_SEND_FPS = 15;
 
 export function TryOnViewLegacy({ garmentUrl, serverMode }: Props) {
-  const { videoRef, ready, error } = useWebcam();
+  const { mockVideo } = useARStore();
+  const { videoRef, ready, error } = useWebcam({
+    mockVideoSrc: mockVideo ? "/mock-video.mp4" : null,
+  });
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const garmentImgRef = useRef<HTMLImageElement | null>(null);
   const [garmentLoaded, setGarmentLoaded] = useState(false);
@@ -131,25 +135,9 @@ export function TryOnViewLegacy({ garmentUrl, serverMode }: Props) {
     roundTripMs,
   };
 
-  if (error) {
-    return (
-      <div
-        style={{
-          flex: 1,
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          color: "#f44",
-        }}
-      >
-        Camera Error: {error}
-      </div>
-    );
-  }
-
   return (
     <div style={{ flex: 1, position: "relative", overflow: "hidden" }}>
-      {/* Hidden video element for capture */}
+      {/* Hidden video element — always rendered so ref is stable */}
       <video
         ref={videoRef}
         playsInline
@@ -173,6 +161,21 @@ export function TryOnViewLegacy({ garmentUrl, serverMode }: Props) {
         serverMode={serverMode}
         connected={connected}
       />
+
+      {error && (
+        <div
+          style={{
+            position: "absolute",
+            top: "50%",
+            left: "50%",
+            transform: "translate(-50%, -50%)",
+            fontSize: 16,
+            color: "#f44",
+          }}
+        >
+          Camera Error: {error}
+        </div>
+      )}
 
       {!garmentUrl && (
         <div

@@ -81,13 +81,14 @@ def _fabric_diffusion_available() -> bool:
 
 
 def _load_fabric_pipeline() -> object:
-    """Load or return cached Fabric Diffusion pipeline."""
+    """Load or return cached Fabric Diffusion InstructPix2Pix pipeline."""
     global _fabric_pipeline
     if _fabric_pipeline is not None:
         return _fabric_pipeline
 
     import torch
-    from diffusers import StableDiffusionImg2ImgPipeline  # type: ignore[import-untyped]
+    import torch.nn as nn
+    from diffusers import StableDiffusionInstructPix2PixPipeline  # type: ignore[import-untyped]
 
     from . import config
 
@@ -104,24 +105,29 @@ def _load_fabric_pipeline() -> object:
 
     dtype = torch.float16 if config.HALF_PRECISION and config.DEVICE == "cuda" else torch.float32
     try:
-        pipe = StableDiffusionImg2ImgPipeline.from_pretrained(
+        pipe = StableDiffusionInstructPix2PixPipeline.from_pretrained(
             model_id,
             torch_dtype=dtype,
             safety_checker=None,
-            requires_safety_checker=False,
         )
     except Exception as e:
-        # Fallback to base SD 1.5 if Fabric Diffusion model fails to load
         logger.warning("Fabric Diffusion model failed (%s), falling back to SD 1.5", e)
-        pipe = StableDiffusionImg2ImgPipeline.from_pretrained(
-            "runwayml/stable-diffusion-v1-5",
+        pipe = StableDiffusionInstructPix2PixPipeline.from_pretrained(
+            "timbrooks/instruct-pix2pix",
             torch_dtype=dtype,
             safety_checker=None,
-            requires_safety_checker=False,
         )
     pipe.to(config.DEVICE)
 
-    # Memory optimization for 6GB VRAM (RTX 4050)
+    # Circular conv padding — key for tileable fabric textures
+    for module in pipe.unet.modules():
+        if isinstance(module, nn.Conv2d):
+            module.padding_mode = "circular"
+    for module in pipe.vae.modules():
+        if isinstance(module, nn.Conv2d):
+            module.padding_mode = "circular"
+
+    # Memory optimization
     if config.DEVICE == "cuda":
         try:
             pipe.enable_attention_slicing()
@@ -129,7 +135,7 @@ def _load_fabric_pipeline() -> object:
             pass
 
     _fabric_pipeline = pipe
-    logger.info("Fabric Diffusion pipeline loaded on %s", config.DEVICE)
+    logger.info("Fabric Diffusion pipeline loaded on %s (circular padding enabled)", config.DEVICE)
     return pipe
 
 
@@ -164,18 +170,14 @@ def _fabric_diffusion_extract(
     img = img.crop((left, top, left + side, top + side))
     img = img.resize((512, 512), Image.LANCZOS)
 
-    # Generate tileable fabric texture via img2img
-    prompt = "seamless tileable fabric texture, high quality, 4k, PBR material"
-    negative_prompt = "text, watermark, logo, person, face, low quality"
-
+    # Generate tileable fabric texture via InstructPix2Pix
     with torch.no_grad():
         result = pipe(
-            prompt=prompt,
-            negative_prompt=negative_prompt,
+            "",
             image=img,
-            strength=0.6,  # Keep fabric appearance, add tileability
-            guidance_scale=7.5,
-            num_inference_steps=30,
+            num_inference_steps=20,
+            image_guidance_scale=1.5,
+            guidance_scale=7.0,
         )
 
     diffuse = result.images[0].resize((resolution, resolution), Image.LANCZOS)

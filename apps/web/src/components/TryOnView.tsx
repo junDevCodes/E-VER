@@ -20,19 +20,22 @@ interface Props {
 }
 
 export function TryOnView({ garmentUrl, serverMode }: Props) {
-  const { videoRef, ready, error } = useWebcam();
-  const pose = usePoseEstimation();
-  const renderFps = useFpsCounter();
-  const poseResultRef = useRef<PoseEstimationResult | null>(null);
-
   const {
     garment,
     vrmUrl,
     showPoseLandmarks,
+    mockVideo,
     poseMs,
     boneMs,
     gpuTier,
   } = useARStore();
+
+  const { videoRef, ready, error } = useWebcam({
+    mockVideoSrc: mockVideo ? "/mock-video.mp4" : null,
+  });
+  const pose = usePoseEstimation();
+  const renderFps = useFpsCounter();
+  const poseResultRef = useRef<PoseEstimationResult | null>(null);
 
   const stats: FrameStats = {
     captureFps: 0,
@@ -44,25 +47,9 @@ export function TryOnView({ garmentUrl, serverMode }: Props) {
     gpuTier,
   };
 
-  if (error) {
-    return (
-      <div
-        style={{
-          flex: 1,
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          color: "#f44",
-        }}
-      >
-        Camera Error: {error}
-      </div>
-    );
-  }
-
   return (
     <div style={{ flex: 1, position: "relative", overflow: "hidden" }}>
-      {/* Hidden video element for webcam capture */}
+      {/* Hidden video element — always rendered so ref is stable */}
       <video
         ref={videoRef}
         playsInline
@@ -126,6 +113,21 @@ export function TryOnView({ garmentUrl, serverMode }: Props) {
         connected={false}
       />
 
+      {error && (
+        <div
+          style={{
+            position: "absolute",
+            top: "50%",
+            left: "50%",
+            transform: "translate(-50%, -50%)",
+            fontSize: 16,
+            color: "#f44",
+          }}
+        >
+          Camera Error: {error}
+        </div>
+      )}
+
       {!ready && !error && (
         <div
           style={{
@@ -156,6 +158,24 @@ export function TryOnView({ garmentUrl, serverMode }: Props) {
           }}
         >
           Loading pose model...
+        </div>
+      )}
+
+      {garment.conversionStatus === "converting" && (
+        <div
+          style={{
+            position: "absolute",
+            top: 20,
+            left: "50%",
+            transform: "translateX(-50%)",
+            background: "rgba(0,0,0,0.8)",
+            padding: "8px 16px",
+            borderRadius: 6,
+            fontSize: 14,
+            color: "#4fc3f7",
+          }}
+        >
+          3D converting... (takes ~2min)
         </div>
       )}
 

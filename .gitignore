@@ -8,3 +8,9 @@ __pycache__/
 *.pyc
 .venv/
 .claude/cache/
+.claude/settings.local.json
+services/inference/models/
+services/inference/vendor/
+test_garment.png
+video.mp4
+apps/web/public/mock-video.mp4

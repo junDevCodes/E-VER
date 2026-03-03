@@ -22,6 +22,8 @@ interface ARState {
   togglePoseLandmarks: () => void;
   showSkeleton: boolean;
   toggleSkeleton: () => void;
+  mockVideo: boolean;
+  toggleMockVideo: () => void;
 
   /** Performance metrics for 3D mode */
   poseMs: number;
@@ -65,6 +67,8 @@ export const useARStore = create<ARState>((set) => ({
     set((s) => ({ showPoseLandmarks: !s.showPoseLandmarks })),
   showSkeleton: false,
   toggleSkeleton: () => set((s) => ({ showSkeleton: !s.showSkeleton })),
+  mockVideo: false,
+  toggleMockVideo: () => set((s) => ({ mockVideo: !s.mockVideo })),
 
   poseMs: 0,
   setPoseMs: (ms) => set({ poseMs: ms }),

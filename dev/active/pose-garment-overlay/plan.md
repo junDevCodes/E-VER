@@ -1,50 +1,46 @@
-# 3D Mesh AR VTON — Pose-Aware Garment Overlay
+# Pose-Garment Overlay
 
 ## Goal
+Improve the real-time garment overlay so it tracks the user's body accurately using MediaPipe pose landmarks. The garment should scale, rotate, and position itself to match the user's torso in both 2D (canvas) and 3D (Three.js) modes, running at 30fps on an RTX 4070 Super.
 
-Canvas 2D 기반 고정 위치 의류 오버레이를 **3D 메쉬 기반 AR 가상 시착 시스템**으로 전환.
-**옷 사진만 업로드하면 자동으로 3D 변환 → AR 오버레이** 되어야 함.
+## Approach
 
-## Approach (확정)
+### Phase 1: Audit & Baseline
+- Measure current overlay accuracy and FPS on RTX 4070 Super
+- Identify gaps between existing pose-driven overlay (`GarmentOverlay2D`, `GarmentMesh3D`) and desired behavior
+- Document landmark confidence thresholds and smoothing parameters
 
-**DM-VTON 등 이미지 생성 VTON 모델 사용 안 함** — 순수 3D 메쉬 렌더링 방식.
+### Phase 2: Improve 2D Pose-Garment Alignment
+- Enhance `GarmentOverlay2D.tsx` anchor-point system (currently 4-point: shoulders + hips)
+- Tune scaling multipliers (currently 1.4x width, 1.25x height) for better fit
+- Add perspective correction based on shoulder depth difference (z-axis)
+- Improve EMA smoothing (current alpha=0.5) — test range 0.3-0.8 for jitter vs latency tradeoff
 
-### 전체 파이프라인
-```
-옷 사진(2D) → [Python 백엔드: 2D→3D + 텍스처 + 자동리깅]
-                    ↓
-              리깅된 GLB 반환
-                    ↓
-         [프론트엔드: MediaPipe → Kalidokit → VRM 본 드라이빙]
-                    ↓
-         [의류 SkinnedMesh 바인딩 + NormalMap 주름 + 부분 천 물리]
-                    ↓
-              웹캠 위 3D AR 오버레이 (Three.js + R3F)
-```
+### Phase 3: Improve 3D Deformable Mesh
+- Tune `torsoMesh.ts` parameters (12x16 grid, curvature=0.12, cloth_offset=0.06)
+- Improve bilinear interpolation for natural draping
+- Test body curvature depth effect with different body types
+- Ensure z-fighting avoidance is robust
 
-### 구현 범위: P0 + P1 + P0.5 전부
-- **P0**: MediaPipe → Kalidokit → VRM 아바타 → 의류 SkinnedMesh 본 바인딩
-- **P1**: Normal Map Animation (관절 각도 기반 주름 노멀맵 블렌딩)
-- **P0.5**: three-simplecloth (치맛단/소매 부분 천 물리, WebGPU)
+### Phase 4: Edge Cases & Robustness
+- Handle partial visibility (e.g., one shoulder off-screen)
+- Graceful fallback when pose confidence < threshold (0.3)
+- Handle rapid movement without excessive lag
+- Test with various garment aspect ratios (t-shirt, jacket, dress)
 
 ## Key Decisions
 
-| 결정 | 선택 | 근거 |
-|------|------|------|
-| 3D 렌더링 | Three.js + R3F | React 통합, TECH_STACK.md 기존 결정 |
-| 포즈 추정 | MediaPipe Pose Heavy | 브라우저 네이티브, 33 키포인트 |
-| 본 매핑 | Kalidokit | MediaPipe→VRM 직접 호환, MIT |
-| 아바타 | three-vrm (VRM) | Kalidokit 네이티브 호환 |
-| 2D→3D 변환 | Python 백엔드 (Design2Cloth 1순위) | CVPR 2024, CD 0.12, 의류 특화 최고 품질. 폴백: TripoSR |
-| 텍스처 | Fabric Diffusion (오프라인) | MIT, PBR 추출, SIGGRAPH Asia 2024 |
-| 자동 리깅 | KD-Tree bone weight transfer | VRM 바디 메쉬→의류 가중치 복사 |
-| 천 물리 | three-simplecloth | Three.js 네이티브, WebGPU, 2026.02 최신 |
-| 상태관리 | Zustand | 경량, 3D 씬 연동 용이 |
+| Decision | Choice | Rationale |
+|----------|--------|-----------|
+| Pose engine | MediaPipe PoseLandmarker (GPU) | Already integrated, runs on-device, good accuracy |
+| Smoothing | EMA filter | Simple, low-latency, already in place |
+| 3D mesh approach | Subdivided quad (torsoMesh) | Good balance of deformability and performance |
+| Coordinate transform | landmarkToWorld() with 50deg FOV | Matches Three.js camera setup |
+| Test GPU | RTX 4070 Super | User's development hardware |
 
 ## Out of Scope
-
-- 이미지 기반 VTON 모델 (DM-VTON, CatVTON 등)
-- 전신 런타임 물리 시뮬레이션 (WebGPU XPBD 전체)
-- VAT 프리베이크 (P2)
-- 멀티 의류 레이어링
-- Gaussian Splatting 렌더링
+- Full cloth physics simulation (future work)
+- Backend VTON model inference (separate task)
+- Lower-body garment overlay (pants, skirts)
+- Multi-person pose tracking
+- Mobile/low-end GPU optimization (RTX 4070 Super baseline only)

@@ -10,7 +10,6 @@ from __future__ import annotations
 import logging
 import sys
 from abc import ABC, abstractmethod
-from pathlib import Path
 
 import numpy as np
 from PIL import Image
@@ -52,16 +51,20 @@ class Design2ClothConverter(MeshConverter):
     """
     Design2Cloth: CVPR 2024 garment-specific 2D→3D.
 
+    Uses the actual D2C API: Design2Cloth_Model + meshudf.get_mesh_from_udf.
+    Background removal via rembg (u2net_cloth_seg).
+
     Requires:
-    - vendor/design2cloth/ (cloned repo)
-    - models/design2cloth/checkpoint.pth
+    - vendor/design2cloth/ (cloned repo with meshudf Cython built)
+    - models/design2cloth/D2C_ckpt.pt
     - PyTorch 2.x + CUDA
-    - trimesh, scipy
+    - rembg, open3d, trimesh
     """
 
     def __init__(self) -> None:
         self._model = None
         self._device = None
+        self._rembg_session = None
 
     def is_available(self) -> bool:
         try:
@@ -72,9 +75,30 @@ class Design2ClothConverter(MeshConverter):
 
             if not config.DESIGN2CLOTH_AVAILABLE:
                 return False
-            # Verify vendor repo has the inference module
+
             d2c_path = config.DESIGN2CLOTH_DIR
-            return (d2c_path / "models").exists() or (d2c_path / "model").exists()
+
+            # Check D2C_Model.py exists
+            if not (d2c_path / "models" / "D2C_Model.py").exists():
+                logger.debug("D2C_Model.py not found")
+                return False
+
+            # Check meshudf Cython extension is built
+            meshudf_dir = d2c_path / "meshudf"
+            if not meshudf_dir.exists():
+                logger.debug("meshudf directory not found")
+                return False
+            so_files = list(meshudf_dir.glob("_marching_cubes_lewiner_cy*.so"))
+            pyd_files = list(meshudf_dir.glob("_marching_cubes_lewiner_cy*.pyd"))
+            if not so_files and not pyd_files:
+                logger.warning(
+                    "meshudf Cython extension not built. "
+                    "Run: cd %s && python setup.py build_ext --inplace",
+                    meshudf_dir,
+                )
+                return False
+
+            return True
         except ImportError:
             return False
 
@@ -88,127 +112,276 @@ class Design2ClothConverter(MeshConverter):
 
         self._device = torch.device(config.DEVICE)
 
-        # Add vendor repo to sys.path so we can import Design2Cloth modules
+        # Add vendor repo to sys.path for D2C imports
         d2c_path = str(config.DESIGN2CLOTH_DIR)
         if d2c_path not in sys.path:
             sys.path.insert(0, d2c_path)
 
+        # Patch trimesh 4.x: restore removed methods used by vendor meshudf
+        self._patch_trimesh_compat()
+
+        # Patch StyleGAN2 custom CUDA ops to fall back to pure PyTorch
+        # when nvcc is not available (JIT compilation would fail otherwise)
+        self._patch_stylegan2_ops()
+
         logger.info("Loading Design2Cloth model from %s", config.DESIGN2CLOTH_CHECKPOINT)
 
         try:
-            # Design2Cloth uses a MeshUDF-based network
-            # The exact import path depends on the repo structure
-            from models.network import MeshUDFNet  # type: ignore[import-not-found]
+            from models.D2C_Model import Design2Cloth_Model  # type: ignore[import-not-found]
 
-            # Initialize network
-            net = MeshUDFNet()
-            checkpoint = torch.load(
+            ckpt = torch.load(
                 str(config.DESIGN2CLOTH_CHECKPOINT),
                 map_location=self._device,
                 weights_only=False,
             )
-            # Handle both bare state_dict and wrapped checkpoint formats
-            state_dict = checkpoint.get("model_state_dict", checkpoint)
-            net.load_state_dict(state_dict)
-            net.to(self._device)
-            net.eval()
-            self._model = net
+            model = Design2Cloth_Model(ckpt, latent_size=config.D2C_LATENT_SIZE)
+            model.to(self._device)
+            model.eval()
+            self._model = model
             logger.info("Design2Cloth model loaded on %s", self._device)
 
         except Exception as e:
             logger.error("Failed to load Design2Cloth model: %s", e)
             raise
 
+    @staticmethod
+    def _patch_trimesh_compat() -> None:
+        """Restore trimesh methods removed in 4.x that vendor meshudf needs."""
+        import trimesh
+
+        if not hasattr(trimesh.Trimesh, "remove_duplicate_faces"):
+
+            def _remove_duplicate_faces(self: trimesh.Trimesh) -> None:
+                """Remove duplicate faces (polyfill for trimesh 4.x)."""
+                if len(self.faces) == 0:
+                    return
+                sorted_faces = np.sort(self.faces, axis=1)
+                _, unique_idx = np.unique(
+                    sorted_faces, axis=0, return_index=True
+                )
+                if len(unique_idx) < len(self.faces):
+                    mask = np.zeros(len(self.faces), dtype=bool)
+                    mask[unique_idx] = True
+                    self.update_faces(mask)
+
+            trimesh.Trimesh.remove_duplicate_faces = _remove_duplicate_faces  # type: ignore[attr-defined]
+
+        if not hasattr(trimesh.Trimesh, "remove_degenerate_faces"):
+
+            def _remove_degenerate_faces(self: trimesh.Trimesh) -> None:
+                """Remove zero-area faces (polyfill for trimesh 4.x)."""
+                if len(self.faces) == 0:
+                    return
+                # A face is degenerate if any two vertex indices are the same
+                f = self.faces
+                degenerate = (f[:, 0] == f[:, 1]) | (f[:, 1] == f[:, 2]) | (f[:, 0] == f[:, 2])
+                if degenerate.any():
+                    self.update_faces(~degenerate)
+
+            trimesh.Trimesh.remove_degenerate_faces = _remove_degenerate_faces  # type: ignore[attr-defined]
+
+    @staticmethod
+    def _patch_stylegan2_ops() -> None:
+        """Patch StyleGAN2 custom CUDA ops to use pure-PyTorch fallback.
+
+        The vendor code tries to JIT-compile CUDA kernels via nvcc on every
+        call to _init() (since _plugin stays None after a failed compile).
+        We replace _init() with a version that tries once and caches failure,
+        avoiding repeated slow compile attempts.
+        """
+        import importlib
+        import shutil
+
+        has_nvcc = shutil.which("nvcc") is not None
+
+        for mod_name in [
+            "torch_utils.ops.bias_act",
+            "torch_utils.ops.upfirdn2d",
+            "torch_utils.ops.filtered_lrelu",
+        ]:
+            try:
+                mod = importlib.import_module(mod_name)
+                if not has_nvcc:
+                    # No nvcc → never attempt CUDA plugin, always use ref impl
+                    mod._init = lambda: False  # type: ignore[attr-defined]
+                else:
+                    original_init = mod._init  # type: ignore[attr-defined]
+                    _cache: dict[str, bool] = {}
+
+                    def _safe_init(
+                        _orig: object = original_init,
+                        _c: dict[str, bool] = _cache,
+                        _name: str = mod_name,
+                    ) -> bool:
+                        if "result" in _c:
+                            return _c["result"]
+                        try:
+                            _c["result"] = _orig()  # type: ignore[operator]
+                        except Exception:
+                            _c["result"] = False
+                        return _c["result"]
+
+                    mod._init = _safe_init  # type: ignore[attr-defined]
+                logger.debug("Patched %s._init (nvcc=%s)", mod_name, has_nvcc)
+            except (ImportError, AttributeError):
+                pass
+
+    def _get_rembg_session(self) -> object:
+        """Lazy-init rembg session for background removal."""
+        if self._rembg_session is not None:
+            return self._rembg_session
+
+        from rembg import new_session  # type: ignore[import-untyped]
+        from . import config
+
+        self._rembg_session = new_session(config.REMBG_MODEL)
+        logger.info("rembg session loaded (model=%s)", config.REMBG_MODEL)
+        return self._rembg_session
+
     def convert(self, image: Image.Image) -> MeshResult:
         self._load_model()
 
         import torch
         import trimesh
+        from torchvision import transforms  # type: ignore[import-untyped]
 
         from . import config
 
-        # 1. Preprocess: extract garment silhouette mask
-        img = image.resize(
-            (config.MESH_INPUT_SIZE, config.MESH_INPUT_SIZE)
-        ).convert("RGB")
-        img_array = np.array(img, dtype=np.float32) / 255.0
+        # 1. Background removal via rembg
+        try:
+            from rembg import remove  # type: ignore[import-untyped]
 
-        # Background removal via simple thresholding
-        # (assumes light background; production would use rembg or U2Net)
-        gray = np.mean(img_array, axis=2)
-        mask = (gray < 0.9).astype(np.float32)
+            session = self._get_rembg_session()
+            rgba = remove(image, session=session)
+            img_rgb = rgba.convert("RGB")
+        except ImportError:
+            logger.warning("rembg not installed, skipping background removal")
+            img_rgb = image.convert("RGB")
 
-        # 2. Prepare tensors for Design2Cloth
-        # Input: silhouette mask (1, 1, H, W) + RGB image (1, 3, H, W)
-        mask_tensor = torch.from_numpy(mask).unsqueeze(0).unsqueeze(0).to(self._device)
-        img_tensor = (
-            torch.from_numpy(img_array).permute(2, 0, 1).unsqueeze(0).to(self._device)
+        # 2. Preprocess: resize + ImageNet normalize (D2C expects 224x224)
+        img_array = np.array(img_rgb, dtype=np.float32) / 255.0
+        mask_tensor = (
+            torch.from_numpy(img_array)
+            .permute(2, 0, 1)
+            .unsqueeze(0)  # (1, 3, H, W)
         )
 
-        if config.HALF_PRECISION and self._device.type == "cuda":
-            mask_tensor = mask_tensor.half()
-            img_tensor = img_tensor.half()
+        preprocess = transforms.Compose([
+            transforms.Resize(config.MESH_INPUT_SIZE, antialias=True),
+            transforms.Normalize(
+                mean=[0.485, 0.456, 0.406],
+                std=[0.229, 0.224, 0.225],
+            ),
+        ])
+        mask_tensor = preprocess(mask_tensor).to(self._device)
 
-        # 3. Design2Cloth inference → UDF field prediction
+        # 3. Load shape vector (10D) — use default dress shape
+        shape_path = config.D2C_DEFAULT_SHAPE
+        if shape_path.exists():
+            shape_np = np.load(str(shape_path))
+        else:
+            logger.warning("Default shape file not found, using zeros")
+            shape_np = np.zeros(10, dtype=np.float32)
+        shape_tensor = torch.tensor(shape_np, dtype=torch.float32).to(self._device)
+        if shape_tensor.dim() == 1:
+            shape_tensor = shape_tensor.unsqueeze(0)  # (1, 10)
+
+        # 4. Encode to latent space
         with torch.no_grad():
-            udf_pred = self._model(mask_tensor, img_tensor)
+            latent_codes = self._model(mask_tensor, shape_tensor)
 
-        # 4. UDF → mesh via marching cubes (MeshUDF approach)
-        udf_np = udf_pred.squeeze().cpu().float().numpy()
-        raw_mesh = self._udf_to_mesh(udf_np)
+        # 5. Define UDF function (closure over model + latent codes)
+        model = self._model
+        udf_max_dist = config.D2C_UDF_MAX_DIST
 
-        # 5. Post-process: smooth + decimate to target face count
+        def udf_func(c: torch.Tensor) -> torch.Tensor:
+            coords_encoded = model.coords_encoder.encode(c.unsqueeze(0))
+            ray_dirs = torch.zeros((c.size(0), c.size(1), 3), device=c.device)
+            ray_dirs[..., -1] = -1
+            sampled_features = model.G.sample_mixed(
+                c.unsqueeze(0),
+                ray_dirs,
+                latent_codes,
+                truncation_psi=1,
+                noise_mode="const",
+            )
+            p = model.decoder(coords_encoded, sampled_features)
+            p = torch.sigmoid(p)
+            p = (1 - p) * udf_max_dist
+            return p
+
+        # 6. Generate mesh via meshudf marching cubes
+        from meshudf.meshudf import get_mesh_from_udf  # type: ignore[import-not-found]
+
+        logger.info(
+            "Running meshudf mesh extraction (N=%d, max_dist=%f)",
+            config.D2C_GRID_RESOLUTION,
+            udf_max_dist,
+        )
+        # Note: no torch.no_grad() here — meshudf needs autograd for
+        # gradient computation (sample_grads uses backward())
+        verts_tensor, faces_tensor = get_mesh_from_udf(
+            udf_func,
+            coords_range=(-1, 1),
+            max_dist=udf_max_dist,
+            N=config.D2C_GRID_RESOLUTION,
+            max_batch=2**10,
+            differentiable=False,
+        )
+
+        verts_np = verts_tensor.detach().cpu().numpy()
+        faces_np = faces_tensor.cpu().numpy()
+
+        # 7. Post-process with Open3D smoothing
+        try:
+            import open3d as o3d  # type: ignore[import-untyped]
+
+            o3d_mesh = o3d.geometry.TriangleMesh(
+                vertices=o3d.utility.Vector3dVector(verts_np),
+                triangles=o3d.utility.Vector3iVector(faces_np),
+            )
+            o3d_mesh = o3d_mesh.filter_smooth_simple(number_of_iterations=2)
+            o3d_mesh.compute_vertex_normals()
+            verts_np = np.asarray(o3d_mesh.vertices, dtype=np.float32)
+            faces_np = np.asarray(o3d_mesh.triangles, dtype=np.int32)
+            normals_np = np.asarray(o3d_mesh.vertex_normals, dtype=np.float32)
+        except ImportError:
+            logger.warning("open3d not installed, skipping mesh smoothing")
+            normals_np = None
+
+        # 8. Decimate if too many faces
+        raw_mesh = trimesh.Trimesh(vertices=verts_np, faces=faces_np)
         if len(raw_mesh.faces) > config.MESH_TARGET_FACES:
-            raw_mesh = raw_mesh.simplify_quadric_decimation(config.MESH_TARGET_FACES)
+            try:
+                raw_mesh = raw_mesh.simplify_quadric_decimation(
+                    face_count=config.MESH_TARGET_FACES,
+                )
+            except TypeError:
+                # trimesh 4.x API: use percent-based reduction
+                ratio = config.MESH_TARGET_FACES / len(raw_mesh.faces)
+                raw_mesh = raw_mesh.simplify_quadric_decimation(
+                    percent=ratio,
+                )
             logger.info("Decimated mesh to %d faces", len(raw_mesh.faces))
+            normals_np = np.array(raw_mesh.vertex_normals, dtype=np.float32)
+            verts_np = np.array(raw_mesh.vertices, dtype=np.float32)
+            faces_np = np.array(raw_mesh.faces, dtype=np.int32)
 
-        # Laplacian smoothing
-        trimesh.smoothing.filter_laplacian(raw_mesh, iterations=3)
+        # 9. Generate UV coordinates via planar projection
+        uvs = self._compute_planar_uvs(verts_np)
 
-        # 6. Generate UV coordinates via simple planar projection
-        uvs = self._compute_planar_uvs(raw_mesh.vertices)
+        logger.info(
+            "Design2Cloth conversion complete: %d verts, %d faces",
+            len(verts_np),
+            len(faces_np),
+        )
 
         return MeshResult(
-            vertices=np.array(raw_mesh.vertices, dtype=np.float32),
-            faces=np.array(raw_mesh.faces, dtype=np.int32),
+            vertices=verts_np,
+            faces=faces_np,
             uvs=uvs,
-            normals=np.array(raw_mesh.vertex_normals, dtype=np.float32),
+            normals=normals_np,
         )
-
-    @staticmethod
-    def _udf_to_mesh(udf_field: np.ndarray) -> "trimesh.Trimesh":
-        """Extract mesh from UDF field using marching cubes."""
-        import trimesh
-        from scipy.ndimage import gaussian_filter
-
-        # Smooth the field slightly to reduce noise
-        udf_smooth = gaussian_filter(udf_field, sigma=0.5)
-
-        # Marching cubes at the zero-crossing of the UDF
-        # UDF is unsigned, so we threshold at a small value
-        threshold = 0.02
-        try:
-            from skimage.measure import marching_cubes  # type: ignore[import-untyped]
-
-            verts, faces, normals, _ = marching_cubes(
-                udf_smooth, level=threshold, step_size=1
-            )
-        except ImportError:
-            # Fallback: use trimesh's built-in marching cubes via scipy
-            # Create a signed field by subtracting threshold
-            signed = udf_smooth - threshold
-            mesh = trimesh.voxel.ops.points_to_marching_cubes(
-                np.argwhere(signed <= 0).astype(float), pitch=1.0
-            )
-            return mesh
-
-        # Center and normalize the mesh
-        verts = verts - verts.mean(axis=0)
-        scale = np.abs(verts).max()
-        if scale > 0:
-            verts = verts / scale * 0.3  # ~0.3m scale for a garment
-
-        return trimesh.Trimesh(vertices=verts, faces=faces, vertex_normals=normals)
 
     @staticmethod
     def _compute_planar_uvs(vertices: np.ndarray) -> np.ndarray:

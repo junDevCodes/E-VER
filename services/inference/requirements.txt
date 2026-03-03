@@ -11,3 +11,7 @@ opencv-python>=4.7.0
 trimesh>=4.0.0
 diffusers>=0.25.0
 transformers>=4.36.0
+rembg[gpu]>=2.0.50
+open3d>=0.18.0
+einops>=0.7.0
+Cython>=3.0.0

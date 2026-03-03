@@ -83,7 +83,7 @@ echo "[4/7] Installing Python dependencies..."
 uv pip install -r "$SCRIPT_DIR/requirements.txt"
 
 # Additional deps for Design2Cloth
-uv pip install scikit-image pymeshlab
+uv pip install scikit-image pymeshlab rembg open3d einops Cython
 
 echo "  Dependencies installed."
 
@@ -116,6 +116,17 @@ if [ ! -f "$D2C_CKPT" ]; then
     echo "  Checkpoint downloaded: $D2C_CKPT"
 else
     echo "  Checkpoint already exists: $D2C_CKPT"
+fi
+
+# Build MeshUDF Cython extension (required for mesh extraction)
+MESHUDF_DIR="$D2C_DIR/meshudf"
+MESHUDF_SO=$(find "$MESHUDF_DIR" -name "_marching_cubes_lewiner_cy*.so" 2>/dev/null | head -1)
+if [ -z "$MESHUDF_SO" ]; then
+    echo "  Building MeshUDF Cython extension..."
+    (cd "$MESHUDF_DIR" && python setup.py build_ext --inplace)
+    echo "  MeshUDF Cython extension built."
+else
+    echo "  MeshUDF Cython extension already built."
 fi
 
 # --- 6. Clone Fabric Diffusion + pre-download HuggingFace models ---

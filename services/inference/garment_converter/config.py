@@ -24,7 +24,18 @@ DESIGN2CLOTH_CHECKPOINT = Path(
         str(MODELS_DIR / "design2cloth" / "D2C_ckpt.pt"),
     )
 )
-DESIGN2CLOTH_AVAILABLE = DESIGN2CLOTH_DIR.exists() and DESIGN2CLOTH_CHECKPOINT.exists()
+DESIGN2CLOTH_AVAILABLE = (
+    DESIGN2CLOTH_DIR.exists()
+    and DESIGN2CLOTH_CHECKPOINT.exists()
+    and (DESIGN2CLOTH_DIR / "models" / "D2C_Model.py").exists()
+)
+
+# D2C model parameters
+D2C_LATENT_SIZE = 64
+D2C_UDF_MAX_DIST = 0.05
+D2C_GRID_RESOLUTION = 256  # 512 needs 10GB+ VRAM; 256 is safe for 12GB GPU
+D2C_DEFAULT_SHAPE = DESIGN2CLOTH_DIR / "sample_data" / "dress_shape.npy"
+REMBG_MODEL = "u2net_cloth_seg"
 
 # TripoSR settings (fallback)
 TRIPOSR_MODEL_ID = "stabilityai/TripoSR"
@@ -72,7 +83,7 @@ RIGGING_MAX_DISTANCE = 0.1  # Max distance for weight transfer (meters)
 
 # Conversion parameters
 MESH_TARGET_FACES = 10000  # Target polygon count for output mesh
-MESH_INPUT_SIZE = 256  # Input image resize for mesh prediction
+MESH_INPUT_SIZE = 224  # D2C expects ImageNet 224x224 input
 TEXTURE_RESOLUTION = 1024  # Output texture resolution
 
 # Export settings

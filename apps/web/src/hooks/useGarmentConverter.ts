@@ -32,11 +32,12 @@ export function useGarmentConverter(): UseGarmentConverterReturn {
         return;
       }
 
-      // Image upload: immediately mark as done so 2D overlay works right away
-      setConversionStatus("done");
+      // Image upload: show 2D overlay immediately, start 3D conversion in background
+      setConversionStatus("converting");
 
-      // Background: attempt backend 3D conversion (non-blocking)
+      // Background: attempt backend 3D conversion
       try {
+        console.log("[garment] Starting 3D conversion via backend...");
         const formData = new FormData();
         formData.append("image", file);
 
@@ -45,14 +46,21 @@ export function useGarmentConverter(): UseGarmentConverterReturn {
           body: formData,
         });
 
-        if (!response.ok) return;
+        if (!response.ok) {
+          console.warn("[garment] Backend returned", response.status);
+          setConversionStatus("done");
+          return;
+        }
 
         const glbBlob = await response.blob();
+        console.log("[garment] GLB received:", glbBlob.size, "bytes");
         const glbUrl = URL.createObjectURL(glbBlob);
 
         setGarmentGlbUrl(glbUrl);
-      } catch {
-        // Backend unavailable — 2D overlay continues working
+        setConversionStatus("done");
+      } catch (err) {
+        console.warn("[garment] Backend unavailable, using 2D overlay:", err);
+        setConversionStatus("done");
       }
     },
     [setGarmentImageUrl, setGarmentGlbUrl, setConversionStatus],
