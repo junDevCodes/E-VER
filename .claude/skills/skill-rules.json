@@ -1,0 +1,38 @@
+{
+  "skills": [
+    {
+      "name": "project-dev-guidelines",
+      "skillPath": ".claude/skills/project-dev-guidelines/SKILL.md",
+      "keywords": [
+        "ar", "vton", "virtual try-on", "try on", "tryon",
+        "real-time", "realtime", "webcam", "camera",
+        "pose", "segmentation", "mediapipe",
+        "latency", "fps", "performance", "frame rate",
+        "websocket", "ws", "streaming",
+        "garment", "clothing", "overlay",
+        "canvas", "webgl", "offscreen",
+        "inference", "model", "gpu",
+        "keyframe", "propagation"
+      ],
+      "intentPatterns": [
+        "(add|implement|create|build).*websocket",
+        "(add|implement|create|build).*(pose|segmentation)",
+        "optimize.*(fps|latency|performance|speed)",
+        "(improve|reduce).*(latency|delay|lag)",
+        "(add|implement).*overlay",
+        "(stream|send).*frame",
+        "(webcam|camera).*(capture|access|stream)",
+        "real.?time.*(render|process|inference)",
+        "(add|swap|change).*garment",
+        "(debug|measure).*(fps|latency|performance)"
+      ],
+      "resources": [
+        "resources/ar-vton-architecture.md",
+        "resources/frontend-realtime.md",
+        "resources/backend-inference.md",
+        "resources/perf-latency-budget.md",
+        "resources/troubleshooting.md"
+      ]
+    }
+  ]
+}

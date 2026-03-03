@@ -1,0 +1,52 @@
+{
+  "permissions": {
+    "defaultMode": "acceptEdits",
+    "allow": [
+      "Read",
+      "Grep",
+      "Glob",
+      "Bash(git status*)",
+      "Bash(git diff*)",
+      "Bash(git log*)",
+      "Bash(git add*)",
+      "Bash(npm run*)",
+      "Bash(npm install*)",
+      "Bash(npm run --prefix*)",
+      "Bash(node *)",
+      "Bash(npx *)",
+      "Bash(python *)",
+      "Bash(pip install*)",
+      "Bash(cd services*)"
+    ],
+    "deny": [
+      "Bash(rm -rf*)",
+      "Bash(cat .env*)",
+      "Bash(*secrets*)",
+      "Bash(*--force*)"
+    ]
+  },
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node .claude/hooks/skill-activation-prompt.cjs"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node .claude/hooks/no-mess-left-behind.cjs"
+          }
+        ]
+      }
+    ]
+  }
+}

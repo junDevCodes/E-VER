@@ -1,0 +1,14 @@
+{
+  "name": "ar-vton-prototype",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "npm run dev:web",
+    "dev:web": "npm run --prefix apps/web dev",
+    "dev:full": "npm run dev:web & echo '[INFO] Start backend separately: cd services/inference && uvicorn main:app --reload'",
+    "build": "npm run --prefix apps/web build",
+    "lint": "npm run --prefix apps/web lint",
+    "test": "echo \"TODO: add tests\" && exit 0"
+  }
+}
