@@ -1,134 +1,47 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useRef } from "react";
 import { useWebcam } from "../hooks/useWebcam";
 import { useFpsCounter } from "../hooks/useFpsCounter";
-import { useServerTryOn } from "../hooks/useServerTryOn";
+import { usePoseEstimation } from "../hooks/usePoseEstimation";
 import { DebugOverlay } from "./DebugOverlay";
+import { ARScene } from "./ar/ARScene";
+import { WebcamBackground } from "./ar/WebcamBackground";
+import { PoseDriver } from "./ar/PoseDriver";
+import { VRMAvatar } from "./ar/VRMAvatar";
+import { GarmentMesh3D } from "./ar/GarmentMesh3D";
+import { GarmentModel } from "./ar/GarmentModel";
+import { PoseLandmarkVisualizer } from "./ar/PoseLandmarkVisualizer";
+import { useARStore } from "../stores/arStore";
 import type { FrameStats } from "../types";
+import type { PoseEstimationResult } from "../hooks/usePoseEstimation";
 
 interface Props {
   garmentUrl: string | null;
   serverMode: boolean;
 }
 
-/** Target FPS for the render loop */
-const TARGET_FPS = 30;
-/** Max frames/sec to send to server */
-const MAX_SEND_FPS = 15;
-
 export function TryOnView({ garmentUrl, serverMode }: Props) {
   const { videoRef, ready, error } = useWebcam();
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const garmentImgRef = useRef<HTMLImageElement | null>(null);
-  const [garmentLoaded, setGarmentLoaded] = useState(false);
-
-  const captureFps = useFpsCounter();
+  const pose = usePoseEstimation();
   const renderFps = useFpsCounter();
+  const poseResultRef = useRef<PoseEstimationResult | null>(null);
 
-  const { connected, sendFrame, roundTripMs, sendFps, lastResultRef } =
-    useServerTryOn(serverMode);
-
-  // Load garment image when URL changes
-  useEffect(() => {
-    if (!garmentUrl) {
-      garmentImgRef.current = null;
-      setGarmentLoaded(false);
-      return;
-    }
-    const img = new Image();
-    img.onload = () => {
-      garmentImgRef.current = img;
-      setGarmentLoaded(true);
-    };
-    img.src = garmentUrl;
-  }, [garmentUrl]);
-
-  // Render loop
-  const lastSendTime = useRef(0);
-  const rafRef = useRef(0);
-
-  const renderLoop = useCallback(() => {
-    const video = videoRef.current;
-    const canvas = canvasRef.current;
-    if (!video || !canvas || video.readyState < 2) {
-      rafRef.current = requestAnimationFrame(renderLoop);
-      return;
-    }
-
-    const ctx = canvas.getContext("2d")!;
-    canvas.width = video.videoWidth;
-    canvas.height = video.videoHeight;
-
-    captureFps.tick();
-
-    // Draw video frame (mirrored for selfie view)
-    ctx.save();
-    ctx.translate(canvas.width, 0);
-    ctx.scale(-1, 1);
-    ctx.drawImage(video, 0, 0);
-    ctx.restore();
-
-    // Client-only mode: overlay garment
-    if (!serverMode && garmentImgRef.current && garmentLoaded) {
-      const garment = garmentImgRef.current;
-      const scale = Math.min(
-        (canvas.width * 0.5) / garment.width,
-        (canvas.height * 0.6) / garment.height,
-      );
-      const gw = garment.width * scale;
-      const gh = garment.height * scale;
-      const gx = (canvas.width - gw) / 2;
-      const gy = canvas.height * 0.15;
-
-      ctx.globalAlpha = 0.75;
-      ctx.drawImage(garment, gx, gy, gw, gh);
-      ctx.globalAlpha = 1.0;
-    }
-
-    // Server mode: send frame at limited rate
-    if (serverMode) {
-      const now = performance.now();
-      if (now - lastSendTime.current > 1000 / MAX_SEND_FPS) {
-        sendFrame(canvas);
-        lastSendTime.current = now;
-      }
-
-      // Draw server result if available
-      if (lastResultRef.current) {
-        // TODO: draw server-returned frame on canvas
-      }
-    }
-
-    renderFps.tick();
-    rafRef.current = requestAnimationFrame(renderLoop);
-  }, [
-    videoRef,
-    serverMode,
-    garmentLoaded,
-    captureFps,
-    renderFps,
-    sendFrame,
-    lastResultRef,
-  ]);
-
-  useEffect(() => {
-    if (!ready) return;
-    // Throttle to target FPS
-    const interval = setInterval(() => {
-      cancelAnimationFrame(rafRef.current);
-      renderLoop();
-    }, 1000 / TARGET_FPS);
-
-    return () => {
-      clearInterval(interval);
-      cancelAnimationFrame(rafRef.current);
-    };
-  }, [ready, renderLoop]);
+  const {
+    garment,
+    vrmUrl,
+    showPoseLandmarks,
+    poseMs,
+    boneMs,
+    gpuTier,
+  } = useARStore();
 
   const stats: FrameStats = {
-    captureFps: captureFps.fps,
+    captureFps: 0,
     renderFps: renderFps.fps,
-    sendFps,
-    roundTripMs,
+    sendFps: 0,
+    roundTripMs: 0,
+    poseMs,
+    boneMs,
+    gpuTier,
   };
 
   if (error) {
@@ -149,7 +62,7 @@ export function TryOnView({ garmentUrl, serverMode }: Props) {
 
   return (
     <div style={{ flex: 1, position: "relative", overflow: "hidden" }}>
-      {/* Hidden video element for capture */}
+      {/* Hidden video element for webcam capture */}
       <video
         ref={videoRef}
         playsInline
@@ -157,24 +70,96 @@ export function TryOnView({ garmentUrl, serverMode }: Props) {
         style={{ display: "none" }}
       />
 
-      {/* Main canvas */}
-      <canvas
-        ref={canvasRef}
+      {/* Webcam background via CSS (fallback while R3F loads) */}
+      <div
         style={{
+          position: "absolute",
+          top: 0,
+          left: 0,
           width: "100%",
           height: "100%",
-          objectFit: "contain",
           background: "#111",
         }}
       />
 
+      {ready && (
+        <ARScene>
+          <WebcamBackground videoRef={videoRef} />
+
+          <PoseDriver
+            videoRef={videoRef}
+            poseEstimation={pose}
+            poseResultRef={poseResultRef}
+            renderFpsTick={renderFps.tick}
+          />
+
+          {vrmUrl && (
+            <VRMAvatar
+              vrmUrl={vrmUrl}
+              poseResultRef={poseResultRef}
+            />
+          )}
+
+          {garment.imageUrl && !garment.glbUrl && (
+            <GarmentMesh3D
+              garmentImageUrl={garment.imageUrl}
+              poseResultRef={poseResultRef}
+            />
+          )}
+
+          {garment.glbUrl && (
+            <GarmentModel
+              glbUrl={garment.glbUrl}
+              poseResultRef={poseResultRef}
+            />
+          )}
+
+          {showPoseLandmarks && (
+            <PoseLandmarkVisualizer poseResultRef={poseResultRef} />
+          )}
+        </ARScene>
+      )}
+
       <DebugOverlay
         stats={stats}
         serverMode={serverMode}
-        connected={connected}
+        connected={false}
       />
 
-      {!garmentUrl && (
+      {!ready && !error && (
+        <div
+          style={{
+            position: "absolute",
+            top: "50%",
+            left: "50%",
+            transform: "translate(-50%, -50%)",
+            fontSize: 16,
+            color: "#aaa",
+          }}
+        >
+          Initializing camera...
+        </div>
+      )}
+
+      {!pose.ready && ready && (
+        <div
+          style={{
+            position: "absolute",
+            top: "50%",
+            left: "50%",
+            transform: "translate(-50%, -50%)",
+            fontSize: 14,
+            color: "#aaa",
+            background: "rgba(0,0,0,0.7)",
+            padding: "8px 16px",
+            borderRadius: 6,
+          }}
+        >
+          Loading pose model...
+        </div>
+      )}
+
+      {!garmentUrl && pose.ready && (
         <div
           style={{
             position: "absolute",

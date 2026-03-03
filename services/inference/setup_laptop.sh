@@ -1,0 +1,174 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# AR-VTON Backend Setup — RTX 4050 Laptop (WSL2 Ubuntu)
+#
+# Run this inside WSL2 (Ubuntu 22.04+):
+#   chmod +x setup_laptop.sh
+#   ./setup_laptop.sh
+#
+# Prerequisites (Windows host):
+#   - NVIDIA GPU driver 525+ installed on Windows
+#   - WSL2 with Ubuntu 22.04 (wsl --install -d Ubuntu-22.04)
+#   - CUDA is auto-exposed to WSL2 via the Windows driver
+# ==============================================================================
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "$SCRIPT_DIR"
+
+echo "=========================================="
+echo " AR-VTON Backend Setup (RTX 4050 Laptop)"
+echo "=========================================="
+echo ""
+
+# --- 0. Check WSL2 + NVIDIA ---
+echo "[0/7] Checking environment..."
+
+if ! grep -qi microsoft /proc/version 2>/dev/null; then
+    echo "WARNING: Not running in WSL2. This script is designed for WSL2 Ubuntu."
+    echo "Continue anyway? (y/N)"
+    read -r yn
+    [[ "$yn" =~ ^[Yy] ]] || exit 1
+fi
+
+if command -v nvidia-smi &>/dev/null; then
+    echo "  GPU detected:"
+    nvidia-smi --query-gpu=name,memory.total --format=csv,noheader
+else
+    echo "  WARNING: nvidia-smi not found. CUDA may not be available."
+    echo "  Make sure NVIDIA driver 525+ is installed on the Windows host."
+fi
+
+# --- 1. Install uv (fast Python installer) ---
+echo ""
+echo "[1/7] Installing uv..."
+
+if ! command -v uv &>/dev/null; then
+    curl -LsSf https://astral.sh/uv/install.sh | sh
+    export PATH="$HOME/.local/bin:$PATH"
+    echo "  uv installed: $(uv --version)"
+else
+    echo "  uv already installed: $(uv --version)"
+fi
+
+# --- 2. Create Python 3.10 venv ---
+echo ""
+echo "[2/7] Creating Python 3.10 virtual environment..."
+
+VENV_DIR="$SCRIPT_DIR/.venv"
+
+if [ ! -d "$VENV_DIR" ]; then
+    uv venv --python 3.10 "$VENV_DIR"
+    echo "  Created venv at $VENV_DIR"
+else
+    echo "  Venv already exists at $VENV_DIR"
+fi
+
+# Activate venv
+source "$VENV_DIR/bin/activate"
+echo "  Python: $(python --version)"
+
+# --- 3. Install PyTorch + CUDA 11.8 ---
+echo ""
+echo "[3/7] Installing PyTorch 2.x + CUDA 11.8..."
+
+uv pip install torch torchvision --index-url https://download.pytorch.org/whl/cu118
+
+python -c "import torch; print(f'  PyTorch {torch.__version__}, CUDA available: {torch.cuda.is_available()}')"
+
+# --- 4. Install requirements.txt ---
+echo ""
+echo "[4/7] Installing Python dependencies..."
+
+uv pip install -r "$SCRIPT_DIR/requirements.txt"
+
+# Additional deps for Design2Cloth
+uv pip install scikit-image pymeshlab
+
+echo "  Dependencies installed."
+
+# --- 5. Clone Design2Cloth ---
+echo ""
+echo "[5/7] Setting up Design2Cloth..."
+
+VENDOR_DIR="$SCRIPT_DIR/vendor"
+mkdir -p "$VENDOR_DIR"
+
+D2C_DIR="$VENDOR_DIR/design2cloth"
+if [ ! -d "$D2C_DIR" ]; then
+    echo "  Cloning Design2Cloth..."
+    git clone https://github.com/jppellet/Design2Cloth.git "$D2C_DIR" 2>/dev/null || \
+    git clone https://github.com/alanlu-dev/Design2Cloth.git "$D2C_DIR" 2>/dev/null || \
+    echo "  WARNING: Could not clone Design2Cloth. You may need to clone manually."
+else
+    echo "  Design2Cloth already cloned."
+fi
+
+# Download checkpoint
+MODELS_DIR="$SCRIPT_DIR/models"
+D2C_CKPT_DIR="$MODELS_DIR/design2cloth"
+mkdir -p "$D2C_CKPT_DIR"
+
+if [ ! -f "$D2C_CKPT_DIR/checkpoint.pth" ]; then
+    echo "  NOTE: Design2Cloth checkpoint not found at $D2C_CKPT_DIR/checkpoint.pth"
+    echo "  You need to download it manually from the Design2Cloth repo/releases."
+    echo "  Place it at: $D2C_CKPT_DIR/checkpoint.pth"
+else
+    echo "  Checkpoint found."
+fi
+
+# --- 6. Clone Fabric Diffusion ---
+echo ""
+echo "[6/7] Setting up Fabric Diffusion..."
+
+FD_DIR="$VENDOR_DIR/fabric-diffusion"
+if [ ! -d "$FD_DIR" ]; then
+    echo "  Cloning Fabric Diffusion..."
+    git clone https://github.com/pablodawson/fabric-diffusion.git "$FD_DIR" 2>/dev/null || \
+    echo "  WARNING: Could not clone Fabric Diffusion. You may need to clone manually."
+else
+    echo "  Fabric Diffusion already cloned."
+fi
+
+# Stable Diffusion 1.5 weights will auto-download on first run via HuggingFace diffusers
+
+# --- 7. VRM Reference Body ---
+echo ""
+echo "[7/7] Setting up VRM reference body..."
+
+REF_DIR="$MODELS_DIR/reference"
+mkdir -p "$REF_DIR"
+
+if [ ! -f "$REF_DIR/vrm_body.obj" ]; then
+    echo "  NOTE: VRM reference body not found."
+    echo "  Download a VRM model and extract the body mesh to: $REF_DIR/vrm_body.obj"
+    echo "  Recommended: VRoid Hub free models (CC0/CC-BY)"
+else
+    echo "  VRM reference body found."
+fi
+
+# --- Final: Firewall + Run ---
+echo ""
+echo "=========================================="
+echo " Setup Complete!"
+echo "=========================================="
+echo ""
+echo "Missing assets (download manually):"
+[ ! -f "$D2C_CKPT_DIR/checkpoint.pth" ] && echo "  - Design2Cloth checkpoint: $D2C_CKPT_DIR/checkpoint.pth"
+[ ! -f "$REF_DIR/vrm_body.obj" ] && echo "  - VRM reference body: $REF_DIR/vrm_body.obj"
+echo ""
+echo "To open firewall port 8000 (run in Windows PowerShell as Admin):"
+echo '  New-NetFirewallRule -DisplayName "AR-VTON Backend" -Direction Inbound -LocalPort 8000 -Protocol TCP -Action Allow'
+echo ""
+echo "To start the server:"
+echo "  cd $SCRIPT_DIR"
+echo "  source .venv/bin/activate"
+echo "  uvicorn main:app --host 0.0.0.0 --port 8000"
+echo ""
+echo "Then on the frontend PC, create apps/web/.env.local:"
+echo '  VITE_BACKEND_URL=http://<this-machine-ip>:8000'
+echo ""
+
+# Show local IP for convenience
+echo "This machine's IP addresses:"
+hostname -I 2>/dev/null || ip addr show | grep "inet " | awk '{print "  " $2}'

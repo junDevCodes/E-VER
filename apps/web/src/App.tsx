@@ -1,15 +1,19 @@
 import { useState } from "react";
 import { TryOnView } from "./components/TryOnView";
+import { TryOnViewLegacy } from "./components/TryOnViewLegacy";
+import { useGarmentConverter } from "./hooks/useGarmentConverter";
+import { useARStore } from "./stores/arStore";
 
 export function App() {
-  const [garmentUrl, setGarmentUrl] = useState<string | null>(null);
   const [serverMode, setServerMode] = useState(false);
+  const { garment, renderMode, setRenderMode, togglePoseLandmarks, showPoseLandmarks } =
+    useARStore();
+  const { convertGarment, isConverting } = useGarmentConverter();
 
   const handleGarmentUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const url = URL.createObjectURL(file);
-    setGarmentUrl(url);
+    convertGarment(file);
   };
 
   return (
@@ -21,55 +25,111 @@ export function App() {
           alignItems: "center",
           gap: 16,
           borderBottom: "1px solid #222",
+          flexWrap: "wrap",
         }}
       >
         <h1 style={{ fontSize: 18, fontWeight: 600 }}>AR VTON MVP</h1>
 
         <label
           style={{
-            cursor: "pointer",
+            cursor: isConverting ? "wait" : "pointer",
             padding: "6px 14px",
-            background: "#2563eb",
+            background: isConverting ? "#555" : "#2563eb",
             borderRadius: 6,
             fontSize: 13,
+            opacity: isConverting ? 0.7 : 1,
           }}
         >
-          Upload Garment
+          {isConverting ? "Converting..." : "Upload Garment"}
           <input
             type="file"
-            accept="image/*"
+            accept="image/*,.glb,.gltf"
             onChange={handleGarmentUpload}
+            disabled={isConverting}
             style={{ display: "none" }}
           />
         </label>
 
-        {garmentUrl && (
+        {garment.imageUrl && (
           <img
-            src={garmentUrl}
+            src={garment.imageUrl}
             alt="garment"
             style={{ height: 36, borderRadius: 4, border: "1px solid #444" }}
           />
         )}
 
-        <label
-          style={{
-            marginLeft: "auto",
-            display: "flex",
-            alignItems: "center",
-            gap: 6,
-            fontSize: 13,
-          }}
-        >
-          <input
-            type="checkbox"
-            checked={serverMode}
-            onChange={(e) => setServerMode(e.target.checked)}
-          />
-          Server Mode
-        </label>
+        {garment.conversionStatus === "error" && (
+          <span style={{ color: "#f44", fontSize: 12 }}>
+            {garment.error ?? "Conversion failed"}
+          </span>
+        )}
+
+        {garment.is3D && (
+          <span
+            style={{
+              background: "#22c55e",
+              color: "#000",
+              padding: "2px 8px",
+              borderRadius: 4,
+              fontSize: 11,
+              fontWeight: 600,
+            }}
+          >
+            3D
+          </span>
+        )}
+
+        <div style={{ marginLeft: "auto", display: "flex", gap: 12, alignItems: "center" }}>
+          <label style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 12, cursor: "pointer" }}>
+            <input
+              type="checkbox"
+              checked={showPoseLandmarks}
+              onChange={togglePoseLandmarks}
+            />
+            Pose
+          </label>
+
+          <select
+            value={renderMode}
+            onChange={(e) => setRenderMode(e.target.value as "legacy" | "ar3d")}
+            style={{
+              background: "#222",
+              color: "#e0e0e0",
+              border: "1px solid #444",
+              borderRadius: 4,
+              padding: "4px 8px",
+              fontSize: 12,
+            }}
+          >
+            <option value="ar3d">3D AR</option>
+            <option value="legacy">Legacy 2D</option>
+          </select>
+
+          {renderMode === "legacy" && (
+            <label
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 6,
+                fontSize: 13,
+              }}
+            >
+              <input
+                type="checkbox"
+                checked={serverMode}
+                onChange={(e) => setServerMode(e.target.checked)}
+              />
+              Server Mode
+            </label>
+          )}
+        </div>
       </header>
 
-      <TryOnView garmentUrl={garmentUrl} serverMode={serverMode} />
+      {renderMode === "ar3d" ? (
+        <TryOnView garmentUrl={garment.imageUrl} serverMode={false} />
+      ) : (
+        <TryOnViewLegacy garmentUrl={garment.imageUrl} serverMode={serverMode} />
+      )}
     </div>
   );
 }

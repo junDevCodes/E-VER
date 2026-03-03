@@ -32,6 +32,11 @@ uvicorn main:app --reload --port 8000
 - Before context compaction or pausing: `/dev-docs-update` to persist state
 - On completion: move task folder to `dev/done/`
 
+### Auto Context Preservation
+- 대화가 길어져서 컨텍스트 압축이 임박하면, `dev/active/`에 활성 작업이 있을 경우 반드시 `/dev-docs-update`를 먼저 실행하고 사용자에게 알려라
+- 압축 전에 현재 진행 상황, 변경 파일, 다음 할 일을 문서에 저장해야 이후 세션에서 이어갈 수 있다
+- 컨텍스트 압축 후 사용자가 메시지를 보내면, `dev/active/`에 활성 작업이 있을 경우 해당 작업의 `context.md`와 `tasks.md`를 먼저 읽고 나서 작업을 이어가라
+
 ## Architecture
 
 ```
