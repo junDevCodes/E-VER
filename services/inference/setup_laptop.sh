@@ -87,7 +87,7 @@ uv pip install scikit-image pymeshlab
 
 echo "  Dependencies installed."
 
-# --- 5. Clone Design2Cloth ---
+# --- 5. Clone Design2Cloth + download checkpoint ---
 echo ""
 echo "[5/7] Setting up Design2Cloth..."
 
@@ -96,41 +96,49 @@ mkdir -p "$VENDOR_DIR"
 
 D2C_DIR="$VENDOR_DIR/design2cloth"
 if [ ! -d "$D2C_DIR" ]; then
-    echo "  Cloning Design2Cloth..."
-    git clone https://github.com/jppellet/Design2Cloth.git "$D2C_DIR" 2>/dev/null || \
-    git clone https://github.com/alanlu-dev/Design2Cloth.git "$D2C_DIR" 2>/dev/null || \
-    echo "  WARNING: Could not clone Design2Cloth. You may need to clone manually."
+    echo "  Cloning Design2Cloth (official repo)..."
+    git clone https://github.com/jiali-zheng/Design2Cloth.git "$D2C_DIR"
+    echo "  Design2Cloth cloned."
 else
     echo "  Design2Cloth already cloned."
 fi
 
-# Download checkpoint
+# Auto-download checkpoint from Dropbox
 MODELS_DIR="$SCRIPT_DIR/models"
 D2C_CKPT_DIR="$MODELS_DIR/design2cloth"
 mkdir -p "$D2C_CKPT_DIR"
 
-if [ ! -f "$D2C_CKPT_DIR/checkpoint.pth" ]; then
-    echo "  NOTE: Design2Cloth checkpoint not found at $D2C_CKPT_DIR/checkpoint.pth"
-    echo "  You need to download it manually from the Design2Cloth repo/releases."
-    echo "  Place it at: $D2C_CKPT_DIR/checkpoint.pth"
+D2C_CKPT="$D2C_CKPT_DIR/D2C_ckpt.pt"
+if [ ! -f "$D2C_CKPT" ]; then
+    echo "  Downloading Design2Cloth checkpoint (~200MB)..."
+    curl -L -o "$D2C_CKPT" \
+        "https://www.dropbox.com/scl/fi/gkl438vim579p0j21jif8/D2C_ckpt.pt?rlkey=9pvzm8tqdg2juu0et2z11yhhe&st=y74tu0yv&dl=1"
+    echo "  Checkpoint downloaded: $D2C_CKPT"
 else
-    echo "  Checkpoint found."
+    echo "  Checkpoint already exists: $D2C_CKPT"
 fi
 
-# --- 6. Clone Fabric Diffusion ---
+# --- 6. Clone Fabric Diffusion + pre-download HuggingFace models ---
 echo ""
 echo "[6/7] Setting up Fabric Diffusion..."
 
 FD_DIR="$VENDOR_DIR/fabric-diffusion"
 if [ ! -d "$FD_DIR" ]; then
-    echo "  Cloning Fabric Diffusion..."
-    git clone https://github.com/pablodawson/fabric-diffusion.git "$FD_DIR" 2>/dev/null || \
-    echo "  WARNING: Could not clone Fabric Diffusion. You may need to clone manually."
+    echo "  Cloning Fabric Diffusion (official repo)..."
+    git clone https://github.com/humansensinglab/fabric-diffusion.git "$FD_DIR"
+    echo "  Fabric Diffusion cloned."
 else
     echo "  Fabric Diffusion already cloned."
 fi
 
-# Stable Diffusion 1.5 weights will auto-download on first run via HuggingFace diffusers
+# Pre-download HuggingFace model so first inference isn't slow
+echo "  Pre-downloading Fabric Diffusion texture model from HuggingFace..."
+python -c "
+from huggingface_hub import snapshot_download
+print('  Downloading Yuanhao-Harry-Wang/fabric-diffusion-texture...')
+snapshot_download('Yuanhao-Harry-Wang/fabric-diffusion-texture')
+print('  Model cached.')
+" 2>/dev/null || echo "  WARNING: HuggingFace pre-download failed. Model will download on first run."
 
 # --- 7. VRM Reference Body ---
 echo ""
@@ -153,9 +161,21 @@ echo "=========================================="
 echo " Setup Complete!"
 echo "=========================================="
 echo ""
-echo "Missing assets (download manually):"
-[ ! -f "$D2C_CKPT_DIR/checkpoint.pth" ] && echo "  - Design2Cloth checkpoint: $D2C_CKPT_DIR/checkpoint.pth"
-[ ! -f "$REF_DIR/vrm_body.obj" ] && echo "  - VRM reference body: $REF_DIR/vrm_body.obj"
+
+# Check for missing assets
+MISSING=0
+if [ ! -f "$D2C_CKPT" ]; then
+    echo "MISSING: Design2Cloth checkpoint: $D2C_CKPT"
+    MISSING=1
+fi
+if [ ! -f "$REF_DIR/vrm_body.obj" ]; then
+    echo "MISSING: VRM reference body: $REF_DIR/vrm_body.obj"
+    MISSING=1
+fi
+if [ "$MISSING" -eq 0 ]; then
+    echo "All models downloaded!"
+fi
+
 echo ""
 echo "To open firewall port 8000 (run in Windows PowerShell as Admin):"
 echo '  New-NetFirewallRule -DisplayName "AR-VTON Backend" -Direction Inbound -LocalPort 8000 -Protocol TCP -Action Allow'

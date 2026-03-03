@@ -21,7 +21,7 @@ DESIGN2CLOTH_DIR = VENDOR_DIR / "design2cloth"
 DESIGN2CLOTH_CHECKPOINT = Path(
     os.getenv(
         "DESIGN2CLOTH_CHECKPOINT",
-        str(MODELS_DIR / "design2cloth" / "checkpoint.pth"),
+        str(MODELS_DIR / "design2cloth" / "D2C_ckpt.pt"),
     )
 )
 DESIGN2CLOTH_AVAILABLE = DESIGN2CLOTH_DIR.exists() and DESIGN2CLOTH_CHECKPOINT.exists()
@@ -37,6 +37,9 @@ FABRIC_DIFFUSION_CHECKPOINT = Path(
         str(MODELS_DIR / "fabric-diffusion" / "model"),
     )
 )
+# HuggingFace model IDs for Fabric Diffusion (auto-download via diffusers)
+FABRIC_DIFFUSION_HF_TEXTURE = "Yuanhao-Harry-Wang/fabric-diffusion-texture"
+FABRIC_DIFFUSION_HF_PRINT = "Yuanhao-Harry-Wang/fabric-diffusion-logo"
 FABRIC_DIFFUSION_AVAILABLE = FABRIC_DIFFUSION_DIR.exists()
 
 # VRM reference body for auto-rigging

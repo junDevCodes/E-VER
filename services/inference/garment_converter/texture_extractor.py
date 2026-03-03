@@ -98,23 +98,27 @@ def _load_fabric_pipeline() -> object:
 
     logger.info("Loading Fabric Diffusion pipeline...")
 
-    # Check for local checkpoint first, fall back to HuggingFace model ID
-    model_path = config.FABRIC_DIFFUSION_CHECKPOINT
-    if model_path.exists():
-        model_id = str(model_path)
-        logger.info("Using local Fabric Diffusion model: %s", model_id)
-    else:
-        # Use SD 1.5 as base — Fabric Diffusion fine-tunes on top of it
-        model_id = "runwayml/stable-diffusion-v1-5"
-        logger.info("Local model not found, using base SD 1.5: %s", model_id)
+    # Use Fabric Diffusion HuggingFace model (auto-downloads on first run)
+    model_id = config.FABRIC_DIFFUSION_HF_TEXTURE
+    logger.info("Loading Fabric Diffusion from HuggingFace: %s", model_id)
 
     dtype = torch.float16 if config.HALF_PRECISION and config.DEVICE == "cuda" else torch.float32
-    pipe = StableDiffusionImg2ImgPipeline.from_pretrained(
-        model_id,
-        torch_dtype=dtype,
-        safety_checker=None,
-        requires_safety_checker=False,
-    )
+    try:
+        pipe = StableDiffusionImg2ImgPipeline.from_pretrained(
+            model_id,
+            torch_dtype=dtype,
+            safety_checker=None,
+            requires_safety_checker=False,
+        )
+    except Exception as e:
+        # Fallback to base SD 1.5 if Fabric Diffusion model fails to load
+        logger.warning("Fabric Diffusion model failed (%s), falling back to SD 1.5", e)
+        pipe = StableDiffusionImg2ImgPipeline.from_pretrained(
+            "runwayml/stable-diffusion-v1-5",
+            torch_dtype=dtype,
+            safety_checker=None,
+            requires_safety_checker=False,
+        )
     pipe.to(config.DEVICE)
 
     # Memory optimization for 6GB VRAM (RTX 4050)
