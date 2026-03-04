@@ -3,6 +3,11 @@
 ## Completed
 - [x] Mock Video 모드 구현 (useWebcam mockVideoSrc, arStore, UI 토글)
 - [x] Mock Video ref null 버그 수정 (error early return → overlay 변경)
+- [x] WSL2 Ubuntu 22.04 환경 설정 (setup_laptop.sh, RTX 4050)
+- [x] D2C standalone 모듈 테스트 통과 (sample dress.png → 33K verts mesh)
+- [x] D2C 벤치마크 (cloth.jpg → ~270s total, mesh extraction 72%)
+- [x] D2C 입력 포맷 문제 발견 및 해결 (사진→실루엣 마스크 변환 필요)
+- [x] converter.py rembg 전처리 수정 (RGBA→RGB 대신 alpha→binary mask)
 
 ## Phase 1: Audit & Baseline Measurement
 - [ ] Run app on RTX 4070 Super, record baseline FPS (capture, render, pose)
@@ -42,5 +47,22 @@
 - [ ] Run `npm run build` -- clean build
 - [ ] Update MEMORY.md with tuned parameters and findings
 
+## Session 9: 3D 모델 전환 및 텍스처 파이프라인
+- [x] D2C T-pose 문제 분석 → D2C 부적합 결론
+- [x] 대안 3D 모델 리서치 (TripoSR, InstantMesh, Wonder3D, TRELLIS, Hunyuan3D, SF3D)
+- [x] Hunyuan3D-2mini-Turbo 설치 및 테스트 (43.7s, 4.14GB VRAM, 후디 형상 OK)
+- [x] Fabric Diffusion 텍스처 결합 테스트 (로고 반복 문제 발견)
+- [x] 범용 텍스처 방식 심층 리서치 (5개 접근법 비교)
+- [x] Tier 1 구현: FashionCLIP 소재 분류 + ambientCG PBR + 색조 변환
+- [x] Tier 2 구현: StableMaterials LCM PBR 생성 (9.6s, 3.52GB)
+- [x] 메시 후처리: xatlas UV, Laplacian smoothing, PBR material 설정
+
 ## Next Step
-사용자가 "실제 기능 구현"을 요청 — 프론트엔드 오버레이 튜닝이 아닌, 실제 VTON 추론 파이프라인(백엔드 모델 연동) 구현이 필요할 수 있음. 사용자에게 확인 필요.
+- [ ] converter.py에 Hunyuan3D-2mini-Turbo를 새 converter class로 통합
+- [ ] texture_extractor.py에 Tier1/Tier2 텍스처 방식 통합
+- [ ] 전체 파이프라인 E2E 테스트: 사진 → 3D mesh → 텍스처 → GLB
+- [ ] FastAPI `/api/convert-garment` 엔드포인트에 새 파이프라인 연결
+- [ ] 프론트엔드 ↔ 백엔드 WebSocket 연동 테스트
+- [ ] 다양한 옷 이미지 테스트 (티셔츠, 자켓, 바지 등)
+- [ ] 텍스처 품질 시각적 검증 (Tier1 vs Tier2 비교)
+- [ ] 모델 로딩 시간 최적화 (사전 로드, 캐시 전략)

@@ -247,19 +247,64 @@ class Design2ClothConverter(MeshConverter):
 
         from . import config
 
-        # 1. Background removal via rembg
+        # 1. Background removal via rembg → binary silhouette mask
+        #    D2C expects: white garment silhouette on black background,
+        #    centered in a 512x512 image occupying ~40-50% of the frame
+        #    (matching the format of D2C training data / sample_data).
+        #    We use the alpha channel from rembg (not RGB) to create this,
+        #    so garment color (even black) doesn't affect the mask.
+        d2c_mask_size = 512
+        d2c_target_ratio = 0.45  # silhouette occupies ~45% of image dimension
+
         try:
             from rembg import remove  # type: ignore[import-untyped]
 
             session = self._get_rembg_session()
-            rgba = remove(image, session=session)
-            img_rgb = rgba.convert("RGB")
+            rgba = remove(image.convert("RGB"), session=session, alpha_matting=False)
+            alpha = np.array(rgba)[:, :, 3]  # Extract alpha channel
+            binary_mask = (alpha > 127).astype(np.uint8) * 255
+
+            # Crop to bounding box of white region
+            coords = np.where(binary_mask > 0)
+            if len(coords[0]) == 0:
+                logger.warning("rembg produced empty mask, using raw image")
+                mask_3ch = np.array(image.convert("RGB"))
+            else:
+                y_min, y_max = coords[0].min(), coords[0].max()
+                x_min, x_max = coords[1].min(), coords[1].max()
+                cropped = binary_mask[y_min:y_max + 1, x_min:x_max + 1]
+
+                # Resize so max dimension = target_ratio * output_size
+                import cv2
+
+                crop_h, crop_w = cropped.shape[:2]
+                target_px = int(d2c_target_ratio * d2c_mask_size)
+                scale = target_px / max(crop_h, crop_w)
+                new_w = int(crop_w * scale)
+                new_h = int(crop_h * scale)
+                resized = cv2.resize(cropped, (new_w, new_h), interpolation=cv2.INTER_AREA)
+
+                # Center on black canvas
+                canvas = np.zeros((d2c_mask_size, d2c_mask_size), dtype=np.uint8)
+                y_off = (d2c_mask_size - new_h) // 2
+                x_off = (d2c_mask_size - new_w) // 2
+                canvas[y_off:y_off + new_h, x_off:x_off + new_w] = resized
+                canvas = (canvas > 127).astype(np.uint8) * 255
+
+                mask_3ch = np.stack([canvas, canvas, canvas], axis=-1)
+                logger.info(
+                    "rembg mask: %d white pixels / %d total (%.1f%%), "
+                    "centered %dx%d in %dx%d",
+                    np.count_nonzero(canvas), canvas.size,
+                    np.count_nonzero(canvas) / canvas.size * 100,
+                    new_w, new_h, d2c_mask_size, d2c_mask_size,
+                )
         except ImportError:
-            logger.warning("rembg not installed, skipping background removal")
-            img_rgb = image.convert("RGB")
+            logger.warning("rembg not installed, using raw image as mask")
+            mask_3ch = np.array(image.convert("RGB"))
 
         # 2. Preprocess: resize + ImageNet normalize (D2C expects 224x224)
-        img_array = np.array(img_rgb, dtype=np.float32) / 255.0
+        img_array = mask_3ch.astype(np.float32) / 255.0
         mask_tensor = (
             torch.from_numpy(img_array)
             .permute(2, 0, 1)

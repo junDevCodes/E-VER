@@ -1,0 +1,18 @@
+# Generated outputs (reproducible)
+test_output/
+datasets/
+
+# Downloaded PBR textures (re-downloadable)
+texture_library/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Model weights
+models/
+*.pt
+*.pth
+*.ckpt
+*.safetensors
