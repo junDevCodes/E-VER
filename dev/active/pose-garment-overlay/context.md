@@ -173,21 +173,48 @@ services/inference/compare_all.py             — 메시 비교 유틸
 services/inference/.gitignore                 — test_output/, datasets/ 등 제외
 ```
 
+## Session 10: 전처리 + 합성 텍스처 파이프라인 (2026-03-05)
+
+### 로고 구멍 문제 발견 & 해결
+- 원본 cloth.jpg(곰 캐릭터 로고 후디)로 Hunyuan3D 돌리면 로고 부분에 구멍 발생
+- 원인: Hunyuan3D가 갈색 곰 캐릭터를 별도 오브젝트로 인식
+- **해결**: `preprocess_garment.py` — rembg 배경 제거 + LAB 색공간 로고 마스크 감지 + cv2 inpaint로 로고 영역을 옷 색상으로 채움 → 깨끗한 이미지로 메시 생성 (구멍 없음 확인)
+
+### Fabric Diffusion 폐기
+- 로고/프린트 반복 패턴 문제 → **더 이상 사용 안 함**
+
+### Composite Texture 접근법 (PBR 소재 + 원본 로고)
+- **전략**: Tier1/Tier2 PBR 텍스처를 베이스로 깔고, 원본 이미지에서 로고 영역만 마스크로 추출하여 UV 공간에서 블렌딩
+- `test_composite_texture.py` — 정면 투영 기반 UV 래스터라이징으로 로고 위치에 원본 이미지 합성
+- 소재감은 PBR로, 로고는 원본 그대로 유지
+
+### test_output 디렉토리 구조 개편
+```
+test_output/
+├── mesh/           → raw OBJ (hunyuan3d_cloth.obj, hunyuan3d_cloth_clean.obj)
+├── texture/
+│   ├── tier1/      → Tier1 PBR maps (diffuse, normal, roughness, meta.json)
+│   ├── tier2/      → Tier2 PBR maps (basecolor, normal, roughness, height, metallic)
+│   └── composite/  → 합성 텍스처 (PBR + logo diffuse)
+├── render/         → 최종 GLB (tier1_*.glb, tier2_*.glb, composite_*.glb)
+├── debug/          → 디버그 이미지 (logo mask, inpainted 등)
+└── preprocess/     → 전처리된 입력 이미지 (cloth_clean.png)
+```
+
+### 새로 생성/수정된 파일
+```
+services/inference/preprocess_garment.py       — NEW: 로고 인페인팅 전처리
+services/inference/test_composite_texture.py   — NEW: PBR + 로고 합성 텍스처
+services/inference/test_hunyuan3d.py           — 출력 경로 → test_output/mesh/
+services/inference/test_tier1_texture.py       — 출력 경로 → test_output/texture/tier1/, render/
+services/inference/test_tier2_texture.py       — 출력 경로 → test_output/texture/tier2/, render/
+```
+
 ## Recent Changes
 ```
- .gitignore                                  |   1 +
- apps/web/src/App.tsx                        |  11 +-
- apps/web/src/components/TryOnView.tsx       |  46 +++++----
- apps/web/src/components/TryOnViewLegacy.tsx |  39 +++----
- apps/web/src/hooks/useWebcam.ts             |  56 +++++++++-
- apps/web/src/stores/arStore.ts              |   4 +
- services/inference/garment_converter/converter.py | rembg alpha mask + padding fix
- services/inference/.gitignore               | new — exclude test_output, datasets, texture_library
- services/inference/test_hunyuan3d.py        | new — Hunyuan3D-2mini-Turbo test
- services/inference/test_hunyuan3d_fabric.py | new — Hunyuan3D + Fabric Diffusion
- services/inference/test_tier1_texture.py    | new — CLIP + ambientCG PBR
- services/inference/test_tier2_texture.py    | new — StableMaterials LCM
- services/inference/test_d2c_multitype.py    | new — D2C multi-type test
- services/inference/create_mask_v3.py        | new — padded mask creation
- services/inference/compare_all.py           | new — mesh comparison
+ services/inference/preprocess_garment.py       | new — rembg + logo inpaint 전처리
+ services/inference/test_composite_texture.py   | new — PBR + logo 합성 텍스처
+ services/inference/test_hunyuan3d.py           | mod — output → mesh/
+ services/inference/test_tier1_texture.py       | mod — output → texture/tier1/, render/
+ services/inference/test_tier2_texture.py       | mod — output → texture/tier2/, render/
 ```

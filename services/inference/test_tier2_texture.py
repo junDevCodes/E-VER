@@ -21,11 +21,14 @@ import numpy as np
 from PIL import Image
 
 SCRIPT_DIR = Path(__file__).resolve().parent
-OUTPUT_DIR = SCRIPT_DIR / "test_output"
-OUTPUT_DIR.mkdir(exist_ok=True)
+BASE_OUTPUT = SCRIPT_DIR / "test_output"
+TEX_OUTPUT = BASE_OUTPUT / "texture" / "tier2"
+RENDER_OUTPUT = BASE_OUTPUT / "render"
+TEX_OUTPUT.mkdir(parents=True, exist_ok=True)
+RENDER_OUTPUT.mkdir(parents=True, exist_ok=True)
 
 img_path = Path(sys.argv[1]) if len(sys.argv) > 1 else SCRIPT_DIR.parent.parent / "cloth.jpg"
-mesh_path = Path(sys.argv[2]) if len(sys.argv) > 2 else OUTPUT_DIR / "hunyuan3d_cloth.obj"
+mesh_path = Path(sys.argv[2]) if len(sys.argv) > 2 else BASE_OUTPUT / "mesh" / "hunyuan3d_cloth_clean.obj"
 
 assert img_path.exists(), f"Image not found: {img_path}"
 assert mesh_path.exists(), f"Mesh not found: {mesh_path}"
@@ -45,7 +48,7 @@ print("=" * 60)
 print("\n[1] Determining material and color...")
 
 # Try to load cached classification from Tier 1
-meta_files = list(OUTPUT_DIR.glob("tier1_*_meta.json"))
+meta_files = list((BASE_OUTPUT / "texture" / "tier1").glob("tier1_*_meta.json"))
 if meta_files:
     with open(str(meta_files[0])) as f:
         meta = json.load(f)
@@ -193,12 +196,12 @@ normal_1024 = normal.resize((1024, 1024), Image.LANCZOS)
 roughness_1024 = roughness.resize((1024, 1024), Image.LANCZOS)
 
 # Save all maps
-diffuse_1024.save(str(OUTPUT_DIR / "tier2_basecolor.png"))
-basecolor.save(str(OUTPUT_DIR / "tier2_basecolor_original.png"))
-normal_1024.save(str(OUTPUT_DIR / "tier2_normal.png"))
-roughness_1024.save(str(OUTPUT_DIR / "tier2_roughness.png"))
-height.resize((1024, 1024), Image.LANCZOS).save(str(OUTPUT_DIR / "tier2_height.png"))
-metallic.resize((1024, 1024), Image.LANCZOS).save(str(OUTPUT_DIR / "tier2_metallic.png"))
+diffuse_1024.save(str(TEX_OUTPUT / "tier2_basecolor.png"))
+basecolor.save(str(TEX_OUTPUT / "tier2_basecolor_original.png"))
+normal_1024.save(str(TEX_OUTPUT / "tier2_normal.png"))
+roughness_1024.save(str(TEX_OUTPUT / "tier2_roughness.png"))
+height.resize((1024, 1024), Image.LANCZOS).save(str(TEX_OUTPUT / "tier2_height.png"))
+metallic.resize((1024, 1024), Image.LANCZOS).save(str(TEX_OUTPUT / "tier2_metallic.png"))
 
 print(f"  Color-shifted in {time.time() - t0:.1f}s")
 print(f"  Saved all PBR maps (1024x1024)")
@@ -267,7 +270,7 @@ textured_mesh = trimesh.Trimesh(
 
 # Export
 stem = f"tier2_{img_path.stem}_{material}"
-glb_path = OUTPUT_DIR / f"{stem}.glb"
+glb_path = RENDER_OUTPUT / f"{stem}.glb"
 textured_mesh.export(str(glb_path), file_type="glb")
 
 print(f"  Exported in {time.time() - t0:.1f}s")

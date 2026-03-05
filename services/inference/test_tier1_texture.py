@@ -22,15 +22,18 @@ import numpy as np
 from PIL import Image
 
 SCRIPT_DIR = Path(__file__).resolve().parent
-OUTPUT_DIR = SCRIPT_DIR / "test_output"
-OUTPUT_DIR.mkdir(exist_ok=True)
+BASE_OUTPUT = SCRIPT_DIR / "test_output"
+TEX_OUTPUT = BASE_OUTPUT / "texture" / "tier1"
+RENDER_OUTPUT = BASE_OUTPUT / "render"
+TEX_OUTPUT.mkdir(parents=True, exist_ok=True)
+RENDER_OUTPUT.mkdir(parents=True, exist_ok=True)
 
 # Texture library directory
 TEXTURE_LIB = SCRIPT_DIR / "texture_library"
 TEXTURE_LIB.mkdir(exist_ok=True)
 
 img_path = Path(sys.argv[1]) if len(sys.argv) > 1 else SCRIPT_DIR.parent.parent / "cloth.jpg"
-mesh_path = Path(sys.argv[2]) if len(sys.argv) > 2 else OUTPUT_DIR / "hunyuan3d_cloth.obj"
+mesh_path = Path(sys.argv[2]) if len(sys.argv) > 2 else BASE_OUTPUT / "mesh" / "hunyuan3d_cloth_clean.obj"
 
 assert img_path.exists(), f"Image not found: {img_path}"
 assert mesh_path.exists(), f"Mesh not found: {mesh_path}"
@@ -373,19 +376,19 @@ diffuse_shifted = color_shift_texture(pbr_maps["diffuse"], dominant_color)
 diffuse_shifted = diffuse_shifted.resize((1024, 1024), Image.LANCZOS)
 
 # Save shifted texture
-diffuse_shifted.save(str(OUTPUT_DIR / "tier1_diffuse.png"))
+diffuse_shifted.save(str(TEX_OUTPUT / "tier1_diffuse.png"))
 if pbr_maps["normal"]:
     pbr_maps["normal"].resize((1024, 1024), Image.LANCZOS).save(
-        str(OUTPUT_DIR / "tier1_normal.png")
+        str(TEX_OUTPUT / "tier1_normal.png")
     )
 if pbr_maps["roughness"]:
     pbr_maps["roughness"].resize((1024, 1024), Image.LANCZOS).save(
-        str(OUTPUT_DIR / "tier1_roughness.png")
+        str(TEX_OUTPUT / "tier1_roughness.png")
     )
 
 # Save original (unshifted) for comparison
 pbr_maps["diffuse"].resize((1024, 1024), Image.LANCZOS).save(
-    str(OUTPUT_DIR / "tier1_diffuse_original.png")
+    str(TEX_OUTPUT / "tier1_diffuse_original.png")
 )
 
 print(f"  Color-shifted in {time.time() - t0:.1f}s")
@@ -462,7 +465,7 @@ textured_mesh = trimesh.Trimesh(
 
 # Export GLB
 stem = f"tier1_{img_path.stem}_{top_material}"
-glb_path = OUTPUT_DIR / f"{stem}.glb"
+glb_path = RENDER_OUTPUT / f"{stem}.glb"
 textured_mesh.export(str(glb_path), file_type="glb")
 
 export_time = time.time() - t0
@@ -494,6 +497,6 @@ meta = {
     "roughness": roughness_factor,
     "rankings": [(n, float(p)) for n, _, p in ranked[:5]],
 }
-with open(str(OUTPUT_DIR / f"{stem}_meta.json"), "w") as f:
+with open(str(TEX_OUTPUT / f"{stem}_meta.json"), "w") as f:
     json.dump(meta, f, indent=2)
 print(f"  Metadata: {stem}_meta.json")

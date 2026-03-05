@@ -55,8 +55,8 @@ print(f"  Inference completed in {elapsed:.1f}s")
 print(f"  VRAM peak: {torch.cuda.max_memory_allocated() / 1024**3:.2f} GB")
 
 # 3. Export
-OUTPUT_DIR = SCRIPT_DIR / "test_output"
-OUTPUT_DIR.mkdir(exist_ok=True)
+OUTPUT_DIR = SCRIPT_DIR / "test_output" / "mesh"
+OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 out_path = OUTPUT_DIR / f"hunyuan3d_{img_path.stem}.obj"
 
 mesh.export(str(out_path))

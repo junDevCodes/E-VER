@@ -51,18 +51,28 @@
 - [x] D2C T-pose 문제 분석 → D2C 부적합 결론
 - [x] 대안 3D 모델 리서치 (TripoSR, InstantMesh, Wonder3D, TRELLIS, Hunyuan3D, SF3D)
 - [x] Hunyuan3D-2mini-Turbo 설치 및 테스트 (43.7s, 4.14GB VRAM, 후디 형상 OK)
-- [x] Fabric Diffusion 텍스처 결합 테스트 (로고 반복 문제 발견)
+- [x] Fabric Diffusion 텍스처 결합 테스트 (로고 반복 문제 발견 → **폐기**)
 - [x] 범용 텍스처 방식 심층 리서치 (5개 접근법 비교)
 - [x] Tier 1 구현: FashionCLIP 소재 분류 + ambientCG PBR + 색조 변환
 - [x] Tier 2 구현: StableMaterials LCM PBR 생성 (9.6s, 3.52GB)
 - [x] 메시 후처리: xatlas UV, Laplacian smoothing, PBR material 설정
 
+## Session 10: 전처리 + 합성 텍스처 (2026-03-05)
+- [x] 로고 구멍 문제 발견 (Hunyuan3D가 곰 캐릭터를 별도 오브젝트로 인식)
+- [x] preprocess_garment.py 구현 (rembg + LAB 로고 마스크 + cv2 inpaint)
+- [x] 클린 이미지로 Hunyuan3D 재생성 → 구멍 없는 메시 확인
+- [x] Tier1/Tier2 재생성 (클린 메시 기반)
+- [x] test_output/ 디렉토리 구조 개편 (mesh/, texture/, render/, debug/, preprocess/)
+- [x] 모든 스크립트 출력 경로 업데이트
+- [ ] Composite 텍스처 테스트 (PBR 소재 + 원본 로고 블렌딩) — **실행 중**
+- [ ] Composite GLB 품질 확인
+
 ## Next Step
+- [ ] Composite 텍스처 품질 확인 → 필요시 블렌딩 파라미터 튜닝
 - [ ] converter.py에 Hunyuan3D-2mini-Turbo를 새 converter class로 통합
-- [ ] texture_extractor.py에 Tier1/Tier2 텍스처 방식 통합
-- [ ] 전체 파이프라인 E2E 테스트: 사진 → 3D mesh → 텍스처 → GLB
+- [ ] texture_extractor.py에 Tier1/Tier2/Composite 텍스처 모듈 통합
+- [ ] 전체 파이프라인 E2E 테스트: 사진 → 전처리 → 3D mesh → 텍스처+로고 → GLB
 - [ ] FastAPI `/api/convert-garment` 엔드포인트에 새 파이프라인 연결
 - [ ] 프론트엔드 ↔ 백엔드 WebSocket 연동 테스트
 - [ ] 다양한 옷 이미지 테스트 (티셔츠, 자켓, 바지 등)
-- [ ] 텍스처 품질 시각적 검증 (Tier1 vs Tier2 비교)
 - [ ] 모델 로딩 시간 최적화 (사전 로드, 캐시 전략)
