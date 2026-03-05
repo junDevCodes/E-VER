@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
 """
-Composite Texture Pipeline:
-  1. Base: PBR fabric texture (Tier1 or Tier2)
-  2. Detect logo mask from original garment image
-  3. Front-project original image onto mesh UV space
-  4. Blend: PBR fabric (non-logo) + original image (logo area)
-  5. Export GLB
+Composite Texture v5:
+  - Smooth BEFORE xatlas (avoids UV seam vertex separation)
+  - No normal map (avoids UV island boundary artifacts)
+  - process=False after xatlas (preserves UV vertex ordering)
+  - 4096x4096 texture for logo detail
 
 Usage:
     python test_composite_texture.py [image_path] [mesh_path]
@@ -25,9 +24,8 @@ BASE_OUTPUT = SCRIPT_DIR / "test_output"
 TEX_OUTPUT = BASE_OUTPUT / "texture" / "composite"
 RENDER_OUTPUT = BASE_OUTPUT / "render"
 DEBUG_DIR = BASE_OUTPUT / "debug"
-TEX_OUTPUT.mkdir(parents=True, exist_ok=True)
-RENDER_OUTPUT.mkdir(parents=True, exist_ok=True)
-DEBUG_DIR.mkdir(parents=True, exist_ok=True)
+for d in [TEX_OUTPUT, RENDER_OUTPUT, DEBUG_DIR]:
+    d.mkdir(parents=True, exist_ok=True)
 
 img_path = Path(sys.argv[1]) if len(sys.argv) > 1 else SCRIPT_DIR.parent.parent / "cloth.jpg"
 mesh_path = Path(sys.argv[2]) if len(sys.argv) > 2 else BASE_OUTPUT / "mesh" / "hunyuan3d_cloth_clean.obj"
@@ -35,16 +33,19 @@ mesh_path = Path(sys.argv[2]) if len(sys.argv) > 2 else BASE_OUTPUT / "mesh" / "
 assert img_path.exists(), f"Image not found: {img_path}"
 assert mesh_path.exists(), f"Mesh not found: {mesh_path}"
 
+TEX_SIZE = 4096
+
 print("=" * 60)
-print(" Composite Texture: PBR Fabric + Original Logo")
+print(" Composite Texture v5")
 print(f" Image: {img_path.name}")
 print(f" Mesh: {mesh_path.name}")
+print(f" Texture: {TEX_SIZE}x{TEX_SIZE}")
 print("=" * 60)
 
 # =============================================================
-# Step 1: Load and prepare mesh with UV
+# Step 1: Load → Decimate → Smooth → xatlas UV
 # =============================================================
-print("\n[1] Loading and UV-unwrapping mesh...")
+print("\n[1] Mesh pipeline...")
 t0 = time.time()
 
 mesh = trimesh.load(str(mesh_path), process=False)
@@ -55,20 +56,7 @@ if len(mesh.faces) > TARGET_FACES:
     mesh = mesh.simplify_quadric_decimation(face_count=TARGET_FACES)
     print(f"  Decimated to {len(mesh.faces):,} faces")
 
-# UV unwrap
-vmapping, indices, uvs = xa.parametrize(
-    mesh.vertices.astype(np.float32),
-    mesh.faces.astype(np.uint32),
-)
-mesh = trimesh.Trimesh(vertices=mesh.vertices[vmapping], faces=indices)
-
-uv_min = uvs.min(axis=0)
-uv_max = uvs.max(axis=0)
-uv_range = uv_max - uv_min
-uv_range[uv_range == 0] = 1.0
-uvs_norm = (uvs - uv_min) / uv_range
-
-# Smooth mesh
+# Smooth BEFORE xatlas to avoid UV seam vertex issues
 try:
     import open3d as o3d
     o3d_mesh = o3d.geometry.TriangleMesh(
@@ -77,31 +65,84 @@ try:
     )
     o3d_mesh = o3d_mesh.filter_smooth_laplacian(number_of_iterations=3, lambda_filter=0.5)
     o3d_mesh.compute_vertex_normals()
-    smooth_verts = np.asarray(o3d_mesh.vertices, dtype=np.float32)
-    print(f"  Smoothed")
+    mesh = trimesh.Trimesh(
+        vertices=np.asarray(o3d_mesh.vertices, dtype=np.float32),
+        faces=mesh.faces,
+        process=False,
+    )
+    print(f"  Smoothed (before UV)")
 except ImportError:
-    smooth_verts = mesh.vertices
+    pass
 
-print(f"  UV unwrapped: {len(uvs_norm)} coords ({time.time() - t0:.1f}s)")
+# xatlas UV unwrap on smoothed mesh
+vmapping, indices, uvs = xa.parametrize(
+    mesh.vertices.astype(np.float32),
+    mesh.faces.astype(np.uint32),
+)
+verts = mesh.vertices[vmapping].astype(np.float32)
+faces = indices
+
+# Normalize UVs
+uv_min, uv_max = uvs.min(axis=0), uvs.max(axis=0)
+uv_range = uv_max - uv_min
+uv_range[uv_range == 0] = 1.0
+uvs_norm = (uvs - uv_min) / uv_range
+
+print(f"  UV: {len(uvs_norm):,} coords, {len(faces):,} faces")
+print(f"  Done ({time.time() - t0:.1f}s)")
 
 # =============================================================
-# Step 2: Detect logo mask from original image
+# Step 2: Load base texture + export base_only
 # =============================================================
-print("\n[2] Detecting logo mask...")
+print("\n[2] Loading base texture...")
+
+tier2_dir = BASE_OUTPUT / "texture" / "tier2"
+tier1_dir = BASE_OUTPUT / "texture" / "tier1"
+tier2_diff = tier2_dir / "tier2_basecolor.png"
+tier1_diff = tier1_dir / "tier1_diffuse.png"
+
+if tier2_diff.exists():
+    base_diffuse = Image.open(str(tier2_diff)).convert("RGB").resize((TEX_SIZE, TEX_SIZE), Image.LANCZOS)
+    print(f"  Loaded Tier2")
+elif tier1_diff.exists():
+    base_diffuse = Image.open(str(tier1_diff)).convert("RGB").resize((TEX_SIZE, TEX_SIZE), Image.LANCZOS)
+    print(f"  Loaded Tier1")
+else:
+    base_diffuse = Image.new("RGB", (TEX_SIZE, TEX_SIZE), (15, 15, 12))
+    print(f"  Fallback solid")
+
+# Base-only GLB (no normal map — clean surface)
+base_mat = trimesh.visual.material.PBRMaterial(
+    baseColorTexture=base_diffuse,
+    metallicFactor=0.0,
+    roughnessFactor=0.85,
+)
+base_mesh = trimesh.Trimesh(
+    vertices=verts, faces=faces,
+    visual=trimesh.visual.TextureVisuals(uv=uvs_norm, material=base_mat),
+    process=False,
+)
+base_glb = RENDER_OUTPUT / "base_only_cloth.glb"
+base_mesh.export(str(base_glb), file_type="glb")
+print(f"  base_only: {base_glb.name} ({base_glb.stat().st_size / 1024**2:.1f} MB)")
+
+# =============================================================
+# Step 3: Detect logo mask
+# =============================================================
+print("\n[3] Logo mask...")
 t0 = time.time()
 
 from rembg import remove, new_session
 
 img = Image.open(str(img_path)).convert("RGB")
 img_rgb = np.array(img)
+h_img, w_img = img_rgb.shape[:2]
 
-# Remove background to get garment mask
 session = new_session("u2net")
 rgba = remove(img, session=session, alpha_matting=False)
 alpha = np.array(rgba)[:, :, 3]
 garment_mask = alpha > 127
 
-# Detect logo via color difference in LAB space
 img_lab = cv2.cvtColor(img_rgb, cv2.COLOR_RGB2LAB)
 garment_pixels_lab = img_lab[garment_mask]
 median_lab = np.median(garment_pixels_lab, axis=0)
@@ -111,262 +152,173 @@ diff[garment_mask] = np.sqrt(np.sum(
     (garment_pixels_lab.astype(np.float32) - median_lab) ** 2, axis=1
 ))
 
-threshold = 30.0
-logo_mask = (diff > threshold) & garment_mask
+logo_mask = (diff > 30.0) & garment_mask
 
-# Morphological cleanup
+# Erode garment mask heavily to exclude edges, seams, arm gaps, pockets
+# Only keep deep interior of garment where actual logo/print would be
+erode_kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (60, 60))
+garment_interior = cv2.erode(garment_mask.astype(np.uint8) * 255, erode_kernel, iterations=1) > 0
+logo_mask = logo_mask & garment_interior
+
 kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (15, 15))
 logo_mask_uint8 = logo_mask.astype(np.uint8) * 255
 logo_mask_uint8 = cv2.morphologyEx(logo_mask_uint8, cv2.MORPH_CLOSE, kernel, iterations=2)
-logo_mask_uint8 = cv2.morphologyEx(logo_mask_uint8, cv2.MORPH_DILATE, kernel, iterations=1)
+logo_mask_uint8 = cv2.morphologyEx(logo_mask_uint8, cv2.MORPH_DILATE,
+                                    cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)),
+                                    iterations=1)
 
-logo_pixel_count = (logo_mask_uint8 > 0).sum()
-print(f"  Logo pixels: {logo_pixel_count:,} ({logo_pixel_count / garment_mask.sum() * 100:.1f}% of garment)")
-print(f"  Done in {time.time() - t0:.1f}s")
+# Remove small noise blobs (keep only large connected components)
+num_labels, labels, stats, _ = cv2.connectedComponentsWithStats(logo_mask_uint8, connectivity=8)
+min_area = 2000  # only keep substantial logo regions
+for i in range(1, num_labels):
+    if stats[i, cv2.CC_STAT_AREA] < min_area:
+        logo_mask_uint8[labels == i] = 0
 
-# Save debug mask
+print(f"  Logo: {(logo_mask_uint8 > 0).sum():,} px ({time.time() - t0:.1f}s)")
 cv2.imwrite(str(DEBUG_DIR / "debug_composite_logo_mask.png"), logo_mask_uint8)
 
-# =============================================================
-# Step 3: Compute logo bounding box in normalized garment space
-# =============================================================
-print("\n[3] Computing logo position in garment space...")
-
-# Get garment bounding box
+# Garment bbox
 garment_ys, garment_xs = np.where(garment_mask)
 g_top, g_bottom = garment_ys.min(), garment_ys.max()
 g_left, g_right = garment_xs.min(), garment_xs.max()
-g_h = g_bottom - g_top
-g_w = g_right - g_left
-
-# Get logo bounding box
-logo_ys, logo_xs = np.where(logo_mask_uint8 > 0)
-l_top, l_bottom = logo_ys.min(), logo_ys.max()
-l_left, l_right = logo_xs.min(), logo_xs.max()
-
-# Logo position relative to garment (0~1 normalized)
-logo_rel_top = (l_top - g_top) / g_h
-logo_rel_bottom = (l_bottom - g_top) / g_h
-logo_rel_left = (l_left - g_left) / g_w
-logo_rel_right = (l_right - g_left) / g_w
-
-print(f"  Garment bbox: ({g_left},{g_top}) -> ({g_right},{g_bottom})")
-print(f"  Logo bbox: ({l_left},{l_top}) -> ({l_right},{l_bottom})")
-print(f"  Logo relative pos: x=[{logo_rel_left:.2f}, {logo_rel_right:.2f}], y=[{logo_rel_top:.2f}, {logo_rel_bottom:.2f}]")
+g_h, g_w = float(g_bottom - g_top), float(g_right - g_left)
 
 # =============================================================
-# Step 4: Load base PBR texture (from Tier1)
+# Step 4: Front-project logo
 # =============================================================
-print("\n[4] Loading base PBR texture...")
+print("\n[4] Projecting logo...")
 t0 = time.time()
 
-# Check if Tier1 textures exist
-tier1_dir = BASE_OUTPUT / "texture" / "tier1"
-tier1_diffuse_path = tier1_dir / "tier1_diffuse.png"
-tier1_normal_path = tier1_dir / "tier1_normal.png"
-tier1_roughness_path = tier1_dir / "tier1_roughness.png"
-
-if tier1_diffuse_path.exists():
-    base_diffuse = Image.open(str(tier1_diffuse_path)).convert("RGB")
-    base_normal = Image.open(str(tier1_normal_path)).convert("RGB") if tier1_normal_path.exists() else None
-    base_roughness = Image.open(str(tier1_roughness_path)).convert("L") if tier1_roughness_path.exists() else None
-    print(f"  Loaded Tier1 PBR textures")
-else:
-    # Fallback: solid color from dominant garment color
-    from sklearn.cluster import KMeans
-    garment_pixels = img_rgb[garment_mask & (logo_mask_uint8 == 0)]
-    kmeans = KMeans(n_clusters=1, random_state=42, n_init=10)
-    kmeans.fit(garment_pixels.astype(np.float32))
-    dom_color = kmeans.cluster_centers_[0].astype(np.uint8)
-    base_diffuse = Image.new("RGB", (1024, 1024), tuple(dom_color))
-    base_normal = None
-    base_roughness = None
-    print(f"  No Tier1 found, using solid color: RGB({dom_color[0]}, {dom_color[1]}, {dom_color[2]})")
-
-TEX_SIZE = 1024
-base_diffuse = base_diffuse.resize((TEX_SIZE, TEX_SIZE), Image.LANCZOS)
-print(f"  Base texture: {TEX_SIZE}x{TEX_SIZE} ({time.time() - t0:.1f}s)")
-
-# =============================================================
-# Step 5: Front-project mesh to get UV -> image pixel mapping
-# =============================================================
-print("\n[5] Front-projecting mesh for UV mapping...")
-t0 = time.time()
-
-verts = smooth_verts.copy()
-
-# Center mesh at origin
 center = (verts.max(axis=0) + verts.min(axis=0)) / 2
-verts_centered = verts - center
+verts_c = verts - center
+x_min, x_max = verts_c[:, 0].min(), verts_c[:, 0].max()
+y_min, y_max = verts_c[:, 1].min(), verts_c[:, 1].max()
+z_median = np.median(verts_c[:, 2])
 extents = verts.max(axis=0) - verts.min(axis=0)
 
-# For each UV coordinate, find the corresponding 3D position,
-# then project to the front view (XY plane) to get image coordinates.
-# We map: mesh X -> image X, mesh Y -> image Y (front orthographic projection)
+vert_img_x = g_left + ((verts_c[:, 0] - x_min) / (x_max - x_min)) * g_w
+vert_img_y = g_top + (1.0 - (verts_c[:, 1] - y_min) / (y_max - y_min)) * g_h
 
-# Get per-vertex 3D positions for UV vertices
-uv_verts_3d = verts_centered[mesh.faces[indices // 3 if len(indices) > 0 else indices]]
+# Front-facing filter
+v0, v1, v2 = verts_c[faces[:, 0]], verts_c[faces[:, 1]], verts_c[faces[:, 2]]
+e1, e2 = v1 - v0, v2 - v0
+normal_z = e1[:, 0] * e2[:, 1] - e1[:, 1] * e2[:, 0]
+avg_z = (v0[:, 2] + v1[:, 2] + v2[:, 2]) / 3.0
+front_mask = (normal_z >= 0) & (avg_z >= z_median - extents[2] * 0.3)
+front_idx = np.where(front_mask)[0]
 
-# Simpler approach: for each face, get UV coords and 3D coords,
-# rasterize the face in UV space, and for each UV texel compute
-# the corresponding 3D position via barycentric interpolation,
-# then project to front view to sample the original image.
+# Logo face filter
+f_verts = faces[front_idx]
+has_logo = np.zeros(len(front_idx), dtype=bool)
+for k in range(3):
+    vx = np.clip(vert_img_x[f_verts[:, k]].astype(np.int32), 0, w_img - 1)
+    vy = np.clip(vert_img_y[f_verts[:, k]].astype(np.int32), 0, h_img - 1)
+    has_logo |= logo_mask_uint8[vy, vx] > 0
+logo_face_idx = front_idx[has_logo]
 
-# Build UV -> 3D -> image pixel lookup via rasterization
-base_np = np.array(base_diffuse).copy()
-logo_orig = img_rgb.copy()
-logo_mask_f = (logo_mask_uint8 / 255.0).astype(np.float32)
+print(f"  Front: {len(front_idx):,}, Logo faces: {len(logo_face_idx):,}")
 
-# Smooth the logo mask edges for blending
-logo_mask_blur = cv2.GaussianBlur(logo_mask_f, (21, 21), 0)
+# UV rasterization
+uv_px_x = (uvs_norm[:, 0] * (TEX_SIZE - 1)).astype(np.float32)
+uv_px_y = ((1.0 - uvs_norm[:, 1]) * (TEX_SIZE - 1)).astype(np.float32)
 
-# For front projection: orthographic projection
-# mesh X -> image X (normalized 0-1), mesh Y -> image Y (normalized 0-1, inverted)
-x_min, x_max = verts_centered[:, 0].min(), verts_centered[:, 0].max()
-y_min, y_max = verts_centered[:, 1].min(), verts_centered[:, 1].max()
-z_vals = verts_centered[:, 2]
+coord_map_x = np.full((TEX_SIZE, TEX_SIZE), -1, dtype=np.float32)
+coord_map_y = np.full((TEX_SIZE, TEX_SIZE), -1, dtype=np.float32)
 
-# Only consider front-facing vertices (positive Z or near-front)
-z_median = np.median(z_vals)
+for fi in logo_face_idx:
+    vi = faces[fi]
+    pts = np.array([
+        [uv_px_x[vi[0]], uv_px_y[vi[0]]],
+        [uv_px_x[vi[1]], uv_px_y[vi[1]]],
+        [uv_px_x[vi[2]], uv_px_y[vi[2]]],
+    ], dtype=np.float32)
+    pts_int = pts.astype(np.int32)
 
-print(f"  Mesh extents: X=[{x_min:.3f}, {x_max:.3f}], Y=[{y_min:.3f}, {y_max:.3f}]")
-print(f"  Z range: [{z_vals.min():.3f}, {z_vals.max():.3f}], median={z_median:.3f}")
-
-# Rasterize each triangle in UV space
-composite = base_np.copy()
-logo_count = 0
-total_texels = 0
-
-faces_3d = mesh.faces
-verts_3d = verts_centered
-
-for fi in range(len(faces_3d)):
-    # UV coordinates of this face's vertices
-    uv0 = uvs_norm[faces_3d[fi][0]]
-    uv1 = uvs_norm[faces_3d[fi][1]]
-    uv2 = uvs_norm[faces_3d[fi][2]]
-
-    # 3D coordinates
-    v0 = verts_3d[faces_3d[fi][0]]
-    v1 = verts_3d[faces_3d[fi][1]]
-    v2 = verts_3d[faces_3d[fi][2]]
-
-    # Face normal Z component (skip back-facing)
-    e1 = v1 - v0
-    e2 = v2 - v0
-    normal_z = e1[0] * e2[1] - e1[1] * e2[0]
-    if normal_z < 0:
-        continue  # back-facing in front view
-
-    # Average Z of face
-    avg_z = (v0[2] + v1[2] + v2[2]) / 3
-    if avg_z < z_median - extents[2] * 0.3:
-        continue  # too far back
-
-    # UV bounding box in texture space
-    uv_coords = np.array([uv0, uv1, uv2])
-    uv_px = uv_coords * TEX_SIZE
-
-    u_min_px = max(0, int(np.floor(uv_px[:, 0].min())))
-    u_max_px = min(TEX_SIZE - 1, int(np.ceil(uv_px[:, 0].max())))
-    v_min_px = max(0, int(np.floor(uv_px[:, 1].min())))
-    v_max_px = min(TEX_SIZE - 1, int(np.ceil(uv_px[:, 1].max())))
-
-    if u_min_px >= u_max_px or v_min_px >= v_max_px:
+    bx_min = max(0, pts_int[:, 0].min())
+    bx_max = min(TEX_SIZE - 1, pts_int[:, 0].max())
+    by_min = max(0, pts_int[:, 1].min())
+    by_max = min(TEX_SIZE - 1, pts_int[:, 1].max())
+    if bx_min >= bx_max or by_min >= by_max:
         continue
 
-    # For each texel in the UV bbox, check if inside triangle
-    for ty in range(v_min_px, v_max_px + 1):
-        for tx in range(u_min_px, u_max_px + 1):
-            # Texel center in UV space
-            p = np.array([tx + 0.5, ty + 0.5]) / TEX_SIZE
+    bw, bh = bx_max - bx_min + 1, by_max - by_min + 1
+    local_pts = pts_int - np.array([[bx_min, by_min]])
+    local_mask = np.zeros((bh, bw), dtype=np.uint8)
+    cv2.fillConvexPoly(local_mask, local_pts, 1)
 
-            # Barycentric coordinates
-            d0 = uv0
-            d1 = uv1 - uv0
-            d2 = uv2 - uv0
-            dp = p - d0
+    lys, lxs = np.where(local_mask > 0)
+    if len(lys) == 0:
+        continue
 
-            dot11 = d1 @ d1
-            dot12 = d1 @ d2
-            dot22 = d2 @ d2
-            dotp1 = dp @ d1
-            dotp2 = dp @ d2
+    gxs, gys = lxs + bx_min, lys + by_min
 
-            denom = dot11 * dot22 - dot12 * dot12
-            if abs(denom) < 1e-10:
-                continue
+    p0, p1, p2 = pts[0], pts[1], pts[2]
+    px, py = gxs.astype(np.float32) + 0.5, gys.astype(np.float32) + 0.5
+    d1, d2 = p1 - p0, p2 - p0
+    denom = d1[0] * d2[1] - d1[1] * d2[0]
+    if abs(denom) < 1e-10:
+        continue
 
-            inv_denom = 1.0 / denom
-            u_bary = (dot22 * dotp1 - dot12 * dotp2) * inv_denom
-            v_bary = (dot11 * dotp2 - dot12 * dotp1) * inv_denom
+    inv = 1.0 / denom
+    dp_x, dp_y = px - p0[0], py - p0[1]
+    u = (d2[1] * dp_x - d2[0] * dp_y) * inv
+    v = (d1[0] * dp_y - d1[1] * dp_x) * inv
+    u, v = np.clip(u, 0, 1), np.clip(v, 0, 1)
+    w = np.clip(1.0 - u - v, 0, 1)
+    s = u + v + w; u /= s; v /= s; w = 1.0 - u - v
 
-            if u_bary < -0.001 or v_bary < -0.001 or (u_bary + v_bary) > 1.001:
-                continue
+    coord_map_x[gys, gxs] = w * vert_img_x[vi[0]] + u * vert_img_x[vi[1]] + v * vert_img_x[vi[2]]
+    coord_map_y[gys, gxs] = w * vert_img_y[vi[0]] + u * vert_img_y[vi[1]] + v * vert_img_y[vi[2]]
 
-            total_texels += 1
-
-            # Interpolate 3D position
-            pos_3d = v0 + u_bary * (v1 - v0) + v_bary * (v2 - v0)
-
-            # Project to image space (orthographic front view)
-            img_x = (pos_3d[0] - x_min) / (x_max - x_min)  # 0~1
-            img_y = 1.0 - (pos_3d[1] - y_min) / (y_max - y_min)  # 0~1, flip Y
-
-            # Map to original garment image coordinates
-            px_x = int(g_left + img_x * g_w)
-            px_y = int(g_top + img_y * g_h)
-
-            if 0 <= px_x < img_rgb.shape[1] and 0 <= px_y < img_rgb.shape[0]:
-                blend = logo_mask_blur[px_y, px_x]
-                if blend > 0.01:
-                    # Blend: logo area from original, rest from PBR
-                    orig_color = logo_orig[px_y, px_x]
-                    base_color = composite[TEX_SIZE - 1 - ty, tx]
-                    blended = (orig_color * blend + base_color * (1 - blend)).astype(np.uint8)
-                    composite[TEX_SIZE - 1 - ty, tx] = blended
-                    logo_count += 1
-
-print(f"  Rasterized {total_texels:,} texels, logo-blended {logo_count:,}")
-print(f"  Done in {time.time() - t0:.1f}s")
+valid = coord_map_x >= 0
+valid_count = valid.sum()
+print(f"  Mapped: {valid_count:,} texels ({time.time() - t0:.1f}s)")
 
 # =============================================================
-# Step 6: Export composite GLB
+# Step 5: Blend logo
 # =============================================================
-print("\n[6] Exporting composite GLB...")
-t0 = time.time()
+print("\n[5] Blending...")
+
+composite = np.array(base_diffuse).copy()
+vy_arr, vx_arr = np.where(valid)
+img_x = np.clip(coord_map_x[vy_arr, vx_arr].astype(np.int32), 0, w_img - 1)
+img_y = np.clip(coord_map_y[vy_arr, vx_arr].astype(np.int32), 0, h_img - 1)
+
+is_logo = logo_mask_uint8[img_y, img_x] > 0
+logo_count = is_logo.sum()
+print(f"  Logo texels: {logo_count:,} / {valid_count:,}")
+
+if logo_count > 0:
+    idx = np.where(is_logo)[0]
+    composite[vy_arr[idx], vx_arr[idx]] = img_rgb[img_y[idx], img_x[idx]]
 
 composite_img = Image.fromarray(composite)
 composite_img.save(str(TEX_OUTPUT / "composite_diffuse.png"))
 
-# Roughness factor
-roughness_factor = 0.84
-if base_roughness:
-    roughness_factor = float(np.array(base_roughness).mean() / 255.0)
+# =============================================================
+# Step 6: Export GLB (NO normal map — clean surface)
+# =============================================================
+print("\n[6] Exporting...")
+t0 = time.time()
 
-normal_tex = base_normal.resize((TEX_SIZE, TEX_SIZE), Image.LANCZOS) if base_normal else None
-
-material = trimesh.visual.material.PBRMaterial(
+comp_mat = trimesh.visual.material.PBRMaterial(
     baseColorTexture=composite_img,
-    normalTexture=normal_tex,
     metallicFactor=0.0,
-    roughnessFactor=roughness_factor,
+    roughnessFactor=0.85,
 )
-
-textured_mesh = trimesh.Trimesh(
-    vertices=smooth_verts,
-    faces=mesh.faces,
-    visual=trimesh.visual.TextureVisuals(uv=uvs_norm, material=material),
+comp_mesh = trimesh.Trimesh(
+    vertices=verts, faces=faces,
+    visual=trimesh.visual.TextureVisuals(uv=uvs_norm, material=comp_mat),
+    process=False,
 )
+comp_glb = RENDER_OUTPUT / f"composite_{img_path.stem}.glb"
+comp_mesh.export(str(comp_glb), file_type="glb")
 
-glb_path = RENDER_OUTPUT / f"composite_{img_path.stem}.glb"
-textured_mesh.export(str(glb_path), file_type="glb")
-
-print(f"  GLB: {glb_path} ({glb_path.stat().st_size / 1024**2:.1f} MB)")
-print(f"  Done in {time.time() - t0:.1f}s")
+print(f"  GLB: {comp_glb.name} ({comp_glb.stat().st_size / 1024**2:.1f} MB)")
+print(f"  Done ({time.time() - t0:.1f}s)")
 
 print(f"\n{'=' * 60}")
-print(f" DONE — Composite Texture (PBR + Logo)")
-print(f" Output: {glb_path}")
-print(f" Diffuse: composite_diffuse.png")
+print(f" DONE — Composite v5")
+print(f" base_only:  {base_glb}")
+print(f" composite:  {comp_glb}")
 print(f"{'=' * 60}")
