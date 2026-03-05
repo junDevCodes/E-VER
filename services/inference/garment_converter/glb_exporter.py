@@ -169,8 +169,9 @@ def export_glb(
         }
     )
 
-    # Inverse bind matrices
+    # Inverse bind matrices (glTF uses column-major; numpy is row-major → transpose)
     ibm = rigged_mesh.skeleton.inverse_bind_matrices.astype(np.float32)
+    ibm = np.ascontiguousarray(ibm.transpose(0, 2, 1))
     ibm_bytes = ibm.tobytes()
     ibm_view_idx = _add_buffer_view(
         buffer_data, buffer_views, ibm_bytes, GLTF_ARRAY_BUFFER
