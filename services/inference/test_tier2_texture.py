@@ -228,7 +228,7 @@ vmapping, indices, uvs = xa.parametrize(
     mesh.vertices.astype(np.float32),
     mesh.faces.astype(np.uint32),
 )
-mesh = trimesh.Trimesh(vertices=mesh.vertices[vmapping], faces=indices)
+mesh = trimesh.Trimesh(vertices=mesh.vertices[vmapping], faces=indices, process=False)
 uv_min = uvs.min(axis=0)
 uv_max = uvs.max(axis=0)
 uv_range = uv_max - uv_min
