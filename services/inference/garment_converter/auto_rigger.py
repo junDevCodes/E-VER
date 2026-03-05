@@ -121,6 +121,32 @@ VRM_BONE_POSITIONS = np.array(
     dtype=np.float32,
 )
 
+# Arms-down rest pose: matches Hunyuan3D garment output (sleeves hang down)
+# Bone positions placed at actual sleeve center axis (from mesh cross-section analysis)
+GARMENT_REST_POSITIONS = np.array(
+    [
+        [0.0, 0.9, 0.0],        # hips
+        [0.0, 1.05, 0.0],       # spine
+        [0.0, 1.2, 0.0],        # chest
+        [0.0, 1.35, 0.0],       # upperChest
+        [0.0, 1.48, 0.0],       # neck
+        [0.0, 1.58, 0.0],       # head
+        [-0.15, 1.15, -0.02],   # leftUpperArm  (upper sleeve center)
+        [-0.19, 0.98, 0.0],     # leftLowerArm  (mid sleeve center)
+        [-0.19, 0.80, 0.02],    # leftHand       (cuff center)
+        [0.15, 1.15, -0.02],    # rightUpperArm  (upper sleeve center)
+        [0.19, 0.98, 0.0],      # rightLowerArm  (mid sleeve center)
+        [0.19, 0.80, 0.02],     # rightHand       (cuff center)
+        [-0.09, 0.85, 0.0],     # leftUpperLeg
+        [-0.09, 0.48, 0.0],     # leftLowerLeg
+        [-0.09, 0.05, 0.0],     # leftFoot
+        [0.09, 0.85, 0.0],      # rightUpperLeg
+        [0.09, 0.48, 0.0],      # rightLowerLeg
+        [0.09, 0.05, 0.0],      # rightFoot
+    ],
+    dtype=np.float32,
+)
+
 
 def auto_rig_garment(
     garment_mesh: MeshResult,
@@ -130,8 +156,8 @@ def auto_rig_garment(
     """
     Transfer bone weights from a VRM body mesh to the garment mesh.
 
-    If body_vertices/body_weights are not provided, uses a simplified
-    distance-based assignment to the nearest bones.
+    If body_vertices/body_weights are not provided, uses height-band based
+    torso rigging for garments without T-pose arm geometry.
 
     Args:
         garment_mesh: The garment mesh from 2D→3D conversion
@@ -152,13 +178,12 @@ def auto_rig_garment(
         weights = _transfer_weights_from_body(
             tree, body_vertices, body_weights, garment_verts
         )
+        skeleton = _build_skeleton(VRM_BONE_POSITIONS)
     else:
-        # Method 2: Distance-based assignment to nearest bones
-        logger.info("Rigging via distance-based bone assignment (no body mesh)")
-        weights = _assign_weights_by_distance(garment_verts)
-
-    # Build skeleton
-    skeleton = _build_vrm_skeleton()
+        # Method 2: Topology-based segmentation + arms-down rest pose
+        logger.info("Rigging via topology segmentation (garment-aware)")
+        weights = _assign_weights_segmented(garment_verts, garment_mesh.faces)
+        skeleton = _build_skeleton(GARMENT_REST_POSITIONS)
 
     return RiggedMesh(
         vertices=garment_mesh.vertices,
@@ -225,60 +250,180 @@ def _transfer_weights_from_body(
     return result
 
 
-def _assign_weights_by_distance(
-    garment_vertices: np.ndarray,
+def _segment_mesh(
+    vertices: np.ndarray,
+    faces: np.ndarray,
+) -> tuple[set[int], set[int], set[int]]:
+    """
+    Segment garment mesh into left_sleeve, right_sleeve, torso via BFS.
+
+    Seeds are vertices clearly in sleeve territory (|x| > 0.20, mid-height).
+    BFS floods along mesh edges, stopping before crossing into deep torso.
+    """
+    from collections import deque
+
+    nv = len(vertices)
+    # Build adjacency from faces
+    adj: list[set[int]] = [set() for _ in range(nv)]
+    for f in faces:
+        adj[f[0]].add(f[1]); adj[f[0]].add(f[2])
+        adj[f[1]].add(f[0]); adj[f[1]].add(f[2])
+        adj[f[2]].add(f[0]); adj[f[2]].add(f[1])
+
+    SEED_Y_MIN, SEED_Y_MAX = 0.85, 1.05
+    SEED_X_THRESH = 0.20
+    # Torso half-width ≈ 0.12 from mesh analysis.
+    # BFS stops before crossing into torso body.
+    STOP_X_THRESH = 0.12
+
+    left_seeds: set[int] = set()
+    right_seeds: set[int] = set()
+    for i in range(nv):
+        if SEED_Y_MIN < vertices[i, 1] < SEED_Y_MAX:
+            if vertices[i, 0] < -SEED_X_THRESH:
+                left_seeds.add(i)
+            elif vertices[i, 0] > SEED_X_THRESH:
+                right_seeds.add(i)
+
+    def bfs(seeds: set[int], sign: int) -> set[int]:
+        visited = set(seeds)
+        queue = deque(seeds)
+        while queue:
+            vi = queue.popleft()
+            for ni in adj[vi]:
+                if ni in visited:
+                    continue
+                # Stop before torso body (|x| < torso half-width)
+                if abs(vertices[ni, 0]) < STOP_X_THRESH:
+                    continue
+                # Don't cross to opposite side
+                if sign < 0 and vertices[ni, 0] > 0.02:
+                    continue
+                if sign > 0 and vertices[ni, 0] < -0.02:
+                    continue
+                visited.add(ni)
+                queue.append(ni)
+        return visited
+
+    left_sleeve = bfs(left_seeds, -1)
+    right_sleeve = bfs(right_seeds, 1)
+    torso = set(range(nv)) - left_sleeve - right_sleeve
+
+    logger.info(
+        f"Segmentation: L_sleeve={len(left_sleeve)}, "
+        f"R_sleeve={len(right_sleeve)}, Torso={len(torso)}"
+    )
+    return left_sleeve, right_sleeve, torso
+
+
+def _assign_weights_segmented(
+    vertices: np.ndarray,
+    faces: np.ndarray,
 ) -> list[BoneWeight]:
     """
-    Assign bone weights based on distance to bone positions.
-    Used when no body mesh is available.
+    Topology-segmented weight assignment + Laplacian smoothing.
+
+    1. BFS separates mesh into left_sleeve / right_sleeve / torso
+    2. Hard assignment: torso → torso bones, sleeve → arm bones
+    3. Laplacian smoothing blends weights across the boundary
     """
-    from scipy.spatial import KDTree
+    left_sleeve, right_sleeve, torso = _segment_mesh(vertices, faces)
 
-    tree = KDTree(VRM_BONE_POSITIONS)
-    distances, indices = tree.query(garment_vertices, k=RIGGING_KNN_K)
+    num_verts = len(vertices)
+    num_bones = len(VRM_BONE_NAMES)  # 18
+
+    TORSO_BONE_IDS = [0, 1, 2, 3, 4]  # hips, spine, chest, upperChest, neck
+    LEFT_ARM_IDS = [6, 7, 8]
+    RIGHT_ARM_IDS = [9, 10, 11]
+
+    torso_positions = GARMENT_REST_POSITIONS[TORSO_BONE_IDS]
+    left_arm_positions = GARMENT_REST_POSITIONS[LEFT_ARM_IDS]
+    right_arm_positions = GARMENT_REST_POSITIONS[RIGHT_ARM_IDS]
+    sigma = 0.12
+
+    # --- Step 1: Hard assignment into dense weight matrix ---
+    W = np.zeros((num_verts, num_bones), dtype=np.float32)
+
+    for i in range(num_verts):
+        vy = vertices[i, 1]
+
+        if i in left_sleeve:
+            for j, bone_id in enumerate(LEFT_ARM_IDS):
+                dist = float(np.linalg.norm(vertices[i] - left_arm_positions[j]))
+                W[i, bone_id] = 1.0 / (dist + 1e-4)
+        elif i in right_sleeve:
+            for j, bone_id in enumerate(RIGHT_ARM_IDS):
+                dist = float(np.linalg.norm(vertices[i] - right_arm_positions[j]))
+                W[i, bone_id] = 1.0 / (dist + 1e-4)
+        else:
+            for idx, bone_id in enumerate(TORSO_BONE_IDS):
+                dy = vy - torso_positions[idx, 1]
+                W[i, bone_id] = float(np.exp(-0.5 * (dy / sigma) ** 2))
+
+    # Normalize rows
+    row_sums = W.sum(axis=1, keepdims=True)
+    row_sums = np.maximum(row_sums, 1e-8)
+    W /= row_sums
+
+    # --- Step 2: Laplacian smoothing (blends across armpit boundary) ---
+    adj = [set() for _ in range(num_verts)]
+    for f in faces:
+        adj[f[0]].add(f[1]); adj[f[0]].add(f[2])
+        adj[f[1]].add(f[0]); adj[f[1]].add(f[2])
+        adj[f[2]].add(f[0]); adj[f[2]].add(f[1])
+
+    SMOOTH_ITERS = 3
+    SMOOTH_ALPHA = 0.4  # blend: (1-α)*self + α*neighbor_avg
+
+    for _ in range(SMOOTH_ITERS):
+        W_new = W.copy()
+        for i in range(num_verts):
+            neighbors = adj[i]
+            if not neighbors:
+                continue
+            neighbor_avg = W[list(neighbors)].mean(axis=0)
+            W_new[i] = (1.0 - SMOOTH_ALPHA) * W[i] + SMOOTH_ALPHA * neighbor_avg
+        # Re-normalize
+        row_sums = W_new.sum(axis=1, keepdims=True)
+        row_sums = np.maximum(row_sums, 1e-8)
+        W = W_new / row_sums
+
+    # --- Step 3: Convert dense matrix to BoneWeight list (top 4 per vertex) ---
     result: list[BoneWeight] = []
-
-    for i in range(len(garment_vertices)):
-        bone_indices_list: list[int] = []
-        bone_weights_list: list[float] = []
-        total = 0.0
-
-        for j in range(RIGGING_KNN_K):
-            dist = float(distances[i][j])
-            w = 1.0 / (dist + 1e-6)
-            bone_indices_list.append(int(indices[i][j]))
-            bone_weights_list.append(w)
-            total += w
-
-        # Normalize
-        bone_weights_list = [w / total for w in bone_weights_list]
-
-        result.append(
-            BoneWeight(
-                bone_indices=bone_indices_list,
-                bone_weights=bone_weights_list,
-            )
-        )
+    for i in range(num_verts):
+        top4 = np.argsort(W[i])[-4:][::-1]
+        top4_w = W[i, top4]
+        # Filter out near-zero
+        mask = top4_w > 1e-4
+        if not mask.any():
+            result.append(BoneWeight(bone_indices=[0], bone_weights=[1.0]))
+            continue
+        indices = top4[mask].tolist()
+        weights = top4_w[mask]
+        weights = weights / weights.sum()
+        result.append(BoneWeight(
+            bone_indices=indices,
+            bone_weights=weights.tolist(),
+        ))
 
     return result
 
 
-def _build_vrm_skeleton() -> Skeleton:
-    """Build the standard VRM humanoid skeleton."""
+def _build_skeleton(bone_positions: np.ndarray) -> Skeleton:
+    """Build VRM skeleton with given bone positions."""
     num_bones = len(VRM_BONE_NAMES)
     inverse_bind = np.zeros((num_bones, 4, 4), dtype=np.float32)
 
     for i in range(num_bones):
-        # Inverse bind matrix = inverse of bone world transform
         mat = np.eye(4, dtype=np.float32)
-        mat[0, 3] = -VRM_BONE_POSITIONS[i, 0]
-        mat[1, 3] = -VRM_BONE_POSITIONS[i, 1]
-        mat[2, 3] = -VRM_BONE_POSITIONS[i, 2]
+        mat[0, 3] = -bone_positions[i, 0]
+        mat[1, 3] = -bone_positions[i, 1]
+        mat[2, 3] = -bone_positions[i, 2]
         inverse_bind[i] = mat
 
     return Skeleton(
         bone_names=VRM_BONE_NAMES,
-        bone_positions=VRM_BONE_POSITIONS,
+        bone_positions=bone_positions,
         bone_parents=VRM_BONE_PARENTS,
         inverse_bind_matrices=inverse_bind,
     )
