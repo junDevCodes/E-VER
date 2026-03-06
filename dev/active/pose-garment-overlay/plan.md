@@ -36,11 +36,25 @@ Improve the real-time garment overlay so it tracks the user's body accurately us
 | Smoothing | EMA filter | Simple, low-latency, already in place |
 | 3D mesh approach | Subdivided quad (torsoMesh) | Good balance of deformability and performance |
 | Coordinate transform | landmarkToWorld() with 50deg FOV | Matches Three.js camera setup |
-| Test GPU | RTX 4070 Super | User's development hardware |
+| Test GPU | RTX 4050 Laptop | User's dev hardware (WSL2) |
+| 3D model research | Colab RTX PRO 6000 94GB | 사용자가 더 좋은 모델 리서치 중 |
+| T-pose conversion | Flux2 4B Klein | 사용자가 직접 테스트 완료, 품질 OK |
+| Mesh inflation | inflate_mesh.py (cosine profile) | Hunyuan3D 단일뷰 깊이 부족 보완 |
+| Teammate pose tracking | humanParsing/webcam-baseline | MediaPipe + BodyScale API |
+
+### Phase 5 (추가): T-pose 3D Pipeline
+- T-pose 이미지 → preprocess → Hunyuan3D → inflate → composite texture → Blender rig → GLB
+- 전체 파이프라인 완료, 프론트엔드 로딩 확인
+- 납작한 메시 문제: inflate_mesh.py로 후처리 (근본 해결은 더 좋은 3D 모델)
+
+### Phase 6 (추가): 3D 생성 모델 업그레이드
+- Hunyuan3D-2mv (멀티뷰) 또는 Trellis/TripoSR 등 더 좋은 모델로 교체
+- Colab 94GB GPU에서 추론 → GLB 다운로드 → 로컬 리깅+프론트엔드
+- 사용자가 심층 리서치 프롬프트를 받아 외부 도구로 리서치 수행 중
 
 ## Out of Scope
 - Full cloth physics simulation (future work)
 - Backend VTON model inference (separate task)
 - Lower-body garment overlay (pants, skirts)
 - Multi-person pose tracking
-- Mobile/low-end GPU optimization (RTX 4070 Super baseline only)
+- Mobile/low-end GPU optimization

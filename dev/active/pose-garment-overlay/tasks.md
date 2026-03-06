@@ -23,29 +23,52 @@
 - [x] Bone heat 성공: 41K weighted assignments, 18 bones
 - [x] Flux T-pose 변환 프롬프트 작성 (다른 에이전트용)
 
-## In Progress: T-pose Pipeline 전환
-- [ ] Flux2 4B Klein T-pose 변환 레포 구성 (사용자가 별도 에이전트로)
-- [ ] T-pose 이미지로 Hunyuan3D 재생성 테스트
-- [ ] T-pose 메시에 표준 T-pose 스켈레톤 적용 (blender_rig.py 수정)
-- [ ] T-pose 리깅 품질 검증 (test_bone_viewer.html)
+## Completed (Session 14: T-pose E2E Pipeline)
+- [x] T-pose 이미지(image.jpg)로 Hunyuan3D 재생성 (42.3s, 43K verts)
+- [x] blender_rig_tpose.py 작성 (메시 bbox 기반 자동 T-pose 뼈 배치)
+- [x] T-pose 리깅 성공 (bone heat 38,916 weighted, 16 bones)
+- [x] inflate_mesh.py 작성 (법선 수리 + 코사인 프로파일 팽창)
+- [x] 2회 팽창으로 depth 0.10 → 0.30 달성
+- [x] 전체 파이프라인 E2E: preprocess → hunyuan3d → inflate → composite → rig → GLB
+- [x] 프론트엔드 garment.glb 로드 (arStore 기본값 변경)
+- [x] WSL2 venv 구성 ($HOME/ar-vton-venv, torch+cu118, hy3dgen, trimesh 등)
+- [x] 팀원 humanParsing 레포 구조 파악 (BodyScale API, webcam-baseline 포즈)
 
-## Next: Frontend 3D Garment Integration
-- [ ] rigged GLB를 GarmentModel.tsx에서 SkinnedMesh로 로드
-- [ ] MediaPipe pose → KalidoKit → VRM bone rotation 적용
-- [ ] 실시간 포즈 추적으로 의류 움직임 테스트
-- [ ] 카메라-의류 위치/스케일 매칭 (shoulder landmarks 기반)
-- [ ] 성능 최적화 (30fps 타겟)
+## Completed (Session 15: Colab 3D Model Upgrade)
+- [x] 3D 생성 모델 심층 리서치 (NotebookLM 요약 → research/2Dto3DmodelResearch)
+- [x] Colab 노트북 작성 (colab_hunyuan3d_21.ipynb)
+- [x] Colab 환경 검증 (RTX PRO 6000 Blackwell 94GB, PyTorch 2.10+cu128)
+- [x] Hunyuan3D-2.1 single-view 테스트 → depth 11% (부족)
+- [x] Hunyuan3D-2mv front-only 테스트 → depth 18.8% (불룩+아티팩트)
+- [x] 로컬 API 클라이언트 작성 (colab_api_client.py)
+- [x] Gradio 서버 front+back 2장 입력 지원 추가
+
+## In Progress: 2mv Front+Back 테스트
+- [ ] 앞/뒤 2장으로 2mv 테스트 → depth ratio + 품질 확인
+- [ ] 결과에 따라 최적 파라미터 확정 (steps, octree, guidance)
+- [ ] TRELLIS.2 대안 검토 (Colab 이식 가능성 재평가)
+
+## Next: Colab API → 로컬 파이프라인 통합
+- [ ] 2mv 최적 결과 확정 후 Gradio API 서버 고정
+- [ ] colab_api_client.py로 로컬에서 OBJ 수신 테스트
+- [ ] 기존 파이프라인 연결: API OBJ → composite texture → rig → GLB
+- [ ] 프론트엔드 garment.glb 교체 및 품질 확인
+
+## Next: 프론트엔드 SkinnedMesh 통합
+- [ ] GarmentModel.tsx에서 SkinnedMesh로 rigged GLB 로드 (현재는 static mesh)
+- [ ] 팀원 포즈 추적(humanParsing webcam-baseline) 통합 검토
+- [ ] MediaPipe pose → bone rotation 적용 (KalidoKit 또는 직접 매핑)
+- [ ] 카메라-의류 위치/스케일 매칭
+- [ ] 30fps 성능 최적화
 
 ## Future: E2E Pipeline Integration
-- [ ] converter.py에 Hunyuan3D-2mini-Turbo를 새 converter class로 통합
-- [ ] texture_extractor.py에 Tier2/Composite 텍스처 모듈 통합
-- [ ] FastAPI `/api/convert-garment` 엔드포인트에 새 파이프라인 연결
-- [ ] 프론트엔드 garment upload → 백엔드 3D 변환 → GLB 다운로드 플로우
+- [ ] FastAPI `/api/convert-garment` 엔드포인트에 Colab API 연결
+- [ ] 프론트엔드 garment upload → Colab 3D 변환 → GLB 다운로드 플로우
 - [ ] 다양한 옷 이미지 테스트 (티셔츠, 자켓, 바지 등)
+- [ ] 대량 의류 3D 모델 사전 생성 (배치 처리)
 
 ## Future: Advanced Features
-- [ ] BodyScale 통합 (팀원 프로젝트 S14P21M104)
+- [ ] BodyScale 통합 (팀원 humanParsing 레포)
 - [ ] SMPL-X weight transfer (더 정확한 스키닝)
-- [ ] Occlusion (팔이 몸통 앞으로 올 때)
-- [ ] Cloth physics (three-simplecloth 또는 GPU sim)
-- [ ] Next.js 마이그레이션 + 최적화
+- [ ] Occlusion, Cloth physics
+- [ ] Next.js 마이그레이션
