@@ -1,0 +1,19 @@
+{
+  "contract_version": "v1",
+  "trace_id": "trace-8f1773d4d1ab",
+  "sample_id": "sample1",
+  "artifacts": {
+    "video_path": "videos/sample1.mp4",
+    "masked_video_path": "videos_masked/sample1.mp4",
+    "mask_video_path": "videos_mask/sample1.mp4",
+    "dwpose_video_path": "videos_dwpose/sample1.mp4",
+    "test_pairs_path": "test_pairs.txt"
+  },
+  "pose_meta": {
+    "fps": 30.0,
+    "resolution": "1280x720",
+    "frame_count": 180
+  },
+  "human_parse_uri": "s3://vt-preprocess/human/sample1.mp4",
+  "cloth_mask_uri": "s3://vt-preprocess/cloth/sample1.png"
+}

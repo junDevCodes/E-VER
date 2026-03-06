@@ -1,0 +1,30 @@
+{
+  "contract_version": "v2",
+  "gate": {
+    "status": "pass",
+    "reject_code": "NONE",
+    "stable_pass_count": 10,
+    "threshold_n": 10
+  },
+  "quality": {
+    "kp_conf_mean": 0.7,
+    "motion_score": 0.004,
+    "luma_mean": 145.0,
+    "blur_score": 1020.0
+  },
+  "trigger": {
+    "fired": true,
+    "trigger_type": "QUALITY_GATE_PASS",
+    "fired_at": "2026-02-27T00:00:00.000Z"
+  },
+  "metadata": {
+    "source_log": "docs/archive/day2-2026-02-27/logs/day2_chrome_s1_pass_trigger.json",
+    "exported_at": "2026-02-27T00:00:01.000Z",
+    "observed_at": "2026-02-27T00:00:00.000Z",
+    "browser_label": "Chrome Desktop",
+    "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
+    "resolution": "1280x720",
+    "runtime_schema_version": "capture-runtime-v3",
+    "scenario": "invalid_version"
+  }
+}

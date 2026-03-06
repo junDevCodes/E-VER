@@ -1,0 +1,30 @@
+{
+  "contract_version": "v1",
+  "gate": {
+    "status": "pass",
+    "reject_code": "NONE",
+    "stable_pass_count": 10,
+    "threshold_n": 10
+  },
+  "quality": {
+    "kp_conf_mean": 0.642565,
+    "motion_score": 0.008768,
+    "luma_mean": 155.735324,
+    "blur_score": 1078.566883
+  },
+  "trigger": {
+    "fired": true,
+    "trigger_type": "QUALITY_GATE_PASS",
+    "fired_at": "2026-02-27T00:38:23.165Z"
+  },
+  "metadata": {
+    "source_log": "docs/archive/day2-2026-02-27/logs/day2_edge_s1_pass_trigger.json",
+    "exported_at": "2026-02-27T00:38:33.774Z",
+    "observed_at": "2026-02-27T00:38:23.165Z",
+    "browser_label": "Edge Desktop",
+    "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36 Edg/145.0.0.0",
+    "resolution": "1280x720",
+    "runtime_schema_version": "capture-runtime-v3",
+    "scenario": "s1_pass_trigger"
+  }
+}

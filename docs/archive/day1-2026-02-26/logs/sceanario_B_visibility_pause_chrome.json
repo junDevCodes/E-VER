@@ -1,0 +1,224 @@
+{
+  "exportedAt": "2026-02-26T15:17:35.595Z",
+  "app": "webcam-baseline",
+  "schemaVersion": "capture-runtime-v2",
+  "environment": {
+    "browserLabel": "Chrome Desktop",
+    "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36",
+    "secureContext": true
+  },
+  "latest": {
+    "windowFps": 29.75009916699718,
+    "windowDropRate": 0,
+    "cumulativeDropRate": 0.5633802816901409,
+    "stallCount": 1,
+    "resolution": "-"
+  },
+  "logs": [
+    {
+      "type": "event",
+      "event": "CAMERA_REQUEST_STARTED",
+      "ts": "2026-02-26T15:17:01.628Z",
+      "trigger": "INIT",
+      "stateBefore": "retrying",
+      "stateAfter": "retrying"
+    },
+    {
+      "type": "event",
+      "event": "VISIBILITY_STATE_CHANGED",
+      "ts": "2026-02-26T15:17:02.333Z",
+      "hidden": false,
+      "stateBefore": "retrying",
+      "stateAfter": "retrying"
+    },
+    {
+      "type": "event",
+      "event": "VISIBILITY_RESUMED",
+      "ts": "2026-02-26T15:17:02.334Z",
+      "resumePath": "NO_ACTIVE_RUN",
+      "stateBefore": "retrying",
+      "stateAfter": "retrying"
+    },
+    {
+      "type": "event",
+      "event": "CAMERA_STREAM_READY",
+      "ts": "2026-02-26T15:17:03.549Z",
+      "trigger": "INIT",
+      "usingFallback": false,
+      "resolution": "1280x720",
+      "stateBefore": "retrying",
+      "stateAfter": "ready"
+    },
+    {
+      "type": "metric",
+      "ts": "2026-02-26T15:17:09.758Z",
+      "state": "running",
+      "windowFps": 30.974736230761774,
+      "windowDropRate": 0,
+      "cumulativeDropRate": 0,
+      "stallCount": 0,
+      "resolution": "1280x720",
+      "heapMb": 3.584803581237793
+    },
+    {
+      "type": "metric",
+      "ts": "2026-02-26T15:17:10.790Z",
+      "state": "running",
+      "windowFps": 30.238002341006613,
+      "windowDropRate": 0,
+      "cumulativeDropRate": 0,
+      "stallCount": 0,
+      "resolution": "1280x720",
+      "heapMb": 3.6100454330444336
+    },
+    {
+      "type": "metric",
+      "ts": "2026-02-26T15:17:11.791Z",
+      "state": "running",
+      "windowFps": 29.761904761904763,
+      "windowDropRate": 0,
+      "cumulativeDropRate": 0,
+      "stallCount": 0,
+      "resolution": "1280x720",
+      "heapMb": 3.6325559616088867
+    },
+    {
+      "type": "event",
+      "event": "VISIBILITY_STATE_CHANGED",
+      "ts": "2026-02-26T15:17:12.286Z",
+      "hidden": true,
+      "stateBefore": "running",
+      "stateAfter": "running"
+    },
+    {
+      "type": "event",
+      "event": "VISIBILITY_PAUSED",
+      "ts": "2026-02-26T15:17:12.287Z",
+      "reason": "TAB_HIDDEN",
+      "stateBefore": "running",
+      "stateAfter": "running"
+    },
+    {
+      "type": "event",
+      "event": "VISIBILITY_STATE_CHANGED",
+      "ts": "2026-02-26T15:17:26.190Z",
+      "hidden": false,
+      "stateBefore": "running",
+      "stateAfter": "running"
+    },
+    {
+      "type": "event",
+      "event": "VISIBILITY_RESUMED",
+      "ts": "2026-02-26T15:17:26.191Z",
+      "resumePath": "LOOP_RESTORED",
+      "stateBefore": "running",
+      "stateAfter": "running"
+    },
+    {
+      "type": "event",
+      "event": "STALL",
+      "ts": "2026-02-26T15:17:26.226Z",
+      "startTs": "2026-02-26T15:17:13.282Z",
+      "endTs": "2026-02-26T15:17:26.232Z",
+      "gapMs": 12950,
+      "stateBefore": "running",
+      "stateAfter": "running"
+    },
+    {
+      "type": "metric",
+      "ts": "2026-02-26T15:17:27.200Z",
+      "state": "running",
+      "windowFps": 31.73029251363411,
+      "windowDropRate": 5.88235294117647,
+      "cumulativeDropRate": 1.4184397163120568,
+      "stallCount": 1,
+      "resolution": "1280x720",
+      "heapMb": 3.532322883605957
+    },
+    {
+      "type": "metric",
+      "ts": "2026-02-26T15:17:28.224Z",
+      "state": "running",
+      "windowFps": 30.508808188170498,
+      "windowDropRate": 0,
+      "cumulativeDropRate": 1.1627906976744187,
+      "stallCount": 1,
+      "resolution": "1280x720",
+      "heapMb": 3.5495805740356445
+    },
+    {
+      "type": "metric",
+      "ts": "2026-02-26T15:17:29.229Z",
+      "state": "running",
+      "windowFps": 29.741251115296894,
+      "windowDropRate": 0,
+      "cumulativeDropRate": 0.9900990099009901,
+      "stallCount": 1,
+      "resolution": "1280x720",
+      "heapMb": 3.5669031143188477
+    },
+    {
+      "type": "metric",
+      "ts": "2026-02-26T15:17:30.236Z",
+      "state": "running",
+      "windowFps": 29.753049687593,
+      "windowDropRate": 0,
+      "cumulativeDropRate": 0.8620689655172413,
+      "stallCount": 1,
+      "resolution": "1280x720",
+      "heapMb": 3.584721565246582
+    },
+    {
+      "type": "metric",
+      "ts": "2026-02-26T15:17:31.267Z",
+      "state": "running",
+      "windowFps": 30.24390243902439,
+      "windowDropRate": 0,
+      "cumulativeDropRate": 0.7604562737642585,
+      "stallCount": 1,
+      "resolution": "1280x720",
+      "heapMb": 3.6040430068969727
+    },
+    {
+      "type": "metric",
+      "ts": "2026-02-26T15:17:32.295Z",
+      "state": "running",
+      "windowFps": 29.995162070633768,
+      "windowDropRate": 0,
+      "cumulativeDropRate": 0.6802721088435374,
+      "stallCount": 1,
+      "resolution": "1280x720",
+      "heapMb": 3.307666778564453
+    },
+    {
+      "type": "metric",
+      "ts": "2026-02-26T15:17:33.329Z",
+      "state": "running",
+      "windowFps": 30.006775723550522,
+      "windowDropRate": 0,
+      "cumulativeDropRate": 0.6153846153846154,
+      "stallCount": 1,
+      "resolution": "1280x720",
+      "heapMb": 3.0646495819091797
+    },
+    {
+      "type": "metric",
+      "ts": "2026-02-26T15:17:34.333Z",
+      "state": "running",
+      "windowFps": 29.75009916699718,
+      "windowDropRate": 0,
+      "cumulativeDropRate": 0.5633802816901409,
+      "stallCount": 1,
+      "resolution": "1280x720",
+      "heapMb": 3.088590621948242
+    },
+    {
+      "type": "event",
+      "event": "TRACKS_STOPPED",
+      "ts": "2026-02-26T15:17:34.747Z",
+      "stoppedTrackCount": 1,
+      "stateBefore": "running",
+      "stateAfter": "running"
+    }
+  ]
+}

@@ -1,0 +1,63 @@
+{
+  "exportedAt": "2026-02-26T15:27:47.269Z",
+  "app": "webcam-baseline",
+  "schemaVersion": "capture-runtime-v2",
+  "environment": {
+    "browserLabel": "Edge Desktop",
+    "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36 Edg/145.0.0.0",
+    "secureContext": true
+  },
+  "latest": {
+    "windowFps": 0,
+    "windowDropRate": 0,
+    "cumulativeDropRate": 0,
+    "stallCount": 0,
+    "resolution": "1280x720"
+  },
+  "logs": [
+    {
+      "type": "event",
+      "event": "CAMERA_REQUEST_STARTED",
+      "ts": "2026-02-26T15:27:33.191Z",
+      "trigger": "INIT",
+      "stateBefore": "retrying",
+      "stateAfter": "retrying"
+    },
+    {
+      "type": "event",
+      "event": "CAMERA_REQUEST_FAILED",
+      "ts": "2026-02-26T15:27:35.447Z",
+      "trigger": "INIT",
+      "errorCode": "PERMISSION_DENIED",
+      "errorName": null,
+      "stateBefore": "retrying",
+      "stateAfter": "error"
+    },
+    {
+      "type": "event",
+      "event": "RETRY_REQUESTED",
+      "ts": "2026-02-26T15:27:44.800Z",
+      "reason": "USER_ACTION",
+      "stateBefore": "error",
+      "stateAfter": "retrying"
+    },
+    {
+      "type": "event",
+      "event": "CAMERA_REQUEST_STARTED",
+      "ts": "2026-02-26T15:27:44.801Z",
+      "trigger": "RETRY_BUTTON",
+      "stateBefore": "retrying",
+      "stateAfter": "retrying"
+    },
+    {
+      "type": "event",
+      "event": "CAMERA_STREAM_READY",
+      "ts": "2026-02-26T15:27:45.994Z",
+      "trigger": "RETRY_BUTTON",
+      "usingFallback": false,
+      "resolution": "1280x720",
+      "stateBefore": "retrying",
+      "stateAfter": "ready"
+    }
+  ]
+}

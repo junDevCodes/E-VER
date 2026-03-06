@@ -1,0 +1,22 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(python:*)",
+      "Bash(node:*)",
+      "Bash(ls:*)",
+      "WebSearch",
+      "Bash(/c/Users/SSAFY/AppData/Local/Programs/Python/Python311/python.exe:*)",
+      "Bash(mv:*)",
+      "Bash(grep:*)",
+      "Bash(wc:*)",
+      "WebFetch(domain:dev.to)",
+      "WebFetch(domain:github.com)",
+      "WebFetch(domain:khanhha.github.io)",
+      "WebFetch(domain:semisignal.com)",
+      "WebFetch(domain:gist.github.com)",
+      "WebFetch(domain:hackernoon.com)",
+      "WebFetch(domain:help.scenario.com)",
+      "WebFetch(domain:arxiv.org)"
+    ]
+  }
+}
