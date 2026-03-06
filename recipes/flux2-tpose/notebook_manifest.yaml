@@ -330,28 +330,57 @@ cells:
           )
           return prompt
 
+      def build_back_from_front_prompt(garment_caption: str, has_logo_back: bool = False) -> str:
+          """Build prompt for Stage 2: generate T-pose back using front T-pose as shape template.
+          image=[front_tpose, back_preprocessed] — multi-reference conditioning.
+          First image = pose/shape template, Second image = back design source."""
+
+          if has_logo_back:
+              surface = (
+                  "Keep all back-side logos, graphics, and prints in their exact original positions "
+                  "as shown in the second reference image. "
+              )
+          else:
+              surface = "The back surface is plain and undecorated. Keep the fabric clean and uniform. "
+
+          prompt = (
+              f"Professional flat-lay product photograph showing the back of {garment_caption}. "
+              "Match the exact garment shape, arm position, and silhouette from the first reference image. "
+              "Show the back-side design, fabric texture, and color from the second reference image. "
+              f"{surface}"
+              "Do not change the fabric, color, or proportions. "
+              "Do not show any front-side details, logos, or features on the back. "
+              "Pure white background, centered, no person, no mannequin, no hanger."
+          )
+          return prompt
+
       # Preview examples
       for _cap, _ori, _logo in [
           ("a beige long-sleeve crewneck sweatshirt", "front", False),
-          ("a black long-sleeve hoodie", "front", True),
-          ("a navy long-sleeve hoodie", "back", False),
+          ("a black long-sleeve hooded jacket", "front", True),
       ]:
           p = build_tpose_prompt(_cap, _ori, _logo)
-          print(f"[{_ori}|logo={_logo}] ({len(p.split())}w): {p[:100]}...")
-          print()
+          print(f"[front|logo={_logo}] ({len(p.split())}w): {p[:80]}...")
+      p = build_back_from_front_prompt("a black long-sleeve hooded jacket", False)
+      print(f"[back-from-front] ({len(p.split())}w): {p[:80]}...")
+      print()
 
   # ================================================================
   # G) Single Inference Test
   # ================================================================
   - type: markdown
     source: |
-      ## G) Single Inference Test
+      ## G) Two-Stage T-pose Test (Front + Back)
 
-      의류 이미지를 업로드하고 T-pose 변환을 테스트합니다.
+      앞/뒤 의류 사진을 업로드하면:
+      1. **Stage 1**: 앞 사진 → T-pose 앞면 생성
+      2. **Stage 2**: T-pose 앞면(형태 템플릿) + 뒤 사진(디자인 소스) → T-pose 뒷면 생성
+
+      뒷면이 앞면의 포즈/실루엣을 따라가므로 후드 상태, 팔 위치 등이 자동 통일됩니다.
 
   - type: code
     source: |
-      #@title G) Upload & Convert to T-pose
+      #@title G) Upload Front & Back → T-pose Pair
       import torch
       from PIL import Image
       from google.colab import files
@@ -364,65 +393,95 @@ cells:
       OUT_W = 1536  #@param [1024, 1280, 1536] {type:"raw"}
       OUT_H = 1024  #@param [768, 1024] {type:"raw"}
 
-      # --- Upload ---
-      print("Upload a garment image:")
-      uploaded = files.upload()
-      filename = list(uploaded.keys())[0]
-      garment_img = Image.open(filename).convert("RGB")
-      print(f"Uploaded: {filename} ({garment_img.size})")
+      # === Upload Front ===
+      print("Upload FRONT garment image:")
+      uploaded_front = files.upload()
+      front_name = list(uploaded_front.keys())[0]
+      front_img = Image.open(front_name).convert("RGB")
+      print(f"Front: {front_name} ({front_img.size})")
 
-      # --- VLM Analysis (on ORIGINAL image) ---
-      print("\nAnalyzing garment with Qwen2.5-VL...")
-      garment_caption = caption_garment(garment_img)
-      orientation = detect_orientation(garment_img)
-      has_logo = detect_logo(garment_img)
+      # === Upload Back ===
+      print("\nUpload BACK garment image:")
+      uploaded_back = files.upload()
+      back_name = list(uploaded_back.keys())[0]
+      back_img = Image.open(back_name).convert("RGB")
+      print(f"Back: {back_name} ({back_img.size})")
+
+      # === VLM Analysis (on front image) ===
+      print("\nAnalyzing front garment with Qwen2.5-VL...")
+      garment_caption = caption_garment(front_img)
+      has_logo_front = detect_logo(front_img)
+      has_logo_back = detect_logo(back_img)
       print(f"Caption: {garment_caption}")
-      print(f"Orientation: {orientation} | Logo: {has_logo}")
+      print(f"Front logo: {has_logo_front} | Back logo: {has_logo_back}")
 
-      # --- Preprocess (center on wide canvas) ---
-      print("\nCentering on wide canvas...")
-      preprocessed = preprocess_garment(garment_img, OUT_W, OUT_H)
-      display(preprocessed)
-      print(f"Preprocessed: {preprocessed.size}")
+      # === Preprocess both ===
+      print("\nPreprocessing...")
+      front_pp = preprocess_garment(front_img, OUT_W, OUT_H)
+      back_pp = preprocess_garment(back_img, OUT_W, OUT_H)
 
-      # --- Short-sleeve skip ---
+      # === Short-sleeve check ===
       if is_short_sleeve(garment_caption):
-          print(f"\nShort-sleeve detected — skipping T-pose conversion.")
-          result = preprocessed
-          display(result)
-          out_path = f"tpose_{filename}"
-          result.save(out_path)
-          print(f"Saved (passthrough): {out_path}")
+          print("\nShort-sleeve detected — skipping T-pose conversion.")
+          front_result = front_pp
+          back_result = back_pp
       else:
-          # --- Build VLM-guided prompt ---
-          prompt = build_tpose_prompt(garment_caption, orientation, has_logo)
-          print(f"\nPrompt: {prompt}")
+          # === Stage 1: Front → T-pose Front ===
+          print("\n=== Stage 1: Front T-pose ===")
+          prompt_front = build_tpose_prompt(garment_caption, "front", has_logo_front)
+          print(f"Prompt: {prompt_front[:100]}...")
 
-          # --- Inference (in-context conditioning, BFL Space pattern) ---
-          print(f"\nGenerating T-pose ({OUT_W}x{OUT_H}, steps={NUM_STEPS}, guidance={GUIDANCE}, seed={SEED})...")
           generator = torch.Generator(device="cuda").manual_seed(SEED)
-
-          kwargs = dict(
-              prompt=prompt,
-              image=[preprocessed],
-              height=OUT_H,
-              width=OUT_W,
+          t0 = time.time()
+          front_result = pipe(
+              prompt=prompt_front,
+              image=[front_pp],
+              height=OUT_H, width=OUT_W,
               guidance_scale=GUIDANCE,
               num_inference_steps=NUM_STEPS,
               generator=generator,
-          )
+          ).images[0]
+          print(f"Stage 1 done in {time.time() - t0:.1f}s")
+          display(front_result)
 
+          # === Stage 2: Front T-pose + Back photo → T-pose Back ===
+          print("\n=== Stage 2: Back T-pose (shape from front) ===")
+          prompt_back = build_back_from_front_prompt(garment_caption, has_logo_back)
+          print(f"Prompt: {prompt_back[:100]}...")
+
+          generator = torch.Generator(device="cuda").manual_seed(SEED)
           t0 = time.time()
-          result = pipe(**kwargs).images[0]
-          elapsed = time.time() - t0
+          back_result = pipe(
+              prompt=prompt_back,
+              image=[front_result, back_pp],
+              height=OUT_H, width=OUT_W,
+              guidance_scale=GUIDANCE,
+              num_inference_steps=NUM_STEPS,
+              generator=generator,
+          ).images[0]
+          print(f"Stage 2 done in {time.time() - t0:.1f}s")
+          display(back_result)
 
-          print(f"Done in {elapsed:.1f}s")
-          display(result)
+      # === Save ===
+      front_result.save("tpose_front.png")
+      back_result.save("tpose_back.png")
+      print("\nSaved: tpose_front.png, tpose_back.png")
 
-          # --- Save ---
-          out_path = f"tpose_{filename}"
-          result.save(out_path)
-          print(f"Saved: {out_path}")
+      # === Side-by-side comparison ===
+      print("\n=== Results ===")
+      from IPython.display import display as ipy_display
+      import matplotlib.pyplot as plt
+      fig, axes = plt.subplots(1, 4, figsize=(24, 6))
+      for ax, img, title in zip(axes,
+          [front_pp, front_result, back_pp, back_result],
+          ["Front (input)", "Front (T-pose)", "Back (input)", "Back (T-pose)"]):
+          ax.imshow(img)
+          ax.set_title(title, fontsize=14)
+          ax.axis("off")
+      plt.tight_layout()
+      plt.savefig("tpose_comparison.png", dpi=150, bbox_inches="tight")
+      plt.show()
+      print("Saved: tpose_comparison.png")
 
   # ================================================================
   # H) Gradio App + API
@@ -431,14 +490,14 @@ cells:
     source: |
       ## H) Gradio App + API Endpoint
 
-      `share=True`로 공개 URL이 생성됩니다.
-      Gradio Client로 API 호출 가능:
+      앞/뒤 사진을 동시에 업로드하면 2-stage 파이프라인으로 T-pose 쌍을 생성합니다.
 
       ```python
       from gradio_client import Client
       client = Client("https://xxxxx.gradio.live")
-      result = client.predict(
-          image="garment.jpg",
+      front, back, info = client.predict(
+          front_image="front.jpg",
+          back_image="back.jpg",
           seed=42,
           api_name="/convert"
       )
@@ -453,67 +512,88 @@ cells:
       import time
       import numpy as np
 
+      def _to_pil(image):
+          if image is None:
+              return None
+          image = Image.fromarray(image) if isinstance(image, np.ndarray) else image
+          return image.convert("RGB")
+
       def convert_to_tpose(
-          image: Image.Image,
+          front_image,
+          back_image,
           guidance: float = 2.5,
           num_steps: int = 8,
           seed: int = 42,
           out_w: int = 1536,
           out_h: int = 1024,
       ) -> tuple[Image.Image, Image.Image, str]:
-          """Convert garment image to T-pose. Returns (preprocessed, result, info)."""
-          if image is None:
-              raise gr.Error("Please upload a garment image.")
+          """Two-stage T-pose conversion. Returns (front_tpose, back_tpose, info)."""
+          front_image = _to_pil(front_image)
+          back_image = _to_pil(back_image)
 
-          image = Image.fromarray(image) if isinstance(image, np.ndarray) else image
-          image = image.convert("RGB")
+          if front_image is None:
+              raise gr.Error("Please upload the FRONT garment image.")
+          if back_image is None:
+              raise gr.Error("Please upload the BACK garment image.")
 
-          # VLM analysis (on original image)
-          garment_caption = caption_garment(image)
-          orientation = detect_orientation(image)
-          has_logo = detect_logo(image)
+          # VLM analysis
+          garment_caption = caption_garment(front_image)
+          has_logo_front = detect_logo(front_image)
+          has_logo_back = detect_logo(back_image)
 
-          # Center on wide canvas
-          preprocessed = preprocess_garment(image, out_w, out_h)
+          # Preprocess both
+          front_pp = preprocess_garment(front_image, out_w, out_h)
+          back_pp = preprocess_garment(back_image, out_w, out_h)
 
-          vlm_info = f"Caption: {garment_caption} | Orientation: {orientation} | Logo: {has_logo}"
+          vlm_info = f"Caption: {garment_caption} | Front logo: {has_logo_front} | Back logo: {has_logo_back}"
 
-          # Short-sleeve: skip T-pose, return preprocessed as-is
+          # Short-sleeve: skip T-pose
           if is_short_sleeve(garment_caption):
-              info = f"Short-sleeve detected — T-pose skipped\n{vlm_info}"
-              return preprocessed, preprocessed, info
+              info = f"Short-sleeve — T-pose skipped\n{vlm_info}"
+              return front_pp, back_pp, info
 
-          # Build VLM-guided prompt
-          prompt = build_tpose_prompt(garment_caption, orientation, has_logo)
-
-          # Inference (BFL Space pattern)
+          # Stage 1: Front → T-pose Front
           generator = torch.Generator(device="cuda").manual_seed(seed)
-          kwargs = dict(
-              prompt=prompt,
-              image=[preprocessed],
-              height=out_h,
-              width=out_w,
-              guidance_scale=guidance,
-              num_inference_steps=num_steps,
-              generator=generator,
-          )
+          prompt_front = build_tpose_prompt(garment_caption, "front", has_logo_front)
           t0 = time.time()
-          result = pipe(**kwargs).images[0]
-          elapsed = time.time() - t0
+          front_result = pipe(
+              prompt=prompt_front, image=[front_pp],
+              height=out_h, width=out_w,
+              guidance_scale=guidance, num_inference_steps=num_steps,
+              generator=generator,
+          ).images[0]
+          t1 = time.time()
+
+          # Stage 2: Front T-pose + Back photo → T-pose Back
+          generator = torch.Generator(device="cuda").manual_seed(seed)
+          prompt_back = build_back_from_front_prompt(garment_caption, has_logo_back)
+          back_result = pipe(
+              prompt=prompt_back, image=[front_result, back_pp],
+              height=out_h, width=out_w,
+              guidance_scale=guidance, num_inference_steps=num_steps,
+              generator=generator,
+          ).images[0]
+          t2 = time.time()
 
           info = (
-              f"Time: {elapsed:.1f}s | {out_w}x{out_h} | Guidance: {guidance} | Steps: {num_steps} | Seed: {seed}\n"
+              f"Stage1: {t1-t0:.1f}s | Stage2: {t2-t1:.1f}s | Total: {t2-t0:.1f}s\n"
+              f"{out_w}x{out_h} | Steps: {num_steps} | Seed: {seed}\n"
               f"{vlm_info}"
           )
-          return preprocessed, result, info
+          return front_result, back_result, info
 
       # --- Build Gradio UI ---
       with gr.Blocks(title="Garment T-pose Converter") as demo:
-          gr.Markdown("# Garment T-pose Converter\nUpload a garment photo to convert it to T-pose flat-lay format.")
+          gr.Markdown(
+              "# Garment T-pose Converter (Front + Back)\n"
+              "앞/뒤 의류 사진을 업로드하면 T-pose 쌍을 생성합니다.\n"
+              "뒷면은 앞면 T-pose의 형태를 따라가므로 후드 상태, 팔 위치 등이 자동 통일됩니다."
+          )
 
           with gr.Row():
               with gr.Column():
-                  input_image = gr.Image(label="Input Garment", type="pil")
+                  front_input = gr.Image(label="Front Garment", type="pil")
+                  back_input = gr.Image(label="Back Garment", type="pil")
                   guidance = gr.Slider(1.0, 10.0, value=2.5, step=0.5, label="Guidance Scale")
                   num_steps = gr.Slider(4, 50, value=8, step=1, label="Inference Steps")
                   seed = gr.Number(value=42, label="Seed", precision=0)
@@ -522,14 +602,14 @@ cells:
                   btn = gr.Button("Convert to T-pose", variant="primary")
 
               with gr.Column():
-                  preprocessed_output = gr.Image(label="Preprocessed (centered)")
-                  result_output = gr.Image(label="T-pose Result")
+                  front_output = gr.Image(label="Front T-pose")
+                  back_output = gr.Image(label="Back T-pose")
                   info_output = gr.Textbox(label="Info")
 
           btn.click(
               fn=convert_to_tpose,
-              inputs=[input_image, guidance, num_steps, seed, out_w, out_h],
-              outputs=[preprocessed_output, result_output, info_output],
+              inputs=[front_input, back_input, guidance, num_steps, seed, out_w, out_h],
+              outputs=[front_output, back_output, info_output],
               api_name="convert",
           )
 
