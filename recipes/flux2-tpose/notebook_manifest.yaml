@@ -330,26 +330,35 @@ cells:
           )
           return prompt
 
+      def build_hood_fold_prompt(garment_caption: str) -> str:
+          """Build prompt for Stage 1.5: fold the hood down flat.
+          Targeted edit on the T-pose result — only changes hood position."""
+          return (
+              f"Same {garment_caption} in the same T-pose flat-lay position. "
+              "Fold the hood down flat behind the neckline so it lays flat on the surface. "
+              "Keep everything else exactly the same: arm position, fabric, color, proportions."
+          )
+
       def build_back_from_front_prompt(garment_caption: str, has_logo_back: bool = False) -> str:
-          """Build prompt for Stage 2: generate T-pose back using front T-pose as shape template.
-          image=[front_tpose, back_preprocessed] — multi-reference conditioning.
-          First image = pose/shape template, Second image = back design source."""
+          """Build prompt for Stage 2: generate T-pose back.
+          image=[back_preprocessed, front_tpose] — back photo FIRST for stronger design influence.
+          First image = back design source (dominant), Second image = pose/shape template."""
 
           if has_logo_back:
               surface = (
                   "Keep all back-side logos, graphics, and prints in their exact original positions "
-                  "as shown in the second reference image. "
+                  "as shown in the first reference image. "
               )
           else:
               surface = "The back surface is plain and undecorated. Keep the fabric clean and uniform. "
 
           prompt = (
               f"Professional flat-lay product photograph showing the back of {garment_caption}. "
-              "Match the exact garment shape, arm position, and silhouette from the first reference image. "
-              "Show the back-side design, fabric texture, and color from the second reference image. "
+              "Rearrange this garment into a T-pose with both arms spread straight out, "
+              "matching the arm position and silhouette shown in the second reference image. "
+              "Keep the exact same back-side color, fabric texture, and material from the first image. "
               f"{surface}"
-              "Do not change the fabric, color, or proportions. "
-              "Do not show any front-side details, logos, or features on the back. "
+              "Do not show any front-side details on the back. "
               "Pure white background, centered, no person, no mannequin, no hanger."
           )
           return prompt
@@ -370,13 +379,14 @@ cells:
   # ================================================================
   - type: markdown
     source: |
-      ## G) Two-Stage T-pose Test (Front + Back)
+      ## G) Multi-Stage T-pose Test (Front + Back)
 
       앞/뒤 의류 사진을 업로드하면:
       1. **Stage 1**: 앞 사진 → T-pose 앞면 생성
-      2. **Stage 2**: T-pose 앞면(형태 템플릿) + 뒤 사진(디자인 소스) → T-pose 뒷면 생성
+      2. **Stage 1.5** (후드 의류만): 후드를 뒤로 내려서 접힌 상태로 변환
+      3. **Stage 2**: 뒤 사진(디자인 우선) + T-pose 앞면(형태 참조) → T-pose 뒷면
 
-      뒷면이 앞면의 포즈/실루엣을 따라가므로 후드 상태, 팔 위치 등이 자동 통일됩니다.
+      뒷면은 앞면의 실루엣을 따르되, 색상/재질은 뒤 사진에서 가져옵니다.
 
   - type: code
     source: |
@@ -444,8 +454,28 @@ cells:
           print(f"Stage 1 done in {time.time() - t0:.1f}s")
           display(front_result)
 
-          # === Stage 2: Front T-pose + Back photo → T-pose Back ===
-          print("\n=== Stage 2: Back T-pose (shape from front) ===")
+          # === Stage 1.5: Hood fold (only for hooded garments) ===
+          shape_template = front_result
+          if "hood" in garment_caption.lower():
+              print("\n=== Stage 1.5: Folding hood down ===")
+              hood_prompt = build_hood_fold_prompt(garment_caption)
+              print(f"Prompt: {hood_prompt[:80]}...")
+              generator = torch.Generator(device="cuda").manual_seed(SEED)
+              t0 = time.time()
+              shape_template = pipe(
+                  prompt=hood_prompt,
+                  image=[front_result],
+                  height=OUT_H, width=OUT_W,
+                  guidance_scale=GUIDANCE,
+                  num_inference_steps=NUM_STEPS,
+                  generator=generator,
+              ).images[0]
+              print(f"Stage 1.5 done in {time.time() - t0:.1f}s")
+              display(shape_template)
+
+          # === Stage 2: Back photo (design) + Front T-pose (shape) → T-pose Back ===
+          # Back photo FIRST for stronger design/color influence
+          print("\n=== Stage 2: Back T-pose (design from back, shape from front) ===")
           prompt_back = build_back_from_front_prompt(garment_caption, has_logo_back)
           print(f"Prompt: {prompt_back[:100]}...")
 
@@ -453,7 +483,7 @@ cells:
           t0 = time.time()
           back_result = pipe(
               prompt=prompt_back,
-              image=[front_result, back_pp],
+              image=[back_pp, shape_template],
               height=OUT_H, width=OUT_W,
               guidance_scale=GUIDANCE,
               num_inference_steps=NUM_STEPS,
@@ -564,19 +594,32 @@ cells:
           ).images[0]
           t1 = time.time()
 
-          # Stage 2: Front T-pose + Back photo → T-pose Back
+          # Stage 1.5: Hood fold (only for hooded garments)
+          shape_template = front_result
+          if "hood" in garment_caption.lower():
+              generator = torch.Generator(device="cuda").manual_seed(seed)
+              hood_prompt = build_hood_fold_prompt(garment_caption)
+              shape_template = pipe(
+                  prompt=hood_prompt, image=[front_result],
+                  height=out_h, width=out_w,
+                  guidance_scale=guidance, num_inference_steps=num_steps,
+                  generator=generator,
+              ).images[0]
+
+          # Stage 2: Back photo (design, FIRST) + Front T-pose (shape, SECOND)
           generator = torch.Generator(device="cuda").manual_seed(seed)
           prompt_back = build_back_from_front_prompt(garment_caption, has_logo_back)
           back_result = pipe(
-              prompt=prompt_back, image=[front_result, back_pp],
+              prompt=prompt_back, image=[back_pp, shape_template],
               height=out_h, width=out_w,
               guidance_scale=guidance, num_inference_steps=num_steps,
               generator=generator,
           ).images[0]
           t2 = time.time()
 
+          stages = "1+1.5+2" if "hood" in garment_caption.lower() else "1+2"
           info = (
-              f"Stage1: {t1-t0:.1f}s | Stage2: {t2-t1:.1f}s | Total: {t2-t0:.1f}s\n"
+              f"Stages: {stages} | Time: {t2-t0:.1f}s\n"
               f"{out_w}x{out_h} | Steps: {num_steps} | Seed: {seed}\n"
               f"{vlm_info}"
           )
