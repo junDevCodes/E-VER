@@ -43,10 +43,22 @@
 - [x] 로컬 API 클라이언트 작성 (colab_api_client.py)
 - [x] Gradio 서버 front+back 2장 입력 지원 추가
 
-## In Progress: 2mv Front+Back 테스트
-- [ ] 앞/뒤 2장으로 2mv 테스트 → depth ratio + 품질 확인
-- [ ] 결과에 따라 최적 파라미터 확정 (steps, octree, guidance)
-- [ ] TRELLIS.2 대안 검토 (Colab 이식 가능성 재평가)
+## Completed (Session 16: 3D 모델 품질 리서치 + 노트북 개선)
+- [x] Hunyuan3D-2mv 실제 크기 확인: 1.1B (3.3B 아님!)
+- [x] Hunyuan3D-2.1(3.3B) 멀티뷰 미지원 확인 (GitHub issue #143)
+- [x] Hunyuan3D-2mv text prompt 미지원 확인 (소스코드 __call__ 시그니처)
+- [x] Dream-Hunyuan3D-2.1-Pro 분석 → 낚시 (모델 동일, SaaS 래퍼)
+- [x] LATTICE 10B 확인 → 코드/가중치 미공개
+- [x] UltraShape 1.0 분석 → Colab 2026 호환 불가 (PyTorch/transformers 버전)
+- [x] rembg 배경 제거 노트북에 추가 (문어전병 해결)
+- [x] 4뷰(front/back/left/right) 입력 노트북 업데이트
+- [x] colab_ultrashape.ipynb 작성 (보류 — deps 호환 문제)
+
+## In Progress: 2mv + rembg 멀티뷰 테스트
+- [ ] front만 + rembg → depth ratio baseline 확인
+- [ ] front+back + rembg → 문어전병 해결 확인
+- [ ] 4뷰(front+back+left+right) + rembg → 최대 품질 테스트
+- [ ] 고품질 3D 모델 딥리서치 결과 반영 (백그라운드 진행 중)
 
 ## Next: Colab API → 로컬 파이프라인 통합
 - [ ] 2mv 최적 결과 확정 후 Gradio API 서버 고정
