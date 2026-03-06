@@ -124,6 +124,10 @@ Florence-2는 transformers 5.x에서 전면 실패:
 - **조건부 프롬프트**: "same logos" 항상 포함 → 로고 환각 유발 (BFL 가이드) → 조건부 분기로 해결
 - **"Do not change" 프레이밍**: BFL 권장, "Preserve same"보다 더 강한 제약
 - **뒷면 보존**: "showing the back" + "Do not flip or rotate" 명시 (모델 front-view 편향 대응)
+- **캡션에 구조적 특징 포함**: hood/zipper/collar 등 → 후드 바람막이가 "jacket"으로 캡셔닝되어 후드 손실 방지
+- **2-stage 파이프라인 시도→실패**: front T-pose를 shape template로 back 생성 → 색상/재질 손실 심각
+- **hood fold 시도→실패**: 프롬프트로 후드 접기 불가 (in-context conditioning이 텍스트보다 항상 우선)
+- **앞/뒤 독립 생성**: multi-reference 대비 색상/재질 보존 우수, 형태 일관성은 후순위
 
 ## References
 

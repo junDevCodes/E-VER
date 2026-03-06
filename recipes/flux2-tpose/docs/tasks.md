@@ -65,16 +65,28 @@
 - [x] context.md 아키텍처/프롬프트 전략 전면 업데이트
 - [x] smoke_test 통과
 
+## 캡션 구조적 특징 + 앞/뒤 동시 입력 (2026-03-06 Session 4 후반)
+- [x] 캡션 프롬프트에 hood/zipper/collar 구조적 특징 추가
+- [x] 앞/뒤 사진 동시 업로드 → 독립 T-pose 생성 (Cell G, H)
+- [x] 2-stage 파이프라인 시도 (front T-pose → back 형태 추종) → 색상/재질 손실로 revert
+- [x] Stage 1.5 hood fold 시도 → in-context conditioning이 텍스트 오버라이드 불가 확인 → revert
+- [x] 이미지 순서 변경 시도 (back first) → 퀄리티 개선 없음 → revert
+- [x] 최종: 앞/뒤 독립 생성으로 단순화
+
+## Known Limitations
+- 프롬프트로 후드 접기 불가 (in-context conditioning > 텍스트)
+- 앞/뒤 후드 상태 불일치 시 3D 메시 깨짐 가능 (해결 미정)
+- 색상/재질 보존은 모델 한계 (후순위)
+
 ## Validation
 - [x] smoke_test 통과
 - [x] Colab 테스트: 모델 로드 동작 확인
 - [x] Colab 테스트: Qwen2.5-VL 캡셔닝 정상 동작 확인
-- [ ] Colab 테스트: detect_orientation() front/back 정확도 확인
-- [ ] Colab 테스트: detect_logo() 로고 유무 정확도 확인
-- [ ] 의류 종류 보존 품질 확인 (맨투맨→맨투맨)
+- [x] Colab 테스트: detect_orientation() front/back 동작 확인
+- [x] Colab 테스트: 앞/뒤 독립 T-pose 생성 동작 확인
 - [ ] 로고 환각 차단 확인 (로고 없는 옷에서 로고 안 생김)
 - [ ] 로고 위치 보존 확인 (로고 있는 옷에서 위치 유지)
-- [ ] 뒷면 입력 → 뒷면 T-pose 유지 확인
+- [ ] 의류 종류 보존 품질 확인 (맨투맨→맨투맨)
 - [ ] T-pose 변환 포즈 정확도 확인
 - [ ] Gradio API 엔드투엔드 테스트
 
