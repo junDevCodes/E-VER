@@ -118,6 +118,12 @@ Florence-2는 transformers 5.x에서 전면 실패:
 - **garment_type 하드코딩 제거**: VLM 캡션이 자동으로 의류 종류 파악
 - **Anchor-Delta 패턴**: 보존 먼저, 변경 나중 + 명시적 부정 제약
 - **guidance_scale 무시**: distilled 모델에서는 효과 없음 (Base 9B에서만 작동)
+- **NUM_STEPS 4→8**: 공간 정밀도 개선 (로고 위치 복제/이동 완화 테스트)
+- **반팔 T-pose 스킵**: 반팔은 소매 펼칠 필요 없음 → 캡션 "short-sleeve" 감지 시 패스스루
+- **VLM 3종 감지**: caption + orientation + logo 각각 별도 호출 (정확도 우선)
+- **조건부 프롬프트**: "same logos" 항상 포함 → 로고 환각 유발 (BFL 가이드) → 조건부 분기로 해결
+- **"Do not change" 프레이밍**: BFL 권장, "Preserve same"보다 더 강한 제약
+- **뒷면 보존**: "showing the back" + "Do not flip or rotate" 명시 (모델 front-view 편향 대응)
 
 ## References
 

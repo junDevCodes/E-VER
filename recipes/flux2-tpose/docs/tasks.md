@@ -51,12 +51,30 @@
 - [x] 보존 전략: 텍스트 묘사 → "reference image" 기반 시각 보존으로 전환
 - [x] Cell G "Florence-2" 출력 메시지 → "Qwen2.5-VL" 수정
 
+## Spatial Precision + 조건부 프롬프트 (2026-03-06 Session 4)
+- [x] NUM_STEPS 4→8 변경 (공간 정밀도 개선)
+- [x] short-sleeve 감지 시 T-pose 스킵 로직 추가
+- [x] VLM 3종 감지 도입: caption + orientation + logo
+- [x] _vlm_query() 공통 헬퍼 추출
+- [x] detect_orientation(): front/back 감지 (Qwen2.5-VL)
+- [x] detect_logo(): 로고/그래픽 유무 감지 (Qwen2.5-VL)
+- [x] 조건부 프롬프트 분기: (front/back) × (logo/plain)
+- [x] 로고 환각 차단: "same logos" 제거 → 로고 없으면 "plain and undecorated"
+- [x] 뒷면 보존: "showing the back" + "Do not flip or rotate" 프롬프트
+- [x] "Preserve every visual detail" → "Do not change" 프레이밍 (BFL 권장)
+- [x] context.md 아키텍처/프롬프트 전략 전면 업데이트
+- [x] smoke_test 통과
+
 ## Validation
 - [x] smoke_test 통과
 - [x] Colab 테스트: 모델 로드 동작 확인
 - [x] Colab 테스트: Qwen2.5-VL 캡셔닝 정상 동작 확인
-- [ ] 의류 종류 보존 품질 확인 (맨투맨→맨투맨, 반팔→반팔)
-- [ ] 로고 위치 정확도 확인
+- [ ] Colab 테스트: detect_orientation() front/back 정확도 확인
+- [ ] Colab 테스트: detect_logo() 로고 유무 정확도 확인
+- [ ] 의류 종류 보존 품질 확인 (맨투맨→맨투맨)
+- [ ] 로고 환각 차단 확인 (로고 없는 옷에서 로고 안 생김)
+- [ ] 로고 위치 보존 확인 (로고 있는 옷에서 위치 유지)
+- [ ] 뒷면 입력 → 뒷면 T-pose 유지 확인
 - [ ] T-pose 변환 포즈 정확도 확인
 - [ ] Gradio API 엔드투엔드 테스트
 
