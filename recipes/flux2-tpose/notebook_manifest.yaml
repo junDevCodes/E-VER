@@ -236,11 +236,12 @@ cells:
           )[0].strip()
 
       def caption_garment(img: Image.Image) -> str:
-          """Auto-caption garment: type, color, sleeve length only."""
+          """Auto-caption garment: type, structural features, color, sleeve length."""
           return _vlm_query(img, (
-              "In one short sentence, name this garment: type, color, and sleeve length. "
-              "Example: 'a black long-sleeve hoodie' or 'a white short-sleeve crewneck t-shirt'. "
-              "Do NOT describe logos, graphics, patterns, or other details."
+              "In one short sentence, name this garment: type, color, sleeve length, "
+              "and structural features like hood, zipper, or collar type. "
+              "Example: 'a black long-sleeve hooded zip-up jacket' or 'a white short-sleeve crewneck t-shirt'. "
+              "Do NOT describe logos, graphics, patterns, or printed designs."
           ))
 
       def detect_orientation(img: Image.Image) -> str:
