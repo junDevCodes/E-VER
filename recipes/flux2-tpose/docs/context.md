@@ -22,7 +22,7 @@ Input (garment photo)
   +- Phase 4: In-Context Conditioned Generation
   |   +- Flux2KleinPipeline (9B distilled, bfloat16)
   |   +- image=[preprocessed] (리스트, BFL Space 패턴)
-  |   +- num_inference_steps=4, guidance_scale=2.5 (distilled에서 무시됨)
+  |   +- num_inference_steps=8, guidance_scale=2.5 (distilled에서 무시됨)
   |   +- NOTE: strength 파라미터 없음
   |
   +- Phase 5: Output
@@ -37,7 +37,7 @@ Input (garment photo)
 | Parameters | 9B | 3B |
 | Class | `Flux2KleinPipeline` | `Qwen2_5_VLForConditionalGeneration` |
 | VRAM | ~29GB (bf16) | ~6GB (bf16) |
-| Steps | 4 (distilled) | N/A |
+| Steps | 8 (distilled, 4→8 for spatial precision) | N/A |
 | License | Non-commercial (gated) | Apache 2.0 |
 
 ## Prompt Engineering — Anchor-Delta Pattern
