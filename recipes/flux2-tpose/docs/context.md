@@ -5,18 +5,19 @@
 ```
 Input (garment photo)
   |
-  +- Phase 1: VLM Auto-Captioning
+  +- Phase 1: VLM 3종 분석
   |   +- Qwen2.5-VL-3B-Instruct (bf16 + SDPA)
-  |   +- 짧은 식별 캡션만: "a black long-sleeve hoodie"
-  |   +- 로고/그래픽/패턴은 캡션에 포함하지 않음 (참조 이미지가 보존)
+  |   +- caption_garment(): "a black long-sleeve hoodie"
+  |   +- detect_orientation(): "front" / "back"
+  |   +- detect_logo(): true / false
   |
   +- Phase 2: Preprocessing
   |   +- 1536x1024 흰색 캔버스 중앙 배치 (70% fill)
   |   +- 배경 제거 없음 — in-context conditioning이 처리
   |
-  +- Phase 3: Anchor-Delta Prompt Construction
-  |   +- "Professional flat-lay product photograph of {caption}."
-  |   +- Anchor: "Preserve every visual detail exactly as shown in the reference image"
+  +- Phase 3: Conditional Prompt Construction
+  |   +- 조건부 분기: (front/back) × (logo/plain)
+  |   +- Anchor: "Do not change fabric, color, neckline, closures"
   |   +- Delta: "Both arms spread straight out, forming a T-shape"
   |
   +- Phase 4: In-Context Conditioned Generation
@@ -40,32 +41,46 @@ Input (garment photo)
 | Steps | 8 (distilled, 4→8 for spatial precision) | N/A |
 | License | Non-commercial (gated) | Apache 2.0 |
 
-## Prompt Engineering — Anchor-Delta Pattern
+## Prompt Engineering — Conditional Anchor-Delta Pattern
 
-BFL Kontext Guide + 반복 실험 기반:
+BFL Kontext Guide + 심층 리서치 기반. VLM 3종 감지로 조건부 분기.
 
-### 구조
-1. **Establish reference**: VLM 캡션으로 의류 종류만 고정 (짧은 식별)
-2. **Anchor (보존)**: "reference image" 기반 시각 보존 강조
-3. **Delta (변경)**: 팔 방향만 지시 — 소매 길이/구조 언급 금지
-4. **금지어**: "symmetric" (비대칭 강제), "sleeves fully extended" (반팔 고스트), "rotate" (왜곡)
+### VLM 3종 감지 (Cell E)
+1. **caption_garment()** — 의류 종류/색상/소매 길이 식별
+2. **detect_orientation()** — front / back 감지
+3. **detect_logo()** — 로고/그래픽/프린트 유무 감지
+
+### 프롬프트 분기 전략 (Cell F)
+| 조건 | 프롬프트 변화 |
+|------|-------------|
+| front + no logo | 기본 + "plain and undecorated surface" |
+| front + logo | 기본 + "Keep logos in exact original positions" |
+| back + no logo | "showing the back" + "Do not flip" + plain surface |
+| back + logo | "showing the back" + "Do not flip" + logo 보존 |
+| short-sleeve | T-pose 스킵, 전처리 이미지 그대로 반환 |
 
 ### 프롬프트 템플릿 (현재)
 ```
 Professional flat-lay product photograph of {caption},
+{showing the front/back of the garment},
 laid flat on a white surface, viewed from directly above.
 Both arms spread straight out to the left and right, forming a T-shape.
-The garment is neatly arranged.
-Preserve every visual detail exactly as shown in the reference image:
-same logos, graphics, prints, fabric, neckline, closures, and proportions.
+The garment is neatly arranged with smooth fabric.
+{back일 때: Maintain back-view orientation... Do not flip...}
+{logo 있을 때: Keep all logos in exact original positions...}
+{logo 없을 때: The garment surface is plain and undecorated...}
+Do not change the fabric, color, neckline, closures, or proportions.
 Pure white background, centered, no person, no mannequin, no hanger.
 ```
 
 ### 핵심 원칙
-1. **캡션 = 식별만** — "a black long-sleeve hoodie" (로고/패턴 묘사 X → VLM 환각 차단)
-2. **보존 = 참조 이미지 기반** — 텍스트로 디테일 묘사하면 모델이 환각 생성
-3. **소매 중립** — 소매 길이/확장 언급 안 함 → 캡션의 sleeve length가 자연 반영
-4. **guidance_scale 무시됨** — distilled 모델에서는 프롬프트 텍스트만 유효
+1. **캡션 = 식별만** — "a black long-sleeve hoodie" (로고/패턴 묘사 X)
+2. **"logos" 언급 조건부** — 로고 없는 옷에 "same logos" 쓰면 로고 환각 유발 (BFL 가이드)
+3. **plain 명시** — 로고 없으면 "plain and undecorated" 적극 명시 → 환각 차단
+4. **뒷면 보존** — "showing the back" + "Do not flip or rotate" 명시
+5. **소매 중립** — 소매 길이/확장 언급 안 함 → 캡션의 sleeve length가 자연 반영
+6. **"Do not change" 프레이밍** — "Preserve same"보다 더 강한 제약 (BFL 권장)
+7. **guidance_scale 무시됨** — distilled 모델에서는 프롬프트 텍스트만 유효
 
 ## Florence-2 → Qwen2.5-VL 교체 경위
 

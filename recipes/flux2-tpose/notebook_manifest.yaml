@@ -212,16 +212,12 @@ cells:
 
           return canvas
 
-      def caption_garment(img: Image.Image) -> str:
-          """Auto-caption garment using Qwen2.5-VL-3B-Instruct."""
+      def _vlm_query(img: Image.Image, question: str, max_tokens: int = 30) -> str:
+          """Run a single VLM query on an image. Shared helper for all detection functions."""
           messages = [
               {"role": "user", "content": [
                   {"type": "image"},
-                  {"type": "text", "text": (
-                      "In one short sentence, name this garment: type, color, and sleeve length. "
-                      "Example: 'a black long-sleeve hoodie' or 'a white short-sleeve crewneck t-shirt'. "
-                      "Do NOT describe logos, graphics, patterns, or other details."
-                  )}
+                  {"type": "text", "text": question}
               ]}
           ]
           text = caption_processor.apply_chat_template(
@@ -230,15 +226,40 @@ cells:
           inputs = caption_processor(
               text=[text], images=[img.convert("RGB")], return_tensors="pt"
           ).to("cuda")
-
           with torch.inference_mode():
               generated_ids = caption_model.generate(
-                  **inputs, max_new_tokens=30, do_sample=False
+                  **inputs, max_new_tokens=max_tokens, do_sample=False
               )
           output_ids = generated_ids[:, inputs.input_ids.shape[1]:]
           return caption_processor.batch_decode(
               output_ids, skip_special_tokens=True
           )[0].strip()
+
+      def caption_garment(img: Image.Image) -> str:
+          """Auto-caption garment: type, color, sleeve length only."""
+          return _vlm_query(img, (
+              "In one short sentence, name this garment: type, color, and sleeve length. "
+              "Example: 'a black long-sleeve hoodie' or 'a white short-sleeve crewneck t-shirt'. "
+              "Do NOT describe logos, graphics, patterns, or other details."
+          ))
+
+      def detect_orientation(img: Image.Image) -> str:
+          """Detect front vs back view. Returns 'front' or 'back'."""
+          answer = _vlm_query(img, (
+              "Is this garment showing its front side or back side? "
+              "Front side typically has: visible logo or graphic on chest, buttons, zipper pull. "
+              "Back side typically has: no buttons, neck tag visible, plain or back-print only. "
+              "Answer with exactly one word: front or back"
+          ), max_tokens=5)
+          return "back" if "back" in answer.lower() else "front"
+
+      def detect_logo(img: Image.Image) -> bool:
+          """Detect whether the garment has visible logos, text, or graphics."""
+          answer = _vlm_query(img, (
+              "Does this garment have any visible logos, text, graphics, or printed designs on it? "
+              "Answer with exactly one word: yes or no"
+          ), max_tokens=5)
+          return "yes" in answer.lower()
 
       print("Preprocessing + captioning functions loaded.")
 
@@ -250,10 +271,10 @@ cells:
       ## F) VLM-Guided Prompt Builder
 
       프롬프트 전략 (BFL Guide + Anchor-Delta 패턴):
-      1. **Establish reference** — VLM 캡션으로 의류를 구체적으로 명명
-      2. **Anchor (보존)** — 보존할 속성을 먼저, 변경보다 앞에 배치
-      3. **Generic negation** — "Do not add or remove any structural feature" (범용)
-      4. **Delta (변경)** — 최소한의 포즈 변경만 지시
+      1. **VLM 3종 감지** — 캡션(의류종류) + 방향(앞/뒤) + 로고(유/무)
+      2. **조건부 프롬프트** — (front/back) × (logo/plain) 4가지 분기
+      3. **로고 환각 차단** — 로고 없으면 "plain, undecorated surface" 명시
+      4. **뒷면 보존** — "showing the back" + "Do not flip" 명시
 
   - type: code
     source: |
@@ -264,27 +285,53 @@ cells:
           caption_lower = garment_caption.lower()
           return "short-sleeve" in caption_lower or "short sleeve" in caption_lower
 
-      def build_tpose_prompt(garment_caption: str) -> str:
-          """Build T-pose prompt with Anchor-Delta pattern.
-          Anchor (preserve) comes first, Delta (change) follows.
-          VLM caption anchors garment identity — no garment-type-specific hardcoding."""
+      def build_tpose_prompt(garment_caption: str, orientation: str = "front", has_logo: bool = False) -> str:
+          """Build T-pose prompt with conditional branches.
+          BFL guide: don't re-describe what the model already sees in the reference.
+          Only describe WHAT TO CHANGE + minimal preservation framing."""
+
+          # Orientation phrase
+          if orientation == "back":
+              view = "showing the back of the garment"
+              orient_preserve = (
+                  "Maintain the back-view orientation exactly as in the reference image. "
+                  "Do not flip or rotate the garment to show the front side. "
+              )
+          else:
+              view = "showing the front of the garment"
+              orient_preserve = ""
+
+          # Logo/graphic handling — conditional to prevent hallucination
+          if has_logo:
+              surface = (
+                  "Keep all logos, graphics, and prints in their exact original positions "
+                  "as shown in the reference image. "
+              )
+          else:
+              surface = "The garment surface is plain and undecorated. Keep the fabric clean and uniform. "
+
           prompt = (
               f"Professional flat-lay product photograph of {garment_caption}, "
+              f"{view}, "
               "laid flat on a white surface, viewed from directly above. "
               "Both arms spread straight out to the left and right, forming a T-shape. "
-              "The garment is neatly arranged. "
-              "Preserve every visual detail exactly as shown in the reference image: "
-              "same logos, graphics, prints, fabric, neckline, closures, and proportions. "
+              "The garment is neatly arranged with smooth fabric. "
+              f"{orient_preserve}"
+              f"{surface}"
+              "Do not change the fabric, color, neckline, closures, or proportions. "
               "Pure white background, centered, no person, no mannequin, no hanger."
           )
           return prompt
 
-      # Preview with example caption
-      example_caption = "a beige long-sleeve crewneck sweatshirt"
-      sample_prompt = build_tpose_prompt(example_caption)
-      word_count = len(sample_prompt.split())
-      print(f"Example prompt ({word_count} words):")
-      print(sample_prompt)
+      # Preview examples
+      for _cap, _ori, _logo in [
+          ("a beige long-sleeve crewneck sweatshirt", "front", False),
+          ("a black long-sleeve hoodie", "front", True),
+          ("a navy long-sleeve hoodie", "back", False),
+      ]:
+          p = build_tpose_prompt(_cap, _ori, _logo)
+          print(f"[{_ori}|logo={_logo}] ({len(p.split())}w): {p[:100]}...")
+          print()
 
   # ================================================================
   # G) Single Inference Test
@@ -317,10 +364,13 @@ cells:
       garment_img = Image.open(filename).convert("RGB")
       print(f"Uploaded: {filename} ({garment_img.size})")
 
-      # --- Auto-caption (on ORIGINAL image, not preprocessed) ---
-      print("\nAuto-captioning with Qwen2.5-VL...")
+      # --- VLM Analysis (on ORIGINAL image) ---
+      print("\nAnalyzing garment with Qwen2.5-VL...")
       garment_caption = caption_garment(garment_img)
+      orientation = detect_orientation(garment_img)
+      has_logo = detect_logo(garment_img)
       print(f"Caption: {garment_caption}")
+      print(f"Orientation: {orientation} | Logo: {has_logo}")
 
       # --- Preprocess (center on wide canvas) ---
       print("\nCentering on wide canvas...")
@@ -331,7 +381,6 @@ cells:
       # --- Short-sleeve skip ---
       if is_short_sleeve(garment_caption):
           print(f"\nShort-sleeve detected — skipping T-pose conversion.")
-          print("Short-sleeve garments don't need arm spreading.")
           result = preprocessed
           display(result)
           out_path = f"tpose_{filename}"
@@ -339,7 +388,7 @@ cells:
           print(f"Saved (passthrough): {out_path}")
       else:
           # --- Build VLM-guided prompt ---
-          prompt = build_tpose_prompt(garment_caption)
+          prompt = build_tpose_prompt(garment_caption, orientation, has_logo)
           print(f"\nPrompt: {prompt}")
 
           # --- Inference (in-context conditioning, BFL Space pattern) ---
@@ -412,19 +461,23 @@ cells:
           image = Image.fromarray(image) if isinstance(image, np.ndarray) else image
           image = image.convert("RGB")
 
-          # Auto-caption (on original image)
+          # VLM analysis (on original image)
           garment_caption = caption_garment(image)
+          orientation = detect_orientation(image)
+          has_logo = detect_logo(image)
 
           # Center on wide canvas
           preprocessed = preprocess_garment(image, out_w, out_h)
 
+          vlm_info = f"Caption: {garment_caption} | Orientation: {orientation} | Logo: {has_logo}"
+
           # Short-sleeve: skip T-pose, return preprocessed as-is
           if is_short_sleeve(garment_caption):
-              info = f"Short-sleeve detected — T-pose skipped\nCaption: {garment_caption}"
+              info = f"Short-sleeve detected — T-pose skipped\n{vlm_info}"
               return preprocessed, preprocessed, info
 
           # Build VLM-guided prompt
-          prompt = build_tpose_prompt(garment_caption)
+          prompt = build_tpose_prompt(garment_caption, orientation, has_logo)
 
           # Inference (BFL Space pattern)
           generator = torch.Generator(device="cuda").manual_seed(seed)
@@ -443,7 +496,7 @@ cells:
 
           info = (
               f"Time: {elapsed:.1f}s | {out_w}x{out_h} | Guidance: {guidance} | Steps: {num_steps} | Seed: {seed}\n"
-              f"Caption: {garment_caption}"
+              f"{vlm_info}"
           )
           return preprocessed, result, info
 
