@@ -259,6 +259,11 @@ cells:
     source: |
       #@title F) VLM-Guided Prompt Builder
 
+      def is_short_sleeve(garment_caption: str) -> bool:
+          """Detect short-sleeve garments from VLM caption. These skip T-pose conversion."""
+          caption_lower = garment_caption.lower()
+          return "short-sleeve" in caption_lower or "short sleeve" in caption_lower
+
       def build_tpose_prompt(garment_caption: str) -> str:
           """Build T-pose prompt with Anchor-Delta pattern.
           Anchor (preserve) comes first, Delta (change) follows.
@@ -323,35 +328,45 @@ cells:
       display(preprocessed)
       print(f"Preprocessed: {preprocessed.size}")
 
-      # --- Build VLM-guided prompt ---
-      prompt = build_tpose_prompt(garment_caption)
-      print(f"\nPrompt: {prompt}")
+      # --- Short-sleeve skip ---
+      if is_short_sleeve(garment_caption):
+          print(f"\nShort-sleeve detected — skipping T-pose conversion.")
+          print("Short-sleeve garments don't need arm spreading.")
+          result = preprocessed
+          display(result)
+          out_path = f"tpose_{filename}"
+          result.save(out_path)
+          print(f"Saved (passthrough): {out_path}")
+      else:
+          # --- Build VLM-guided prompt ---
+          prompt = build_tpose_prompt(garment_caption)
+          print(f"\nPrompt: {prompt}")
 
-      # --- Inference (in-context conditioning, BFL Space pattern) ---
-      print(f"\nGenerating T-pose ({OUT_W}x{OUT_H}, steps={NUM_STEPS}, guidance={GUIDANCE}, seed={SEED})...")
-      generator = torch.Generator(device="cuda").manual_seed(SEED)
+          # --- Inference (in-context conditioning, BFL Space pattern) ---
+          print(f"\nGenerating T-pose ({OUT_W}x{OUT_H}, steps={NUM_STEPS}, guidance={GUIDANCE}, seed={SEED})...")
+          generator = torch.Generator(device="cuda").manual_seed(SEED)
 
-      kwargs = dict(
-          prompt=prompt,
-          image=[preprocessed],
-          height=OUT_H,
-          width=OUT_W,
-          guidance_scale=GUIDANCE,
-          num_inference_steps=NUM_STEPS,
-          generator=generator,
-      )
+          kwargs = dict(
+              prompt=prompt,
+              image=[preprocessed],
+              height=OUT_H,
+              width=OUT_W,
+              guidance_scale=GUIDANCE,
+              num_inference_steps=NUM_STEPS,
+              generator=generator,
+          )
 
-      t0 = time.time()
-      result = pipe(**kwargs).images[0]
-      elapsed = time.time() - t0
+          t0 = time.time()
+          result = pipe(**kwargs).images[0]
+          elapsed = time.time() - t0
 
-      print(f"Done in {elapsed:.1f}s")
-      display(result)
+          print(f"Done in {elapsed:.1f}s")
+          display(result)
 
-      # --- Save ---
-      out_path = f"tpose_{filename}"
-      result.save(out_path)
-      print(f"Saved: {out_path}")
+          # --- Save ---
+          out_path = f"tpose_{filename}"
+          result.save(out_path)
+          print(f"Saved: {out_path}")
 
   # ================================================================
   # H) Gradio App + API
@@ -402,6 +417,11 @@ cells:
 
           # Center on wide canvas
           preprocessed = preprocess_garment(image, out_w, out_h)
+
+          # Short-sleeve: skip T-pose, return preprocessed as-is
+          if is_short_sleeve(garment_caption):
+              info = f"Short-sleeve detected — T-pose skipped\nCaption: {garment_caption}"
+              return preprocessed, preprocessed, info
 
           # Build VLM-guided prompt
           prompt = build_tpose_prompt(garment_caption)
