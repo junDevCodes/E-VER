@@ -311,12 +311,18 @@ cells:
           else:
               surface = "The garment surface is plain and undecorated. Keep the fabric clean and uniform. "
 
+          # Hood normalization — force hood flat for 3D mesh consistency
+          caption_lower = garment_caption.lower()
+          hood_phrase = ""
+          if "hood" in caption_lower:
+              hood_phrase = "The hood is laid flat behind the neckline, not raised or folded up. "
+
           prompt = (
               f"Professional flat-lay product photograph of {garment_caption}, "
               f"{view}, "
               "laid flat on a white surface, viewed from directly above. "
               "Both arms spread straight out to the left and right, forming a T-shape. "
-              "The garment is neatly arranged with smooth fabric. "
+              f"The garment is neatly arranged with smooth fabric. {hood_phrase}"
               f"{orient_preserve}"
               f"{surface}"
               "Do not change the fabric, color, neckline, closures, or proportions. "
