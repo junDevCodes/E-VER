@@ -36,8 +36,8 @@ interface ARState {
 
 const defaultGarment: GarmentAssetMeta = {
   imageUrl: null,
-  glbUrl: null,
-  is3D: false,
+  glbUrl: "/garment.glb",
+  is3D: true,
   conversionStatus: "idle",
 };
 
