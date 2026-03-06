@@ -54,16 +54,24 @@
 - [x] 4뷰(front/back/left/right) 입력 노트북 업데이트
 - [x] colab_ultrashape.ipynb 작성 (보류 — deps 호환 문제)
 
-## In Progress: 2mv + rembg 멀티뷰 테스트
+## In Progress: 2mv + rembg 멀티뷰 테스트 (Colab)
 - [ ] front만 + rembg → depth ratio baseline 확인
 - [ ] front+back + rembg → 문어전병 해결 확인
 - [ ] 4뷰(front+back+left+right) + rembg → 최대 품질 테스트
-- [ ] 고품질 3D 모델 딥리서치 결과 반영 (백그라운드 진행 중)
 
-## Next: Colab API → 로컬 파이프라인 통합
-- [ ] 2mv 최적 결과 확정 후 Gradio API 서버 고정
-- [ ] colab_api_client.py로 로컬에서 OBJ 수신 테스트
-- [ ] 기존 파이프라인 연결: API OBJ → composite texture → rig → GLB
+## Next Priority: TRELLIS.2 로컬 설치 (RTX 4070 Super 12GB)
+- [ ] WSL2에 TRELLIS.2 설치 (`./setup.sh`, conda env, CUDA 12.4, PyTorch 2.6)
+- [ ] `microsoft/TRELLIS.2-4B` 가중치 다운로드
+- [ ] 의류 이미지로 3D 메시 생성 테스트 (depth ratio, 품질, 속도 측정)
+- [ ] Hunyuan3D-2mv 결과와 품질 비교
+- [ ] TRELLIS.2 품질 OK면 → Gradio API 서버 구축 or 직접 파이프라인 연동
+- [ ] 12GB VRAM OOM 발생 시 → torch.cuda.empty_cache, 해상도 조절 등 최적화
+
+## Next: 최종 모델 확정 → 파이프라인 통합
+- [ ] 2mv vs TRELLIS.2 최종 품질 비교 후 메인 모델 확정
+- [ ] 확정 모델로 Gradio API 서버 고정
+- [ ] colab_api_client.py or 로컬 스크립트로 OBJ/GLB 생성
+- [ ] 기존 파이프라인 연결: 3D mesh → composite texture → rig → GLB
 - [ ] 프론트엔드 garment.glb 교체 및 품질 확인
 
 ## Next: 프론트엔드 SkinnedMesh 통합

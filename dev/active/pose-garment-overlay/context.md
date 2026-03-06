@@ -65,7 +65,39 @@
 - rembg 배경 제거 안 하면 배경이 네모판 형상으로 생성됨 (필수!)
 - 3.3B+멀티뷰 조합은 현재 존재하지 않음
 - UltraShape, LATTICE 등 차세대 모델은 Colab 2026 호환 문제
-- 고품질 3D 모델 추가 리서치 진행 중
+- **Colab deps 충돌이 심각** — PyTorch 2.10, transformers 5.0, flash_attn wheel 부재 등
+
+### 3D 모델 대안 리서치 결과 (Session 16)
+
+#### TRELLIS.2 (Microsoft) — 최유력 대안
+- **4B 파라미터**, PBR 지원, 1536³ 해상도, mesh topology 깨끗
+- 품질: 현존 최고 수준 (Hunyuan, TripoSR 대비 우위)
+- **H100 벤치마크**: 512³=3초, 1024³=17초, 1536³=60초
+- **VRAM**: 공식 24GB 최소, **12GB에서도 동작 확인** (RTX 4070, torch.cuda.empty_cache 필요)
+- **WSL2에서 out-of-the-box 동작** (Windows Issue #4 참고)
+- 설치: `./setup.sh` (conda env, CUDA 12.4, PyTorch 2.6)
+- 가중치: `microsoft/TRELLIS.2-4B` (HuggingFace)
+- GitHub: https://github.com/microsoft/TRELLIS.2
+- **Colab은 deps 충돌로 어려움** → 로컬 설치가 현실적
+
+#### TripoSG (VAST-AI) — 2순위 대안
+- 1.5B 파라미터, sharp geometry, Colab 공식 지원
+- VRAM 6GB, 10-15초 생성
+- GitHub: https://github.com/VAST-AI-Research/TripoSG
+- 품질은 TRELLIS.2보다 한 단계 낮음
+
+#### 속도 비교 (TRELLIS.2, 1024³ 기준)
+| GPU | VRAM | 예상 시간 | Blackwell 대비 |
+|-----|------|-----------|---------------|
+| RTX PRO 6000 Blackwell | 94GB | ~15초 | 1x |
+| H100 | 80GB | ~17초 | ~1.1x |
+| RTX 4070 Super 12GB | 12GB | ~60-90초 | ~4-6x |
+
+#### 전략적 결론
+- **Colab 한계**: 2026 Colab 환경(PyTorch 2.10+cu128)과 대부분의 3D 모델(UltraShape, TRELLIS.2)은 deps 충돌. 이전 세대 CUDA/PyTorch 필요.
+- **로컬 TRELLIS.2 추천**: 4070 Super 12GB에서 로컬 설치가 가장 현실적. 속도는 Blackwell 대비 4-6x 느리지만 품질 동일. 대량 배치 생성 목적이므로 시간 무관.
+- **Hunyuan3D-2mv는 fallback**: rembg + 4뷰 테스트 후에도 품질 부족하면 TRELLIS.2로 전환.
+- **Colab은 Hunyuan3D-2mv 전용으로 유지** (이미 동작하는 파이프라인)
 
 ## Key Files (Session 16 수정/신규)
 
@@ -88,9 +120,10 @@
 | `services/inference/blender_rig_tpose.py` | T-pose 리깅 |
 
 ## Environment Notes
-- **Colab**: RTX PRO 6000 Blackwell 94GB, CUDA 13.0, PyTorch 2.10+cu128
-- **로컬**: RTX 4050 Laptop 6GB, WSL2 Ubuntu 22.04
-- Colab은 3D 생성 전용, 로컬은 텍스처/리깅/프론트엔드
+- **Colab**: RTX PRO 6000 Blackwell 94GB, CUDA 13.0, PyTorch 2.10+cu128 (deps 충돌 주의)
+- **로컬 노트북**: RTX 4050 Laptop 6GB, WSL2 Ubuntu 22.04 (텍스처/리깅/프론트엔드)
+- **로컬 데스크탑**: RTX 4070 Super 12GB (TRELLIS.2 로컬 설치 후보)
+- Colab: Hunyuan3D-2mv 전용 / 로컬 데스크탑: TRELLIS.2 전용 (예정)
 
 ## Recent Changes (Session 16)
 ```
