@@ -92,6 +92,7 @@ def suggest_skills(prompt: str, edited_paths: list[str], repo_root: Path) -> lis
                 "reason": reason,
                 "hint": skill.get("hint", ""),
                 "priority": skill.get("priority", 50),
+                "injectFiles": skill.get("injectFiles", []),
             })
             seen.add(name)
 
@@ -104,6 +105,7 @@ def suggest_skills(prompt: str, edited_paths: list[str], repo_root: Path) -> lis
                     "reason": reason,
                     "hint": skill.get("hint", ""),
                     "priority": skill.get("priority", 50),
+                    "injectFiles": skill.get("injectFiles", []),
                 })
                 seen.add(name)
 
@@ -135,20 +137,30 @@ def main():
     if not matches:
         sys.exit(0)
 
-    # Build additionalContext output (progressive disclosure)
+    # Build additionalContext output — MINIMAL to conserve tokens.
+    # Only include skill name + hint (1-2 lines per skill).
+    # Inject small data files ONLY when explicitly configured via injectFiles.
     lines = ["[Skill Suggestions]"]
     for m in matches:
-        lines.append(f"  -> {m['name']} (matched: {m['reason']})")
+        lines.append(f"  -> /{m['name']} (matched: {m['reason']})")
         if m["hint"]:
-            lines.append(f"     Hint: {m['hint']}")
-        # Load skill resource file if available
-        skill_file = repo_root / ".claude" / "skills" / m["name"] / "SKILL.md"
-        if skill_file.exists():
-            content = skill_file.read_text(encoding="utf-8", errors="replace")
-            # Truncate to keep context lean (first 40 lines)
-            truncated = "\n".join(content.splitlines()[:40])
-            lines.append(f"     [Resource: .claude/skills/{m['name']}/SKILL.md]")
-            lines.append(truncated)
+            lines.append(f"     {m['hint']}")
+
+        # Inject small reference files (e.g., colab runtime quick-reference)
+        for rel_path in m.get("injectFiles", []):
+            inject_file = repo_root / rel_path
+            if inject_file.exists():
+                try:
+                    content = inject_file.read_text(encoding="utf-8").strip()
+                    # Safety: only inject files under 50 lines to prevent token waste
+                    line_count = len(content.splitlines())
+                    if line_count <= 50:
+                        lines.append(f"  [{rel_path}]")
+                        lines.append(content)
+                    else:
+                        lines.append(f"  [{rel_path}] ({line_count} lines — read manually)")
+                except Exception:
+                    pass
 
     # Read active recipe for SSOT reminder
     recipe = "_template"
