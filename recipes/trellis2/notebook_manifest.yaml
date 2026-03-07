@@ -440,6 +440,16 @@ cells:
           print(f"\n{'='*60}")
           print(f"[{name}]")
           print(f"{'='*60}")
+
+          # Skip if already installed and importable
+          r = subprocess.run(
+              [PYTHON, "-c", f"import {import_name}; print('OK')"],
+              capture_output=True, text=True
+          )
+          if r.returncode == 0:
+              print(f"  already installed — import OK: {import_name}")
+              return True
+
           dest = os.path.join(EXT_DIR, name)
 
           # Clone
@@ -460,6 +470,12 @@ cells:
                   print(f"  CLONE FAILED: {r.stderr.strip().split(chr(10))[-1]}")
                   return False
               print(f"  cloned to {dest}")
+
+          # Clean stale build artifacts that cause metadata-generation-failed
+          for d in ["build", "dist", "*.egg-info"]:
+              import glob as _g
+              for p in _g.glob(os.path.join(dest, d)):
+                  shutil.rmtree(p, ignore_errors=True)
 
           # Build
           t0 = time.time()
@@ -496,6 +512,16 @@ cells:
           print(f"\n{'='*60}")
           print(f"[{name}]")
           print(f"{'='*60}")
+
+          # Skip if already installed
+          r = subprocess.run(
+              [PYTHON, "-c", f"import {import_name}; print('OK')"],
+              capture_output=True, text=True
+          )
+          if r.returncode == 0:
+              print(f"  already installed — import OK: {import_name}")
+              return True
+
           dest = os.path.join(EXT_DIR, name)
           if not os.path.isdir(dest):
               shutil.copytree(local_dir, dest)
