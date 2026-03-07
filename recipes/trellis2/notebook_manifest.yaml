@@ -502,14 +502,22 @@ cells:
               print(f"  copied {local_dir} -> {dest}")
 
           t0 = time.time()
-          try:
-              r = subprocess.run(
-                  [PYTHON, "-m", "pip", "install", "--no-build-isolation", dest],
-                  capture_output=True, text=True, timeout=timeout, env=os.environ.copy()
-              )
-          except subprocess.TimeoutExpired:
-              print(f"  TIMEOUT ({timeout}s) — SKIP")
-              return False
+          # Try with --no-deps first (avoids re-fetching already-installed deps like FlexGEMM)
+          # Fall back to without --no-deps if that fails
+          for extra_flags in [["--no-deps"], []]:
+              try:
+                  r = subprocess.run(
+                      [PYTHON, "-m", "pip", "install", "--no-build-isolation"] + extra_flags + [dest],
+                      capture_output=True, text=True, timeout=timeout, env=os.environ.copy()
+                  )
+              except subprocess.TimeoutExpired:
+                  print(f"  TIMEOUT ({timeout}s) — SKIP")
+                  return False
+              if r.returncode == 0:
+                  break
+              if extra_flags:
+                  print(f"  --no-deps failed, retrying with deps...")
+
           elapsed = time.time() - t0
           if r.returncode != 0:
               print(f"  BUILD FAILED ({elapsed:.0f}s)")
