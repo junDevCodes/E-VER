@@ -90,22 +90,81 @@ cells:
   - type: code
     source: |
       #@title B) Install Conda (triggers restart) { run: "auto" }
-      import shutil
+      #
+      # condacolab 0.1.x installs Miniforge to /usr/local (overlay on system Python).
+      # It replaces sys.executable with a bash wrapper that activates conda env
+      # and execs /usr/local/bin/python. Kernel restart is REQUIRED.
+      #
+      # Key paths after install:
+      #   conda Python  : /usr/local/bin/python
+      #   original backup: sys.executable + ".renamed_by_condacolab.bak"
+      #   wrapper script : original sys.executable path (now a bash script)
+      #
+      import subprocess, sys, os, shutil
+
+      CONDA_PYTHON = "/usr/local/bin/python"
+
+      def _is_wrapper_active():
+          """Check if the kernel's executable has been replaced with condacolab's bash wrapper."""
+          exe = sys.executable
+          # After condacolab, the wrapper calls /usr/local/bin/python.
+          # If sys.executable itself IS conda python, or CONDA_PREFIX is set, wrapper worked.
+          if os.environ.get("CONDA_PREFIX") == "/usr/local":
+              return True
+          # Check if the exe is actually a bash script (wrapper), not a real binary
+          try:
+              with open(exe, "rb") as f:
+                  header = f.read(16)
+                  if header.startswith(b"#!/bin/bash"):
+                      return True
+          except Exception:
+              pass
+          return False
+
+      need_install = True
+      need_restart = True
 
       if shutil.which("mamba") or shutil.which("conda"):
-          print("conda/mamba already available — skip.")
-          # Quick check
-          import subprocess
-          print(subprocess.check_output(["mamba", "--version"]).decode().strip()
-                if shutil.which("mamba")
-                else subprocess.check_output(["conda", "--version"]).decode().strip())
-      else:
-          import subprocess, sys
+          v = subprocess.check_output(["mamba", "--version"]).decode().strip() \
+              if shutil.which("mamba") else \
+              subprocess.check_output(["conda", "--version"]).decode().strip()
+          print(f"conda/mamba found: {v}")
+
+          if os.path.exists(CONDA_PYTHON):
+              need_install = False
+              print(f"conda Python exists: {CONDA_PYTHON}")
+
+              if _is_wrapper_active():
+                  need_restart = False
+                  print("Wrapper active — kernel is using conda env. No restart needed.")
+              else:
+                  print("WARNING: conda installed but wrapper not active.")
+                  print("  sys.executable =", sys.executable)
+                  print("  Triggering kernel restart...")
+          else:
+              print("WARNING: conda/mamba on PATH but no conda Python at /usr/local/bin/python")
+              print("  Will reinstall condacolab.")
+
+      if need_install:
           print("Installing condacolab...")
           subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", "condacolab"])
           import condacolab
           condacolab.install()
-          # ^^^ triggers kernel restart — continue from Cell C
+          # ^^^ triggers kernel restart automatically — continue from Cell C
+
+      elif need_restart:
+          # conda is installed but wrapper isn't active — need manual restart
+          # Re-run condacolab.install() which will detect existing install and just fix the wrapper
+          try:
+              import condacolab
+          except ImportError:
+              subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", "condacolab"])
+              import condacolab
+          condacolab.install()
+          # ^^^ triggers kernel restart
+
+      else:
+          print("\n✅ condacolab ready. Proceed to Cell C.")
 
   # ================================================================
   # C) Verify conda + Install PyTorch
@@ -121,67 +180,88 @@ cells:
   - type: code
     source: |
       #@title C) Verify Conda + Install PyTorch { run: "auto" }
+      #
+      # After Cell B + kernel restart, the kernel should be running through
+      # condacolab's bash wrapper → /usr/local/bin/python (conda Python).
+      #
+      # condacolab 0.1.x layout:
+      #   PREFIX = /usr/local
+      #   conda Python = /usr/local/bin/python
+      #   CONDA_PREFIX = /usr/local
+      #   original Python renamed to *.renamed_by_condacolab.bak
+      #
       import subprocess, sys, os, shutil, time
 
       t0 = time.time()
 
+      CONDA_PREFIX_EXPECTED = "/usr/local"  # condacolab 0.1.x always uses /usr/local
+      CONDA_PYTHON = os.path.join(CONDA_PREFIX_EXPECTED, "bin", "python")
+
       # ============================================================
-      # STEP 0: Verify condacolab worked
+      # STEP 0: Verify condacolab environment
       # ============================================================
       print("[0/3] Verifying conda environment...")
-      print(f"  sys.executable = {sys.executable}")
-      print(f"  sys.prefix     = {sys.prefix}")
+      print(f"  sys.executable  = {sys.executable}")
+      print(f"  sys.prefix      = {sys.prefix}")
+      print(f"  CONDA_PREFIX    = {os.environ.get('CONDA_PREFIX', '(not set)')}")
 
-      # Check condacolab
-      try:
-          import condacolab
-          condacolab.check()
-          print("  condacolab.check() OK")
-      except ImportError:
-          print("  condacolab not installed (skipping check)")
-      except AssertionError as e:
-          print(f"  condacolab.check() FAILED: {e}")
-          print("  Re-run Cell B or verify runtime version is 2025.07")
-          raise RuntimeError("condacolab env not ready")
+      # Determine PYTHON: the conda Python to use for all subprocess calls
+      PYTHON = None
 
-      is_conda = (
-          "conda" in sys.prefix.lower()
-          or "conda" in sys.executable.lower()
-          or os.environ.get("CONDA_PREFIX", "") != ""
-      )
-
-      if is_conda:
+      # Case 1: kernel IS the conda Python (wrapper worked perfectly)
+      if os.environ.get("CONDA_PREFIX") == CONDA_PREFIX_EXPECTED:
           PYTHON = sys.executable
-          print(f"  OK: Running in conda env")
-      else:
-          # Fallback: try to find conda Python
-          print("  WARNING: Not running in conda env!")
-          conda_prefix = None
-          for candidate in ["/opt/conda", "/usr/local"]:
-              py = os.path.join(candidate, "bin", "python")
-              if os.path.exists(py):
-                  result = subprocess.run(
-                      [py, "-c", "import sys; print(sys.prefix)"],
-                      capture_output=True, text=True
-                  )
-                  if "conda" in result.stdout.lower() or candidate == "/opt/conda":
-                      conda_prefix = candidate
-                      break
+          print(f"  ✅ Kernel running in conda env (CONDA_PREFIX={CONDA_PREFIX_EXPECTED})")
 
-          if conda_prefix:
-              PYTHON = os.path.join(conda_prefix, "bin", "python")
-              print(f"  Found conda Python: {PYTHON}")
-              sys.executable = PYTHON
-              os.environ["PATH"] = os.path.join(conda_prefix, "bin") + ":" + os.environ.get("PATH", "")
-              import glob as _g
-              for sp in _g.glob(os.path.join(conda_prefix, "lib", "python*", "site-packages")):
-                  if sp not in sys.path:
-                      sys.path.insert(0, sp)
-                      print(f"  Added to sys.path: {sp}")
-          else:
-              print("  ERROR: Cannot find conda Python. Run Cell B first.")
-              print("  Make sure runtime version is 2025.07")
-              raise RuntimeError("Conda env not found. Run Cell B on runtime 2025.07.")
+      # Case 2: CONDA_PREFIX not set but conda Python exists at expected path
+      elif os.path.exists(CONDA_PYTHON):
+          # Verify it's a real Python, not a wrapper
+          r = subprocess.run(
+              [CONDA_PYTHON, "-c", "import sys; print(sys.prefix)"],
+              capture_output=True, text=True
+          )
+          if r.returncode == 0:
+              PYTHON = CONDA_PYTHON
+              prefix = r.stdout.strip()
+              print(f"  ⚠️  Kernel not in conda env, but conda Python found")
+              print(f"  conda Python prefix: {prefix}")
+              os.environ["CONDA_PREFIX"] = CONDA_PREFIX_EXPECTED
+              os.environ["PATH"] = f"{CONDA_PREFIX_EXPECTED}/bin:" + os.environ.get("PATH", "")
+
+      # Case 3: try mamba/conda info --base as last resort
+      if PYTHON is None:
+          for cmd in ["mamba", "conda"]:
+              if shutil.which(cmd):
+                  try:
+                      base = subprocess.check_output([cmd, "info", "--base"], text=True).strip()
+                      py = os.path.join(base, "bin", "python")
+                      if os.path.exists(py):
+                          PYTHON = py
+                          print(f"  ⚠️  Found via `{cmd} info --base`: {base}")
+                          os.environ["CONDA_PREFIX"] = base
+                          os.environ["PATH"] = f"{base}/bin:" + os.environ.get("PATH", "")
+                          break
+                  except Exception:
+                      pass
+
+      if PYTHON is None:
+          print("  ❌ Cannot find conda Python.")
+          print("  Debug info:")
+          for cmd in ["which mamba", "which conda", "which python3",
+                      "ls -la /usr/local/bin/python* 2>/dev/null",
+                      "cat /usr/local/.condarc 2>/dev/null",
+                      "file " + sys.executable]:
+              r = subprocess.run(cmd, shell=True, capture_output=True, text=True)
+              print(f"    $ {cmd}")
+              print(f"      {r.stdout.strip() or r.stderr.strip() or '(empty)')}")
+          raise RuntimeError(
+              "Conda Python not found. Ensure Cell B ran and kernel restarted.\n"
+              "Runtime must be 2025.07 (Python 3.11). Check: Runtime > Change runtime type."
+          )
+
+      # Verify conda Python version
+      py_ver = subprocess.check_output([PYTHON, "--version"], text=True).strip()
+      print(f"  PYTHON = {PYTHON} ({py_ver})")
 
       os.environ["_TRELLIS_PYTHON"] = PYTHON
       print(f"  PYTHON = {PYTHON}")

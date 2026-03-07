@@ -48,9 +48,12 @@ in-process reload 시도하면 ABI mismatch crash 발생.
 - **Runtime 2025.07 + A100**: condacolab가 Python 3.12에서 실패 → 2025.07(Python 3.11)로 다운그레이드.
   A100 선택 이유: upstream 기본축(torch 2.6.0/cu124, sm_80)과 완벽 일치.
   Blackwell(sm_120)은 torch 2.7+/cu128 필요 → 별도 고난도 경로로 분리.
-- **condacolab**: Mambaforge 설치 → runtime restart → clean Python env.
-  condacolab.check()로 검증 + interpreter fallback 로직 유지.
-- **`_TRELLIS_PYTHON` env var**: 검증된 conda Python 경로를 저장.
+- **condacolab 0.1.10 (0.1.x branch)**: Miniforge를 **`/usr/local`**에 overlay 설치.
+  원본 Python(`sys.executable`)을 `*.renamed_by_condacolab.bak`으로 이름 변경하고,
+  해당 경로에 bash wrapper script 배치. wrapper가 `/usr/local/bin/python`(conda Python)을 exec.
+  kernel restart 필수 (LD_LIBRARY_PATH 갱신). `condacolab.check()`는 sys.executable 미검증 — 별도 확인 필요.
+  주의: pip install condacolab는 0.1.x branch (PREFIX=/usr/local), main branch (PREFIX=/opt/conda)와 다름.
+- **`_TRELLIS_PYTHON` env var**: 검증된 conda Python 경로(`/usr/local/bin/python`)를 저장.
   모든 셀에서 `PYTHON = os.environ.get("_TRELLIS_PYTHON", sys.executable)` 사용.
 - **torch 2.6.0+cu124**: upstream setup.sh 기본값과 동일. A100(sm_80) 네이티브 지원.
 - **TORCH_CUDA_ARCH_LIST**: `"8.0;8.6;8.9;9.0"` (A100 = sm_80).
@@ -62,11 +65,15 @@ in-process reload 시도하면 ABI mismatch crash 발생.
 
 ### Discovered Issues (Colab Test 중 발견)
 
-- condacolab 설치 후에도 notebook kernel이 base Python(`/usr/bin/python3.real`)을
-  사용하는 경우 있음 → Cell C에서 검증 + `sys.path`/`sys.executable` 패치로 대응.
+- **condacolab Cell B skip 버그**: mamba/conda가 PATH에 있으면 install 건너뜀 →
+  하지만 wrapper가 안 걸려있으면 kernel은 여전히 system Python 사용.
+  Fix: Cell B에서 wrapper 활성화 여부 검사 + 필요 시 condacolab.install() 재실행.
+- **sys.executable = /usr/bin/python3.real**: condacolab의 known issue (#21).
+  `condacolab.check()`는 통과하지만 sys.executable은 원본 backup을 가리킴.
+  Fix: Cell C에서 sys.executable 대신 `/usr/local/bin/python`을 직접 확인.
 - `mamba install cuda-nvcc=12.4 -c nvidia` 실패 → host CUDA toolkit 사용으로 전환.
-- condacolab이 최신 Colab runtime(Python 3.12)에서 conda Python 설치 자체 실패 →
-  runtime 2025.07(Python 3.11)로 다운그레이드하여 해결 시도.
+- condacolab + Python 3.12: pinning mismatch (issue #74, 미해결) →
+  runtime 2025.07(Python 3.11)로 다운그레이드. 2025.07은 ~2026.07까지 유지 예상.
 - Blackwell GPU(sm_120) + torch 2.6.0 비호환 → A100으로 GPU 변경 (upstream 축 일치).
 
 ## Risks
