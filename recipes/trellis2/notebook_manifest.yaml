@@ -253,7 +253,8 @@ cells:
                       "file " + sys.executable]:
               r = subprocess.run(cmd, shell=True, capture_output=True, text=True)
               print(f"    $ {cmd}")
-              print(f"      {r.stdout.strip() or r.stderr.strip() or '(empty)')}")
+              out = r.stdout.strip() or r.stderr.strip() or "(empty)"
+              print(f"      {out}")
           raise RuntimeError(
               "Conda Python not found. Ensure Cell B ran and kernel restarted.\n"
               "Runtime must be 2025.07 (Python 3.11). Check: Runtime > Change runtime type."
