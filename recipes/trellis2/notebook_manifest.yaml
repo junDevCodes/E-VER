@@ -429,9 +429,46 @@ cells:
                   os.environ["PATH"] = os.path.join(p, "bin") + ":" + os.environ["PATH"]
                   break
 
+      # Add torch + nvidia lib dirs to LD_LIBRARY_PATH — pip build subprocesses
+      # need this to find libcusparseLt.so.0 etc. PyTorch cu124 wheel pulls in
+      # nvidia-* packages to site-packages/nvidia/*/lib/.
+      import glob as _g
+
+      # Ensure nvidia-cusparselt is installed (torch dependency, but verify)
+      subprocess.run(
+          [PYTHON, "-m", "pip", "install", "-q", "nvidia-cusparselt-cu12"],
+          capture_output=True, text=True, timeout=60
+      )
+
+      # Find ALL nvidia + torch lib dirs via find (works regardless of layout)
+      r = subprocess.run(
+          ["find", "/usr/local/lib", "-name", "libcusparseLt.so*", "-type", "f"],
+          capture_output=True, text=True, timeout=10
+      )
+      extra_lib_dirs = set()
+      for f in r.stdout.strip().split("\n"):
+          if f:
+              extra_lib_dirs.add(os.path.dirname(f))
+
+      # Also add torch/lib and all nvidia/*/lib via glob
+      site_pkg = subprocess.check_output(
+          [PYTHON, "-c", "import site; print(site.getsitepackages()[0])"],
+          text=True
+      ).strip()
+      extra_lib_dirs.add(os.path.join(site_pkg, "torch", "lib"))
+      for d in _g.glob(os.path.join(site_pkg, "nvidia", "*", "lib")):
+          extra_lib_dirs.add(d)
+
+      ld = os.environ.get("LD_LIBRARY_PATH", "")
+      for d in sorted(extra_lib_dirs):
+          if os.path.isdir(d) and d not in ld:
+              ld = d + ":" + ld
+      os.environ["LD_LIBRARY_PATH"] = ld
+
       print(f"PYTHON               = {PYTHON}")
       print(f"CUDA_HOME            = {os.environ.get('CUDA_HOME', 'NOT SET')}")
       print(f"TORCH_CUDA_ARCH_LIST = {os.environ.get('TORCH_CUDA_ARCH_LIST', 'NOT SET')}")
+      print(f"LD_LIBRARY_PATH      = {os.environ.get('LD_LIBRARY_PATH', 'NOT SET')[:120]}...")
 
       NATIVE_EXT_STATUS = {}
 
@@ -452,7 +489,15 @@ cells:
 
           dest = os.path.join(EXT_DIR, name)
 
-          # Clone
+          # Clone (delete stale dir if submodules might be broken)
+          if os.path.isdir(dest) and recursive:
+              # Check if submodules are initialized
+              sm = subprocess.run(["git", "-C", dest, "submodule", "status"],
+                                  capture_output=True, text=True)
+              if sm.returncode != 0 or "-" in sm.stdout[:1]:
+                  print(f"  removing stale clone (broken submodules)...")
+                  shutil.rmtree(dest, ignore_errors=True)
+
           if os.path.isdir(dest):
               print(f"  [skip clone] {dest} exists")
           else:
@@ -472,17 +517,31 @@ cells:
               print(f"  cloned to {dest}")
 
           # Clean stale build artifacts that cause metadata-generation-failed
-          for d in ["build", "dist", "*.egg-info"]:
-              import glob as _g
-              for p in _g.glob(os.path.join(dest, d)):
+          import glob as _g
+          for pattern in ["build", "dist", "*.egg-info"]:
+              for p in _g.glob(os.path.join(dest, pattern)):
                   shutil.rmtree(p, ignore_errors=True)
+
+          # Ensure submodules are initialized (--depth 1 --recursive can miss nested submodules)
+          if recursive and os.path.exists(os.path.join(dest, ".gitmodules")):
+              print(f"  initializing submodules...")
+              subprocess.run(
+                  ["git", "-C", dest, "submodule", "update", "--init", "--recursive"],
+                  capture_output=True, text=True, timeout=120
+              )
+              # Show submodule status
+              sm = subprocess.run(["git", "-C", dest, "submodule", "status", "--recursive"],
+                                  capture_output=True, text=True)
+              if sm.stdout.strip():
+                  for line in sm.stdout.strip().split("\n"):
+                      print(f"    {line.strip()}")
 
           # Build
           t0 = time.time()
           print(f"  building...")
           try:
               r = subprocess.run(
-                  [PYTHON, "-m", "pip", "install", "--no-build-isolation", dest],
+                  [PYTHON, "-m", "pip", "install", "-v", "--no-build-isolation", dest],
                   capture_output=True, text=True, timeout=timeout, env=os.environ.copy()
               )
           except subprocess.TimeoutExpired:
@@ -491,7 +550,13 @@ cells:
           elapsed = time.time() - t0
           if r.returncode != 0:
               print(f"  BUILD FAILED ({elapsed:.0f}s)")
-              for line in r.stderr.strip().split("\n")[-10:]:
+              # Show FULL output so we can see the actual error
+              full = (r.stdout + "\n" + r.stderr).strip()
+              # Find the most useful part: look for "error:" or traceback
+              lines = full.split("\n")
+              # Print last 30 lines which usually contain the actual error
+              tail = lines[-30:] if len(lines) > 30 else lines
+              for line in tail:
                   print(f"  {line}")
               return False
           print(f"  build OK ({elapsed:.0f}s)")
@@ -533,7 +598,7 @@ cells:
           for extra_flags in [["--no-deps"], []]:
               try:
                   r = subprocess.run(
-                      [PYTHON, "-m", "pip", "install", "--no-build-isolation"] + extra_flags + [dest],
+                      [PYTHON, "-m", "pip", "install", "-v", "--no-build-isolation"] + extra_flags + [dest],
                       capture_output=True, text=True, timeout=timeout, env=os.environ.copy()
                   )
               except subprocess.TimeoutExpired:
@@ -547,7 +612,10 @@ cells:
           elapsed = time.time() - t0
           if r.returncode != 0:
               print(f"  BUILD FAILED ({elapsed:.0f}s)")
-              for line in r.stderr.strip().split("\n")[-10:]:
+              full = (r.stdout + "\n" + r.stderr).strip()
+              lines = full.split("\n")
+              tail = lines[-30:] if len(lines) > 30 else lines
+              for line in tail:
                   print(f"  {line}")
               return False
           print(f"  build OK ({elapsed:.0f}s)")
@@ -746,6 +814,9 @@ cells:
       os.environ["ATTN_BACKEND"] = os.environ.get("ATTN_BACKEND", "xformers")
       os.environ["SPARSE_CONV_BACKEND"] = os.environ.get("SPARSE_CONV_BACKEND", "spconv")
 
+      # Pre-load torchvision so its C++ ops are registered before trellis2 tries to use them
+      import torch, torchvision
+
       try:
           from trellis2.pipelines import Trellis2ImageTo3DPipeline
           print("CLASS_OK")
@@ -817,7 +888,7 @@ cells:
               print("  Staying on CPU (slow)")
 
       vram = torch.cuda.memory_allocated() / 1e9
-      total = torch.cuda.get_device_properties(0).total_mem / 1e9
+      total = torch.cuda.get_device_properties(0).total_memory / 1e9
       print(f"VRAM: {vram:.1f} / {total:.0f} GB")
       print(f"Pipeline ready ({time.time()-t0:.0f}s)")
 

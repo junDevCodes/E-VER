@@ -24,15 +24,24 @@
 - [x] Decision: Blackwell 포기 → A100 + runtime 2025.07로 전환
 - [x] manifest v4 (A100 + 2025.07 + condacolab, torch 2.6.0+cu124 고정)
 
-## Validation — v4 (A100 + runtime 2025.07, Colab 테스트 대기)
+## Validation — v5 (A100 + runtime 2025.07, Colab 실제 테스트)
 - [x] `generate_notebook.py trellis2` — .ipynb 생성 OK
 - [x] `smoke_test.py` — compileall OK
-- [ ] Colab: Cell A-B (GPU check + condacolab + restart)
-- [ ] Colab: Cell C (conda 검증 + PyTorch 2.6.0+cu124 설치)
-- [ ] Colab: Cell D (clone + trellis2 install)
-- [ ] Colab: Cell E (native CUDA ext builds)
-- [ ] Colab: Cell F (spconv-cu124 + xformers)
+- [x] Colab: Cell A (GPU check) — A100 40GB 확인
+- [x] Colab: Cell B (condacolab) — mamba/conda 설치 + wrapper 로직
+- [x] Colab: Cell C (conda 검증 + PyTorch) — torch 2.6.0+cu124 OK
+- [x] Colab: Cell D (clone + trellis2 install) — sys.path 방식, import OK
+- [x] Colab: Cell E (native CUDA ext) — 4/5 OK
+  - nvdiffrast: OK (tag v0.4.0)
+  - nvdiffrec: OK (import name: nvdiffrec_render)
+  - CuMesh: OK (submodule init + LD_LIBRARY_PATH fix)
+  - FlexGEMM: OK (LD_LIBRARY_PATH fix)
+  - o-voxel: FAIL (ninja compile error — 추후 디버깅)
+  - Key fix: LD_LIBRARY_PATH에 nvidia/*/lib/ 추가 (libcusparseLt.so.0)
+- [x] Colab: Cell F (spconv-cu124 + xformers) — spconv 2.3.8 + xformers 0.0.35 OK
 - [ ] Colab: Cell H (pipeline import + weight load)
+  - torchvision::nms fix 적용됨 (import 순서), total_memory fix 적용됨
+  - 아직 미실행
 - [ ] Colab: Cell I (inference test)
 
 ---

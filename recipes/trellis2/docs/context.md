@@ -75,6 +75,15 @@ in-process reload 시도하면 ABI mismatch crash 발생.
 - condacolab + Python 3.12: pinning mismatch (issue #74, 미해결) →
   runtime 2025.07(Python 3.11)로 다운그레이드. 2025.07은 ~2026.07까지 유지 예상.
 - Blackwell GPU(sm_120) + torch 2.6.0 비호환 → A100으로 GPU 변경 (upstream 축 일치).
+- **libcusparseLt.so.0 missing**: pip build subprocess에서 `import torch` 시 nvidia 패키지의
+  .so를 못 찾음. torch cu124 wheel은 `nvidia-cusparselt-cu12` 등을 별도 경로에 설치:
+  `site-packages/nvidia/*/lib/`. LD_LIBRARY_PATH에 이 경로들을 추가해야 빌드 가능.
+  Fix: Cell E에서 `pip install nvidia-cusparselt-cu12` 명시 + `find`로 .so 탐색 +
+  `site-packages/nvidia/*/lib/` 전부 LD_LIBRARY_PATH에 추가.
+- **torchvision::nms operator not exist**: trellis2 import 시 torchvision C++ ops가
+  미등록 상태에서 fake op 등록 시도. Fix: `import torch, torchvision` 선행 후 trellis2 import.
+- **o-voxel 빌드 실패**: ninja compile 단계에서 `Error compiling objects for extension`.
+  4/5 ext로 진행 가능 (o-voxel은 voxel 연산용, core inference에 필수 아닐 수 있음).
 
 ## Risks
 
