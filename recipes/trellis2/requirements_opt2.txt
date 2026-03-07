@@ -1,0 +1,12 @@
+# Option 2: Full dependencies (git HEAD installs, all native ext)
+# WARNING: Native CUDA extensions require --no-build-isolation
+# and matching CUDA/torch versions. Use notebook staged install instead.
+rembg
+onnxruntime-gpu
+imageio[ffmpeg]
+trimesh
+scipy
+xformers
+spconv-cu120
+git+https://github.com/NVlabs/nvdiffrast.git
+# cumesh, flex_gemm, o_voxel — require source build, see notebook cells

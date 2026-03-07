@@ -1,0 +1,808 @@
+title: "TRELLIS.2 — 3D Generation from Single Image (A100 + condacolab)"
+
+cells:
+  # ================================================================
+  # HEADER
+  # ================================================================
+  - type: markdown
+    source: |
+      # TRELLIS.2 — 3D Generation from Single Image
+
+      **[microsoft/TRELLIS.2](https://github.com/microsoft/TRELLIS.2)** on Colab (A100 + runtime 2025.07 + condacolab).
+
+      ### Prerequisites
+      - **GPU**: A100 (40GB)
+      - **Runtime version**: 2025.07 (Runtime > Change runtime type > Runtime version)
+
+      ### Cell Map
+      | Cell | Description | Notes |
+      |------|-------------|-------|
+      | A | GPU & VRAM Check | Verify A100, >= 24GB |
+      | B | Install conda (condacolab) | **Triggers runtime restart** |
+      | C | Verify conda + Install PyTorch | torch 2.6.0+cu124 |
+      | D | Clone TRELLIS.2 + Install deps | Follows upstream `setup.sh` |
+      | E | Native CUDA Extensions | From cloned local paths |
+      | F | spconv + xformers | Sparse conv + attention backends |
+      | G | HuggingFace Auth | |
+      | H | Load Pipeline | |
+      | I | Inference Test | |
+      | J | Mesh Export (Optional) | |
+
+  # ================================================================
+  # A) GPU & VRAM Check
+  # ================================================================
+  - type: markdown
+    source: |
+      ## A) GPU & VRAM Check
+
+  - type: code
+    source: |
+      #@title A) GPU & VRAM Check { run: "auto" }
+      import subprocess
+
+      result = subprocess.run(["nvidia-smi"], capture_output=True, text=True)
+      if result.returncode != 0:
+          raise RuntimeError("GPU not available! Use Runtime > Change runtime type > GPU")
+      print(result.stdout)
+
+      # Parse GPU name + VRAM
+      try:
+          gpu_name = subprocess.check_output([
+              "nvidia-smi", "--query-gpu=name", "--format=csv,noheader"
+          ]).decode().strip()
+          print(f"GPU: {gpu_name}")
+      except Exception:
+          gpu_name = "unknown"
+
+      for line in result.stdout.split("\n"):
+          if "MiB" in line and "/" in line:
+              for part in line.split("|"):
+                  if "MiB" in part and "/" in part:
+                      total_str = part.strip().split("/")[1].replace("MiB", "").strip()
+                      try:
+                          vram_gb = int(total_str) / 1024
+                          print(f"VRAM: {vram_gb:.1f} GB")
+                          if vram_gb < 24:
+                              print("WARNING: TRELLIS.2 needs >= 24GB VRAM.")
+                              print("Use Runtime > Change runtime type > A100 GPU")
+                      except ValueError:
+                          pass
+                      break
+
+      # Show Python version (before conda)
+      import sys
+      print(f"\nPython: {sys.version}")
+      print(f"Executable: {sys.executable}")
+
+  # ================================================================
+  # B) Install conda (condacolab)
+  # ================================================================
+  - type: markdown
+    source: |
+      ## B) Install Conda Environment
+
+      Installs **condacolab** to replace Colab's base Python with a clean conda env.
+      **Triggers a runtime restart.** After restart, continue from Cell C.
+
+      > Make sure you're on **runtime 2025.07** (Runtime > Change runtime type > Runtime version).
+      > condacolab has known issues on newer runtimes (Python 3.12).
+
+  - type: code
+    source: |
+      #@title B) Install Conda (triggers restart) { run: "auto" }
+      import shutil
+
+      if shutil.which("mamba") or shutil.which("conda"):
+          print("conda/mamba already available — skip.")
+          # Quick check
+          import subprocess
+          print(subprocess.check_output(["mamba", "--version"]).decode().strip()
+                if shutil.which("mamba")
+                else subprocess.check_output(["conda", "--version"]).decode().strip())
+      else:
+          import subprocess, sys
+          print("Installing condacolab...")
+          subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", "condacolab"])
+          import condacolab
+          condacolab.install()
+          # ^^^ triggers kernel restart — continue from Cell C
+
+  # ================================================================
+  # C) Verify conda + Install PyTorch
+  # ================================================================
+  - type: markdown
+    source: |
+      ## C) Verify Conda + Install PyTorch
+
+      - Verifies the notebook kernel is running **conda Python** (not base `/usr/bin/python3`)
+      - Installs PyTorch 2.6.0+cu124 (upstream default, A100 compatible)
+      - Configures CUDA toolkit from host
+
+  - type: code
+    source: |
+      #@title C) Verify Conda + Install PyTorch { run: "auto" }
+      import subprocess, sys, os, shutil, time
+
+      t0 = time.time()
+
+      # ============================================================
+      # STEP 0: Verify condacolab worked
+      # ============================================================
+      print("[0/3] Verifying conda environment...")
+      print(f"  sys.executable = {sys.executable}")
+      print(f"  sys.prefix     = {sys.prefix}")
+
+      # Check condacolab
+      try:
+          import condacolab
+          condacolab.check()
+          print("  condacolab.check() OK")
+      except ImportError:
+          print("  condacolab not installed (skipping check)")
+      except AssertionError as e:
+          print(f"  condacolab.check() FAILED: {e}")
+          print("  Re-run Cell B or verify runtime version is 2025.07")
+          raise RuntimeError("condacolab env not ready")
+
+      is_conda = (
+          "conda" in sys.prefix.lower()
+          or "conda" in sys.executable.lower()
+          or os.environ.get("CONDA_PREFIX", "") != ""
+      )
+
+      if is_conda:
+          PYTHON = sys.executable
+          print(f"  OK: Running in conda env")
+      else:
+          # Fallback: try to find conda Python
+          print("  WARNING: Not running in conda env!")
+          conda_prefix = None
+          for candidate in ["/opt/conda", "/usr/local"]:
+              py = os.path.join(candidate, "bin", "python")
+              if os.path.exists(py):
+                  result = subprocess.run(
+                      [py, "-c", "import sys; print(sys.prefix)"],
+                      capture_output=True, text=True
+                  )
+                  if "conda" in result.stdout.lower() or candidate == "/opt/conda":
+                      conda_prefix = candidate
+                      break
+
+          if conda_prefix:
+              PYTHON = os.path.join(conda_prefix, "bin", "python")
+              print(f"  Found conda Python: {PYTHON}")
+              sys.executable = PYTHON
+              os.environ["PATH"] = os.path.join(conda_prefix, "bin") + ":" + os.environ.get("PATH", "")
+              import glob as _g
+              for sp in _g.glob(os.path.join(conda_prefix, "lib", "python*", "site-packages")):
+                  if sp not in sys.path:
+                      sys.path.insert(0, sp)
+                      print(f"  Added to sys.path: {sp}")
+          else:
+              print("  ERROR: Cannot find conda Python. Run Cell B first.")
+              print("  Make sure runtime version is 2025.07")
+              raise RuntimeError("Conda env not found. Run Cell B on runtime 2025.07.")
+
+      os.environ["_TRELLIS_PYTHON"] = PYTHON
+      print(f"  PYTHON = {PYTHON}")
+
+      # ============================================================
+      # STEP 1: Install PyTorch 2.6.0+cu124 (upstream default)
+      # ============================================================
+      print(f"\n[1/3] Installing PyTorch 2.6.0+cu124...")
+      subprocess.check_call([
+          PYTHON, "-m", "pip", "install", "-q",
+          "torch==2.6.0", "torchvision==0.21.0", "torchaudio==2.6.0",
+          "--index-url", "https://download.pytorch.org/whl/cu124"
+      ])
+
+      os.environ["TORCH_CUDA_ARCH_LIST"] = "8.0;8.6;8.9;9.0"
+
+      # Verify
+      verify = subprocess.check_output([
+          PYTHON, "-c",
+          "import torch; print(f'torch={torch.__version__} cuda={torch.version.cuda} avail={torch.cuda.is_available()}')"
+      ]).decode().strip()
+      print(f"  {verify}")
+
+      try:
+          import torch
+          print(f"  In-process: torch={torch.__version__}")
+          if torch.cuda.is_available():
+              print(f"  GPU: {torch.cuda.get_device_name(0)} ({torch.cuda.get_device_properties(0).total_mem/1e9:.0f} GB)")
+      except ImportError:
+          print("  WARNING: torch not importable in-process")
+
+      # ============================================================
+      # STEP 2: Configure CUDA toolkit from host
+      # ============================================================
+      print(f"\n[2/3] Configuring CUDA toolkit...")
+      cuda_found = False
+      for cuda_path in ["/usr/local/cuda", "/usr/local/cuda-12", "/usr/local/cuda-12.4"]:
+          nvcc = os.path.join(cuda_path, "bin", "nvcc")
+          if os.path.exists(nvcc):
+              os.environ["CUDA_HOME"] = cuda_path
+              os.environ["PATH"] = os.path.join(cuda_path, "bin") + ":" + os.environ["PATH"]
+              lib64 = os.path.join(cuda_path, "lib64")
+              if os.path.isdir(lib64):
+                  os.environ["LD_LIBRARY_PATH"] = lib64 + ":" + os.environ.get("LD_LIBRARY_PATH", "")
+              nvcc_ver = subprocess.check_output([nvcc, "--version"]).decode()
+              ver_line = [l for l in nvcc_ver.split("\n") if "release" in l.lower()]
+              print(f"  CUDA_HOME = {cuda_path}")
+              print(f"  nvcc: {ver_line[0].strip() if ver_line else 'found'}")
+              cuda_found = True
+              break
+      if not cuda_found:
+          print("  WARNING: nvcc not found. Native ext builds may fail.")
+
+      # ============================================================
+      # STEP 3: Install core Python packages
+      # ============================================================
+      print(f"\n[3/3] Installing core Python packages...")
+      core_pkgs = [
+          "numpy", "scipy", "pillow", "scikit-learn",
+          "transformers", "huggingface_hub", "safetensors",
+          "accelerate", "einops", "easydict", "omegaconf",
+          "imageio[ffmpeg]", "trimesh", "plyfile", "PyMCubes",
+          "tqdm", "pyyaml",
+      ]
+      subprocess.check_call([PYTHON, "-m", "pip", "install", "-q", *core_pkgs])
+
+      verify2 = subprocess.check_output([
+          PYTHON, "-c",
+          "import numpy,PIL,scipy,transformers; "
+          "print(f'numpy={numpy.__version__} Pillow={PIL.__version__} scipy={scipy.__version__} transformers={transformers.__version__}')"
+      ]).decode().strip()
+      print(f"  {verify2}")
+
+      elapsed = time.time() - t0
+      print(f"\nDone in {elapsed:.0f}s")
+
+  # ================================================================
+  # D) Clone TRELLIS.2 + Install deps
+  # ================================================================
+  - type: markdown
+    source: |
+      ## D) Clone TRELLIS.2 + Install Package
+
+  - type: code
+    source: |
+      #@title D) Clone TRELLIS.2 + Install { run: "auto" }
+      import os, sys, subprocess
+
+      PYTHON = os.environ.get("_TRELLIS_PYTHON", sys.executable)
+      REPO_URL = "https://github.com/microsoft/TRELLIS.2.git"
+      CLONE_DIR = "/content/TRELLIS.2"
+
+      # --- Clone ---
+      if os.path.isdir(CLONE_DIR):
+          print(f"[skip] {CLONE_DIR} already exists")
+          sha = subprocess.check_output(
+              ["git", "-C", CLONE_DIR, "rev-parse", "HEAD"]
+          ).decode().strip()
+          print(f"  commit: {sha[:12]}")
+      else:
+          print(f"Cloning {REPO_URL} ...")
+          subprocess.check_call(["git", "clone", "--depth", "1", REPO_URL, CLONE_DIR])
+          sha = subprocess.check_output(
+              ["git", "-C", CLONE_DIR, "rev-parse", "HEAD"]
+          ).decode().strip()
+          print(f"  commit: {sha[:12]}")
+
+      # --- Discover extension directories ---
+      ext_dirs = {}
+      for ext_root in ["extensions", "ext", "submodules"]:
+          base = os.path.join(CLONE_DIR, ext_root)
+          if os.path.isdir(base):
+              for name in os.listdir(base):
+                  full = os.path.join(base, name)
+                  if os.path.isdir(full) and os.path.exists(os.path.join(full, "setup.py")):
+                      ext_dirs[name] = full
+              print(f"\n{ext_root}/: {list(ext_dirs.keys())}")
+
+      # Show upstream setup.sh for reference
+      setup_sh = os.path.join(CLONE_DIR, "setup.sh")
+      if os.path.exists(setup_sh):
+          with open(setup_sh) as f:
+              content = f.read()
+          pip_lines = [l.strip() for l in content.split("\n") if "pip install" in l and not l.strip().startswith("#")]
+          if pip_lines:
+              print(f"\nUpstream setup.sh pip install commands:")
+              for l in pip_lines:
+                  print(f"  {l}")
+
+      # --- Set env vars ---
+      os.environ["ATTN_BACKEND"] = "xformers"
+      os.environ["SPARSE_CONV_BACKEND"] = "spconv"
+      print(f"\nATTN_BACKEND       = xformers")
+      print(f"SPARSE_CONV_BACKEND = spconv")
+
+      # --- Add to sys.path ---
+      if CLONE_DIR not in sys.path:
+          sys.path.insert(0, CLONE_DIR)
+      print(f"\nsys.path[0] = {CLONE_DIR}")
+
+      # --- Install trellis2 package (editable, no native deps) ---
+      print(f"\nInstalling trellis2 package (editable, no-deps)...")
+      result = subprocess.run([
+          PYTHON, "-m", "pip", "install", "-q",
+          "-e", CLONE_DIR, "--no-build-isolation", "--no-deps"
+      ], capture_output=True, text=True)
+      if result.returncode == 0:
+          print("  OK: trellis2 installed (editable)")
+      else:
+          print(f"  editable install failed, using sys.path")
+          for line in result.stderr.strip().split("\n")[-3:]:
+              print(f"  {line}")
+
+      # --- Install additional Python deps ---
+      print("\nInstalling additional Python deps...")
+      extras = ["rembg", "onnxruntime-gpu"]
+      for dep in extras:
+          r = subprocess.run(
+              [PYTHON, "-m", "pip", "install", "-q", dep],
+              capture_output=True, text=True
+          )
+          print(f"  {dep}: {'OK' if r.returncode == 0 else 'SKIP'}")
+
+      # --- Verify import ---
+      print("\nVerifying trellis2...")
+      verify = subprocess.run(
+          [PYTHON, "-c", "import trellis2; print(f'OK: {trellis2.__file__}')"],
+          capture_output=True, text=True
+      )
+      print(f"  {verify.stdout.strip() or verify.stderr.strip()}")
+
+      # Store ext_dirs for Cell E
+      import json
+      os.environ["_TRELLIS_EXT_DIRS"] = json.dumps(ext_dirs)
+      print(f"\nDiscovered {len(ext_dirs)} extension dirs")
+
+  # ================================================================
+  # E) Install Native CUDA Extensions
+  # ================================================================
+  - type: markdown
+    source: |
+      ## E) Install Native CUDA Extensions
+
+      Builds from **local cloned paths** (upstream `setup.sh` pattern), not generic pip names.
+      Each extension is independent — failures don't block others.
+
+  - type: code
+    source: |
+      #@title E) Install Native CUDA Extensions (staged) { run: "auto" }
+      import subprocess, sys, os, time, json
+
+      PYTHON = os.environ.get("_TRELLIS_PYTHON", sys.executable)
+      CLONE_DIR = "/content/TRELLIS.2"
+      ext_dirs = json.loads(os.environ.get("_TRELLIS_EXT_DIRS", "{}"))
+
+      # Ensure CUDA env
+      if "CUDA_HOME" not in os.environ:
+          for p in ["/usr/local/cuda", "/usr/local/cuda-12"]:
+              if os.path.exists(os.path.join(p, "bin", "nvcc")):
+                  os.environ["CUDA_HOME"] = p
+                  os.environ["PATH"] = os.path.join(p, "bin") + ":" + os.environ["PATH"]
+                  break
+
+      print(f"PYTHON    = {PYTHON}")
+      print(f"CUDA_HOME = {os.environ.get('CUDA_HOME', 'NOT SET')}")
+      print(f"TORCH_CUDA_ARCH_LIST = {os.environ.get('TORCH_CUDA_ARCH_LIST', 'NOT SET')}")
+      print(f"Extension dirs: {list(ext_dirs.keys())}")
+
+      NATIVE_EXT_STATUS = {}
+
+      def build_ext(name, install_cmd, import_name, timeout=600):
+          """Build and verify a native extension."""
+          print(f"\n{'='*60}")
+          print(f"[{name}]")
+          print(f"{'='*60}")
+          cmd_str = ' '.join(install_cmd)
+          print(f"  cmd: {cmd_str[:120]}{'...' if len(cmd_str)>120 else ''}")
+          t0 = time.time()
+          try:
+              result = subprocess.run(
+                  install_cmd, capture_output=True, text=True,
+                  timeout=timeout, env=os.environ.copy()
+              )
+              elapsed = time.time() - t0
+              if result.returncode != 0:
+                  print(f"  BUILD FAILED ({elapsed:.0f}s)")
+                  for line in result.stderr.strip().split("\n")[-12:]:
+                      print(f"  {line}")
+                  return False
+              print(f"  Build OK ({elapsed:.0f}s)")
+          except subprocess.TimeoutExpired:
+              print(f"  TIMEOUT ({timeout}s)")
+              return False
+
+          # Verify import
+          r = subprocess.run(
+              [PYTHON, "-c", f"import {import_name}; print('import OK')"],
+              capture_output=True, text=True
+          )
+          if r.returncode == 0:
+              print(f"  Import OK: {import_name}")
+              return True
+          else:
+              print(f"  Import FAILED: {r.stderr.strip().split(chr(10))[-1]}")
+              return False
+
+      # ---- nvdiffrast ----
+      if "nvdiffrast" in ext_dirs:
+          ok = build_ext("nvdiffrast (local)", [
+              PYTHON, "-m", "pip", "install", "--no-build-isolation",
+              ext_dirs["nvdiffrast"]
+          ], "nvdiffrast", timeout=300)
+      else:
+          ok = build_ext("nvdiffrast (git)", [
+              PYTHON, "-m", "pip", "install",
+              "git+https://github.com/NVlabs/nvdiffrast.git"
+          ], "nvdiffrast", timeout=300)
+      NATIVE_EXT_STATUS["nvdiffrast"] = ok
+
+      # ---- CuMesh ----
+      cumesh_ok = False
+      for name in ["cumesh", "CuMesh"]:
+          if name in ext_dirs:
+              cumesh_ok = build_ext(f"cumesh ({name})", [
+                  PYTHON, "-m", "pip", "install", "--no-build-isolation",
+                  ext_dirs[name]
+              ], "cumesh", timeout=300)
+              if cumesh_ok:
+                  break
+      if not cumesh_ok:
+          cumesh_ok = build_ext("cumesh (pip)", [
+              PYTHON, "-m", "pip", "install", "--no-build-isolation", "cumesh"
+          ], "cumesh", timeout=300)
+      NATIVE_EXT_STATUS["cumesh"] = cumesh_ok
+
+      # ---- FlexGEMM ----
+      flexgemm_ok = False
+      for name in ["flex_gemm", "FlexGEMM", "flexgemm"]:
+          if name in ext_dirs:
+              flexgemm_ok = build_ext(f"flex_gemm ({name})", [
+                  PYTHON, "-m", "pip", "install", "--no-build-isolation",
+                  ext_dirs[name]
+              ], "flex_gemm", timeout=600)
+              if flexgemm_ok:
+                  break
+      if not flexgemm_ok:
+          flexgemm_ok = build_ext("flex_gemm (pip)", [
+              PYTHON, "-m", "pip", "install", "--no-build-isolation", "flex_gemm"
+          ], "flex_gemm", timeout=600)
+      NATIVE_EXT_STATUS["flex_gemm"] = flexgemm_ok
+
+      # ---- o_voxel ----
+      ovoxel_ok = False
+      for name in ["o_voxel", "o-voxel"]:
+          if name in ext_dirs:
+              ovoxel_ok = build_ext(f"o_voxel ({name})", [
+                  PYTHON, "-m", "pip", "install", "--no-build-isolation",
+                  ext_dirs[name]
+              ], "o_voxel", timeout=300)
+              if ovoxel_ok:
+                  break
+      NATIVE_EXT_STATUS["o_voxel"] = ovoxel_ok
+
+      # ---- Summary ----
+      print(f"\n{'='*60}")
+      print("NATIVE EXTENSION SUMMARY")
+      print(f"{'='*60}")
+      for name, ok in NATIVE_EXT_STATUS.items():
+          print(f"  {name:20s} : {'OK' if ok else 'SKIP'}")
+      ok_count = sum(NATIVE_EXT_STATUS.values())
+      print(f"\n  {ok_count}/{len(NATIVE_EXT_STATUS)} available")
+
+  # ================================================================
+  # F) Install spconv + xformers
+  # ================================================================
+  - type: markdown
+    source: |
+      ## F) Install spconv + xformers
+
+  - type: code
+    source: |
+      #@title F) Install spconv + xformers { run: "auto" }
+      import subprocess, sys, os, time
+
+      PYTHON = os.environ.get("_TRELLIS_PYTHON", sys.executable)
+
+      def pip_install(args, import_name, desc):
+          print(f"\n{'='*50}")
+          print(f"{desc}")
+          print(f"{'='*50}")
+          t0 = time.time()
+          r = subprocess.run(
+              [PYTHON, "-m", "pip", "install", "-q"] + args,
+              capture_output=True, text=True, timeout=600
+          )
+          elapsed = time.time() - t0
+          if r.returncode != 0:
+              print(f"  install FAILED ({elapsed:.0f}s)")
+              for line in r.stderr.strip().split("\n")[-3:]:
+                  print(f"  {line}")
+              return False
+          print(f"  install OK ({elapsed:.0f}s)")
+
+          r2 = subprocess.run(
+              [PYTHON, "-c", f"import {import_name}; print(getattr({import_name},'__version__','?'))"],
+              capture_output=True, text=True
+          )
+          if r2.returncode == 0:
+              print(f"  import OK: {import_name} {r2.stdout.strip()}")
+              return True
+          print(f"  import FAILED: {r2.stderr.strip().split(chr(10))[-1]}")
+          return False
+
+      # --- spconv (cu124 for A100) ---
+      spconv_ok = False
+      for pkg in ["spconv-cu124", "spconv-cu120", "spconv"]:
+          if pip_install([pkg], "spconv", f"spconv ({pkg})"):
+              spconv_ok = True
+              break
+
+      if not spconv_ok:
+          print("\nspconv failed. Trying torchsparse...")
+          os.environ["SPARSE_CONV_BACKEND"] = "torchsparse"
+          if pip_install(["torchsparse"], "torchsparse", "torchsparse"):
+              spconv_ok = True
+          else:
+              os.environ["SPARSE_CONV_BACKEND"] = "spconv"
+
+      # --- xformers ---
+      xformers_ok = pip_install(["xformers"], "xformers", "xformers")
+      if xformers_ok:
+          r = subprocess.run(
+              [PYTHON, "-c", "import xformers.ops; print('ops OK')"],
+              capture_output=True, text=True
+          )
+          if r.returncode != 0:
+              print(f"  xformers.ops FAILED: {r.stderr.strip().split(chr(10))[-1]}")
+              xformers_ok = False
+          else:
+              print(f"  {r.stdout.strip()}")
+
+      print(f"\n{'='*50}")
+      print(f"  spconv/torchsparse: {'OK' if spconv_ok else 'FAILED'}")
+      print(f"  xformers          : {'OK' if xformers_ok else 'FAILED'}")
+      print(f"  SPARSE_CONV_BACKEND: {os.environ.get('SPARSE_CONV_BACKEND')}")
+
+  # ================================================================
+  # G) HuggingFace Auth
+  # ================================================================
+  - type: markdown
+    source: |
+      ## G) HuggingFace Authentication
+
+  - type: code
+    source: |
+      #@title G) HuggingFace Login { run: "auto" }
+      import os, subprocess, sys
+      PYTHON = os.environ.get("_TRELLIS_PYTHON", sys.executable)
+
+      hf_token = None
+      try:
+          from google.colab import userdata
+          hf_token = userdata.get("HF_TOKEN")
+          print("Token from Colab Secrets")
+      except Exception:
+          pass
+
+      if not hf_token:
+          hf_token = os.environ.get("HF_TOKEN") or os.environ.get("HUGGING_FACE_HUB_TOKEN")
+          if hf_token:
+              print("Token from env var")
+
+      if hf_token:
+          subprocess.check_call([
+              PYTHON, "-c",
+              f"from huggingface_hub import login; login(token='{hf_token}')"
+          ])
+          print("HuggingFace login OK")
+      else:
+          print("No HF_TOKEN found. Add it in Colab sidebar > Secrets if needed.")
+
+  # ================================================================
+  # H) Load Pipeline
+  # ================================================================
+  - type: markdown
+    source: |
+      ## H) Load Pipeline
+
+  - type: code
+    source: |
+      #@title H) Load Pipeline { run: "auto" }
+      import sys, os, subprocess, time
+      PYTHON = os.environ.get("_TRELLIS_PYTHON", sys.executable)
+      CLONE_DIR = "/content/TRELLIS.2"
+
+      if CLONE_DIR not in sys.path:
+          sys.path.insert(0, CLONE_DIR)
+
+      print("Importing TRELLIS.2 pipeline...")
+      print(f"  PYTHON             = {PYTHON}")
+      print(f"  ATTN_BACKEND       = {os.environ.get('ATTN_BACKEND')}")
+      print(f"  SPARSE_CONV_BACKEND = {os.environ.get('SPARSE_CONV_BACKEND')}")
+
+      t0 = time.time()
+
+      # Verify import via subprocess (correct Python env)
+      import_script = '''
+      import sys, os, json
+      sys.path.insert(0, "/content/TRELLIS.2")
+      os.environ["ATTN_BACKEND"] = os.environ.get("ATTN_BACKEND", "xformers")
+      os.environ["SPARSE_CONV_BACKEND"] = os.environ.get("SPARSE_CONV_BACKEND", "spconv")
+
+      try:
+          from trellis2.pipelines import Trellis2ImageTo3DPipeline
+          print("CLASS_OK")
+      except ImportError as e:
+          print(f"CLASS_FAIL:{e}")
+          try:
+              import trellis2, pkgutil
+              mods = [m for _, m, _ in pkgutil.walk_packages(trellis2.__path__, "trellis2.")]
+              print(f"MODULES:{json.dumps(mods)}")
+          except Exception as e2:
+              print(f"PKG_FAIL:{e2}")
+      '''
+
+      r = subprocess.run(
+          [PYTHON, "-c", import_script],
+          capture_output=True, text=True, env=os.environ.copy()
+      )
+      output = r.stdout.strip()
+      print(f"\n  Import result: {output}")
+      if r.stderr.strip():
+          stderr_lines = r.stderr.strip().split("\n")
+          warn_lines = [l for l in stderr_lines if "warning" in l.lower() or "warn" in l.lower()]
+          if warn_lines:
+              for l in warn_lines[:5]:
+                  print(f"  {l}")
+
+      if "CLASS_OK" not in output:
+          print(f"\n  Full stderr:\n{r.stderr[-500:]}")
+          raise RuntimeError("Pipeline import failed. Check errors above.")
+
+      # In-process import
+      try:
+          from trellis2.pipelines import Trellis2ImageTo3DPipeline
+          print(f"\n  In-process import OK")
+      except ImportError:
+          print(f"\n  In-process import failed (kernel != conda env)")
+          print(f"  Will use subprocess for inference.")
+
+      # --- Load weights ---
+      print(f"\nLoading model weights...")
+      MODEL_IDS = [
+          "JeffreyXiang/TRELLIS-2-500M",
+          "microsoft/TRELLIS-2-500M",
+          "microsoft/TRELLIS-2-1B",
+      ]
+
+      pipeline = None
+      for mid in MODEL_IDS:
+          print(f"  Trying: {mid}")
+          try:
+              pipeline = Trellis2ImageTo3DPipeline.from_pretrained(mid)
+              print(f"  Loaded: {mid}")
+              break
+          except Exception as e:
+              print(f"  Failed: {type(e).__name__}: {str(e)[:100]}")
+
+      if pipeline is None:
+          raise RuntimeError(f"All model IDs failed: {MODEL_IDS}")
+
+      # Move to GPU
+      import torch
+      print("\nMoving to GPU...")
+      try:
+          pipeline.cuda()
+      except Exception:
+          try:
+              pipeline.to("cuda")
+          except Exception:
+              print("  Staying on CPU (slow)")
+
+      vram = torch.cuda.memory_allocated() / 1e9
+      total = torch.cuda.get_device_properties(0).total_mem / 1e9
+      print(f"VRAM: {vram:.1f} / {total:.0f} GB")
+      print(f"Pipeline ready ({time.time()-t0:.0f}s)")
+
+  # ================================================================
+  # I) Inference Test
+  # ================================================================
+  - type: markdown
+    source: |
+      ## I) Minimal Inference Test
+
+  - type: code
+    source: |
+      #@title I) Inference Test { run: "auto" }
+      import time, os, torch
+      from PIL import Image
+
+      #@markdown ### Test Image
+      IMAGE_SOURCE = "url"  #@param ["url", "upload", "generate"]
+      TEST_IMAGE_URL = "https://huggingface.co/datasets/diffusers/docs-images/resolve/main/t2i/chair.png"  #@param {type:"string"}
+
+      if IMAGE_SOURCE == "url":
+          import urllib.request
+          img_path = "/content/test_input.png"
+          if not os.path.exists(img_path):
+              urllib.request.urlretrieve(TEST_IMAGE_URL, img_path)
+          test_image = Image.open(img_path)
+      elif IMAGE_SOURCE == "upload":
+          from google.colab import files
+          uploaded = files.upload()
+          test_image = Image.open(list(uploaded.keys())[0])
+      else:
+          test_image = Image.new("RGBA", (512, 512), (200, 200, 200, 255))
+
+      if test_image.mode != "RGBA":
+          test_image = test_image.convert("RGBA")
+
+      print(f"Input: {test_image.size}, mode={test_image.mode}")
+
+      torch.cuda.empty_cache()
+      t0 = time.time()
+
+      try:
+          output = pipeline.run(test_image, preprocess_image=False)
+          elapsed = time.time() - t0
+          print(f"\nDone in {elapsed:.1f}s")
+          print(f"Output type: {type(output)}")
+
+          if isinstance(output, dict):
+              for k, v in output.items():
+                  if hasattr(v, 'shape'):
+                      print(f"  {k}: shape={v.shape}")
+                  elif hasattr(v, 'vertices'):
+                      print(f"  {k}: {len(v.vertices)} verts, {len(v.faces)} faces")
+                  else:
+                      print(f"  {k}: {type(v).__name__}")
+          elif hasattr(output, 'vertices'):
+              print(f"  Mesh: {len(output.vertices)} verts")
+
+          print("\nSUCCESS")
+      except Exception as e:
+          print(f"\nFAILED ({time.time()-t0:.1f}s): {e}")
+          import traceback
+          traceback.print_exc()
+
+  # ================================================================
+  # J) Mesh Export
+  # ================================================================
+  - type: markdown
+    source: |
+      ## J) Mesh Export (Optional)
+
+  - type: code
+    source: |
+      #@title J) Mesh Export to GLB { run: "auto" }
+      import os
+
+      required = ["nvdiffrast", "cumesh", "o_voxel"]
+      missing = [e for e in required if not NATIVE_EXT_STATUS.get(e)]
+
+      if missing:
+          print(f"SKIP: missing {missing}")
+      elif 'output' not in dir():
+          print("Run Cell I first.")
+      else:
+          try:
+              mesh = output if hasattr(output, 'to_glb') else (output.get('mesh') if isinstance(output, dict) else None)
+              if mesh and hasattr(mesh, 'to_glb'):
+                  out_path = "/content/trellis2_output.glb"
+                  mesh.to_glb(out_path)
+                  print(f"Exported: {out_path} ({os.path.getsize(out_path)/1e6:.1f} MB)")
+                  from google.colab import files
+                  files.download(out_path)
+              else:
+                  print(f"Output ({type(output).__name__}) doesn't support GLB export.")
+          except Exception as e:
+              print(f"Export failed: {e}")
+
+      print(f"\nFinal extension status:")
+      for name, ok in NATIVE_EXT_STATUS.items():
+          print(f"  {name:20s}: {'OK' if ok else 'SKIP'}")

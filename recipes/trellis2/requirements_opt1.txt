@@ -1,0 +1,8 @@
+# Option 1: Minimal dependencies (Colab base already has most)
+# These are packages NOT preinstalled on Colab that TRELLIS.2 needs
+# Native CUDA extensions are installed separately in notebook cells
+rembg
+onnxruntime-gpu
+imageio[ffmpeg]
+trimesh
+scipy
