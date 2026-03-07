@@ -83,6 +83,11 @@ Scripts and hooks read this to know which recipe's docs to consult.
 
 > **Rule**: context가 커졌을 때 `/compact` 대신 `/fresh-start`를 권장. SSOT에 모든 맥락이 영속화되어 있으므로 유실 없음.
 
+## Common Errors Reference
+
+`docs/COMMON_ERRORS.md` — Colab 포팅 시 자주 발생하는 에러 38종과 수정법.
+에러 디버깅 시 이 파일을 먼저 참조할 것. (NumPy 2.0, Pillow 10+, PyTorch 2.6+, condacolab, CUDA 등)
+
 ## Sub-Agents (`.claude/agents/`)
 
 | Agent | Role | Auto-delegate when |
