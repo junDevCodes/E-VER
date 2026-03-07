@@ -535,10 +535,10 @@ cells:
       )
 
       # ---- nvdiffrec (renderutils branch) ----
-      # Import name is "renderutils", not "nvdiffrec"
+      # Package installs as "nvdiffrec_render" (contains nvdiffrec_render.renderutils)
       NATIVE_EXT_STATUS["nvdiffrec"] = clone_and_build(
           "nvdiffrec", "https://github.com/JeffreyXiang/nvdiffrec.git",
-          "renderutils", branch="renderutils", timeout=300
+          "nvdiffrec_render", branch="renderutils", timeout=300
       )
 
       # ---- CuMesh (--recursive, CUDA heavy build ~10min) ----
