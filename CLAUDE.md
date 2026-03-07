@@ -44,7 +44,26 @@ Scripts and hooks read this to know which recipe's docs to consult.
 ## Skill Auto-Suggestion
 
 `UserPromptSubmit` 훅이 `.claude/skill-rules.json`의 규칙과 프롬프트를 매칭하여 관련 스킬을 자동 추천한다.
-현재 등록된 스킬: **recipe-authoring**, **colab-debugging**, **notebook-builder**.
+현재 등록된 스킬: **recipe-authoring**, **colab-debugging**, **notebook-builder**, **session-end**, **pre-compact**.
+
+## Session Management Skills
+
+### `/session-end` — 세션 마무리
+세션 종료 시 또는 다른 컴퓨터/세션으로 작업을 넘길 때 실행.
+1. SSOT docs (context.md, tasks.md) 업데이트
+2. Memory 파일 업데이트/백업
+3. Context pack 갱신
+4. Git commit + push
+5. 새 세션용 **핸드오프 프롬프트** 생성 (코드 블록으로 출력)
+
+### `/pre-compact` — compact 전 맥락 보존
+Auto-compact가 가까워졌을 때 (context ~80-90% 사용) 수동 실행.
+1. Conversation의 중요 맥락 식별
+2. 영속 파일(docs, memory)에 저장
+3. `/compact <요약>` 에 넣을 최적 요약문 제안
+4. Compact 후에도 작업 연속성이 유지되도록 보장
+
+> **Rule**: context가 부족해지기 전에 `/pre-compact`를 실행하면 auto-compact로 인한 맥락 유실을 최소화할 수 있다.
 
 ## NoMessLeftBehind (diet103-lite)
 

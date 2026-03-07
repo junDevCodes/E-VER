@@ -57,6 +57,42 @@
       "priority": 15,
       "enforcement": "suggest",
       "hint": "Ensure notebook_manifest.yaml is up-to-date before generating. Run: uv run python tools/generate_notebook.py <recipe>"
+    },
+    {
+      "name": "session-end",
+      "description": "Session wrap-up: update docs, memory, commit, push, generate handoff prompt",
+      "keywords": [
+        "session-end", "세션종료", "마무리", "handoff", "핸드오프",
+        "다른세션", "다른컴퓨터", "세션마무리", "wrap up"
+      ],
+      "intentPatterns": [
+        "(?i)(session|세션)\\s*(end|종료|마무리|close)",
+        "(?i)(wrap|finish|conclude)\\s*(up|session)",
+        "(?i)(다른|새)\\s*(세션|컴퓨터|머신).*넘기",
+        "(?i)handoff|핸드오프"
+      ],
+      "pathPatterns": [],
+      "priority": 5,
+      "enforcement": "suggest",
+      "hint": "Run /session-end to save all context, commit, push, and generate a handoff prompt."
+    },
+    {
+      "name": "pre-compact",
+      "description": "Pre-compact preparation: persist critical context before auto-compact triggers",
+      "keywords": [
+        "pre-compact", "compact", "컴팩트", "맥락정리", "context save",
+        "컨텍스트", "context full", "context limit"
+      ],
+      "intentPatterns": [
+        "(?i)(pre.?compact|before.*compact)",
+        "(?i)(context|맥락|컨텍스트).*(full|limit|가득|부족|정리|저장)",
+        "(?i)compact.*전에",
+        "(?i)(save|persist).*context"
+      ],
+      "pathPatterns": [],
+      "priority": 3,
+      "enforcement": "suggest",
+      "hint": "Run /pre-compact to persist critical context to files and get a recommended /compact summary."
     }
   ]
 }
