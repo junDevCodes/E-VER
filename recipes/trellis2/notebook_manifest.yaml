@@ -464,10 +464,14 @@ cells:
           # Build
           t0 = time.time()
           print(f"  building...")
-          r = subprocess.run(
-              [PYTHON, "-m", "pip", "install", "--no-build-isolation", dest],
-              capture_output=True, text=True, timeout=timeout, env=os.environ.copy()
-          )
+          try:
+              r = subprocess.run(
+                  [PYTHON, "-m", "pip", "install", "--no-build-isolation", dest],
+                  capture_output=True, text=True, timeout=timeout, env=os.environ.copy()
+              )
+          except subprocess.TimeoutExpired:
+              print(f"  TIMEOUT ({timeout}s) — SKIP")
+              return False
           elapsed = time.time() - t0
           if r.returncode != 0:
               print(f"  BUILD FAILED ({elapsed:.0f}s)")
@@ -498,10 +502,14 @@ cells:
               print(f"  copied {local_dir} -> {dest}")
 
           t0 = time.time()
-          r = subprocess.run(
-              [PYTHON, "-m", "pip", "install", "--no-build-isolation", dest],
-              capture_output=True, text=True, timeout=timeout, env=os.environ.copy()
-          )
+          try:
+              r = subprocess.run(
+                  [PYTHON, "-m", "pip", "install", "--no-build-isolation", dest],
+                  capture_output=True, text=True, timeout=timeout, env=os.environ.copy()
+              )
+          except subprocess.TimeoutExpired:
+              print(f"  TIMEOUT ({timeout}s) — SKIP")
+              return False
           elapsed = time.time() - t0
           if r.returncode != 0:
               print(f"  BUILD FAILED ({elapsed:.0f}s)")
@@ -527,28 +535,29 @@ cells:
       )
 
       # ---- nvdiffrec (renderutils branch) ----
+      # Import name is "renderutils", not "nvdiffrec"
       NATIVE_EXT_STATUS["nvdiffrec"] = clone_and_build(
           "nvdiffrec", "https://github.com/JeffreyXiang/nvdiffrec.git",
-          "nvdiffrec", branch="renderutils", timeout=300
+          "renderutils", branch="renderutils", timeout=300
       )
 
-      # ---- CuMesh (--recursive) ----
+      # ---- CuMesh (--recursive, CUDA heavy build ~10min) ----
       NATIVE_EXT_STATUS["cumesh"] = clone_and_build(
           "CuMesh", "https://github.com/JeffreyXiang/CuMesh.git",
-          "cumesh", recursive=True, timeout=300
+          "cumesh", recursive=True, timeout=900
       )
 
-      # ---- FlexGEMM (--recursive) ----
+      # ---- FlexGEMM (--recursive, CUDA heavy build ~10min) ----
       NATIVE_EXT_STATUS["flex_gemm"] = clone_and_build(
           "FlexGEMM", "https://github.com/JeffreyXiang/FlexGEMM.git",
-          "flex_gemm", recursive=True, timeout=600
+          "flex_gemm", recursive=True, timeout=900
       )
 
       # ---- o-voxel (local, from cloned repo) ----
       ovoxel_local = os.path.join(CLONE_DIR, "o-voxel")
       if os.path.isdir(ovoxel_local):
           NATIVE_EXT_STATUS["o_voxel"] = build_local(
-              "o-voxel", ovoxel_local, "o_voxel", timeout=300
+              "o-voxel", ovoxel_local, "o_voxel", timeout=600
           )
       else:
           print(f"\n[o-voxel] not found in repo — SKIP")
