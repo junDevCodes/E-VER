@@ -33,6 +33,41 @@ const MAX_VISIBLE_LOGS = 12;
 const LOG_SCHEMA_VERSION = "capture-runtime-v5";
 const RUNTIME_LOG_STORAGE_KEY = "webcam-baseline-runtime-logs-v2";
 const ENABLE_SESSION_LOG_RESTORE = false;
+
+// ── GT Benchmark Mode ─────────────────────────────────────────────────────────
+// subjects = list of initials entered by the user, e.g. ["ljy","kms","pjs",...]
+const GT_RUNS_PER_SUBJECT = 5;
+
+const gtMode = {
+  enabled: false,
+  // initials of the current subject (e.g. "ljy") — set from the text input
+  subjectId: "",
+  runId: 1,
+  autoExport: true,
+  // progress[initials] = array of completed run IDs
+  progress: {},
+  // Ground-truth measurements entered by the user (shared across all 5 runs)
+  groundTruth: {
+    height_cm: null,
+    shoulder_width_cm: null,
+    hip_width_cm: null,
+    chest_circumference_cm: null,
+    waist_circumference_cm: null,
+    arm_left_cm: null,
+    arm_right_cm: null,
+    leg_left_cm: null,
+    leg_right_cm: null,
+    torso_length_cm: null,
+    inseam_length_cm: null,
+    weight_kg: null,
+  },
+  // results[initials] = array of { runId, ts, estimate, depthMeta, qualityGate }
+  results: {},
+  // allGroundTruths[initials] = copy of groundTruth at time of measurement
+  allGroundTruths: {},
+};
+
+let gtAutoTriggerTimer = null;
 const POSE_CDN_VERSION = "0.10.14";
 const POSE_MODEL_URL =
   "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task";
@@ -745,6 +780,7 @@ async function createPoseLandmarker(visionModule) {
     minPoseDetectionConfidence: 0.5,
     minPosePresenceConfidence: 0.5,
     minTrackingConfidence: 0.5,
+    outputSegmentationMasks: true,
   };
   try {
     return await visionModule.PoseLandmarker.createFromOptions(filesetResolver, {
@@ -1090,6 +1126,26 @@ function getPoseBenchmarkSnapshot() {
 function detectPoseWithFullFrame(nowMs) {
   const start = performance.now();
   const poseResult = runtime.pose.landmarker.detectForVideo(ui.preview, nowMs);
+  // Store latest segmentation mask for silhouette extraction.
+  if (poseResult.segmentationMasks && poseResult.segmentationMasks.length > 0) {
+    const mask = poseResult.segmentationMasks[0];
+    try {
+      const canvas = mask.canvas || (mask.getAsFloat32Array ? null : null);
+      if (typeof mask.getAsFloat32Array === "function") {
+        runtime.pose.latestSegMask = {
+          data: mask.getAsFloat32Array(),
+          width: mask.width,
+          height: mask.height,
+        };
+      } else {
+        runtime.pose.latestSegMask = null;
+      }
+    } catch (_e) {
+      runtime.pose.latestSegMask = null;
+    }
+  } else {
+    runtime.pose.latestSegMask = null;
+  }
   return {
     poseResult,
     backend: POSE_BACKEND_MODES.MEDIAPIPE_FULLFRAME,
@@ -1936,7 +1992,7 @@ function restoreRuntimeLogs() {
   }
 }
 
-function exportRuntimeLogs() {
+async function exportRuntimeLogs() {
   if (runtime.runtimeLogs.length === 0) {
     setMessage("내보낼 로그가 없습니다. 캡처를 시작해 로그를 수집해 주세요.");
     return;
@@ -1947,6 +2003,7 @@ function exportRuntimeLogs() {
     app: "webcam-baseline",
     schemaVersion: LOG_SCHEMA_VERSION,
     sessionId: runtime.sessionId,
+    ...(gtMode.enabled ? { gt: { subjectId: gtMode.subjectId, runId: gtMode.runId, gt_values: { ...gtMode.groundTruth } } } : {}),
     environment: {
       browserLabel: getBrowserLabel(),
       userAgent: navigator.userAgent,
@@ -2011,15 +2068,322 @@ function exportRuntimeLogs() {
     logs: runtime.runtimeLogs,
   };
 
-  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
+  // Save to project logs/ directory via FastAPI, with browser download fallback
+  const API_BASE = BODY_SCALE_BETA.API_ENDPOINT.replace(/\/api\/v1\/.*$/, "");
   const stamped = new Date().toISOString().replace(/[:.]/g, "-");
-  anchor.href = url;
-  anchor.download = `capture-runtime-log-${stamped}.json`;
-  anchor.click();
-  URL.revokeObjectURL(url);
-  setMessage("런타임 로그 JSON을 다운로드했습니다.");
+  const logFilename = (gtMode.enabled && gtMode.subjectId)
+    ? `${gtMode.subjectId}_gt_log_${gtMode.runId}.json`
+    : `capture-runtime-log-${stamped}.json`;
+  try {
+    const saveResp = await fetch(`${API_BASE}/api/v1/logs/save`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...payload, suggestedFilename: logFilename }),
+    });
+    if (saveResp.ok) {
+      const saveResult = await saveResp.json();
+      setMessage(`로그 저장 완료: ${saveResult.filename} → webcam-baseline/logs/`);
+    } else {
+      throw new Error(`HTTP ${saveResp.status}`);
+    }
+  } catch (saveErr) {
+    console.warn("[LogSave] 서버 저장 실패, 브라우저 다운로드로 폴백:", saveErr.message);
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = logFilename;
+    anchor.click();
+    URL.revokeObjectURL(url);
+    setMessage("서버 저장 실패 — 브라우저 다운로드로 대체했습니다.");
+  }
+}
+
+// ── GT Benchmark helpers ──────────────────────────────────────────────────────
+
+const _GT_FIELD_MAP = [
+  { id: "gtTruthHeight",    key: "height_cm" },
+  { id: "gtTruthShoulder",  key: "shoulder_width_cm" },
+  { id: "gtTruthHipWidth",  key: "hip_width_cm" },
+  { id: "gtTruthChest",     key: "chest_circumference_cm" },
+  { id: "gtTruthWaist",     key: "waist_circumference_cm" },
+  { id: "gtTruthArmLeft",   key: "arm_left_cm" },
+  { id: "gtTruthArmRight",  key: "arm_right_cm" },
+  { id: "gtTruthLegLeft",   key: "leg_left_cm" },
+  { id: "gtTruthLegRight",  key: "leg_right_cm" },
+  { id: "gtTruthTorso",     key: "torso_length_cm" },
+  { id: "gtTruthInseam",    key: "inseam_length_cm" },
+  { id: "gtTruthWeight",    key: "weight_kg" },
+];
+
+function _restoreGtFieldsToUI() {
+  _GT_FIELD_MAP.forEach(({ id, key }) => {
+    const el = document.getElementById(id);
+    if (el) el.value = gtMode.groundTruth[key] !== null ? String(gtMode.groundTruth[key]) : "";
+  });
+  syncGtGroundTruthToRefHeight();
+}
+
+function _clearGtFieldsUI() {
+  _GT_FIELD_MAP.forEach(({ id }) => {
+    const el = document.getElementById(id);
+    if (el) el.value = "";
+  });
+}
+
+function syncGtGroundTruthToRefHeight() {
+  const h = gtMode.groundTruth.height_cm;
+  if (h !== null && Number.isFinite(h)) {
+    bodyScaleBetaState.refHeightCm = h;
+    _recomputeClientScale();
+    const refInput = document.getElementById("refHeightCm");
+    if (refInput) refInput.value = String(h);
+  }
+}
+
+function startGtAutoCountdown() {
+  if (gtAutoTriggerTimer !== null) return;
+  const step = bodyScaleBetaState.captureStep;
+  if (step !== "front" && step !== "side") return;
+
+  // Side grace: block auto-trigger for a grace period after front→side transition
+  if (step === "side" && bodyScaleBetaState._sideTransitionTs) {
+    const elapsed = Date.now() - bodyScaleBetaState._sideTransitionTs;
+    if (elapsed < BODY_SCALE_BETA.GT_SIDE_GRACE_MS) {
+      // Re-check after remaining grace period
+      gtAutoTriggerTimer = setTimeout(() => {
+        gtAutoTriggerTimer = null;
+        if (bodyScaleBetaState.framingReady) startGtAutoCountdown();
+      }, BODY_SCALE_BETA.GT_SIDE_GRACE_MS - elapsed + 100);
+      const el = document.getElementById("gtCountdownDisplay");
+      if (el) {
+        el.textContent = "측면 자세를 잡아주세요…";
+        el.hidden = false;
+      }
+      return;
+    }
+  }
+
+  const label = step === "front" ? "정면 캡처" : "측면 캡처";
+  const el = document.getElementById("gtCountdownDisplay");
+  let sec = BODY_SCALE_BETA.GT_AUTO_COUNTDOWN_SEC;
+  function tick() {
+    if (!bodyScaleBetaState.framingReady) { cancelGtAutoCountdown(); return; }
+    if (el) { el.textContent = `GT 자동: ${sec}초 후 ${label}`; el.hidden = false; }
+    if (sec <= 0) { cancelGtAutoCountdown(); triggerBodyScaleMeasurement("GT_AUTO", "live"); return; }
+    sec--;
+    gtAutoTriggerTimer = setTimeout(tick, 1000);
+  }
+  tick();
+}
+
+function cancelGtAutoCountdown() {
+  if (gtAutoTriggerTimer !== null) { clearTimeout(gtAutoTriggerTimer); gtAutoTriggerTimer = null; }
+  const el = document.getElementById("gtCountdownDisplay");
+  if (el) { el.hidden = true; el.textContent = ""; }
+}
+
+function updateGtUI() {
+  const enabledCb = document.getElementById("gtModeEnabled");
+  const initialsInput = document.getElementById("gtInitialsInput");
+  const runDisplay = document.getElementById("gtRunDisplay");
+  const statusMsg = document.getElementById("gtStatusMsg");
+  const progressGrid = document.getElementById("gtProgressGrid");
+
+  if (enabledCb) enabledCb.checked = gtMode.enabled;
+  if (initialsInput && gtMode.subjectId) initialsInput.value = gtMode.subjectId;
+  if (runDisplay) runDisplay.textContent = String(gtMode.runId);
+
+  // Filename preview
+  const preview = document.getElementById("gtFilenamePreview");
+  if (preview) {
+    preview.textContent = (gtMode.enabled && gtMode.subjectId)
+      ? `저장 파일명: ${gtMode.subjectId}_gt_log_${gtMode.runId}.json`
+      : "";
+  }
+
+  // Progress table — shows all subjects that have been started
+  if (progressGrid) {
+    const subjects = Object.keys(gtMode.progress).filter((s) => s.length > 0);
+    if (subjects.length === 0) {
+      progressGrid.innerHTML = '<p class="gt-empty">측정 시작 전. 이니셜을 입력하고 GT 모드를 활성화하세요.</p>';
+    } else {
+      let html = '<table class="gt-progress-table"><thead><tr><th>이니셜</th>';
+      for (let r = 1; r <= GT_RUNS_PER_SUBJECT; r++) html += `<th>${r}회</th>`;
+      html += "<th>완료</th></tr></thead><tbody>";
+      subjects.forEach((sid) => {
+        const isCurrent = gtMode.enabled && sid === gtMode.subjectId;
+        const done = gtMode.progress[sid] || [];
+        html += `<tr${isCurrent ? ' class="gt-row-active"' : ""}>`;
+        html += `<td class="gt-subject-cell">${sid}</td>`;
+        for (let r = 1; r <= GT_RUNS_PER_SUBJECT; r++) {
+          const isDone = done.includes(r);
+          const isCur = isCurrent && r === gtMode.runId;
+          html += `<td class="${isDone ? "gt-cell-done" : isCur ? "gt-cell-current" : "gt-cell-pending"}">${isDone ? "✓" : isCur ? "▶" : "○"}</td>`;
+        }
+        html += `<td>${done.length}/${GT_RUNS_PER_SUBJECT}</td>`;
+        html += "</tr>";
+      });
+      html += "</tbody></table>";
+      progressGrid.innerHTML = html;
+    }
+  }
+
+  // Overall progress bar
+  const overallEl = document.getElementById("gtOverallProgress");
+  if (overallEl) {
+    const completedSubjects = Object.keys(gtMode.progress).filter(
+      (s) => (gtMode.progress[s] || []).length >= GT_RUNS_PER_SUBJECT
+    );
+    const totalRuns = Object.values(gtMode.progress).reduce((sum, runs) => sum + runs.length, 0);
+    const targetSubjects = 6;
+    const targetRuns = targetSubjects * GT_RUNS_PER_SUBJECT;
+    const pct = Math.min(100, Math.round((totalRuns / targetRuns) * 100));
+    overallEl.innerHTML =
+      `<div class="gt-progress-bar-wrap">` +
+      `<div class="gt-progress-bar" style="width:${pct}%"></div>` +
+      `</div>` +
+      `<span class="gt-progress-text">${completedSubjects.length}/${targetSubjects}명 완료 · ${totalRuns}/${targetRuns}회 (${pct}%)</span>`;
+  }
+
+  // Status line
+  const total = Object.values(gtMode.progress).reduce((sum, runs) => sum + runs.length, 0);
+  if (statusMsg) {
+    if (!gtMode.enabled) {
+      statusMsg.textContent = `비활성 (${total}회 수집됨)`;
+    } else if (!gtMode.subjectId) {
+      statusMsg.textContent = "이니셜을 입력하세요 (예: ljy)";
+    } else {
+      statusMsg.textContent = `진행 중: ${gtMode.subjectId}_gt_log_${gtMode.runId}.json 저장 예정 — 누적 ${total}회`;
+    }
+  }
+}
+
+function storeGtRunResult(meas, depthMeta, qualityGate) {
+  const sid = gtMode.subjectId;
+  if (!sid) return;
+  if (!gtMode.results[sid]) gtMode.results[sid] = [];
+  // Save a copy of ground truth when first run starts for this subject
+  if (!gtMode.allGroundTruths[sid]) {
+    gtMode.allGroundTruths[sid] = { ...gtMode.groundTruth };
+  }
+  gtMode.results[sid].push({
+    runId: gtMode.runId,
+    ts: new Date().toISOString(),
+    status: meas.status,
+    estimate: meas.estimate ? { ...meas.estimate } : null,
+    depthMeta: depthMeta ? { ...depthMeta } : null,
+    qualityGate: qualityGate ? { ...qualityGate } : null,
+    accuracyGrade: meas.accuracy_grade || null,
+    accuracyGradeMet: meas.accuracy_grade_met || false,
+  });
+}
+
+async function gtSaveSubjectSummary(subjectId) {
+  const gt = gtMode.allGroundTruths[subjectId] || gtMode.groundTruth;
+  const runs = gtMode.results[subjectId] || [];
+  if (runs.length === 0) return;
+
+  const summaryPayload = {
+    subjectId,
+    measuredAt: new Date().toISOString(),
+    runsPerSubject: GT_RUNS_PER_SUBJECT,
+    groundTruth: { ...gt },
+    runs: runs.map((r) => ({
+      runId: r.runId,
+      ts: r.ts,
+      status: r.status,
+      estimate: r.estimate,
+      depthMeta: r.depthMeta,
+      qualityGate: r.qualityGate,
+      accuracyGrade: r.accuracyGrade,
+      accuracyGradeMet: r.accuracyGradeMet,
+    })),
+  };
+
+  const API_BASE = BODY_SCALE_BETA.API_ENDPOINT.replace(/\/api\/v1\/.*$/, "");
+  try {
+    const resp = await fetch(`${API_BASE}/api/v1/gt/save-summary`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(summaryPayload),
+    });
+    if (resp.ok) {
+      const result = await resp.json();
+      console.info(`[GT] Summary saved: ${result.md_file}, ${result.json_file}`);
+      setMessage(`${subjectId} GT 요약 저장 완료: ${result.md_file}`);
+    } else {
+      console.warn(`[GT] Summary save failed: HTTP ${resp.status}`);
+    }
+  } catch (err) {
+    console.warn("[GT] Summary save failed:", err.message);
+  }
+}
+
+async function gtAutoExportAndAdvance() {
+  // 1. Export: filename = {initials}_gt_log_{N}.json (handled in exportRuntimeLogs)
+  await exportRuntimeLogs();
+
+  // 2. Mark current run as done
+  if (!gtMode.progress[gtMode.subjectId]) gtMode.progress[gtMode.subjectId] = [];
+  if (!gtMode.progress[gtMode.subjectId].includes(gtMode.runId)) {
+    gtMode.progress[gtMode.subjectId].push(gtMode.runId);
+  }
+
+  // 3. Advance run counter; after GT_RUNS_PER_SUBJECT runs, generate summary + wait for new initials
+  if (gtMode.runId < GT_RUNS_PER_SUBJECT) {
+    gtMode.runId++;
+    updateGtUI();
+    setTimeout(() => gtSoftReset(), 1500);
+  } else {
+    // This subject is done — generate summary files
+    const completedSubject = gtMode.subjectId;
+    await gtSaveSubjectSummary(completedSubject);
+
+    // Check overall completion
+    const completedSubjects = Object.keys(gtMode.progress).filter(
+      (s) => (gtMode.progress[s] || []).length >= GT_RUNS_PER_SUBJECT
+    );
+    const totalComplete = completedSubjects.length;
+
+    // Clear initials and wait for the next person
+    gtMode.runId = 1;
+    gtMode.subjectId = "";
+    const initialsInput = document.getElementById("gtInitialsInput");
+    if (initialsInput) {
+      initialsInput.value = "";
+      initialsInput.focus();
+    }
+    updateGtUI();
+    setMessage(
+      `${completedSubject} ${GT_RUNS_PER_SUBJECT}회 완료! (전체 ${totalComplete}명 완료) ` +
+      `다음 피험자 이니셜을 입력하세요.`
+    );
+    // Soft reset so the next person starts fresh (camera stays open)
+    setTimeout(() => gtSoftReset(), 1500);
+  }
+}
+
+function gtSoftReset() {
+  cancelGtAutoCountdown();
+  // Camera stream and WASM models stay alive — only session state is cleared.
+  stopCaptureLoop();
+  resetLoopCounters();
+  resetQualityState();
+
+  runtime.runtimeLogs = [];
+  runtime.sessionId = `sess-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  runtime.gatePassedAt = null;
+  runtime.gateStableFrames = 0;
+  runtime.latestGateStatus = "waiting";
+  runtime.latestRejectCode = "NONE";
+
+  renderRuntimeLogs();
+  syncButtons();
+  resetFrontSideCaptureFlow(true);
+
+  setMessage(`GT 소프트 리셋 → ${gtMode.subjectId} ${gtMode.runId}회 준비. 카메라 유지 중.`);
+  startCaptureLoop(true);
 }
 
 function pushMetricLog(windowFps, windowDropRate, cumulativeDropRate) {
@@ -2061,6 +2425,24 @@ function pushMetricLog(windowFps, windowDropRate, cumulativeDropRate) {
     waitingReason: runtime.captureLoop.waitingReason,
     poseBenchmark: getPoseBenchmarkSnapshot(),
     heapMb: getHeapUsageMb(),
+    // Silhouette vs keypoint 비교 지표
+    silMaskAvailable: bodyScaleBetaState.silhouetteMaskAvailable || false,
+    silShoulderPx: bodyScaleBetaState.silhouetteShoulderPx != null
+      ? Math.round(bodyScaleBetaState.silhouetteShoulderPx) : null,
+    silWaistPx: bodyScaleBetaState.silhouetteWaistPx != null
+      ? Math.round(bodyScaleBetaState.silhouetteWaistPx) : null,
+    silChestPx: bodyScaleBetaState.silhouetteChestPx != null
+      ? Math.round(bodyScaleBetaState.silhouetteChestPx) : null,
+    silHipPx: bodyScaleBetaState.silhouetteHipPx != null
+      ? Math.round(bodyScaleBetaState.silhouetteHipPx) : null,
+    kpShoulderPx: bodyScaleBetaState.shoulderDistPx != null
+      ? Math.round(bodyScaleBetaState.shoulderDistPx) : null,
+    kpWaistPx: bodyScaleBetaState.waistDistPx != null
+      ? Math.round(bodyScaleBetaState.waistDistPx) : null,
+    silKpShoulderRatio: (bodyScaleBetaState.silhouetteShoulderPx != null && bodyScaleBetaState.shoulderDistPx > 0)
+      ? parseFloat((bodyScaleBetaState.silhouetteShoulderPx / bodyScaleBetaState.shoulderDistPx).toFixed(3)) : null,
+    silKpWaistRatio: (bodyScaleBetaState.silhouetteWaistPx != null && bodyScaleBetaState.waistDistPx > 0)
+      ? parseFloat((bodyScaleBetaState.silhouetteWaistPx / bodyScaleBetaState.waistDistPx).toFixed(3)) : null,
   });
 }
 
@@ -2640,6 +3022,88 @@ async function init() {
   ui.exportLogsButton.addEventListener("click", exportRuntimeLogs);
   document.addEventListener("visibilitychange", onVisibilityChanged);
 
+  // GT benchmark UI bindings
+  const gtEnabledCb = document.getElementById("gtModeEnabled");
+  const gtInitialsInput = document.getElementById("gtInitialsInput");
+  const gtAutoExportCb = document.getElementById("gtAutoExport");
+  const gtResetProgressBtn = document.getElementById("gtResetProgress");
+  if (gtEnabledCb) {
+    gtEnabledCb.addEventListener("change", () => {
+      gtMode.enabled = gtEnabledCb.checked;
+      // Auto-open/close the GT truth input section
+      const truthSection = document.getElementById("gtTruthSection");
+      if (truthSection) truthSection.open = gtMode.enabled;
+      updateGtUI();
+    });
+  }
+  if (gtInitialsInput) {
+    gtInitialsInput.addEventListener("input", () => {
+      const val = gtInitialsInput.value.trim().toLowerCase().replace(/[^a-z0-9]/g, "");
+      gtInitialsInput.value = val;
+      if (val !== gtMode.subjectId) {
+        gtMode.subjectId = val;
+        // Resume from where left off if subject already has progress
+        const existing = gtMode.progress[val] || [];
+        gtMode.runId = existing.length < GT_RUNS_PER_SUBJECT ? existing.length + 1 : 1;
+        // Restore previously entered GT values for this subject
+        if (val && gtMode.allGroundTruths[val]) {
+          Object.assign(gtMode.groundTruth, gtMode.allGroundTruths[val]);
+          _restoreGtFieldsToUI();
+        } else {
+          // Clear GT fields for new subject
+          Object.keys(gtMode.groundTruth).forEach((k) => { gtMode.groundTruth[k] = null; });
+          _clearGtFieldsUI();
+        }
+        updateGtUI();
+      }
+    });
+  }
+  if (gtAutoExportCb) {
+    gtAutoExportCb.addEventListener("change", () => {
+      gtMode.autoExport = gtAutoExportCb.checked;
+    });
+  }
+  if (gtResetProgressBtn) {
+    gtResetProgressBtn.addEventListener("click", () => {
+      gtMode.progress = {};
+      gtMode.results = {};
+      gtMode.allGroundTruths = {};
+      gtMode.subjectId = "";
+      gtMode.runId = 1;
+      if (gtInitialsInput) gtInitialsInput.value = "";
+      updateGtUI();
+    });
+  }
+  updateGtUI();
+
+  // GT truth field bindings
+  const GT_TRUTH_FIELDS = [
+    { id: "gtTruthHeight",    key: "height_cm" },
+    { id: "gtTruthShoulder",  key: "shoulder_width_cm" },
+    { id: "gtTruthHipWidth",  key: "hip_width_cm" },
+    { id: "gtTruthChest",     key: "chest_circumference_cm" },
+    { id: "gtTruthWaist",     key: "waist_circumference_cm" },
+    { id: "gtTruthArmLeft",   key: "arm_left_cm" },
+    { id: "gtTruthArmRight",  key: "arm_right_cm" },
+    { id: "gtTruthLegLeft",   key: "leg_left_cm" },
+    { id: "gtTruthLegRight",  key: "leg_right_cm" },
+    { id: "gtTruthTorso",     key: "torso_length_cm" },
+    { id: "gtTruthInseam",    key: "inseam_length_cm" },
+    { id: "gtTruthWeight",    key: "weight_kg" },
+  ];
+  GT_TRUTH_FIELDS.forEach(({ id, key }) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.addEventListener("change", () => {
+      const raw = parseFloat(el.value);
+      gtMode.groundTruth[key] = Number.isFinite(raw) ? raw : null;
+      if (key === "height_cm") syncGtGroundTruthToRefHeight();
+      if (key === "weight_kg" && gtMode.groundTruth.weight_kg !== null) {
+        bodyScaleBetaState.weightKg = gtMode.groundTruth.weight_kg;
+      }
+    });
+  });
+
   let restoredCount = 0;
   if (ENABLE_SESSION_LOG_RESTORE) {
     restoredCount = restoreRuntimeLogs();
@@ -2658,7 +3122,9 @@ async function init() {
   // Pre-load Depth ONNX session in background (removes ~3s cold start on first inference)
   ensureDepthSession().then((session) => {
     if (session) console.info("[Depth] Session pre-loaded in background");
-  }).catch(() => {});
+  }).catch((err) => {
+    console.warn("[Depth] Background pre-load failed:", err?.message ?? err);
+  });
 
   if (runtime.pose.status !== "ready" && runtime.state !== CaptureState.ERROR) {
     setMessage("카메라는 준비되었지만 MediaPipe Pose 초기화가 끝나지 않았습니다. 새로고침 후 다시 확인해 주세요.");
@@ -2676,6 +3142,10 @@ window.addEventListener("beforeunload", () => {
 // scale_cm_per_px = ref_height_cm / pixel_height_px
 // 3-Path: Path A (ref_height_cm) > Path B (world landmark) > Path C (pinhole fallback)
 // ─────────────────────────────────────────────────────────────────────────────
+
+// HC-SR04 센서 서버 주소. null 이면 센서 fetch 비활성화 (폴백 모드).
+const SENSOR_SERVER_URL = null; // 예: "http://raspberrypi.local:8001"
+const SENSOR_FETCH_TIMEOUT_MS = 500;
 
 const BODY_SCALE_BETA = Object.freeze({
   // accuracy_grade 등급 체계 (절대 오차 기반)
@@ -2728,7 +3198,11 @@ const BODY_SCALE_BETA = Object.freeze({
   LANDMARK_STALE_TIMEOUT_MS: 1200,
   SIDE_SHOULDER_MAX_RATIO: 0.18,
   SIDE_HIP_MAX_RATIO: 0.18,
-  STEP_COUNTDOWN_MS: 3000,
+  STEP_COUNTDOWN_MS: 5000,
+  // GT auto-countdown seconds after framing is ready
+  GT_AUTO_COUNTDOWN_SEC: 5,
+  // Grace period (ms) after front→side transition before GT auto-trigger is allowed
+  GT_SIDE_GRACE_MS: 3000,
   DEPTH_LATENCY_BUDGET_MS: 1500,
   // MediaPipe landmarks: 0=nose(head proxy), 31=left-foot, 32=right-foot
   HEAD_LANDMARK: 0,
@@ -2776,6 +3250,12 @@ const bodyScaleBetaState = {
   clothingShoulderOutlinePx: null,
   clothingInseamOutlinePx: null,
   outlineConfidence: 0,
+  // Silhouette-based widths from segmentation mask
+  silhouetteShoulderPx: null,
+  silhouetteWaistPx: null,
+  silhouetteChestPx: null,
+  silhouetteHipPx: null,
+  silhouetteMaskAvailable: false,
   stableFrames: 0,
   headInBand: false,
   footInBand: false,
@@ -2797,6 +3277,7 @@ const bodyScaleBetaState = {
   spine3dConfidence: 0,
   spineVirtualPoints: null,
   captureStep: "front", // front -> side -> done
+  _sideTransitionTs: null, // timestamp when front→side transition occurred
   frontCapture: null,
   sideCapture: null,
   depthMeta: null,
@@ -3146,6 +3627,90 @@ function estimateClothingOutlineFromLandmarks(landmarks, frameWidth, frameHeight
   };
 }
 
+// ── Silhouette width extraction from segmentation mask ────────────────
+/**
+ * Extract body silhouette width at a specific Y coordinate.
+ * Scans a horizontal band of `bandHeight` rows, finds leftmost/rightmost
+ * body pixels (above threshold), returns the width in pixels.
+ */
+function extractSilhouetteWidthAtY(maskData, maskW, maskH, targetY, bandHeight, threshold) {
+  if (!maskData || maskW <= 0 || maskH <= 0) return null;
+  bandHeight = bandHeight || 5;
+  threshold = threshold != null ? threshold : 0.5;
+
+  const yCenter = Math.round(targetY);
+  const halfBand = Math.floor(bandHeight / 2);
+  const yStart = Math.max(0, yCenter - halfBand);
+  const yEnd = Math.min(maskH - 1, yCenter + halfBand);
+
+  let leftSum = 0;
+  let rightSum = 0;
+  let rowCount = 0;
+
+  for (let y = yStart; y <= yEnd; y++) {
+    let rowLeft = -1;
+    let rowRight = -1;
+    const rowOffset = y * maskW;
+    for (let x = 0; x < maskW; x++) {
+      if (maskData[rowOffset + x] >= threshold) {
+        if (rowLeft < 0) rowLeft = x;
+        rowRight = x;
+      }
+    }
+    if (rowLeft >= 0 && rowRight > rowLeft) {
+      leftSum += rowLeft;
+      rightSum += rowRight;
+      rowCount++;
+    }
+  }
+
+  if (rowCount === 0) return null;
+  const avgLeft = leftSum / rowCount;
+  const avgRight = rightSum / rowCount;
+  return avgRight - avgLeft;
+}
+
+/**
+ * Extract silhouette widths at shoulder, chest, waist, hip heights.
+ * Y coordinates are derived from landmark positions.
+ */
+function extractAllSilhouetteWidths(maskData, maskW, maskH, landmarks) {
+  if (!maskData || !landmarks || landmarks.length < 33) {
+    return { shoulder: null, chest: null, waist: null, hip: null };
+  }
+
+  const lm11 = landmarks[BODY_SCALE_BETA.LEFT_SHOULDER];
+  const lm12 = landmarks[BODY_SCALE_BETA.RIGHT_SHOULDER];
+  const lm23 = landmarks[BODY_SCALE_BETA.LEFT_HIP];
+  const lm24 = landmarks[BODY_SCALE_BETA.RIGHT_HIP];
+  const lm25 = landmarks[BODY_SCALE_BETA.LEFT_KNEE];
+  const lm26 = landmarks[BODY_SCALE_BETA.RIGHT_KNEE];
+
+  if (!lm11 || !lm12 || !lm23 || !lm24) {
+    return { shoulder: null, chest: null, waist: null, hip: null };
+  }
+
+  // Landmark y values are normalized [0,1], convert to mask pixel Y
+  const shoulderY = ((lm11.y + lm12.y) / 2) * maskH;
+  const waistY = ((lm23.y + lm24.y) / 2) * maskH;
+  const chestY = shoulderY + (waistY - shoulderY) * 0.40;
+
+  let hipY = null;
+  if (lm25 && lm26) {
+    const kneeY = ((lm25.y + lm26.y) / 2) * maskH;
+    hipY = waistY + (kneeY - waistY) * 0.20;
+  }
+
+  return {
+    shoulder: extractSilhouetteWidthAtY(maskData, maskW, maskH, shoulderY, 5, 0.5),
+    chest: extractSilhouetteWidthAtY(maskData, maskW, maskH, chestY, 5, 0.5),
+    waist: extractSilhouetteWidthAtY(maskData, maskW, maskH, waistY, 5, 0.5),
+    hip: hipY !== null
+      ? extractSilhouetteWidthAtY(maskData, maskW, maskH, hipY, 5, 0.5)
+      : null,
+  };
+}
+
 function buildClothingOutlinePoints(landmarks) {
   if (!Array.isArray(landmarks)) return null;
   const leftShoulder = landmarks[BODY_SCALE_BETA.LEFT_SHOULDER];
@@ -3368,7 +3933,68 @@ function renderBodyScaleDimensionMetrics(meas) {
   if (bsUI.inseamLength) bsUI.inseamLength.textContent = inseam;
 }
 
+// ── On-screen measurement result log ──────────────────────────────────
+let _measurementLogCounter = 0;
+
+function appendMeasurementResultToScreen(meas, sampleId, mode) {
+  const panel = document.getElementById("measurementLogEntries");
+  if (!panel) return;
+  // Remove placeholder on first entry
+  const placeholder = panel.querySelector(".measurement-log-placeholder");
+  if (placeholder) placeholder.remove();
+
+  _measurementLogCounter++;
+  const est = meas.estimate || {};
+  const isPass = meas.status === "pass";
+  const ts = new Date().toLocaleTimeString("ko-KR", { hour12: false });
+
+  const fmtCm = (v) => (v !== null && v !== undefined ? `${v}` : "-");
+
+  const entry = document.createElement("div");
+  entry.className = `measurement-log-entry ${isPass ? "is-pass" : "is-reject"}`;
+  entry.id = `mlog-${sampleId}`;
+  entry.innerHTML = `
+    <div class="mlog-header">
+      <span>#${_measurementLogCounter} [${ts}] ${mode}</span>
+      <span class="${isPass ? "mlog-status-pass" : "mlog-status-reject"}">
+        ${isPass ? "PASS" : `REJECT (${meas.reject_code || "?"})`}
+      </span>
+    </div>
+    <div class="mlog-grid">
+      <div class="mlog-item"><span class="mlog-label">신장</span><span class="mlog-val">${fmtCm(est.height_cm)} cm</span></div>
+      <div class="mlog-item"><span class="mlog-label">신뢰도</span><span class="mlog-val">${Math.round((est.confidence || 0) * 100)}%</span></div>
+      <div class="mlog-item"><span class="mlog-label">어깨 너비</span><span class="mlog-val">${fmtCm(est.shoulder_width_cm)} cm</span></div>
+      <div class="mlog-item"><span class="mlog-label">허리 너비</span><span class="mlog-val">${fmtCm(est.waist_width_cm)} cm</span></div>
+      <div class="mlog-item"><span class="mlog-label">어깨 둘레</span><span class="mlog-val">${fmtCm(est.shoulder_circumference_cm)} cm</span></div>
+      <div class="mlog-item"><span class="mlog-label">허리 둘레</span><span class="mlog-val">${fmtCm(est.waist_circumference_cm)} cm</span></div>
+      <div class="mlog-item"><span class="mlog-label">왼팔</span><span class="mlog-val">${fmtCm(est.arm_left_length_cm)} cm</span></div>
+      <div class="mlog-item"><span class="mlog-label">오른팔</span><span class="mlog-val">${fmtCm(est.arm_right_length_cm)} cm</span></div>
+      <div class="mlog-item"><span class="mlog-label">왼다리</span><span class="mlog-val">${fmtCm(est.leg_left_length_cm)} cm</span></div>
+      <div class="mlog-item"><span class="mlog-label">오른다리</span><span class="mlog-val">${fmtCm(est.leg_right_length_cm)} cm</span></div>
+      <div class="mlog-item"><span class="mlog-label">몸통</span><span class="mlog-val">${fmtCm(est.torso_length_cm)} cm</span></div>
+      <div class="mlog-item"><span class="mlog-label">인심</span><span class="mlog-val">${fmtCm(est.inseam_length_cm)} cm</span></div>
+    </div>
+    <div class="mlog-depth" id="mlog-depth-${sampleId}">Depth: 대기 중...</div>
+  `;
+  panel.prepend(entry);
+}
+
+function updateMeasurementLogDepth(sampleId, depthMeta) {
+  const depthEl = document.getElementById(`mlog-depth-${sampleId}`);
+  if (!depthEl || !depthMeta) return;
+  const gate = depthMeta.latency_ms <= BODY_SCALE_BETA.DEPTH_LATENCY_BUDGET_MS ? "PASS" : "OVER";
+  depthEl.innerHTML = `
+    <span class="mlog-label">Depth</span>
+    <span class="mlog-val">${depthMeta.depth_source}</span> |
+    <span class="mlog-label">latency</span> <span class="mlog-val">${depthMeta.latency_ms}ms (${gate})</span> |
+    <span class="mlog-label">shoulder_depth</span> <span class="mlog-val">${depthMeta.shoulder_depth_cm ?? "-"} cm</span> |
+    <span class="mlog-label">waist_depth</span> <span class="mlog-val">${depthMeta.waist_depth_cm ?? "-"} cm</span> |
+    <span class="mlog-label">distance</span> <span class="mlog-val">${depthMeta.subject_distance_m ?? "-"} m</span>
+  `;
+}
+
 function resetFrontSideCaptureFlow(resetMetrics = false) {
+  cancelGtAutoCountdown();
   bodyScaleBetaState.captureStep = "front";
   bodyScaleBetaState.frontCapture = null;
   bodyScaleBetaState.sideCapture = null;
@@ -3529,12 +4155,41 @@ function drawHybridBodyGuideOverlay(landmarks, worldLandmarks, frameWidth, frame
   if (canvas.height !== h) canvas.height = h;
   ctx.clearRect(0, 0, w, h);
 
+  // [Silhouette] 실루엣 마스크 오버레이 (emerald, 20% opacity fill)
+  const segMask = runtime.pose.latestSegMask;
+  if (segMask && segMask.data && segMask.width > 0 && segMask.height > 0) {
+    const offscreen = new OffscreenCanvas(segMask.width, segMask.height);
+    const offCtx = offscreen.getContext("2d");
+    const imgData = offCtx.createImageData(segMask.width, segMask.height);
+    const px = imgData.data;
+    for (let i = 0, n = segMask.width * segMask.height; i < n; i++) {
+      if (segMask.data[i] >= 0.5) {
+        const base = i * 4;
+        px[base]     = 16;
+        px[base + 1] = 185;
+        px[base + 2] = 129;
+        px[base + 3] = 50;
+      }
+    }
+    offCtx.putImageData(imgData, 0, 0);
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(offscreen, 0, 0, w, h);
+    ctx.restore();
+  }
+
   if (!Array.isArray(landmarks)) return;
   const spinePoints = buildVirtualSpinePoints(landmarks, worldLandmarks);
   const clothingOutlinePoints = buildClothingOutlinePoints(landmarks);
 
+  // 실루엣 마스크가 활성 상태면 핵심 6개 관절 점만 표시 (오버레이 간소화)
+  const silhouetteActive = segMask && segMask.data && segMask.width > 0;
+  const activeDotIndexes = silhouetteActive
+    ? [11, 12, 23, 24, 27, 28]  // 어깨2 + 고관절2 + 발목2
+    : ACTIVE_TRACKING_DOT_INDEXES;
+
   const depthSamples = [];
-  ACTIVE_TRACKING_DOT_INDEXES.forEach((idx) => {
+  activeDotIndexes.forEach((idx) => {
     const point = toRenderablePoint(
       landmarks[idx],
       Array.isArray(worldLandmarks) ? worldLandmarks[idx] : null,
@@ -3627,7 +4282,7 @@ function drawHybridBodyGuideOverlay(landmarks, worldLandmarks, frameWidth, frame
     }
   }
 
-  ACTIVE_TRACKING_DOT_INDEXES.forEach((idx) => {
+  activeDotIndexes.forEach((idx) => {
     const point = toRenderablePoint(
       landmarks[idx],
       Array.isArray(worldLandmarks) ? worldLandmarks[idx] : null,
@@ -3665,6 +4320,31 @@ function drawHybridBodyGuideOverlay(landmarks, worldLandmarks, frameWidth, frame
     });
   }
   ctx.restore();
+
+  // [Silhouette] 측정 밴드 수평선 — 어깨/허리 높이에 주황색 점선
+  const lm11 = landmarks[BODY_SCALE_BETA.LEFT_SHOULDER];
+  const lm12 = landmarks[BODY_SCALE_BETA.RIGHT_SHOULDER];
+  const lm23 = landmarks[BODY_SCALE_BETA.LEFT_HIP];
+  const lm24 = landmarks[BODY_SCALE_BETA.RIGHT_HIP];
+  const hasSilhouette = bodyScaleBetaState && bodyScaleBetaState.silhouetteShoulderPx != null;
+  if (hasSilhouette && lm11 && lm12 && lm23 && lm24) {
+    const shoulderY = ((lm11.y + lm12.y) / 2) * h;
+    const waistY    = ((lm23.y + lm24.y) / 2) * h;
+    ctx.save();
+    ctx.setLineDash([4, 4]);
+    ctx.strokeStyle = "rgba(245,158,11,0.85)";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(0, shoulderY);
+    ctx.lineTo(w, shoulderY);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(0, waistY);
+    ctx.lineTo(w, waistY);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
 }
 
 function clearHybridBodyGuideOverlay() {
@@ -3867,6 +4547,40 @@ function updateBodyScaleBetaFromLandmarks(landmarks, videoWidth, videoHeight, wo
   bodyScaleBetaState.clothingInseamOutlinePx = clothingOutline.inseamOutlinePx;
   bodyScaleBetaState.outlineConfidence = clothingOutline.outlineConfidence;
 
+  // Silhouette width extraction from segmentation mask
+  const segMask = runtime.pose.latestSegMask;
+  if (segMask && segMask.data && segMask.width > 0 && segMask.height > 0) {
+    const silWidths = extractAllSilhouetteWidths(
+      segMask.data, segMask.width, segMask.height, landmarks,
+    );
+    // Scale from mask pixel space to video pixel space
+    const maskToVideoX = videoWidth / segMask.width;
+    bodyScaleBetaState.silhouetteShoulderPx = silWidths.shoulder != null
+      ? silWidths.shoulder * maskToVideoX : null;
+    bodyScaleBetaState.silhouetteWaistPx = silWidths.waist != null
+      ? silWidths.waist * maskToVideoX : null;
+    bodyScaleBetaState.silhouetteChestPx = silWidths.chest != null
+      ? silWidths.chest * maskToVideoX : null;
+    bodyScaleBetaState.silhouetteHipPx = silWidths.hip != null
+      ? silWidths.hip * maskToVideoX : null;
+    bodyScaleBetaState.silhouetteMaskAvailable = true;
+    // Phase 1 dual logging: keypoint vs silhouette comparison
+    if (bodyScaleBetaState.shoulderDistPx != null && bodyScaleBetaState.silhouetteShoulderPx != null) {
+      console.log(
+        `[Silhouette] shoulder kp: ${Math.round(bodyScaleBetaState.shoulderDistPx)}`
+        + ` sil: ${Math.round(bodyScaleBetaState.silhouetteShoulderPx)}`
+        + ` | waist kp: ${Math.round(bodyScaleBetaState.waistDistPx || 0)}`
+        + ` sil: ${Math.round(bodyScaleBetaState.silhouetteWaistPx || 0)}`,
+      );
+    }
+  } else {
+    bodyScaleBetaState.silhouetteShoulderPx = null;
+    bodyScaleBetaState.silhouetteWaistPx = null;
+    bodyScaleBetaState.silhouetteChestPx = null;
+    bodyScaleBetaState.silhouetteHipPx = null;
+    bodyScaleBetaState.silhouetteMaskAvailable = false;
+  }
+
   // Path B: world landmarks에서 키 추정
   bodyScaleBetaState.worldHeightCm = estimateHeightFromWorldLandmarks(bodyScaleBetaState.cachedWorldLandmarks);
   bodyScaleBetaState.lastLandmarkTsMs = performance.now();
@@ -3960,6 +4674,19 @@ function updateBodyScaleBetaFromLandmarks(landmarks, videoWidth, videoHeight, wo
 
   bodyScaleBetaState.framingReady =
     allGateOk && bodyScaleBetaState.stableFrames >= BODY_SCALE_BETA.ALIGN_STABLE_N;
+
+  // GT auto-countdown: start when framing is ready, cancel when lost
+  if (gtMode.enabled && gtMode.subjectId) {
+    const _step = bodyScaleBetaState.captureStep;
+    if (bodyScaleBetaState.framingReady && gtAutoTriggerTimer === null
+        && (_step === "front" || _step === "side")) {
+      startGtAutoCountdown();
+    } else if (!bodyScaleBetaState.framingReady && gtAutoTriggerTimer !== null) {
+      cancelGtAutoCountdown();
+    }
+  } else if (gtAutoTriggerTimer !== null) {
+    cancelGtAutoCountdown();
+  }
 
   drawHybridBodyGuideOverlay(landmarks, worldLandmarks, videoWidth, videoHeight);
   updateBodyScaleBetaUI();
@@ -4137,6 +4864,10 @@ const TEMPORAL_ALIGNMENT_KEYS = Object.freeze([
   "clothingShoulderOutlinePx",
   "clothingInseamOutlinePx",
   "outlineConfidence",
+  "silhouetteShoulderPx",
+  "silhouetteWaistPx",
+  "silhouetteChestPx",
+  "silhouetteHipPx",
 ]);
 
 function median(values) {
@@ -4206,6 +4937,10 @@ function pushTemporalSampleForStep(step) {
     clothingShoulderOutlinePx: s.clothingShoulderOutlinePx,
     clothingInseamOutlinePx: s.clothingInseamOutlinePx,
     outlineConfidence: s.outlineConfidence,
+    silhouetteShoulderPx: s.silhouetteShoulderPx,
+    silhouetteWaistPx: s.silhouetteWaistPx,
+    silhouetteChestPx: s.silhouetteChestPx,
+    silhouetteHipPx: s.silhouetteHipPx,
     stableFrames: s.stableFrames,
   };
   const bucket = bodyScaleBetaState.temporalBuffers[step];
@@ -4231,6 +4966,9 @@ function fuseTemporalSnapshot(step) {
     BODY_SCALE_BETA.ALIGN_STABLE_N,
     ...bucket.map((sample) => sample.stableFrames || 0),
   );
+  // silhouetteMaskAvailable is boolean, not fused numerically.
+  fused.silhouetteMaskAvailable = fused.silhouetteShoulderPx != null
+    || fused.silhouetteWaistPx != null;
   fused.temporalWindowSize = bucket.length;
   fused.temporalFusionMethod = BODY_SCALE_BETA.TEMPORAL_FUSION_METHOD;
   fused.temporalTrimRatio = BODY_SCALE_BETA.TEMPORAL_TRIM_RATIO;
@@ -4269,6 +5007,11 @@ function buildAlignmentPayloadFromSnapshot(snapshot) {
     clothing_shoulder_outline_px: snapshot.clothingShoulderOutlinePx,
     clothing_inseam_outline_px: snapshot.clothingInseamOutlinePx,
     outline_confidence: snapshot.outlineConfidence,
+    silhouette_shoulder_px: snapshot.silhouetteShoulderPx || null,
+    silhouette_waist_px: snapshot.silhouetteWaistPx || null,
+    silhouette_chest_px: snapshot.silhouetteChestPx || null,
+    silhouette_hip_px: snapshot.silhouetteHipPx || null,
+    silhouette_mask_available: snapshot.silhouetteMaskAvailable || null,
     temporal_window_size: snapshot.temporalWindowSize || null,
     temporal_fusion_method: snapshot.temporalFusionMethod || null,
     temporal_trim_ratio: Number.isFinite(snapshot.temporalTrimRatio) ? snapshot.temporalTrimRatio : null,
@@ -4306,6 +5049,11 @@ function snapshotCurrentAlignmentState({ useTemporalFusion = true } = {}) {
     clothingShoulderOutlinePx: s.clothingShoulderOutlinePx,
     clothingInseamOutlinePx: s.clothingInseamOutlinePx,
     outlineConfidence: s.outlineConfidence,
+    silhouetteShoulderPx: s.silhouetteShoulderPx,
+    silhouetteWaistPx: s.silhouetteWaistPx,
+    silhouetteChestPx: s.silhouetteChestPx,
+    silhouetteHipPx: s.silhouetteHipPx,
+    silhouetteMaskAvailable: s.silhouetteMaskAvailable,
     temporalWindowSize: 1,
     temporalFusionMethod: "median",
     temporalTrimRatio: 0,
@@ -4576,6 +5324,11 @@ async function runDepthBenchmarkForCurrentFrame() {
     ? Math.min(0.95, 0.50 + depthResult.confidence * 0.45)
     : (gatePassed ? 0.48 : 0.30);
 
+  // Camera-to-subject distance from depth map center (useful for scale verification)
+  const subjectDistanceM = depthResult
+    ? Math.round(((depthResult.rawDepths.shoulderCenterM + depthResult.rawDepths.waistCenterM) / 2) * 1000) / 1000
+    : null;
+
   bodyScaleBetaState.depthMeta = {
     depth_source: depthResult ? "depth_anything_onnx" : "depth_anything_browser_benchmark",
     model_variant: resolvedVariant,
@@ -4583,25 +5336,31 @@ async function runDepthBenchmarkForCurrentFrame() {
     confidence: Math.round(depthConfidence * 100) / 100,
     shoulder_depth_cm: depthResult ? depthResult.shoulderDepthCm : null,
     waist_depth_cm: depthResult ? depthResult.waistDepthCm : null,
+    subject_distance_m: subjectDistanceM,
   };
 
-  // Log comparison between fixed ratios and depth-model values
-  if (depthResult && (depthResult.shoulderDepthCm || depthResult.waistDepthCm)) {
-    const sw = bodyScaleBetaState.shoulderDistPx;
-    const ww = bodyScaleBetaState.waistDistPx;
-    console.info("[Depth] Model vs fixed-ratio comparison:", {
-      shoulder: {
-        depthModelCm: depthResult.shoulderDepthCm,
-        fixedRatio: sw ? "width×0.65" : "N/A",
-      },
-      waist: {
-        depthModelCm: depthResult.waistDepthCm,
-        fixedRatio: ww ? "width×0.75" : "N/A",
-      },
-      latencyMs,
-      rawDepths: depthResult.rawDepths,
-    });
-  }
+  // Always log depth results for GT comparison (console + eventLog)
+  const depthComparisonData = {
+    shoulder: {
+      depthModelCm: depthResult ? depthResult.shoulderDepthCm : null,
+      fixedRatio: bodyScaleBetaState.shoulderDistPx ? "width×0.65" : "N/A",
+    },
+    waist: {
+      depthModelCm: depthResult ? depthResult.waistDepthCm : null,
+      fixedRatio: bodyScaleBetaState.waistDistPx ? "width×0.75" : "N/A",
+    },
+    subjectDistanceM,
+    latencyMs,
+    rawDepths: depthResult ? depthResult.rawDepths : null,
+  };
+  console.info("[Depth] Model vs fixed-ratio comparison:", depthComparisonData);
+  pushEventLog("DEPTH_BENCHMARK_RESULT", {
+    eventSchemaVersion: "v4",
+    modelVariant: resolvedVariant,
+    gatePassed,
+    depthMeta: bodyScaleBetaState.depthMeta,
+    comparison: depthComparisonData,
+  });
 
   return bodyScaleBetaState.depthMeta;
 }
@@ -4666,22 +5425,14 @@ function shouldEvaluateDepthAssist(qualityGateSnapshot, scaleSource) {
     return false;
   }
   const grade = BODY_SCALE_BETA.ACCURACY_GRADE;
-  const gradeThresholds = BODY_SCALE_BETA.GRADE_THRESHOLDS[grade] || BODY_SCALE_BETA.GRADE_THRESHOLDS.standard;
-  const source = scaleSource || bodyScaleBetaState.scaleSource || "pinhole_fallback";
   if (grade === "estimate") {
+    const source = scaleSource || bodyScaleBetaState.scaleSource || "pinhole_fallback";
     return source !== "user_input";
   }
-  if (source !== "user_input") return true;
-  const q = runtime.quality || {};
-  const trackingConfidence = q.trackingConfidence || 0;
-  const spineAxisStability = q.spineAxisStability || 0;
-  const guideScore = bodyScaleBetaState.guideScore || 0;
-  return (
-    qualityGateSnapshot.environment_grade === "varied_indoor" ||
-    trackingConfidence < gradeThresholds.minTrackingConfidence ||
-    spineAxisStability < gradeThresholds.minSpineStability ||
-    guideScore < gradeThresholds.minGuideScore
-  );
+  // For standard/premium grades, always run depth when session is available.
+  // Depth runs async (non-blocking) and results are needed for GT comparison
+  // and 1-step transition Go/No-Go decision.
+  return true;
 }
 
 async function triggerBodyScaleMeasurement(triggerSource, measurementMode) {
@@ -4731,15 +5482,17 @@ async function triggerBodyScaleMeasurement(triggerSource, measurementMode) {
       s.frontCapture = snapshot;
       s.captureStep = "side";
       s.stableFrames = 0;
+      s._sideTransitionTs = Date.now();
       runtime.gatePassedAt = null;
       clearTemporalBuffer("side");
+      cancelGtAutoCountdown();
       updateCaptureStepUI();
       if (bsUI.measureStatus) bsUI.measureStatus.textContent = "정면 캡처 완료";
       if (bsUI.warning) {
-        bsUI.warning.textContent = "3초 후 측면 촬영 준비: 몸을 옆으로 돌리고 어깨/골반을 세로선에 맞춰주세요.";
+        bsUI.warning.textContent = "측면 촬영 준비: 몸을 옆으로 천천히 돌려 어깨/골반을 세로선에 맞춰주세요.";
       }
       setTimeout(() => {
-        if (bsUI.measureStatus) bsUI.measureStatus.textContent = "측면 자세를 잡은 뒤 캡처를 눌러주세요.";
+        if (bsUI.measureStatus) bsUI.measureStatus.textContent = "측면 자세를 잡은 뒤 안정되면 자동 캡처됩니다.";
       }, BODY_SCALE_BETA.STEP_COUNTDOWN_MS);
       return;
     }
@@ -4772,34 +5525,30 @@ async function triggerBodyScaleMeasurement(triggerSource, measurementMode) {
   const qualityGateSnapshot = evaluateMeasurementGateForCapture({ frontCapture, sideCapture, mode, capturedQuality });
   s.qualityGateSnapshot = qualityGateSnapshot;
 
-  // Depth inference runs non-blocking (WASM ~8-9s). API call proceeds immediately
-  // with fixed ratios; depth result is logged asynchronously for GT comparison.
+  // Depth evaluation flag — actual inference deferred until after API response.
+  // WASM ONNX inference is CPU-bound and blocks the main thread (~6.5s),
+  // so we run it AFTER the measurement result is displayed to avoid UI freeze.
   let depthMeta = null;
   const evaluateDepth = shouldEvaluateDepthAssist(qualityGateSnapshot, scaleProbe.scaleSource);
-  if (evaluateDepth) {
-    if (bsUI.warning) bsUI.warning.textContent = "Depth 보조 분석 중 (비동기)…";
-    runDepthBenchmarkForCurrentFrame().then((result) => {
-      if (result) {
-        bodyScaleBetaState.depthMeta = result;
-        const gate = result.latency_ms <= BODY_SCALE_BETA.DEPTH_LATENCY_BUDGET_MS ? "PASS" : "OVER";
-        if (bsUI.warning) {
-          bsUI.warning.textContent = `Depth 비동기 완료: ${gate} (${result.latency_ms}ms)`;
+
+  // 센서 서버에서 거리 fetch (500ms 타임아웃, 실패 시 null 폴백)
+  let sensorDistanceMm = null;
+  if (SENSOR_SERVER_URL) {
+    try {
+      const sensorResp = await Promise.race([
+        fetch(`${SENSOR_SERVER_URL}/sensor/distance`),
+        new Promise((_, reject) =>
+          setTimeout(() => reject(new Error("sensor timeout")), SENSOR_FETCH_TIMEOUT_MS)
+        ),
+      ]);
+      if (sensorResp.ok) {
+        const sensorData = await sensorResp.json();
+        if (sensorData.status === "OK" && typeof sensorData.distance_mm === "number") {
+          sensorDistanceMm = sensorData.distance_mm;
         }
-        pushEventLog("DEPTH_ASYNC_COMPLETE", {
-          eventSchemaVersion: "v4",
-          sampleId,
-          depthMeta: result,
-          latencyBudgetMs: BODY_SCALE_BETA.DEPTH_LATENCY_BUDGET_MS,
-          gate,
-        });
       }
-    }).catch((err) => {
-      console.warn("[Depth] Background inference failed:", err.message);
-    });
-  } else {
-    s.depthMeta = null;
-    if (bsUI.warning) {
-      bsUI.warning.textContent = "웹캠 단독 경로 우선 적용(Depth 보조 미실행)";
+    } catch (sensorErr) {
+      console.warn("[Sensor] fetch 실패 (폴백 사용):", sensorErr.message);
     }
   }
 
@@ -4807,6 +5556,7 @@ async function triggerBodyScaleMeasurement(triggerSource, measurementMode) {
   if (s.refHeightCm !== null) calibration.ref_height_cm = s.refHeightCm;
   if (s.weightKg !== null) calibration.weight_kg = s.weightKg;
   if (s.worldHeightCm !== null && s.refHeightCm === null) calibration.world_height_cm = s.worldHeightCm;
+  if (sensorDistanceMm !== null) calibration.assumed_distance_mm = sensorDistanceMm;
 
   const payload = {
     contract_version: "v1",
@@ -4861,6 +5611,7 @@ async function triggerBodyScaleMeasurement(triggerSource, measurementMode) {
       bsUI.confidence.textContent = `${Math.round((meas.estimate.confidence || 0) * 100)}%`;
     }
     renderBodyScaleDimensionMetrics(meas);
+    appendMeasurementResultToScreen(meas, sampleId, mode);
     pushEventLog("BODYSCALE_BETA_MEASURED", {
       eventSchemaVersion: "v4",
       triggerSource,
@@ -4898,6 +5649,13 @@ async function triggerBodyScaleMeasurement(triggerSource, measurementMode) {
       alignmentFrontReady: meas.alignment_front?.alignment_ready || false,
       alignmentSideReady: meas.alignment_side?.alignment_ready || false,
     });
+
+    // GT benchmark: store result + auto-export + soft reset on successful measurement
+    if (gtMode.enabled && gtMode.autoExport && meas.status === "pass") {
+      storeGtRunResult(meas, depthMeta, qualityGateSnapshot);
+      await gtAutoExportAndAdvance();
+      return; // soft reset will restart the capture loop
+    }
   } catch (err) {
     pushBodyScaleApiErrorLog({
       sampleId,
@@ -4910,6 +5668,36 @@ async function triggerBodyScaleMeasurement(triggerSource, measurementMode) {
     if (bsUI.warning) bsUI.warning.textContent = "FastAPI 서버에 연결할 수 없습니다.";
   } finally {
     bodyScaleBetaState.isMeasuring = false;
+  }
+
+  // Depth inference — deferred until AFTER API response + UI update.
+  // WASM ONNX inference blocks the main thread (~6.5s), so running it here
+  // ensures measurement results are already visible to the user.
+  if (evaluateDepth) {
+    if (bsUI.warning) bsUI.warning.textContent = "Depth 보조 분석 중 (비동기)…";
+    setTimeout(() => {
+      runDepthBenchmarkForCurrentFrame().then((result) => {
+        if (result) {
+          bodyScaleBetaState.depthMeta = result;
+          const gate = result.latency_ms <= BODY_SCALE_BETA.DEPTH_LATENCY_BUDGET_MS ? "PASS" : "OVER";
+          if (bsUI.warning) {
+            bsUI.warning.textContent = `Depth 비동기 완료: ${gate} (${result.latency_ms}ms)`;
+          }
+          pushEventLog("DEPTH_ASYNC_COMPLETE", {
+            eventSchemaVersion: "v4",
+            sampleId,
+            depthMeta: result,
+            latencyBudgetMs: BODY_SCALE_BETA.DEPTH_LATENCY_BUDGET_MS,
+            gate,
+          });
+          updateMeasurementLogDepth(sampleId, result);
+        }
+      }).catch((err) => {
+        console.warn("[Depth] Background inference failed:", err.message);
+      });
+    }, 100); // small delay to flush DOM updates before WASM blocks
+  } else {
+    s.depthMeta = null;
   }
 }
 
@@ -4936,6 +5724,7 @@ async function detectPoseFromImageFile(file) {
     minPoseDetectionConfidence: 0.5,
     minPosePresenceConfidence: 0.5,
     minTrackingConfidence: 0.5,
+    outputSegmentationMasks: true,
     baseOptions: {
       modelAssetPath: POSE_MODEL_URL,
       delegate: "CPU",
@@ -4947,7 +5736,7 @@ async function detectPoseFromImageFile(file) {
   return { img, poseResult };
 }
 
-function buildAlignmentFromPhotoLandmarks(landmarks, width, height) {
+function buildAlignmentFromPhotoLandmarks(landmarks, width, height, poseResult) {
   const headLm = landmarks[BODY_SCALE_BETA.HEAD_LANDMARK];
   const footLms = BODY_SCALE_BETA.FOOT_LANDMARKS.map((i) => landmarks[i]).filter(Boolean);
   if (!headLm || footLms.length === 0) return null;
@@ -4956,6 +5745,29 @@ function buildAlignmentFromPhotoLandmarks(landmarks, width, height) {
   const pixelHeightPx = (footYRatio - headYRatio) * height;
   if (!Number.isFinite(pixelHeightPx) || pixelHeightPx <= 0) return null;
   const clothingOutline = estimateClothingOutlineFromLandmarks(landmarks, width, height);
+
+  // Extract silhouette from photo segmentation mask if available
+  let silhouetteShoulderPx = null;
+  let silhouetteWaistPx = null;
+  let silhouetteChestPx = null;
+  let silhouetteHipPx = null;
+  let silhouetteMaskAvailable = false;
+  if (poseResult && poseResult.segmentationMasks && poseResult.segmentationMasks.length > 0) {
+    const mask = poseResult.segmentationMasks[0];
+    try {
+      if (typeof mask.getAsFloat32Array === "function") {
+        const maskData = mask.getAsFloat32Array();
+        const silWidths = extractAllSilhouetteWidths(maskData, mask.width, mask.height, landmarks);
+        const maskToImageX = width / mask.width;
+        silhouetteShoulderPx = silWidths.shoulder != null ? silWidths.shoulder * maskToImageX : null;
+        silhouetteWaistPx = silWidths.waist != null ? silWidths.waist * maskToImageX : null;
+        silhouetteChestPx = silWidths.chest != null ? silWidths.chest * maskToImageX : null;
+        silhouetteHipPx = silWidths.hip != null ? silWidths.hip * maskToImageX : null;
+        silhouetteMaskAvailable = true;
+      }
+    } catch (_e) { /* mask extraction failed, fall through to keypoint-only */ }
+  }
+
   return {
     head_y_ratio: Math.max(0, Math.min(1, headYRatio)),
     foot_y_ratio: Math.max(0, Math.min(1, footYRatio)),
@@ -4984,6 +5796,11 @@ function buildAlignmentFromPhotoLandmarks(landmarks, width, height) {
     clothing_shoulder_outline_px: clothingOutline.shoulderOutlinePx,
     clothing_inseam_outline_px: clothingOutline.inseamOutlinePx,
     outline_confidence: clothingOutline.outlineConfidence,
+    silhouette_shoulder_px: silhouetteShoulderPx,
+    silhouette_waist_px: silhouetteWaistPx,
+    silhouette_chest_px: silhouetteChestPx,
+    silhouette_hip_px: silhouetteHipPx,
+    silhouette_mask_available: silhouetteMaskAvailable || null,
     temporal_window_size: BODY_SCALE_BETA.TEMPORAL_WINDOW_SIZE,
     temporal_fusion_method: BODY_SCALE_BETA.TEMPORAL_FUSION_METHOD,
     temporal_trim_ratio: BODY_SCALE_BETA.TEMPORAL_TRIM_RATIO,
@@ -5005,8 +5822,8 @@ async function measureFromUploadedPhoto(frontFile, sideFile, refHeightCm, weight
       if (bsUI.measureStatus) bsUI.measureStatus.textContent = "포즈 미감지";
       return;
     }
-    const alignmentFront = buildAlignmentFromPhotoLandmarks(frontLandmarks, frontDetected.img.width, frontDetected.img.height);
-    const alignmentSide = buildAlignmentFromPhotoLandmarks(sideLandmarks, sideDetected.img.width, sideDetected.img.height);
+    const alignmentFront = buildAlignmentFromPhotoLandmarks(frontLandmarks, frontDetected.img.width, frontDetected.img.height, frontDetected.poseResult);
+    const alignmentSide = buildAlignmentFromPhotoLandmarks(sideLandmarks, sideDetected.img.width, sideDetected.img.height, sideDetected.poseResult);
     if (!alignmentFront || !alignmentSide) {
       if (bsUI.measureStatus) bsUI.measureStatus.textContent = "정렬 계산 실패";
       return;
@@ -5103,6 +5920,8 @@ async function measureFromUploadedPhoto(frontFile, sideFile, refHeightCm, weight
     }
     if (bsUI.confidence) bsUI.confidence.textContent = `${Math.round(meas.estimate.confidence * 100)}%`;
     renderBodyScaleDimensionMetrics(meas);
+    appendMeasurementResultToScreen(meas, sampleId, "photo");
+    if (depthMeta) updateMeasurementLogDepth(sampleId, depthMeta);
     if (bsUI.warning) {
       bsUI.warning.textContent = `[사진] front+side+depth(${depthMeta?.latency_ms || "-"}ms) 기반 측정 완료`;
     }

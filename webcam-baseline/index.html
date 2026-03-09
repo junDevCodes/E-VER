@@ -127,6 +127,7 @@
         <div class="bodyscale-header">
           <h2>신체 치수 추정 <span class="beta-badge">BETA · 키 기반 스케일</span></h2>
           <p class="bodyscale-warning" id="bodyscaleWarning">측정 전 — 품질 게이트 통과 후 측정됩니다.</p>
+          <p class="gt-countdown-display" id="gtCountdownDisplay" hidden></p>
           <div class="capture-step-row">
             <span id="bsCaptureStep" class="capture-step-badge">STEP 1/2 · 정면 캡처</span>
             <span id="bsGuideScore" class="capture-step-score">정합도: -</span>
@@ -243,6 +244,66 @@
         </div>
       </section>
 
+      <!-- GT Benchmark Panel -->
+      <section class="gt-panel" id="gtBenchmarkPanel" aria-label="GT 벤치마크 모드">
+        <div class="gt-panel-header">
+          <h2>GT 벤치마크 모드</h2>
+          <label class="gt-toggle">
+            <input type="checkbox" id="gtModeEnabled" />
+            <span>활성화</span>
+          </label>
+        </div>
+        <div class="gt-controls-row">
+          <label class="gt-label" for="gtInitialsInput">이니셜</label>
+          <input id="gtInitialsInput" type="text" maxlength="6" placeholder="예: ljy"
+            class="gt-initials-input" autocomplete="off" spellcheck="false" />
+          <span class="gt-run-label">Run <strong id="gtRunDisplay">1</strong> / 5</span>
+          <label class="gt-toggle">
+            <input type="checkbox" id="gtAutoExport" checked />
+            <span>측정 완료 시 자동 저장 + 리셋</span>
+          </label>
+          <button id="gtResetProgress" type="button" class="btn-secondary btn-sm">진행 초기화</button>
+        </div>
+        <p class="gt-filename-preview" id="gtFilenamePreview"></p>
+        <details class="gt-truth-section" id="gtTruthSection" open>
+          <summary class="gt-truth-summary">실측값 입력 (줄자 — 5회 공통)</summary>
+          <div class="gt-truth-grid">
+            <label class="gt-truth-label" for="gtTruthHeight">키 (cm)</label>
+            <input class="gt-truth-input" id="gtTruthHeight" type="number" min="100" max="250" step="0.5" placeholder="175" />
+            <label class="gt-truth-label" for="gtTruthShoulder">어깨너비 (cm)</label>
+            <input class="gt-truth-input" id="gtTruthShoulder" type="number" min="20" max="80" step="0.5" placeholder="43" />
+            <label class="gt-truth-label" for="gtTruthHipWidth">허리너비 (cm)</label>
+            <input class="gt-truth-input" id="gtTruthHipWidth" type="number" min="20" max="80" step="0.5" placeholder="35" />
+            <label class="gt-truth-label" for="gtTruthChest">가슴둘레 (cm)</label>
+            <input class="gt-truth-input" id="gtTruthChest" type="number" min="50" max="160" step="0.5" placeholder="90" />
+            <label class="gt-truth-label" for="gtTruthWaist">허리둘레 (cm)</label>
+            <input class="gt-truth-input" id="gtTruthWaist" type="number" min="40" max="160" step="0.5" placeholder="75" />
+            <label class="gt-truth-label" for="gtTruthArmLeft">왼팔 (cm)</label>
+            <input class="gt-truth-input" id="gtTruthArmLeft" type="number" min="30" max="100" step="0.5" placeholder="58" />
+            <label class="gt-truth-label" for="gtTruthArmRight">오른팔 (cm)</label>
+            <input class="gt-truth-input" id="gtTruthArmRight" type="number" min="30" max="100" step="0.5" placeholder="58" />
+            <label class="gt-truth-label" for="gtTruthLegLeft">왼다리 (cm)</label>
+            <input class="gt-truth-input" id="gtTruthLegLeft" type="number" min="50" max="130" step="0.5" placeholder="90" />
+            <label class="gt-truth-label" for="gtTruthLegRight">오른다리 (cm)</label>
+            <input class="gt-truth-input" id="gtTruthLegRight" type="number" min="50" max="130" step="0.5" placeholder="90" />
+            <label class="gt-truth-label" for="gtTruthTorso">몸통 (cm)</label>
+            <input class="gt-truth-input" id="gtTruthTorso" type="number" min="30" max="90" step="0.5" placeholder="55" />
+            <label class="gt-truth-label" for="gtTruthInseam">인심 (cm)</label>
+            <input class="gt-truth-input" id="gtTruthInseam" type="number" min="40" max="110" step="0.5" placeholder="75" />
+            <label class="gt-truth-label" for="gtTruthWeight">체중 kg (선택)</label>
+            <input class="gt-truth-input" id="gtTruthWeight" type="number" min="30" max="200" step="0.5" placeholder="70" />
+          </div>
+        </details>
+        <div id="gtProgressGrid" class="gt-progress-grid"></div>
+        <div id="gtOverallProgress" class="gt-overall-progress"></div>
+        <p id="gtStatusMsg" class="gt-status-msg">비활성</p>
+        <p class="gt-hint">
+          GT 모드 ON + 이니셜 입력 + 실측값 입력 → 측정 pass 시 자동 저장.<br/>
+          <strong>5회 완료 시</strong> <code>docs/{이니셜}_gt.md</code> + <code>logs/{이니셜}_gt_data.json</code> 자동 생성.<br/>
+          6명 × 5회 = 30세트 완료 후 분석 요청.
+        </p>
+      </section>
+
       <div class="controls">
         <button id="retryButton" type="button">권한 재요청</button>
         <button id="startButton" type="button">캡처 시작</button>
@@ -250,6 +311,13 @@
         <button id="exportLogsButton" type="button">로그 내보내기</button>
       </div>
       <canvas id="analysisCanvas" class="analysis-canvas" width="256" height="144" aria-hidden="true"></canvas>
+    </section>
+
+    <section class="measurement-log-card" id="measurementLogPanel" aria-label="측정 결과 로그">
+      <h2>측정 결과 로그 <span class="beta-badge">API + Depth</span></h2>
+      <div id="measurementLogEntries" class="measurement-log-entries">
+        <p class="measurement-log-placeholder">측정 실행 후 결과가 여기에 표시됩니다.</p>
+      </div>
     </section>
 
     <section class="log-card" aria-label="런타임 로그">

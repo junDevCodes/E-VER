@@ -554,3 +554,301 @@ button:disabled {
   border: 1px solid var(--panel-border);
   margin-top: 6px;
 }
+
+/* ── Measurement result log panel ──────────────────────────────────── */
+.measurement-log-card {
+  border: 1px solid rgba(10, 123, 140, 0.30);
+  border-radius: 14px;
+  background: var(--panel);
+  backdrop-filter: blur(7px);
+  box-shadow: var(--shadow);
+  padding: 14px 16px;
+}
+
+.measurement-log-card h2 {
+  margin: 0 0 10px;
+  font-size: 0.97rem;
+}
+
+.measurement-log-entries {
+  max-height: 420px;
+  overflow-y: auto;
+  display: grid;
+  gap: 10px;
+}
+
+.measurement-log-placeholder {
+  color: var(--muted);
+  font-style: italic;
+  font-size: 0.87rem;
+  margin: 0;
+}
+
+.measurement-log-entry {
+  border: 1px solid var(--panel-border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: rgba(255, 255, 255, 0.65);
+  font-size: 0.83rem;
+  line-height: 1.5;
+}
+
+.measurement-log-entry.is-pass {
+  border-left: 4px solid #16a34a;
+}
+
+.measurement-log-entry.is-reject {
+  border-left: 4px solid var(--danger);
+}
+
+.mlog-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
+  font-weight: 700;
+}
+
+.mlog-status-pass { color: #16a34a; }
+.mlog-status-reject { color: var(--danger); }
+
+.mlog-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px 12px;
+}
+
+.mlog-item {
+  display: flex;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.mlog-label {
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.mlog-val {
+  font-weight: 600;
+  font-size: 0.82rem;
+}
+
+.mlog-depth {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--panel-border);
+  font-size: 0.80rem;
+  color: var(--muted);
+}
+
+/* ── GT Benchmark Panel ─────────────────────────────────────────────────────── */
+.gt-panel {
+  background: var(--panel);
+  border: 1px solid var(--panel-border);
+  border-radius: 14px;
+  padding: 16px 20px 14px;
+  display: grid;
+  gap: 10px;
+}
+
+.gt-panel-header {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.gt-panel-header h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.gt-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.88rem;
+  cursor: pointer;
+}
+
+.gt-controls-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  font-size: 0.88rem;
+}
+
+.gt-label {
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.gt-initials-input {
+  padding: 4px 10px;
+  border: 1px solid var(--panel-border);
+  border-radius: 6px;
+  font-size: 0.92rem;
+  font-weight: 700;
+  width: 80px;
+  text-transform: lowercase;
+  letter-spacing: 0.04em;
+  color: var(--accent-strong);
+  background: #fff;
+}
+
+.gt-filename-preview {
+  margin: 0;
+  font-size: 0.80rem;
+  color: var(--accent);
+  font-family: "Courier New", monospace;
+  min-height: 1.2em;
+}
+
+.gt-run-label {
+  color: var(--muted);
+}
+
+.btn-sm {
+  padding: 4px 10px;
+  font-size: 0.82rem;
+}
+
+.gt-progress-grid {
+  overflow-x: auto;
+}
+
+.gt-progress-table {
+  border-collapse: collapse;
+  font-size: 0.82rem;
+  min-width: 320px;
+}
+
+.gt-progress-table th,
+.gt-progress-table td {
+  border: 1px solid var(--panel-border);
+  padding: 4px 10px;
+  text-align: center;
+}
+
+.gt-progress-table th {
+  background: rgba(10, 123, 140, 0.08);
+  font-weight: 600;
+}
+
+.gt-subject-cell {
+  font-weight: 700;
+  color: var(--accent-strong);
+}
+
+.gt-row-active {
+  background: rgba(10, 123, 140, 0.06);
+}
+
+.gt-cell-done {
+  color: #14a44d;
+  font-weight: 700;
+}
+
+.gt-cell-current {
+  color: var(--accent);
+  font-weight: 700;
+  background: rgba(10, 123, 140, 0.12);
+}
+
+.gt-cell-pending {
+  color: #b0b8c1;
+}
+
+.gt-status-msg {
+  margin: 0;
+  font-size: 0.88rem;
+  color: var(--accent-strong);
+  font-weight: 600;
+}
+
+.gt-hint {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.mlog-depth .mlog-val { color: var(--accent-strong); }
+
+/* ── GT Truth input section ─────────────────────────────────────────────────── */
+.gt-truth-section {
+  border-top: 1px dashed var(--panel-border);
+  padding-top: 8px;
+}
+
+.gt-truth-summary {
+  cursor: pointer;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--accent-strong);
+}
+
+.gt-truth-grid {
+  display: grid;
+  grid-template-columns: 1fr 110px;
+  gap: 5px 12px;
+  margin-top: 8px;
+  align-items: center;
+}
+
+.gt-truth-label {
+  font-size: 0.78rem;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.gt-truth-input {
+  padding: 3px 8px;
+  border: 1px solid var(--panel-border);
+  border-radius: 6px;
+  font-size: 0.88rem;
+  width: 100%;
+}
+
+/* ── GT overall progress bar ───────────────────────────────────────────────── */
+.gt-overall-progress {
+  margin-top: 8px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.gt-progress-bar-wrap {
+  flex: 1;
+  height: 14px;
+  background: rgba(10, 48, 66, 0.08);
+  border-radius: 7px;
+  overflow: hidden;
+}
+
+.gt-progress-bar {
+  height: 100%;
+  background: linear-gradient(90deg, var(--accent), var(--accent-strong));
+  border-radius: 7px;
+  transition: width 0.4s ease;
+}
+
+.gt-progress-text {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--accent-strong);
+  white-space: nowrap;
+}
+
+/* ── GT auto-countdown display ─────────────────────────────────────────────── */
+.gt-countdown-display {
+  margin: 6px 0 0;
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--accent-strong);
+  background: rgba(10, 123, 140, 0.10);
+  border: 1px solid rgba(10, 123, 140, 0.28);
+  border-radius: 8px;
+  padding: 6px 14px;
+  text-align: center;
+}
