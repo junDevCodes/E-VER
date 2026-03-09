@@ -1,4 +1,4 @@
-# 작업 맥락 문서 (시방서형)
+# 작업 이력 (프로젝트 전체 — 2026-03-06 병합)
 
 ## 1) 문서 목적
 
@@ -42,7 +42,7 @@
 ### D. BodyScale(신체 거리/크기) 정책
 
 - 운영은 **센서 우선 Track S + 웹캠 베타 Track W** 이중 트랙으로 고정
-- Track S: `STM32L052K6T6 + ToF 거리센서` 우선 적용, Raspberry Pi는 옵션 트랙(엣지 게이트웨이/현장 로깅)
+- Track S: RPi4 GPIO 직결 HC-SR04 거리센서 우선 적용 (STM32 MCU 제거 — pigpio DMA 정밀도 충분)
 - Track S 거리 유효 범위는 `1200~3000mm`, 타임아웃 `<=1000ms` 고정, 범위 이탈 시 즉시 실패 처리
 - Track W: `scale_cm_per_px = ref_height_cm / pixel_height_px` 기반 Mode A(실시간)/Mode B(사진 업로드) 병행
 - Track W 진입 게이트는 `head<=40%`, `foot>=92%`, `body_span>=50%`, `N=15` 연속 통과로 고정
@@ -138,17 +138,17 @@
 - Day4~5 검증 완료: `python -m pytest contract_api/tests -q` 실행 결과 `7 passed`, 결과표를 아카이브에 기록 (`docs/archive/day4-2026-02-27/logs/contract-validation-matrix-2026-02-27.md`)
 - Day4~5 리포트/인덱스 반영: `docs/archive/day4-2026-02-27/reports/day4-day5-fastapi-contract-validation-2026-02-27.md`, `docs/archive/day4-2026-02-27/README.md` 추가
 - Day6~8 신규 계획 반영: BodyScale 측정 계층(웹캠 상/하단 정렬 + 외부 거리센서 융합) 작업 정의를 `plan.md`, `docs/task.md`, `docs/checklist.md`에 동기화
-- 하드웨어 전략 확정: 센서 전용 측정은 `STM32L052K6T6`를 우선 적용하고, Raspberry Pi는 엣지 처리/게이트웨이 옵션 트랙으로 유지
+- 하드웨어 전략 변경: STM32 MCU 제거, RPi4 GPIO 직결로 HC-SR04/QMC5883 제어 (sensor_server.py 이미 구현 완료)
 - Day6 1차 계약 구현 반영: `BodyScaleInputV1`, `BodyScaleMeasurementV1` 스키마와 실패 코드 4종(`BODY_OUT_OF_FRAME`, `DISTANCE_SENSOR_UNAVAILABLE`, `DISTANCE_OUT_OF_RANGE`, `BODY_SCALE_LOW_CONFIDENCE`)을 `contract_api/contracts.py`에 추가
 - BodyScale 추정/분기 로직 반영: 정렬 게이트(`8%`, `N=15`), 센서 타임아웃(`<=1000ms`), 거리 범위(`1200~3000mm`), 신뢰도 임계(`0.70`)를 `contract_api/service.py`에 고정
 - BodyScale API 반영: `POST /api/v1/contracts/body-scale/measure`, `POST /api/v1/contracts/body-scale/validate` 엔드포인트 추가(`contract_api/main.py`)
 - Day6 fixture 매트릭스 반영: 정상/실패 입력 fixture 5건 + 측정 객체 fixture(정상 1, 스키마 실패 1) 추가 (`docs/archive/day6-2026-03-02/fixtures/`)
 - Day6 검증 완료: `python -m pytest contract_api/tests -q` 실행 결과 `10 passed`, 결과표/리포트를 아카이브에 기록 (`docs/archive/day6-2026-03-02/logs/body-scale-validation-matrix-2026-03-02.md`, `docs/archive/day6-2026-03-02/reports/day6-day8-body-scale-measurement-2026-03-02.md`)
-- 웹캠 베타 트랙 구현 반영 (STM32 미도달 대체 코스): `WebcamBodyScaleInputV1`, `WebcamBodyScaleMeasurementV1` 스키마 추가, `POST /api/v1/contracts/body-scale/webcam-measure` 엔드포인트 추가
+- 웹캠 베타 트랙 구현 반영 (RPi4 센서 미연결 시 대체 경로): `WebcamBodyScaleInputV1`, `WebcamBodyScaleMeasurementV1` 스키마 추가, `POST /api/v1/contracts/body-scale/webcam-measure` 엔드포인트 추가
 - pinhole 역산 수식 고정: `assumed_distance_mm=3000mm` (3m 기준 사용자 요청)
 - `ref_height_cm` 보정 로직 버그 수정: `focal_px = ref*10*px/dist` 오류 → `focal_px = dist*px/(ref*10)` 정정, `pytest` 18 passed 확인
 - 프론트엔드 반영: framing overlay(주황/초록 밀도 피드백), BodyScale 베타 결과 패널, 실제 키 입력란, API 자동 호출 연동 (`webcam-baseline/index.html`, `webcam-baseline/styles.css`, `webcam-baseline/app.js`)
-- 센서 도실 후 대체 가이드: `BODY_SCALE_BETA.ASSUMED_DISTANCE_MM`를 STM32 실측값으로 교체 + `/body-scale/measure` 경로 전환으로 새장비 수령 즉시 통합 가능
+- 센서 연결 후 전환 가이드: `BODY_SCALE_BETA.ASSUMED_DISTANCE_MM`를 RPi4 HC-SR04 실측값으로 교체 + `/body-scale/measure` 경로 전환으로 센서 연결 즉시 통합 가능
 - 프레임 게이트 리설계 모티브 확인: h_cam=1200mm tilt=0° 환경에서 top 8% 머리 게이트의 수학적 통과 불가 증명
   - `angle_to_head = arctan((1200 - 1700) / 3000) = -9.46°`, FoV_v=50° 가정 시 head_y_ratio ≈ 0.31
   - 신규 게이트 설계: head ≤40%, foot ≥92%, body span ≥50%, N≥15
@@ -160,7 +160,7 @@
 
 - 작업명: BodyScale ±1% 운영 검증 스프린트(실측 증적/판정 자동화 중심)
 - 핵심 목표: 구현 완료된 측정 파이프라인의 운영 적합성을 실측 로그로 증명하고, Day9~12 착수 기준을 고정한다.
-- 병행 목표: 센서 트랙(`STM32L052K6T6`) 실장비 시리얼 재연결/복구 시나리오를 운영 기준으로 검증한다.
+- 병행 목표: 센서 트랙(RPi4 GPIO HC-SR04) 실장비 폴링 안정성/복구 시나리오를 운영 기준으로 검증한다.
 - 진행 현황: Day1~Day8 구현 단계 완료, 현재 환경 매트릭스 수집/±1% 판정/422 원인 집계 진행 중
 - 잔여 검증 목표: `all_parts` ±1% 판정표, `NOT_MEASURABLE` 정합성, 422 Top-N 원인 분석, strict 튜닝 후보 정리
 - Day9~12 진입 조건: 최소 표본 수(`20/20/10`) + 정책 회귀(원본 저장 0건/TTL 24h/fail-fast) 통과
@@ -710,10 +710,10 @@ focal_px Phase 1+2로 키 오차를 ±2cm 이내로 줄였으나, 구조적 한�
 
 | 부품 | 수량 | 실제 특성 |
 |------|------|----------|
-| HC-SR04 초음파 센서 | 2 | 범위 2-400cm, 정확도 ±3mm(공칭)/±1-2cm(실환경), 빔 각도 ~15° 원추, 측정 주기 ~60ms |
-| QMC5883 | 2 | **3축 지자기센서(자이로 아님)**. 자기장 방향 감지, 신체 측정 직접 기여 제한적 |
-| STM32L052K6T6 | 1 | Cortex-M0+ 32MHz, 32KB Flash, 8KB RAM, HC-SR04 GPIO + QMC5883 I2C 인터페이스 |
-| Raspberry Pi 4 | 1 | 풀 Linux, USB 웹캠 지원, MediaPipe ARM64, GPIO/UART 센서 통신 |
+| HC-SR04 초음파 센서 | 1 | 범위 2-400cm, ±1-2cm(실환경), 빔 15° 원추. **2→1개 축소(2026-03-08)**: 거리 확인 용도, 둘레는 Depth Anything 담당 |
+| (옵션) QMC5883 | 1 | 3축 지자기센서. 설치 방향 확인용, 직접 측정 기여 제한적 |
+| ~~STM32L052K6T6~~ | ~~1~~ | ~~Cortex-M0+ 32MHz~~ — **제거 결정(2026-03-08)**: RPi4 GPIO 직결로 충분 |
+| Raspberry Pi 4 | 1 | 풀 Linux, USB 웹캠 지원, MediaPipe ARM64, GPIO 센서 직결(pigpio DMA) |
 
 ### HC-SR04 핵심 제약: 빔 원추 문제
 
@@ -722,25 +722,26 @@ focal_px Phase 1+2로 키 오차를 ±2cm 이내로 줄였으나, 구조적 한�
 - 사람이 서 있으면 코/배/가슴 중 가장 튀어나온 부위의 거리가 잡힘
 - ToF(VL53L0X) 대비 정밀도 떨어지나, **고정 거리 마킹 기반 위치 확인 용도로는 적합**
 
-### 매장 스테이션 설계
+### 매장 스테이션 설계 (RPi4 단독 구성, 2026-03-08 확정)
 
 ```
-[HC-SR04 #1] ─GPIO─┐
-                    ├─> [STM32] ─UART─> [개발 PC / RPi4]
-[HC-SR04 #2] ─GPIO─┘                     ├── USB 웹캠
-[QMC5883]   ──I2C──┘                     ├── MediaPipe Pose
-                                          ├── Depth Anything
-                                          └── FastAPI + AR 렌더링
+[HC-SR04 (~120cm)] ─GPIO─┐
+                          ├─> [RPi4]
+[USB 웹캠 (~120cm)]  USB──┘    ├── MediaPipe Pose
+                               ├── Depth Anything
+                               ├── sensor_server.py (HTTP /sensor/distance)
+                               └── FastAPI + AR 렌더링
 ```
 
-- HC-SR04 #1: 높이 ~120cm(가슴), HC-SR04 #2: 높이 ~80cm(허리)
+- HC-SR04 1개: 카메라와 같은 높이 ~120cm에 설치
 - 사용자 바닥 마킹 위치: 카메라에서 150cm
-- HC-SR04 역할: 사용자 위치 확인 + 대략적 거리 보정(측정 주력은 웹캠+키 입력)
+- HC-SR04 역할: 사용자 거리 확인(마킹 위치 검증). 둘레 추정은 Depth Anything 담당
+- 2→1개 축소 근거: 빔 원추 15°(150cm에서 ~39cm) → 부위별 깊이 구분 불가, 거리 확인에 1개면 충분
 
 ### 아키텍처 진행 단계
 
-- **구성 A(개발 단계)**: STM32 → USB Serial → 개발 PC. 빠른 프로토타이핑, RPi4 미사용.
-- **구성 B(매장 배포, 최소 목표)**: STM32 → UART → RPi4. 단독 동작, 인터넷 불필요.
+- **구성 A(개발/프로토타입)**: RPi4 + HC-SR04 GPIO 직결 + USB 웹캠. sensor_server.py 이미 구현 완료.
+- **구성 B(매장 배포, 최소 목표)**: RPi4 단독. HDMI 키오스크 + 오프라인 동작, 인터넷 불필요.
 - **구성 C(고성능, 확장)**: RPi4 → WiFi → 로컬 GPU 서버. Large 모델/3D 렌더링 지원.
 
 ---
@@ -1140,7 +1141,7 @@ target_relative_error_pct: float  →  삭제 (절대 오차 등급으로 대체
 
 ---
 
-## 33) accuracy_grade 리팩토링 실행 완료 (2026-03-05)
+## §33. accuracy_grade 리팩토링 실행 완료 (2026-03-05)
 
 ### 배경
 
@@ -1293,7 +1294,7 @@ Step C 코드 통합 완료. 시뮬레이션 코드를 실제 ONNX Runtime Web �
 
 ---
 
-## 34) E2E 검증 + Depth 보정 + 정책 회귀 + 비동기 전환 (2026-03-05)
+## §36. E2E 검증 + Depth 보정 + 정책 회귀 + 비동기 전환 (2026-03-05)
 
 ### E2E API 호출 검증 완료
 
@@ -1337,7 +1338,7 @@ Step C 코드 통합 완료. 시뮬레이션 코드를 실제 ONNX Runtime Web �
 
 ---
 
-## 35) GT 벤치마크 준비 작업 계획 (2026-03-05 저녁)
+## §37. GT 벤치마크 준비 작업 계획 (2026-03-05 저녁)
 
 ### 배경
 
@@ -1369,3 +1370,364 @@ Step C 코드 통합 완료. 시뮬레이션 코드를 실제 ONNX Runtime Web �
   - TPS(Thin Plate Spline) vs 어핀 워핑 비교
   - BodyScale 측정값 → 의류 스케일 매핑 설계
 - **산출물**: `docs/ar-overlay-research.md`
+
+---
+
+## §38. 첫 브라우저 실기 결과 (모델 없이) (2026-03-05)
+
+- 날짜: 2026-03-05
+- 로그: `docs/archive/body_measure_log.json`
+
+### 측정 결과 (성공 — 2회차)
+
+| 항목 | 값 |
+|------|-----|
+| status | pass |
+| accuracyGrade | standard |
+| depthMeta | null (모델 없이) |
+| 어깨 너비 | 41.01 cm |
+| 허리 너비 | 22.23 cm |
+| 어깨 depth (side alignment) | 11.61 cm |
+| 허리 depth (side alignment) | 10.52 cm |
+| 어깨 둘레 | 78.53 cm |
+| 허리 둘레 | 46.73 cm |
+| 팔 길이 (좌/우) | 61.48 / 59.66 cm |
+| 다리 길이 (좌/우) | 80.53 / 79.64 cm |
+| 몸통 길이 | 57.57 cm |
+| 인심 | 80.06 cm |
+| trackingConfidence | 0.997 |
+| spineAxisStability | 0.987 |
+
+### 환경 품질
+
+| 항목 | 값 |
+|------|-----|
+| 해상도 | 1280×720 |
+| FPS | ~22 |
+| 포즈 감지 latency | ~10ms |
+| 로그 스키마 | capture-runtime-v5, v4 |
+
+### 발견된 이슈
+
+1. **foot_y_ratio > 1**: 1회차 SCHEMA_MISMATCH → clamp 수정으로 해결
+2. **UNSTABLE_POSE**: kpConfidence 0.58 < kpMin 0.6 → 감도 튜닝 대상
+
+---
+
+## §39. 감도 파라미터 현황 (2026-03-05)
+
+### 현재 값
+
+```javascript
+// POSE_THRESHOLDS (app.js L87)
+kpMin: 0.6          // 정면 KP 신뢰도 하한
+kpMinSide: 0.3      // 측면 KP 신뢰도 하한
+motionMax: 0.015     // 최대 허용 모션
+stableWindow: 10     // 게이트 통과 안정 프레임
+
+// BODY_SCALE_BETA (app.js L2674)
+BODY_SPAN_MIN: 0.50  // 전신 최소 비율
+ALIGN_STABLE_N: 15   // 정렬 안정 프레임
+GRADE_THRESHOLDS.standard:
+  minTrackingConfidence: 0.65
+  minGuideScore: 70
+  minSpineStability: 0.45
+  maxMotionScore: 0.03
+```
+
+### 튜닝 방향
+
+Depth 모델 도입 후 환경이 달라지므로 (추론 시간, 프레임 드랍 등) 실기 테스트 후 조정 예정.
+
+**관대화 후보** (성공률 낮을 시):
+- `kpMin` 0.6 → 0.5
+- `BODY_SPAN_MIN` 0.50 → 0.40
+- `ALIGN_STABLE_N` 15 → 10
+- `stableWindow` 10 → 8
+
+**엄격화 후보** (정확도 낮을 시):
+- `motionMax` 0.015 → 0.01
+- `minGuideScore` 70 → 80
+
+---
+
+## §40. 다음 작업 순서 (2026-03-06)
+
+1. Depth ONNX 브라우저 실기 → latency 판정
+2. 감도 파라미터 튜닝 (Depth 환경)
+3. GT 벤치마크 15세트
+4. 1-step 전환 Go/No-Go
+5. 정책 회귀 확인
+6. → AR 2D MVP Go Gate 판정
+
+---
+
+## §41. service.py 버그 수정 + GT 도구 완성 + 문서 통합 (2026-03-08)
+
+### service.py 버그 2건 수정
+
+- **L835 `side_alignment.stable_pass_count` None 접근**
+  - 현상: `side_alignment`가 `None`인 경우 `.stable_pass_count` 속성 접근 시 `AttributeError` 발생 가능
+  - 수정: Optional 체인 가드 추가 (`if side_alignment and side_alignment.stable_pass_count`)
+
+- **L1040 `accuracy_grade_met` 단일 소스 통합**
+  - 현상: `accuracy_grade_met` 필드가 `grade_gate_passed` 판정과 `status == PASS` 판정 두 곳에서 독립적으로 설정되어 불일치 가능성 존재
+  - 수정: `accuracy_grade_met = grade_gate_passed and status == PASS` 단일 소스로 통합
+
+### app.js depth 프리로드 오류 로깅 개선
+
+- 기존: `ensureDepthSession().catch(() => {})` — 오류 무시
+- 변경: `.catch((err) => console.warn('[Depth Preload]', err))` — 오류 로깅
+- 목적: cold start 실패 원인 디버깅 가능성 확보
+
+### gt_benchmark.py 등급 임계값 확장 + --grade 인자
+
+- 기존: standard 등급 임계값만 존재
+- 추가: premium(핵심 ≤1.0cm, 둘레 ≤2.0cm) / estimate(핵심 ≤5.0cm, 둘레 ≤8.0cm) 임계값
+- `--grade {premium,standard,estimate}` CLI 인자 추가 (기본값: standard)
+- 출력 리포트에 선택된 등급 기준 명시
+
+### docs/ar-overlay-research.md 완성
+
+- §37-C에서 계획한 Phase 3 AR 오버레이 사전 조사 문서 완성
+- 내용: Three.js + WebGL 기초, MediaPipe 랜드마크 → 의류 앵커 매핑, TPS/어핀 워핑 후보, BodyScale → 의류 스케일 설계
+
+### 문서 통합 완료
+
+- `plans/` 디렉토리 전체 삭제 (plans/task.md, plans/checklist.md, plans/history.md)
+- `docs/` 가 유일한 정규 문서 위치로 확정
+- MEMORY.md, plan.md 반영 완료
+
+### 현재 상태 (2026-03-08)
+
+```
+완료: Phase 2B 코드/도구/문서 기반 작업 전체
+잔여: GT 벤치마크 실행 (5명×3회), 감도 파라미터 튜닝, 1-step 전환 Go/No-Go
+다음: AR 2D 오버레이 MVP (Go Gate 통과 후)
+```
+
+---
+
+## §42. 온라인 전용 모드 확정 및 스프린트 재편 (2026-03-09)
+
+### 배경 — 센서 미도착으로 오프라인 모드 보류
+
+- 오프라인 센서(HC-SR04 초음파 센서, Raspberry Pi 4) 미도착으로 Track S(센서 스테이션) 테스트 불가
+- 센서 없이 Premium 등급(±1cm) 검증 불가 → Track S 관련 작업 전면 보류
+- 현재 완성도가 높은 Track W(브라우저 웹캠 + Depth Anything ONNX)를 온라인 전용 모드로 완성하는 방향으로 스프린트 재편
+
+### 결정 사항
+
+| 항목 | 결정 |
+|------|------|
+| Track W (온라인) | **최우선 완성** — 브라우저 웹캠 + Standard 등급 (±2cm) |
+| Track S (오프라인) | **전면 보류** — 센서 도착 시까지 모든 작업 중단 |
+| Premium 등급 (±1cm) | **보류** — Track S 활성화 이후 재개 |
+| AR 2D MVP | **온라인 모드 Go Gate 통과 후 즉시 착수** |
+
+### 온라인 전용 모드 아키텍처 확정
+
+```
+브라우저 웹캠 (Chrome/Edge, 720p+)
+  → MediaPipe BlazePose (33 KP, 30fps+)
+  → 품질/정렬 게이트 (2-step: front + side)
+  → Depth Anything V2 Small ONNX (WASM 비동기, shoulder/waist depth)
+  → FastAPI 계약 API (Standard 등급, ±2cm 핵심, ±3.5cm 둘레)
+  → AR 2D 오버레이 (Three.js + TPS 워핑 + 사이즈 추천)
+```
+
+### 남은 작업 (온라인 전용 스프린트)
+
+1. **Depth ONNX 브라우저 실기 검증** — latency 판정, depth_source 확인
+2. **감도 파라미터 튜닝** — 성공률 ≥80% 달성
+3. **GT 벤치마크 실행** — 최소 6세트 MAE 리포트
+4. **1-step 전환 Go/No-Go** — GT 결과 기반 판단
+5. **AR 2D 오버레이 MVP** — Three.js + TPS + 사이즈 추천 UI
+
+### 문서 갱신 내용
+
+- `docs/task.md`: 온라인 전용 모드 선언 + 5-step 작업 계획 전면 재작성
+- `docs/checklist.md`: 온라인 전용 모드 체크리스트 재편 (센서 항목 보류 표시)
+- `MEMORY.md`: 온라인 전용 모드 결정 반영
+
+## §43. MPU6050 틸트 감지 + cos(θ) 보정 구현 + 오프라인 사전 검증 계획 (2026-03-09)
+
+### 배경 — 센서 설치 틸트 오차 문제
+
+센서 스테이션(RPi4 + HC-SR04)에서 카메라/센서가 수평이 아닌 경우 거리 측정 왜곡 발생:
+- 5° 틸트 → 150cm에서 -0.6cm 오차
+- 10° 틸트 → -2.3cm 오차
+- GY-271(QMC5883L)은 지자기센서로 틸트 측정 불가 → MPU6050(6축 IMU) 필요
+
+### 구현 내용 — `scripts/sensor_server.py`
+
+| 구성 요소 | 설명 |
+|-----------|------|
+| 상수 추가 | MPU6050 addr=0x68, 1Hz 폴링, 15° 경고, 2초×10Hz 캘리브레이션 |
+| `_MockTiltSensor` | `--mock-tilt-deg` 고정 틸트 반환 |
+| `_RealTiltSensor` | smbus2 I2C → accel XYZ → pitch = atan2(ax, sqrt(ay²+az²)) |
+| `TiltPoller` | asyncio 1Hz 폴러, calibrate() 중앙값 오프셋, get_tilt() 접근자 |
+| `SensorPoller` 수정 | tilt_poller 파라미터, `median_mm × cos(tilt_deg)` 보정, TILT_WARNING |
+| `/sensor/tilt` 엔드포인트 | `{"tilt_deg": float, "status": "OK"\|"TILT_WARNING"\|"MPU6050_UNAVAILABLE"}` |
+| CLI | `--mock-tilt-deg <float>`, `--mock` 시 자동 0° mock |
+| Graceful fallback | MPU6050 미연결 → 경고 1회, 보정 미적용 (cos(0)=1), 하위 호환 100% |
+
+### 배선 가이드 업데이트 — `docs/sensor-station-wiring-test-guide.md`
+
+- BOM에 MPU6050 추가
+- I2C 배선도: Pin 1(3.3V), Pin 3(SDA), Pin 5(SCL), Pin 9(GND)
+- 핀맵: 4핀→8핀 확장
+- 테스트 항목: i2cdetect, mock 틸트 0°/5°/20° 검증
+
+### 검증
+
+- Python 구문 검증 통과
+- pytest 50 passed (회귀 없음)
+- node --check 통과
+
+### 오프라인 사전 검증 계획 — RPi4 + 웹캠 (센서 없음)
+
+**하드웨어 현황**: RPi4 보유, USB 웹캠 보유, 9V 배터리 + USB-C 케이블 보유.
+HC-SR04, MPU6050, 점퍼선/브레드보드 미도착.
+
+**전원 주의**: 9V 배터리 → RPi4 USB-C 직결은 **절대 금지** (5V 3A 필요, 9V 인가 시 보드 손상).
+스마트폰 충전기(5V 2A+) + USB-C 케이블 사용 권장.
+
+**테스트 가능 범위 (센서 없이)**:
+
+| Phase | 내용 | 목적 |
+|-------|------|------|
+| S-1 | RPi4 부팅 + OS 검증 | 하드웨어/OS 정상 확인 |
+| S-2 | USB 웹캠 인식 + 프레임 캡처 | 웹캠 디바이스 + OpenCV 동작 |
+| S-3 | sensor_server.py Mock 모드 | 틸트 보정 포함 전체 Mock 테스트 |
+| S-4 | contract_api RPi4 실행 | FastAPI + pytest 50 passed |
+| S-5 | 네트워크 통합 | 노트북 → RPi4 API 호출 |
+| S-6 | 성능 프로파일링 | CPU/메모리/온도 확인 |
+
+### 문서 갱신 내용
+
+- `docs/task.md`: 이중 트랙(Track W + Track S) 재편, 오프라인 사전 검증 6-phase 계획 추가
+- `docs/checklist.md`: Track S 사전 검증 체크리스트 추가, 보류 항목 업데이트
+- `docs/history.md`: §43 기록
+
+## §44. Step 1 Depth ONNX 브라우저 실기 검증 완료 (2026-03-08)
+
+### 검증 결과
+
+| 항목 | 결과 | 판정 |
+|------|------|------|
+| ONNX 세션 생성 | provider: wasm (WebGL int64 미지원 → WASM 폴백) | PASS |
+| Depth 추론 | `depth_anything_onnx` 정상 출력 | PASS |
+| latency_ms | 6713ms (budget 10,000ms 이내, non-blocking) | PASS |
+| shoulder_depth_cm | 2.26cm (semiMinor=0.0038, 비현실적) | 정면 한계 |
+| waist_depth_cm | null (semiMinor=0) | 정면 한계 |
+| subject_distance_m | ~2.6m (centerM 기반) | 물리적 정확 |
+
+### 버그 수정
+
+- `shouldEvaluateDepthAssist`: standard/premium 등급에서 품질이 높을 때 depth가 skip되던 버그 수정.
+  기존: quality 지표(trackingConfidence, spineStability, guideScore) 기반 조건부 실행.
+  수정: estimate 등급 외에는 항상 `true` 반환.
+
+### 핵심 발견 — 정면 depth map의 물리적 한계
+
+정면 뷰에서 depth map의 어깨 중앙(2.599m)과 가장자리(2.603m) 차이는 **4mm**.
+거리 2.6m에서 정면 인체는 거의 평면으로 관측되므로, elliptical-section 모델로
+신체 두께(~25cm)를 복원하는 것은 물리적으로 불가능.
+
+**Step 4 Go/No-Go 판단 근거 #1**: 정면 depth 단독 → body thickness 추정 불가 → 1-step 전환 No-Go 유력.
+
+### 개선 사항
+
+- `depthMeta`에 `subject_distance_m` 필드 추가 (카메라-피사체 거리, scale 검증 용도)
+- depth 비교 로그를 항상 출력하도록 변경 (depthResult null 포함)
+
+## Track W Step 1~4 완료 + Phase 2C 실루엣 구현 (2026-03-09)
+
+### GT 벤치마크 (Step 3) 결과
+- 측정일: 2026-03-09, 피험자: LJY, 6세트
+- 길이 항목: 재현성 우수 (CV <1~3%), 고정 보정으로 ±5% 달성 가능
+- 너비 항목: 어깨 -17%, 허리 -54% — keypoint 구조적 과소추정
+- 둘레 항목: -35~62% — 너비 과소 + depth 부재로 붕괴
+- 판정: CONDITIONAL PASS
+
+### 1-step 전환 NO-GO (Step 4)
+- 정면 depth map body thickness: shoulder 2.79~17.64cm, waist 2.27~4.83cm (불안정)
+- Latency: 6370~6588ms (budget 1500ms 초과)
+- 2-step(front+side) 유지 확정
+- depth는 카메라 거리 추정 (subject_distance_m) 보조로만 활용
+
+### Phase 2C: 체표면 실루엣 기반 측정 구현
+- 문제: keypoint = 관절 중심, 체표면 경계와 차이 (어깨 ~8cm, 허리 ~25cm)
+- 해결: PoseLandmarker 세그멘테이션 마스크에서 실루엣 너비 추출
+- 변경 파일:
+  - `webcam-baseline/app.js`: 마스크 활성화, 실루엣 추출 함수 2개, 캡처 연결, 페이로드
+  - `contract_api/contracts.py`: 5개 Optional 필드 추가
+  - `contract_api/service.py`: 실루엣 우선 로직, BMI factor 추가, depth ratio 추가
+  - `contract_api/tests/test_webcam_body_scale.py`: 9건 추가 (59 passed)
+- 하위 호환: 실루엣 없으면 기존 keypoint 동작 유지
+- 다음: 실루엣 기반 GT 재벤치마크 (너비 ≤5%, 둘레 ≤10% 목표)
+
+## Phase 2D: 수식 검증 + 상수 캘리브레이션 (2026-03-09)
+
+### 배경
+
+실루엣 화면 시각화 완성 후 런타임 로그를 분석한 결과, sil/kp 비율이 비정상적으로 높아
+(허리 sil/kp ratio ~3.2x) 기존 수식/상수의 신뢰성 점검 필요성이 대두됨.
+신뢰 가능한 학술 자료(RoyMech British 50th percentile, 인체측정학 논문) 기반 전면 검증 실시.
+
+### 검증 결과
+
+| 항목 | 기존값 | 수정값 | 근거 |
+|------|--------|--------|------|
+| `WEBCAM_CIRCUMFERENCE_DEPTH_RATIOS["shoulder"]` | 0.65 | **0.60** | RoyMech biacromial depth/breadth ~0.60 |
+| `WEBCAM_CIRCUMFERENCE_DEPTH_RATIOS["waist"]` | 0.75 | **0.71** | RoyMech abdominal depth/hip breadth ~0.71 |
+| `WEBCAM_CIRCUMFERENCE_DEPTH_RATIOS_SILHOUETTE["shoulder"]` | 0.55 | **0.58** | 실루엣 체표면 > 골격 → 0.60보다 약간 낮게 |
+| `WEBCAM_CIRCUMFERENCE_DEPTH_RATIOS_SILHOUETTE["waist"]` | 0.40 | **0.65** | **치명적 오류 수정**: 0.40은 비현실적 (GT ~0.71) |
+| `DEFAULT_BMI_CIRCUMFERENCE_FACTOR` | 0.80 | **0.88** | BMI 22(정상 체형) 기준 순수 타원 대비 ~7% 과대추정 보정 |
+| BMI factor 함수 | 4단계 step function | **연속 선형 보간** `_lerp_bmi_factor()` | BMI 경계에서 불연속 점프 제거 |
+
+### Ramanujan 근사식 — 확인 완료
+
+```
+P ≈ π(a+b)[1 + 3h/(10 + √(4-3h))], h = ((a-b)/(a+b))²
+```
+- Ramanujan's second approximation, 오차 O(λ¹⁰) — 수식 정확성 확인
+
+### BMI factor 연속 보간 (`_lerp_bmi_factor`)
+
+기존 step function (4단계 이산 점프):
+```python
+BMI < 18.5 → 0.70  |  18.5~25 → 0.80  |  25~30 → 0.88  |  ≥30 → 0.95
+```
+
+신규 연속 보간 (6개 breakpoint, 선형 interpolation):
+```python
+# keypoint: (15→0.80, 18.5→0.84, 22→0.88, 25→0.91, 30→0.94, 40→0.96)
+# silhouette: (15→0.88, 18.5→0.90, 22→0.91, 25→0.92, 30→0.93, 40→0.95)
+```
+
+### 실루엣 시각화 구현 (Phase 2C 보조)
+
+- OffscreenCanvas 기반 실루엣 마스크 오버레이 (emerald 20% opacity)
+- 어깨/허리 높이 수평 측정선 (orange dashed)
+- 스켈레톤 간소화: 실루엣 활성 시 핵심 6개 관절만 표시 (어깨2+고관절2+발목2)
+- 런타임 로그에 실루엣 메트릭 추가 (sil/kp ratio, px 값)
+
+### 코드 변경
+
+- `contract_api/service.py`:
+  - `WEBCAM_CIRCUMFERENCE_DEPTH_RATIOS` 값 수정 (0.65→0.60, 0.75→0.71)
+  - `WEBCAM_CIRCUMFERENCE_DEPTH_RATIOS_SILHOUETTE` 값 수정 (0.55→0.58, 0.40→0.65)
+  - `DEFAULT_BMI_CIRCUMFERENCE_FACTOR` 0.80→0.88
+  - `_lerp_bmi_factor()` 신규 함수 (연속 선형 보간)
+  - `bmi_circumference_factor()` / `bmi_circumference_factor_silhouette()` breakpoint 테이블 교체
+- `webcam-baseline/app.js`:
+  - 실루엣 마스크 오버레이 렌더링 (OffscreenCanvas → drawImage 스케일업)
+  - 측정 밴드 수평선 (어깨/허리 Y좌표)
+  - 실루엣 활성 시 스켈레톤 간소화
+  - `pushMetricLog()`에 실루엣 메트릭 9개 필드 추가
+- `contract_api/tests/test_webcam_body_scale.py`:
+  - 11개 테스트 기대값 업데이트 (연속 보간 + 신규 상수 반영)
+  - 59 passed 확인
+- `scripts/analyze_silhouette_log.mjs`: 실루엣 로그 분석 스크립트 신규

@@ -6,7 +6,7 @@
 - 범위: 기존 SwiftTry(diffusion) 연동을 **AR 가상화(2D→2.5D→3D)** 로 전환하고, TRELLIS.2 3D 의류 생성 + SMPL-X 바디 피팅 + Neural Cloth Simulation을 포함한다.
 - 제외: 멀티레이어 4벌 이상 동시 시뮬레이션, 상용 의류 CAD 도구(CLO3D/Browzwear) 연동
 
-## 0-1. 진행 상태 (2026-03-05 최신)
+## 0-1. 진행 상태 (2026-03-08 최신)
 
 - 완료: Phase 1 Day1~3(웹캠 캡처 + MediaPipe Pose + 품질 게이트)
 - 완료: Phase 2 Day4~5(FastAPI 계약 검증 계층)
@@ -23,9 +23,18 @@
 - 완료: E2E API 호출 검증 (accuracy_grade 정상, 200 OK, depth_meta 필드 확인)
 - 완료: Depth Anything 브라우저 실기 (WASM 폴백, 비동기 전환, 기하 보정 계수 적용)
 - 완료: 정책 회귀 5항목 통과 (원본 저장 0건, TTL, SCHEMA_MISMATCH, 로그 버전, 회귀 테스트)
-- **현재**: GT 벤치마크 준비 (MAE 산출 스크립트, Depth 세션 프리로드, AR 오버레이 사전 조사)
-- **예정 3/6**: GT 벤치마크 (줄자 실측 vs 시스템 측정) → 1-step 전환 판정
-- 다음: AR 2D 오버레이 MVP (Phase 3)
+- 완료: GT 벤치마크 준비 도구 (`scripts/gt_benchmark.py` — premium/standard/estimate 등급별 임계값 + `--grade` 인자)
+- 완료: Depth 세션 프리로드 구현 (카메라 초기화 시 백그라운드 `ensureDepthSession()` 호출)
+- 완료: Phase 3 AR 오버레이 사전 조사 (`docs/ar-overlay-research.md` — Three.js/TPS/앵커 매핑 정리)
+- 완료: service.py 버그 2건 수정 (side_alignment None 접근, accuracy_grade_met 단일 소스 통합)
+- 완료: 문서 통합 (`plans/` 삭제, `docs/` 단일 정규 위치로 병합)
+- 완료: GT 벤치마크 6세트 실행 (CONDITIONAL PASS — 길이 OK, 너비/둘레 구조적 개선 필요)
+- 완료: 1-step 전환 판정 NO-GO 확정 (정면 depth body thickness 물리적 불가)
+- 완료: Phase 2C 체표면 실루엣 기반 측정 (세그멘테이션 마스크 + 실루엣 너비 교체 + 화면 시각화)
+- 완료: Phase 2D 수식 검증 + 상수 캘리브레이션 (depth ratio, BMI factor 연속 보간, 59 passed)
+- **현재**: GT 재벤치마크 (수정 상수 기반 6세트 — 너비 오차 ≤5%, 둘레 오차 ≤10% 목표)
+- **현재**: 감도 파라미터 튜닝 (성공률 ≥80% 목표)
+- 다음: AR 2D 오버레이 MVP (Phase 3) — Go Gate 통과 후 착수
 
 ## 0-2. 핵심 전환 결정 요약 (2026-03-05)
 
@@ -55,16 +64,17 @@
 - 배포: 온라인(브라우저 Small ONNX ~400ms), 매장(RPi4 Base CPU ~1.5s)
 - 도입 단계: 메타 로그 수집 → 고정 ratio 대비 비교 → 검증 후 1-step 전환
 
-### D. 센서 스테이션 하드웨어
+### D. 센서 스테이션 하드웨어 (RPi4 단독 구성)
 
 | 부품 | 수량 | 역할 |
 |------|------|------|
-| HC-SR04 초음파 센서 | 2 | 사용자-카메라 거리 측정(빔 ~15°, ±1-2cm) |
-| QMC5883 지자기센서 | 2 | 설치 방향 확인(직접 측정 기여 제한적) |
-| STM32L052K6T6 | 1 | 센서 데이터 수집 + UART 전송 |
-| Raspberry Pi 4 | 1 | 엣지 서버(웹캠+MediaPipe+FastAPI+AR) |
+| HC-SR04 초음파 센서 | 1 | 사용자-카메라 거리 확인(빔 ~15°, ±1-2cm), 카메라 높이(~120cm)에 설치 |
+| Raspberry Pi 4 | 1 | 센서 GPIO 직결 + 엣지 서버(웹캠+MediaPipe+FastAPI+AR) |
+| USB 웹캠 | 1 | 720p/1080p 캡처 |
+| (옵션) QMC5883 지자기센서 | 1 | 설치 방향 확인(직접 측정 기여 제한적) |
 
-- 아키텍처 진행: **A(개발 PC 직결) → B(RPi4 단독) → C(RPi4+GPU 서버)**
+- HC-SR04 1개로 단순화: 빔 원추 15°(150cm에서 ~39cm) → 부위별 깊이 구분 불가, 둘레는 Depth Anything 담당
+- 아키텍처 진행: **A(RPi4 개발/프로토타입) → B(RPi4 매장 단독) → C(RPi4+GPU 서버)**
 
 ### E. 3D 의류 가상화 기술 스택 결정 (신규)
 
@@ -209,12 +219,12 @@
 
 - 용도: 웹캠 입력, MediaPipe Pose, 품질 게이트, Depth Anything Small PoC, AR 2D 오버레이 개발
 - 장점: 실제 사용자 환경과 가장 유사, 디버깅 속도 빠름
-- 구성 A(개발 단계): STM32 → USB Serial → 개발 PC + USB 웹캠
+- 구성 A(개발 단계): 개발 PC + USB 웹캠 (센서 없이 webcam-beta 트랙)
 
 ### 2-2. RPi4 엣지 (매장 트랙)
 
 - 용도: 센서 스테이션 운영, Depth Anything Base 추론, 오프라인 매장 키오스크
-- 구성 B: STM32 → UART → RPi4 + USB 웹캠 + HDMI 모니터
+- 구성 B: RPi4 + HC-SR04 GPIO 직결 + USB 웹캠 + HDMI 모니터 (단독 동작, 인터넷 불필요)
 - 구성 C(장기): RPi4 게이트웨이 + 로컬 GPU 서버 연동
 
 ### 2-3. GPU 서버 (3D 에셋 + 실험 트랙)
@@ -330,6 +340,57 @@
 
 ---
 
+## Phase 2C. 체표면 실루엣 기반 측정 개선 — 완료
+
+### 배경
+GT 벤치마크 결과 keypoint 기반 너비 측정에 구조적 과소추정 발견:
+- 어깨: kp 39cm vs GT 47cm (-17%) — 관절 중심(glenohumeral joint) 측정
+- 허리: kp 22cm vs GT 47cm (-54%) — 고관절 중심 측정
+- 해결: 세그멘테이션 마스크 실루엣 너비로 교체하여 체표면 경계 직접 측정
+
+### 구현 내용
+- PoseLandmarker `outputSegmentationMasks: true` (VIDEO + IMAGE)
+- `extractSilhouetteWidthAtY()` / `extractAllSilhouetteWidths()` — 어깨/가슴/허리/엉덩이 4개 높이
+- Backend: 실루엣 우선 너비 로직, `bmi_circumference_factor_silhouette()` (연속 보간)
+- `WEBCAM_CIRCUMFERENCE_DEPTH_RATIOS_SILHOUETTE` (shoulder: 0.58, waist: 0.65)
+- 하위 호환: 실루엣 None 시 keypoint 폴백
+- 실루엣 화면 시각화: OffscreenCanvas 마스크 오버레이 + 측정 밴드 수평선 + 스켈레톤 간소화
+- 테스트: 59 passed (50 기존 + 9 신규)
+
+### 1-step 전환 판정: NO-GO
+- depth body thickness: shoulder 2.79~17.64cm, waist 2.27~4.83cm (불안정)
+- latency: 6370~6588ms (budget 1500ms 초과)
+- 2-step(front+side) 유지, depth는 카메라 거리 보조로만 활용
+
+---
+
+## Phase 2D. 수식 검증 + 상수 캘리브레이션 — 완료 (코드), GT 재벤치마크 대기
+
+### 배경
+실루엣 로그 분석에서 sil/kp ratio 이상(허리 3.2x) 발견 → 기존 상수/수식 전면 검증 실시.
+RoyMech British anthropometric 50th percentile, 인체측정학 논문 기반 교차 검증.
+
+### 수정 내용
+| 항목 | 기존 | 수정 | 근거 |
+|------|------|------|------|
+| keypoint depth ratio (shoulder) | 0.65 | **0.60** | RoyMech biacromial ~0.60 |
+| keypoint depth ratio (waist) | 0.75 | **0.71** | RoyMech abdominal ~0.71 |
+| silhouette depth ratio (shoulder) | 0.55 | **0.58** | 체표면 > 골격, 보수적 |
+| silhouette depth ratio (waist) | 0.40 | **0.65** | **치명적 수정** (GT ~0.71) |
+| DEFAULT_BMI_CIRCUMFERENCE_FACTOR | 0.80 | **0.88** | BMI 22 정상 기준 |
+| BMI factor 함수 | 4-step | **연속 선형 보간** | 불연속 점프 제거 |
+
+### 확인 완료 항목
+- Ramanujan 2nd approximation: 수식 정확 (O(λ¹⁰) 오차)
+- Pinhole camera model: 수학적 정확
+- 59 pytest passed
+
+### 다음 단계
+- GT 재벤치마크 (수정 상수 기반 6세트, 실기 필요)
+- 성공 기준: 너비 오차 ≤5%, 둘레 오차 ≤10%
+
+---
+
 ## Phase 3. AR 2D 오버레이 MVP + 에셋 기반 구축 (~2-3주)
 
 ### Day 12~14: AR 2D 렌더링 엔진 구축
@@ -366,18 +427,18 @@
 - 의류 1벌 이상 AR 2D 오버레이 + 사이즈 추천 end-to-end 동작
 - TRELLIS.2 PoC: 의류 이미지 3건 이상 → 3D 메쉬 생성 성공 및 품질 평가 완료
 
-### Day 18~20: 센서 스테이션 프로토타입 (구성 A)
+### Day 18~20: 센서 스테이션 프로토타입 (RPi4 구성 A)
 
 작업:
 
-- STM32 펌웨어: HC-SR04 10Hz 거리 측정 + UART JSON 전송
-- 개발 PC: 시리얼 수신 + 거리 데이터 FastAPI 연동
+- RPi4 GPIO: HC-SR04 1채널 10Hz 거리 측정 (gpiozero + pigpio)
+- sensor_server.py: HTTP `/sensor/distance` 엔드포인트 (이미 구현 완료)
 - 고정 거리(150cm) 마킹 기반 측정 프로토콜 설계
-- HC-SR04 거리 vs 실측 거리 벤치마크
+- HC-SR04 거리 vs 실측 거리 벤치마크 (hcsr04_benchmark.py)
 
 완료 기준:
 
-- STM32 → PC 시리얼 통신 안정(10Hz, 패킷 손실 <1%)
+- RPi4 GPIO 센서 폴링 안정(10Hz, 패킷 손실 <1%)
 - 고정 위치에서 거리 측정 오차 ±2cm 이내
 
 ---
@@ -438,12 +499,12 @@
 - .glb → Three.js 로드 → PBR 렌더링 정상 동작
 - 사이즈 파라미터 변경 시 의류 메쉬 비례 변형 확인
 
-### 센서 스테이션 구성 B (RPi4 단독, 병행)
+### 센서 스테이션 구성 B (RPi4 매장 단독, 병행)
 
 작업:
 
 - RPi4에 FastAPI + MediaPipe + Depth Anything Base 이관
-- STM32 → UART → RPi4 통신 안정화
+- HC-SR04 GPIO 직결 + sensor_server.py 매장 운영화
 - USB 웹캠 1080p + HDMI 키오스크 모니터 구성
 - 매장 측정 프로토콜 운영화(바닥 마킹, 안내 UI)
 
@@ -557,7 +618,7 @@
 
 ### 센서 스테이션
 
-- 센서 통신 테스트: STM32-PC(구성A)/STM32-RPi4(구성B) 시리얼 안정성
+- 센서 통신 테스트: RPi4 GPIO HC-SR04 폴링 안정성(10Hz, 패킷 손실 <1%)
 
 ### AR 렌더링
 
@@ -591,6 +652,8 @@
 | 단일 의류 Cloth Sim | ≥ 30fps | UNIC/WebGPU |
 | 멀티레이어 Cloth Sim | ≥ 15fps | GNN/GPU 서버 |
 | 의류 에셋 캐시 히트율 | ≥ 95% | .glb 프리로드 |
+| 실루엣 너비 MAE | ≤ 3.0cm | 세그멘테이션 기반 |
+| 실루엣 둘레 MAE | ≤ 5.0cm | 세그멘테이션 기반 |
 
 ---
 
@@ -600,15 +663,33 @@
 
 - [x] 계약 v1 검증 API 문서/테스트 결과
 - [x] BodyScale 측정 정책/계약 문서 및 테스트 결과
-- [x] P0/P1/P2 코드 결함 수정 및 회귀 테스트(47 passed)
+- [x] P0/P1/P2 코드 결함 수정 및 회귀 테스트(50 passed)
 
 ### Phase 2B (현재 스프린트)
 
-- [ ] **P0 브라우저 실기 검증 완료**
-- [ ] **GT 벤치마크 리포트(5명×3회, 부위별 MAE)**
-- [ ] **Depth Anything Small 브라우저 PoC 결과(추론 시간, 둘레 MAE 비교)**
-- [ ] 정확도 등급 달성 리포트(Standard ±2cm 기준)
-- [ ] 1-step 전환 판정 결과(depth 기반 vs 2-step 비교)
+- [x] **P0 브라우저 실기 검증 완료**
+- [x] **Depth Anything Small 브라우저 PoC 결과** (WASM ~8.9초, 비동기 전환, 기하 보정 계수 적용)
+- [x] 정책 회귀 5항목 통과 (원본 저장 0건, TTL, SCHEMA_MISMATCH, 로그 버전, 회귀 테스트)
+- [x] **GT 벤치마크 리포트(6세트, CONDITIONAL PASS)** (`docs/ljy_gt.md`)
+- [x] 정확도 등급 달성 리포트 — 길이 OK, 너비/둘레 구조적 개선 필요
+- [x] 1-step 전환 판정 결과 — **NO-GO** (정면 depth 물리적 한계)
+
+### Phase 2C (체표면 실루엣)
+
+- [x] 세그멘테이션 마스크 통합 + 실루엣 너비 추출
+- [x] 실루엣 기반 너비/둘레 측정 교체 (프론트+백엔드)
+- [x] BMI 보정 계수 재캘리브레이션
+- [x] 실루엣 화면 시각화 (OffscreenCanvas + 측정 밴드 + 스켈레톤 간소화)
+- [x] pytest 59 passed (50 기존 + 9 신규)
+
+### Phase 2D (수식 검증 + 상수 캘리브레이션)
+
+- [x] Ramanujan 근사식 검증 (정확 확인)
+- [x] depth ratio 교정 (RoyMech anthropometric 기반)
+- [x] BMI factor → 연속 선형 보간 `_lerp_bmi_factor()` 전환
+- [x] DEFAULT_BMI_CIRCUMFERENCE_FACTOR 0.80→0.88
+- [x] 테스트 기대값 업데이트 + 59 passed 확인
+- [ ] GT 재벤치마크 (수정 상수 기반 6세트)
 
 ### Phase 3 (AR 2D MVP + 에셋 기반)
 
@@ -616,8 +697,8 @@
 - [ ] 의류 에셋 파이프라인 정의
 - [ ] 사이즈 추천 로직 + UI
 - [ ] TRELLIS.2 PoC 결과(의류 3건 이상 .glb 생성 품질 평가)
-- [ ] STM32 펌웨어 + 시리얼 통신 검증 로그
-- [ ] 센서 스테이션 구성 A 벤치마크
+- [ ] RPi4 GPIO 센서 폴링 검증 로그
+- [ ] 센서 스테이션 구성 A(RPi4) 벤치마크
 
 ### Phase 4 (AR 2.5D + SMPL-X)
 

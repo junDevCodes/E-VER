@@ -1,217 +1,698 @@
-# 다음 작업 계획서 (2026-03-05, 검증+리팩토링 스프린트)
+# 다음 작업 계획서 — 이중 트랙 스프린트 (2026-03-09)
 
-## 0) 현재 상태 요약 (2026-03-05 최신)
-
-- 완료(코드):
-  - 정면/측면 2-step 캡처 + 하이브리드 가이드 + 트래킹 오버레이 전환
-  - full33 랜드마크 점, 척추 가상점, 프리뷰 미러
-  - P0/P1/P2 코드 리뷰 결함 10건 일괄 수정
-  - `strict_1pct` → `accuracy_grade` 리팩토링 완료 (활성 참조 0건)
-  - Depth Anything V2 ONNX 코드 통합 완료 (실제 추론 파이프라인)
-  - 캡처 루프 안정성 개선 3건 (timestamp, stableFrames, foot 임계값)
-  - 폐기 문서 아카이브 완료
-- 완료(검증):
-  - `python -m pytest contract_api/tests -q` → **50 passed**
-  - `node --check webcam-baseline/app.js` → OK
-  - 브라우저 실기: Front/Side 캡처 정상, 게이트 15/15 안정, timestamp 에러 해소
-  - `FIRST_FRAME_RECEIVED` 정상 동작 확인
-- 완료(3/5 오후):
-  - E2E API 호출 검증 완료 (accuracy_grade: standard, 200 OK)
-  - Depth Anything 브라우저 추론 실기 완료 (WASM 8.9초, WebGL int64 미지원 → 비동기 전환)
-  - Depth 추출 보정 (11점 프로파일 + 기하 보정 계수 shoulder×3.0, waist×7.0)
-  - 정책 회귀 5항목 통과
-- **진행 중 (3/5 저녁 ~ 3/6)**:
-  - GT 벤치마크 준비: MAE 산출 스크립트 + Depth 세션 프리로드 + AR 사전 조사
-  - GT 벤치마크 실행 (3/6 예정): 줄자 실측 vs 시스템 측정
-  - 1-step 전환 Go/No-Go 판정 (GT 결과 의존)
+> **[이중 트랙 운영]**
+> - **Track W (온라인)**: 브라우저 웹캠 + Depth Anything ONNX 기반 온라인 측정 파이프라인 완성 (최우선)
+> - **Track S (오프라인 사전 검증)**: RPi4 + 웹캠 보유 확인 → 센서(HC-SR04, MPU6050) 미도착이지만
+>   RPi4 인프라 + Mock 센서 서버를 선제 테스트하여 센서 도착 즉시 실제 연동 가능하도록 준비
+>
+> **[하드웨어 현황]**
+> - 보유: RPi4, USB 웹캠, 9V 배터리, USB to C 케이블
+> - 미보유: HC-SR04 초음파 센서, MPU6050 IMU, 점퍼선/브레드보드, 별도 파워 서플라이
+>
+> **[전원 주의]**
+> **9V 배터리로 RPi4 직접 전원 공급은 절대 불가** (RPi4는 5V 3A, 9V 인가 시 보드 손상).
+> 아래 대안 중 하나로 전원 확보 필요.
 
 ---
 
-## 1) 이번 스프린트 작업명
+## 0) 현재 상태 요약 (2026-03-09)
 
-`검증 + accuracy_grade 리팩토링 + Depth Anything 통합 스프린트`
+### 완료 항목
 
-## 2) 작업 목적
+- `accuracy_grade` 3등급 리팩토링 (premium/standard/estimate), 50 pytest passed
+- Depth Anything V2 Metric Indoor Small ONNX 통합
+  - `ensureOrtLoaded()` → `ensureDepthSession()` → `preprocessFrameForDepth()` → `extractBodyDepthFromMap()`
+  - 비동기 전환 완료 (WASM ~8.9초, non-blocking), 기하 보정 계수 적용 (shoulder×3.0, waist×7.0)
+  - Depth 세션 프리로드: 카메라 초기화 시 `ensureDepthSession()` 백그라운드 호출
+- 캡처 루프 안정성 개선 3건
+  - timestamp 가드 +1ms, `stableFrames` 점진 감소(−3), `BOTTOM_BAND_RATIO` 0.08→0.15
+- E2E API 호출 검증 (status=pass, accuracy_grade: standard, 200 OK)
+- 정책 회귀 5항목 통과 (원본 저장 0건, TTL, SCHEMA_MISMATCH, 로그 버전, 회귀 테스트)
+- `foot_y_ratio > 1` clamp 수정 (SCHEMA_MISMATCH 방지)
+- `service.py` 버그 수정 2건 (side_alignment None 접근, accuracy_grade_met 단일 소스)
+- `scripts/gt_benchmark.py` 완성 (premium/standard/estimate 등급, `--grade` 인자)
+- AR 오버레이 사전 조사 (`docs/ar-overlay-research.md`)
+- 문서 통합 (`plans/` 삭제, `docs/` 단일 정규 위치)
 
-- 이전 스프린트에서 문서만 갱신되고 실행되지 않은 항목(P0 실기, GT, Depth PoC)을 검증한다.
-- AR 전환에 따른 accuracy_grade 리팩토링을 실행하여 코드와 기획 문서를 동기화한다.
-- Depth Anything Small ONNX를 실제 브라우저에 통합하여 시뮬레이션 코드를 교체한다.
-- 리팩토링 완료 후 전체 회귀 테스트를 통과시킨다.
+### 미완료 — 이번 스프린트 대상
 
-## 3) 범위 (In Scope)
+**Track W (온라인)**
 
-### Step A. P0 실기 검증 (즉시, 블로커)
+| 순서 | 작업 | 의존성 | 예상 소요 |
+|------|------|--------|-----------|
+| W-1 | Depth ONNX 브라우저 실기 검증 | — | 1~2시간 |
+| W-2 | 감도 파라미터 튜닝 (성공률 ≥80%) | — | 1~2시간 |
+| W-3 | GT 벤치마크 실행 | W-1~2 | 6세트 실행 완료 — CONDITIONAL PASS (docs/ljy_gt.md) |
+| W-4 | 1-step 전환 Go/No-Go | W-3 결과 | NO-GO 확정 — 정면 depth body thickness 물리적 한계 |
+| W-5 | AR 2D 오버레이 MVP | Go Gate 통과 후 | 3~5일 |
+| W-6 | 세그멘테이션 마스크 통합 | — | 완료 |
+| W-7 | 실루엣 너비 기반 측정 교체 | W-6 | 완료 |
+| W-8 | BMI 보정 계수 재캘리브레이션 | W-7 | 완료 |
+| W-8b | 실루엣 화면 시각화 (오버레이+측정선+스켈레톤간소화) | W-6 | 완료 |
+| W-8c | 수식 검증 + 상수 캘리브레이션 (Phase 2D) | W-8 | 완료 |
+| W-9 | GT 재벤치마크 (수정 상수 기반 6세트) | W-8c | 실기 필요 |
 
-- `captureStep` 미선언 수정(P0-1)의 브라우저 실동작 확인
-- front→side 전환 시 `quality-gate-pass` 발화 확인(P0-2)
-- `FIRST_FRAME_RECEIVED` → `FIRST_FRAME_TIMEOUT` 자동 복구 시퀀스 확인
-- end-to-end: front+side → API 호출 → 결과 표시 성공
+**Track S (오프라인 사전 검증 — RPi4 + 웹캠)**
 
-### Step B. accuracy_grade 리팩토링 (핵심 코드 변경)
+| 순서 | 작업 | 의존성 | 예상 소요 |
+|------|------|--------|-----------|
+| S-1 | RPi4 전원 확보 + 부팅 검증 | 5V USB 전원 필요 | 30분 |
+| S-2 | USB 웹캠 인식 + 프레임 캡처 | S-1 | 30분 |
+| S-3 | sensor_server.py Mock 모드 전체 테스트 | S-1 | 1시간 |
+| S-4 | contract_api 서버 RPi4 실행 + pytest | S-1 | 1시간 |
+| S-5 | 네트워크 통합 (노트북 → RPi4) | S-1~4 | 1시간 |
+| S-6 | RPi4 성능 프로파일링 | S-1~5 | 30분 |
 
-#### B-1. 계약 스키마 변경 (contracts.py)
+---
 
-- `WEBCAM_ACCURACY_MODE_STRICT_1PCT` → `WEBCAM_ACCURACY_GRADE_*` 상수 전환
-  - `premium` / `standard` / `estimate` 3등급
-- `WebcamBodyScalePolicyInputV1.accuracy_mode` 패턴 변경
-  - `r"^(balanced|strict_1pct)$"` → `r"^(premium|standard|estimate)$"`
-- `WebcamBodyScaleMetaV1` 필드 교체
-  - `accuracy_mode` → `accuracy_grade`
-  - `strict_1pct_gate_passed` → `accuracy_grade_met: bool`
-  - `target_relative_error_pct` → 삭제 또는 deprecated
-- `WebcamBodyScaleEstimateV1` 필드 교체
-  - `per_sample_each_metric_pass` → `accuracy_grade_met: bool`
-  - `target_relative_error_pct` → 삭제 또는 deprecated
-- `WebcamBodyScaleMeasurementV1` validator 갱신
-  - L793-795: `per_sample_each_metric_pass` 검증 → `accuracy_grade_met` 검증
+## 1) 스프린트 명칭
 
-#### B-2. 서비스 로직 변경 (service.py)
+`온라인 전용 모드 완성 스프린트 — Track W (웹캠 + Depth Anything ONNX)`
 
-- 임포트 및 상수 교체 (L26-27)
-- `_resolve_webcam_policy()` 등급 판정 로직 구현
-  - premium: Track S(센서) + ref_height 입력 + 전체 게이트 통과
-  - standard: Track W + ref_height 입력 + Depth 보조
-  - estimate: ref_height 미입력 또는 Path B/C
-- `strict_1pct_gate_passed` 계산 로직(L668-679) → `accuracy_grade_met` 판정 로직으로 교체
-- confidence_threshold 분기(L721) → 등급별 임계값 매핑
-  - premium: 0.90, standard: 0.70, estimate: 0.55
-- 측정 상태 판정(L1009) → accuracy_grade 기반 reject/pass 로직
-- 출력 구성(L1087) → 새 필드명 반영
+---
 
-#### B-3. 프론트엔드 변경 (app.js)
-
-- `BODY_SCALE_BETA` 설정(L2675-2704) 교체
-  - `ACCURACY_MODE: "strict_1pct"` → `ACCURACY_GRADE: "standard"` (기본값)
-  - `TARGET_RELATIVE_ERROR_PCT` 제거
-  - `STRICT_*` 임계값 → 등급별 임계값 테이블로 구조화
-- 게이트 판정(L4321, 4369, 4394) → accuracy_grade 기반 분기
-- API 페이로드(L4490-4513) `policy.accuracy_mode` → `policy.accuracy_grade`
-- 이벤트 로깅(L4550-4587) → accuracy_grade 필드 반영
-
-#### B-4. 테스트 갱신 (tests/)
-
-- test_webcam_body_scale.py 픽스처 교체
-  - `accuracy_mode="strict_1pct"` → `accuracy_grade="standard"`
-  - `per_sample_each_metric_pass` → `accuracy_grade_met`
-- 등급별 시나리오 테스트 추가
-  - premium 등급 통과/실패 케이스
-  - standard 등급 통과/실패 케이스
-  - estimate 등급 (항상 통과, 정확도 낮음)
-- 전체 회귀: `python -m pytest contract_api/tests -q` 통과 확인
-- 구문 검증: `node --check webcam-baseline/app.js` 통과 확인
-
-### Step C. Depth Anything 실제 통합
-
-- Depth Anything V2 Metric Indoor Small ONNX 모델 파일 확보
-- app.js `runDepthBenchmarkForCurrentFrame()`(L4281-4309) → 실제 ONNX Runtime Web 추론으로 교체
-  - `ort.InferenceSession.create()` → depth map 텐서 출력
-  - 어깨/허리 키포인트 좌표에서 차등 depth 추출
-- service.py의 기존 `_estimate_ellipse_circumference_from_width_depth()` 호출 경로 연결
-  - 프론트에서 `depth_meta.shoulder_depth_cm`, `depth_meta.waist_depth_cm` 전송
-  - 서비스에서 depth_cm이 있으면 고정 ratio 대신 실측값 사용 (이미 분기 존재: L800-823)
-- 추론 시간 측정: 목표 ≤ 500ms
-- 고정 depth_ratio(0.65/0.75) vs depth 실측값 비교 로그 수집
-
-### Step D. GT 벤치마크
-
-- 줄자 측정 항목 확정: 키, 어깨 너비, 허리 너비, 상의 기장, 인심
-- 5명 × 3회 = 15세트 줄자 실측 GT 수집
-- 시스템 측정값(리팩토링 완료 후) 수집: 동일 5명 × 3회
-- 부위별 MAE, 최대 오차, 편향(bias) 산출
-- Standard 등급 달성 여부 판정: 핵심 치수 MAE ≤ 2.0cm, 둘레 MAE ≤ 3.5cm
-- 미달 항목 보정 방향 정리
-
-### Step E. 1-step 전환 판단 + 정책 회귀
-
-- Depth 기반 둘레 MAE가 고정 ratio 대비 개선 확인 여부
-- 개선 확인 시: 2-step → 1-step 전환 구현
-  - `captureStep` "side" 상태 제거 (app.js L2771, 3340-3390, 4429-4451)
-  - side 관련 UI/임계값 제거 (updateCaptureStepUI, isSideStep 분기)
-  - API 페이로드 `alignment_side` 처리 (빈 객체 또는 optional)
-- 정책 회귀 3항목: 원본 프레임 0건, TTL 24h, SCHEMA_MISMATCH fail-fast
-
-### Step F. 폐기 문서 정리
-
-- `SWIFTTRY_API_SPEC.md` → `docs/archive/deprecated-2026-03-05/`로 이동
-- `planning.md`, `virtual-tryon-planning.md` → 동일 아카이브로 이동
-- R1-R4 규칙 명칭 정리: contracts.py의 R1-R4는 캡처 품질 규칙(유지), 기획 문서의 R1-R4는 의류 세그멘테이션(폐기) — 혼동 방지 주석 추가
-
-## 4) 비범위 (Out of Scope)
-
-- AR 2D 오버레이 렌더링 구현 (Phase 3)
-- TRELLIS.2 3D 의류 생성 (Phase 3 후반)
-- SMPL-X 바디 모델 통합 (Phase 4)
-- 센서 하드웨어 통신 (Step A~E 완료 후 착수)
-- contract_version v2 분리 (이번 스프린트는 v1 in-place 수정)
-
-## 5) 작업 순서 및 의존관계
+## 2) 온라인 전용 모드 아키텍처
 
 ```
-Step A: P0 실기 검증 ─────────────────────────────────┐
-  (블로커: 기본 파이프라인 동작 확인)                      │
-                                                        ▼
-Step B: accuracy_grade 리팩토링 ──────────────────────┐
-  B-1: contracts.py 스키마 변경                         │
-  B-2: service.py 로직 변경                             │ 의존
-  B-3: app.js 프론트엔드 변경                           │
-  B-4: 테스트 갱신 + 전체 회귀 통과                     │
-                                                        ▼
-Step C: Depth Anything 실제 통합 ─────────────────────┐
-  (B 완료 후: accuracy_grade가 depth 사용 여부에 영향)    │ 의존
-                                                        ▼
-Step D: GT 벤치마크 ──────────────────────────────────┐
-  (C 완료 후: 리팩토링된 코드 + depth 통합 상태에서 측정)  │ 의존
-                                                        ▼
-Step E: 1-step 전환 판단 + 정책 회귀
-  (D 완료 후: GT 결과 기반 판단)
+[Track W — 온라인 전용 측정 파이프라인]
 
-Step F: 폐기 문서 정리 (병행 가능)
+브라우저 웹캠 (Chrome/Edge Desktop, 720p/1080p)
+  │
+  ▼
+MediaPipe BlazePose (33 키포인트, 30fps+)
+  │
+  ▼
+품질 게이트 (kpMin=0.6, motionMax=0.015, luma 60~200, blur≥80)
+  │
+  ▼
+정렬 게이트 (head≤40%, foot≥85%, body_span≥50%, N=15 안정 프레임)
+  │
+  ├─ [2-step 유지 시] ──▶ 측면 캡처 → 측면 정렬 게이트
+  │
+  ▼
+Depth Anything V2 Small ONNX (비동기 백그라운드, WASM 폴백)
+  - 입력: RGB 프레임 [1,3,518,518]
+  - 출력: depth map [1,518,518] → shoulder_depth_cm, waist_depth_cm
+  │
+  ▼
+FastAPI 계약 API (POST /api/v1/body-scale/webcam-measure)
+  - accuracy_grade: standard (핵심 ±2cm, 둘레 ±3.5cm)
+  - 응답: 어깨/허리 너비·둘레, 기장, 인심, confidence
+  │
+  ▼
+결과 표시 UI (측정값 + accuracy_grade_met + 사이즈 추천)
+  │
+  ▼
+[다음 단계] AR 2D 오버레이 (의류 가상 피팅)
 ```
 
-## 6) 완료 기준 (DoD)
+---
 
-- P0 수정이 브라우저에서 동작 확인되고, front/side 양 단계 측정이 end-to-end 성공한다.
-- `strict_1pct` 참조가 코드베이스에서 0건이고, `accuracy_grade` 체계로 전면 전환된다.
-- `python -m pytest contract_api/tests -q` 전체 통과 (리팩토링 후 새 테스트 포함).
-- `node --check webcam-baseline/app.js` 통과.
-- Depth Anything Small 추론이 브라우저에서 500ms 이내에 완료되고, 실제 depth_cm이 API에 전달된다.
-- GT 벤치마크 15세트 기반 부위별 MAE 리포트가 생성되고 Standard 등급 판정이 가능하다.
-- 1-step 전환 Go/No-Go 판정이 근거와 함께 문서화된다.
-- SWIFTTRY_API_SPEC.md, planning.md, virtual-tryon-planning.md가 archive로 이동된다.
+## 3) 작업 상세 (In Scope — 온라인 전용)
 
-## 7) AR 2D 오버레이 MVP 착수 조건 (Go Gate)
+### Step 1. Depth ONNX 브라우저 실기 검증
 
-- P0 실기 검증 완료
-- accuracy_grade 리팩토링 완료 + 전체 회귀 통과
-- Depth Anything 실제 통합 완료
-- GT 벤치마크 15세트 이상 수집 및 MAE 리포트 생성
-- Standard 등급(핵심 ±2cm) 달성 또는 보정 방향 확정
-- 1-step 전환 Go/No-Go 판정 완료
-- 정책 회귀 3항목 통과
-- 폐기 문서 아카이브 완료
+**목적**: 비동기 전환 이후 실제 브라우저 환경에서 Depth 파이프라인 정상 동작 확인
 
-## 8) 기존 항목 상태 변경
+#### 서버 기동 명령
 
-### 폐기 (AR 전환으로 불필요)
+```bash
+# 백엔드 (프로젝트 루트에서)
+python -m uvicorn contract_api.main:app --host 0.0.0.0 --port 8000 --reload
 
-- ~~Day 9~10: rembg 의류 캐시 선계산~~ → AR 의류 에셋으로 대체
-- ~~Day 11~12: R1~R4 폴백 규칙 엔진~~ → AR에서 재정의
-- ~~Day 13~14: SwiftTry 경계 아티팩트 E2E~~ → 폐기
-- ~~Day 15~17: SwiftTry 연동 리허설~~ → 폐기
-- ~~`strict_1pct` 정확도 모드~~ → `accuracy_grade` 등급으로 대체 **(이번 스프린트 실행)**
-- ~~운영 검증 ±1% 판정표 수집(20/20/10)~~ → GT 벤치마크로 대체
-- ~~Meshy AI 단독 3D 생성~~ → TRELLIS.2 기반 재설계
+# 프론트엔드
+cd webcam-baseline && npx serve .
+```
 
-### 유지
+#### 검증 항목
 
-- 캡처 루프 안정화 (P0 실기 검증)
-- 품질 게이트 / 프레이밍 게이트
-- 계약 검증 계층 (SCHEMA_MISMATCH)
-- 개인정보/보안 정책
-- R1-R4 캡처 품질 규칙 (contracts.py — 의류 세그멘테이션 R1-R4와는 별개)
+| 항목 | 판정 기준 |
+|------|-----------|
+| ONNX 세션 로드 | 콘솔에 `session load failed` 없음 |
+| depth_source 확인 | Network 탭 `depth_meta.depth_source = "depth_anything_onnx"` |
+| shoulder_depth_cm | 양수, 15~35cm 범위 |
+| waist_depth_cm | 양수, 18~35cm 범위 |
+| 비교 로그 | 콘솔 `[Depth] Model vs fixed-ratio comparison` 출력 |
+| Latency (2회차+) | ≤500ms → PASS, 500~1500ms → MARGINAL, >1500ms → NO-GO |
 
-## 9) 문서 동기화 대상
+---
 
-- `plan.md`: 이번 스프린트 완료 후 Phase 2B 상태 갱신
-- `docs/checklist.md`: 리팩토링 항목 추가, 검증 항목 구체화
-- `docs/history.md`: §32 코드 감사 + 리팩토링 계획 기록
+### Step 2. 감도 파라미터 튜닝
+
+**목적**: Depth 모델 동작 환경에서 캡처 성공률 ≥80% 확보
+
+#### 현재 파라미터 (app.js)
+
+| 파라미터 | 현재값 | 관대화 후보값 | 역할 |
+|---------|--------|-------------|------|
+| `kpMin` | `0.6` | `0.5` | 정면 KP 신뢰도 하한 |
+| `kpMinSide` | `0.3` | 유지 | 측면 KP 신뢰도 하한 |
+| `motionMax` | `0.015` | `0.02` | 허용 최대 모션 |
+| `stableWindow` | `10` | `8` | 게이트 통과 안정 프레임 |
+| `BODY_SPAN_MIN` | `0.50` | `0.40` | 전신 최소 비율 |
+| `ALIGN_STABLE_N` | `15` | `10` | 정렬 안정 프레임 |
+| `minTrackingConfidence` | `0.65` | `0.55` | standard 등급 트래킹 하한 |
+| `minGuideScore` | `70` | `60` | standard 등급 가이드 점수 하한 |
+
+#### 튜닝 전략
+
+```
+1. 현재 설정으로 5회 연속 측정 → 성공/실패 기록
+2. 실패율 >20% 시 단계적 조정:
+   kpMin → motionMax → stableWindow → BODY_SPAN_MIN 순
+3. 조정 후 5회 재측정 → 성공률 ≥80% 달성 확인
+4. 최종 파라미터 값 checklist.md에 기록
+```
+
+---
+
+### Step 3. GT 벤치마크 실행 (온라인 모드 전용)
+
+**목적**: 웹캠 단독 측정의 실측 정확도 확인, Standard 등급(±2cm) 달성 여부 판정
+
+#### 측정 환경 조건
+
+- 카메라: 노트북 웹캠 또는 USB 웹캠 (720p 이상)
+- 조도: 밝은 실내 (형광등/자연광)
+- 거리: 카메라에서 약 3m
+- 카메라 높이: 약 1.2m (전신 비율 head≤40%, foot≥85% 확보)
+
+#### 측정 항목
+
+```
+줄자 실측 (GT): 키, 어깨 너비, 허리 너비, 상의 기장, 인심
+                (선택) 어깨 둘레, 허리 둘레
+시스템 측정: 동일 항목 API 응답값 + depth_meta
+```
+
+#### 목표 규모
+
+- 목표: 5명 × 3회 = 15세트 (Standard 유의 표본)
+- 최소: 2명 × 3회 = 6세트 (최소 분석 가능 규모)
+
+#### MAE 산출 명령
+
+```bash
+# 샘플 데이터 형식 확인
+python scripts/gt_benchmark.py --sample
+
+# 측정 데이터로 Standard 등급 판정
+python scripts/gt_benchmark.py data.json --grade standard
+
+# 결과 JSON 저장
+python scripts/gt_benchmark.py data.json --grade standard --output results.json
+```
+
+#### Standard 등급 기준
+
+| 항목 | 기준 |
+|------|------|
+| 키 MAE | ≤ 1.0cm |
+| 어깨 너비 MAE | ≤ 2.0cm |
+| 허리 너비 MAE | ≤ 2.0cm |
+| 상의 기장 MAE | ≤ 2.0cm |
+| 인심 MAE | ≤ 2.0cm |
+| 어깨 둘레 MAE | ≤ 3.5cm |
+| 허리 둘레 MAE | ≤ 3.5cm |
+
+#### Step 3 결과 (2026-03-09)
+- GT 6세트 실행 완료 (LJY, standard_indoor)
+- 너비: 어깨 -17%, 허리 -54% — keypoint 구조적 과소추정 확인
+- 둘레: -35~62% — 너비 과소 + depth 부재로 붕괴
+- 길이: 재현성 우수 (CV <1~3%), 고정 보정 가능
+- 판정: CONDITIONAL PASS — 길이 OK, 너비/둘레 구조적 개선 필요
+
+---
+
+### Step 4. 1-step 전환 Go/No-Go 판단
+
+**목적**: GT 결과 기반으로 측면 캡처 단계 제거 가능 여부 결정
+
+#### 판단 기준
+
+| 조건 | 판정 |
+|------|------|
+| depth 둘레 MAE < 고정 ratio 둘레 MAE (전 항목) | **GO** — 1-step 전환 착수 |
+| 그 외 | **NO-GO** — 2-step 유지, depth 보조로만 활용 |
+
+#### GO 시 구현 범위
+
+```
+app.js:
+- captureStep "side" 상태 제거 (L2771, L3340-3390, L4429-4451 영역)
+- updateCaptureStepUI() → "STEP 1/1" 표시
+- isSideStep 분기 및 side 관련 임계값 제거
+- API 페이로드 alignment_side 처리 (optional 또는 빈 객체)
+
+service.py:
+- alignment_side nullable 처리 + 1-step 호환 로직
+```
+
+#### NO-GO 시 처리
+
+```
+- 2-step 구조 유지
+- depth_meta는 side alignment 대체 보조 신호로만 활용
+- 추후 GT 표본 확대 후 재판정 가능
+```
+
+#### Step 4 판정: NO-GO (2026-03-09)
+- depth body thickness: shoulder 2.79~17.64cm, waist 2.27~4.83cm (불안정)
+- latency: 6370~6588ms (budget 1500ms 초과)
+- 정면 depth map 물리적 한계 확인
+- 2-step(front+side) 유지, depth는 카메라 거리 추정 보조로만 활용
+
+---
+
+### Step 5. AR 2D 오버레이 MVP
+
+**목적**: 측정 완료 후 의류 가상 피팅 기능 최초 구현
+
+**착수 조건**: Step 1~4 Go Gate 통과 후
+
+#### 구현 범위
+
+**1. 렌더링 엔진**
+- Three.js + Canvas 2D 오버레이 (WebGL 가속)
+- `webcam-baseline/ar-overlay.js` 신규 파일로 분리
+
+**2. 앵커 매핑 테이블** (MediaPipe 33 → 의류 앵커)
+
+| 앵커 | 랜드마크 | 설명 |
+|------|---------|------|
+| 왼쪽 어깨 | idx 11 | LEFT_SHOULDER |
+| 오른쪽 어깨 | idx 12 | RIGHT_SHOULDER |
+| 어깨 중점 | (11+12)/2 | 넥라인 기준 |
+| 왼쪽 허리 | idx 23 | LEFT_HIP |
+| 오른쪽 허리 | idx 24 | RIGHT_HIP |
+| 허리 중점 | (23+24)/2 | 허리밴드 기준 |
+| 왼쪽 무릎 | idx 25 | LEFT_KNEE (하의 기장) |
+| 오른쪽 무릎 | idx 26 | RIGHT_KNEE |
+
+**3. TPS 워핑 (Thin Plate Spline)**
+- 소스 앵커: 의류 이미지 내 고정 포인트
+- 타겟 앵커: MediaPipe 랜드마크 → 화면 좌표 변환
+- 워핑 후 신체 위에 의류 이미지 합성
+
+**4. 스케일 매핑**
+```
+의류 가로 스케일 = shoulder_width_cm / 의류_기준_어깨폭_cm
+의류 세로 스케일 = torso_length_cm   / 의류_기준_기장_cm
+```
+
+**5. 사이즈 추천 로직** (측정값 → S/M/L)
+```
+어깨 너비: XS<35, S<38, M<41, L<44, XL≥44 (cm)
+가슴 둘레: XS<82, S<88, M<94, L<100, XL≥100 (cm)
+허리 둘레: XS<68, S<73, M<78, L<83, XL≥83 (cm)
+```
+
+**6. 의류 에셋 파이프라인**
+- 의류 정면 사진 → 배경 제거(rembg 또는 remove.bg API)
+- PNG 저장 + 앵커 포인트 JSON 메타 생성
+- 로컬 `webcam-baseline/assets/garments/` 에 저장
+
+#### 완료 기준
+
+| 항목 | 기준 |
+|------|------|
+| 기본 오버레이 | 고정 자세에서 의류 이미지가 신체에 자연스럽게 정합 |
+| 스케일 자동 조정 | 다른 체형(측정값 변경) 시 의류 크기 자동 변환 |
+| 렌더링 성능 | 30fps 이상 유지 |
+| 사이즈 추천 | S/M/L 추천 텍스트 UI 표시 |
+
+---
+
+### 체표면 실루엣 기반 측정 개선 스프린트 (2026-03-09)
+
+> GT 벤치마크 결과 keypoint 기반 너비 측정의 구조적 한계 확인.
+> 세그멘테이션 마스크 실루엣으로 체표면 경계를 직접 측정하여 개선.
+
+| Task | 작업 | 상태 |
+|------|------|------|
+| W-6 | PoseLandmarker 세그멘테이션 마스크 활성화 + 실루엣 너비 추출 함수 | 완료 |
+| W-7 | 실루엣 너비 기반 너비/둘레 측정 교체 (프론트+백엔드) | 완료 |
+| W-8 | BMI 보정 계수 재캘리브레이션 (silhouette factor k=0.85~0.92) | 완료 |
+| W-9 | GT 재벤치마크 (실루엣 기반 6세트 재측정) | 실기 필요 |
+
+#### 구현 완료 항목 (코드)
+- `webcam-baseline/app.js`: `outputSegmentationMasks`, 마스크 추출, `extractSilhouetteWidthAtY()`, `extractAllSilhouetteWidths()`, 캡처 파이프라인 연결, 페이로드 빌더, 사진 모드
+- `webcam-baseline/app.js`: 실루엣 마스크 오버레이 (OffscreenCanvas, emerald 20%), 측정 밴드 수평선, 스켈레톤 간소화
+- `webcam-baseline/app.js`: `pushMetricLog()`에 실루엣 메트릭 9개 필드 추가
+- `contract_api/contracts.py`: `silhouette_shoulder_px`, `silhouette_waist_px`, `silhouette_chest_px`, `silhouette_hip_px`, `silhouette_mask_available`
+- `contract_api/service.py`: 실루엣 우선 너비 로직, `bmi_circumference_factor_silhouette()`, `WEBCAM_CIRCUMFERENCE_DEPTH_RATIOS_SILHOUETTE`
+- `contract_api/service.py`: depth ratio 교정 (shoulder 0.60, waist 0.71 / sil shoulder 0.58, waist 0.65)
+- `contract_api/service.py`: `_lerp_bmi_factor()` 연속 선형 보간, `DEFAULT_BMI_CIRCUMFERENCE_FACTOR` 0.88
+- `contract_api/tests/test_webcam_body_scale.py`: 실루엣 테스트 9건 + 상수 변경 반영 (총 59 passed)
+- `scripts/analyze_silhouette_log.mjs`: 런타임 로그 실루엣 메트릭 분석 스크립트
+
+---
+
+## 4) Track S — 오프라인 사전 검증 (RPi4 + 웹캠, 센서 없음)
+
+> **[오프라인 모드 계획]**
+> 센서(HC-SR04, MPU6050)와 점퍼선이 미도착이므로 실제 GPIO 센서 테스트는 불가.
+> 그러나 RPi4 + USB 웹캠은 보유하고 있으므로, **인프라 검증 + Mock 소프트웨어 테스트**를
+> 선제 수행하여 센서 도착 즉시 실제 연동할 수 있는 상태를 만든다.
+
+### 4-0. 전원 확보 방안
+
+> **경고: 9V 배터리 → RPi4 USB-C 직결은 절대 금지 (보드 손상)**
+
+| 방안 | 가용 여부 | 설명 |
+|------|----------|------|
+| **스마트폰 충전기 (5V 2A+)** + USB-C 케이블 | **권장 — 가장 현실적** | 대부분의 스마트폰 충전기가 5V 2~3A 출력. RPi4 공식 요구(5V 3A)보다 약간 낮을 수 있으나 경부하(센서 없이 웹캠만) 테스트에는 충분 |
+| 노트북 USB-A/C 포트 + USB-C 케이블 | **가능 (제한적)** | USB 3.0 포트 기준 0.9A. 저전압 경고(⚡) 발생 가능. 웹캠 연결 시 전력 부족 우려 → 웹캠을 별도 전원 USB 허브에 연결하면 완화 |
+| USB 보조 배터리 (5V 2A+) | **권장** | 이동식 전원, 2A 이상 출력 확인 필요 |
+| 9V 배터리 + 스텝다운 레귤레이터 (LM7805) | 추가 부품 필요 | 9V→5V 변환. 레귤레이터, 방열판, 커패시터 필요. 출력 전류 1A 한계 → RPi4에는 부적절 |
+
+**결론: 스마트폰 충전기(5V 2A+) + USB-C 케이블 조합이 가장 현실적.**
+9V 배터리는 RPi4 전원으로 사용 불가.
+
+### 4-1. Phase S-1: RPi4 부팅 + OS 검증
+
+**목적**: RPi4 하드웨어 정상 동작 + 소프트웨어 스택 확인
+
+```bash
+# SSH 접속 (모니터 없이)
+ssh pi@raspberrypi.local
+# 또는 IP로 접속: ssh pi@<RPi4_IP>
+
+# OS 확인
+cat /etc/os-release
+uname -m   # aarch64 (64-bit) 확인
+
+# Python 확인
+python3 --version   # 3.11+ 권장
+pip3 --version
+
+# 필수 패키지 설치
+pip3 install fastapi uvicorn[standard] requests
+```
+
+**판정**: SSH 접속 성공 + Python3 동작 → PASS
+
+### 4-2. Phase S-2: USB 웹캠 인식 + 프레임 캡처
+
+**목적**: RPi4에서 USB 웹캠 정상 인식 및 프레임 획득 확인
+
+```bash
+# 웹캠 디바이스 확인
+ls /dev/video*
+# 기대: /dev/video0
+
+# OpenCV 프레임 캡처 테스트
+python3 -c "
+import cv2
+cap = cv2.VideoCapture(0)
+ret, frame = cap.read()
+print(f'Capture: {ret}, Shape: {frame.shape if ret else \"N/A\"}')
+cap.release()
+"
+# 기대: Capture: True, Shape: (720, 1280, 3)
+
+# 해상도/FPS 확인
+python3 -c "
+import cv2
+cap = cv2.VideoCapture(0)
+w = cap.get(cv2.CAP_PROP_FRAME_WIDTH)
+h = cap.get(cv2.CAP_PROP_FRAME_HEIGHT)
+fps = cap.get(cv2.CAP_PROP_FPS)
+print(f'Resolution: {int(w)}x{int(h)}, FPS: {fps}')
+cap.release()
+"
+```
+
+**판정**: /dev/video0 존재 + 프레임 캡처 True + 720p 이상 → PASS
+
+### 4-3. Phase S-3: sensor_server.py Mock 모드 전체 테스트
+
+**목적**: 센서 없이 Mock 모드로 소프트웨어 스택 전체 검증 (틸트 보정 포함)
+
+```bash
+# 프로젝트 전송 (개발 PC → RPi4)
+scp -r scripts/ contract_api/ pi@raspberrypi.local:~/sensor-station/
+
+# RPi4에서 실행
+ssh pi@raspberrypi.local
+cd ~/sensor-station
+```
+
+#### S-3a. Mock 기본 모드 (틸트 0°)
+
+```bash
+python3 scripts/sensor_server.py --mock --port 8001
+
+# 다른 터미널에서:
+curl http://localhost:8001/health
+# 기대: {"status":"ok","sensor_status":"OK","tilt_status":"OK"}
+
+curl http://localhost:8001/sensor/distance
+# 기대: {"ts_ms":...,"distance_mm":~1500,"quality":1.0,"status":"OK"}
+
+curl http://localhost:8001/sensor/tilt
+# 기대: {"tilt_deg":0.0,"status":"OK"}
+```
+
+#### S-3b. Mock 틸트 5° (cos(θ) 보정 확인)
+
+```bash
+python3 scripts/sensor_server.py --mock --mock-tilt-deg 5.0 --port 8001
+
+curl http://localhost:8001/sensor/distance
+# 기대: distance_mm ≈ 1494 (1500 × cos(5°) = 1494.3)
+
+curl http://localhost:8001/sensor/tilt
+# 기대: {"tilt_deg":5.0,"status":"OK"}
+```
+
+#### S-3c. Mock 틸트 20° (TILT_WARNING 확인)
+
+```bash
+python3 scripts/sensor_server.py --mock --mock-tilt-deg 20.0 --port 8001
+
+curl http://localhost:8001/sensor/distance
+# 기대: status="TILT_WARNING", distance_mm ≈ 1410
+
+curl http://localhost:8001/sensor/tilt
+# 기대: {"tilt_deg":20.0,"status":"TILT_WARNING"}
+```
+
+#### S-3d. 연속 폴링 안정성 (10회)
+
+```bash
+for i in $(seq 1 10); do
+  curl -s http://localhost:8001/sensor/distance | python3 -c \
+    "import sys,json; d=json.load(sys.stdin); print(f'{i:>2}: {d[\"distance_mm\"]}mm  q={d[\"quality\"]}  s={d[\"status\"]}')"
+  sleep 0.12
+done
+# 기대: 10회 모두 정상 응답, status=OK
+```
+
+**판정**: S-3a~d 전체 정상 응답 → PASS
+
+### 4-4. Phase S-4: contract_api 서버 RPi4 실행
+
+**목적**: 신체 측정 API 서버가 RPi4에서 정상 기동되는지 확인
+
+```bash
+cd ~/sensor-station
+
+# FastAPI 서버 기동
+python3 -m uvicorn contract_api.main:app --host 0.0.0.0 --port 8000
+
+# 다른 터미널에서 API 테스트
+curl -X POST http://localhost:8000/api/v1/contracts/body-scale/measure \
+  -H "Content-Type: application/json" \
+  -d '{
+    "contract_version": "v1",
+    "sensor_state": {
+      "ts_ms": 1234567890,
+      "distance_mm": 1500,
+      "quality": 1.0,
+      "status": "OK"
+    },
+    "alignment_front": {
+      "head_y_ratio": 0.25,
+      "foot_y_ratio": 0.95,
+      "body_span_ratio": 0.55,
+      "pixel_height_px": 530,
+      "shoulder_width_px": 180,
+      "waist_width_px": 140,
+      "stable_pass_count": 15,
+      "ref_height_cm": 175
+    }
+  }'
+# 기대: 200 OK + 측정 결과
+
+# pytest 실행 (RPi4에서)
+pip3 install pytest pydantic
+python3 -m pytest contract_api/tests -q
+# 기대: 50 passed
+```
+
+**판정**: API 200 OK + pytest 50 passed → PASS
+
+### 4-5. Phase S-5: 네트워크 통합 (노트북 → RPi4)
+
+**목적**: 매장 배치 시나리오 사전 검증 — 노트북 브라우저에서 RPi4 서버로 접속
+
+```bash
+# RPi4에서 두 서버 동시 기동
+python3 scripts/sensor_server.py --mock --port 8001 &
+python3 -m uvicorn contract_api.main:app --host 0.0.0.0 --port 8000 &
+
+# RPi4 IP 확인
+hostname -I
+# 예: 192.168.1.100
+```
+
+```bash
+# 노트북에서 RPi4로 API 호출
+curl http://<RPi4_IP>:8001/sensor/distance
+curl http://<RPi4_IP>:8001/sensor/tilt
+curl http://<RPi4_IP>:8000/health
+```
+
+**판정**: 노트북에서 RPi4 엔드포인트 정상 응답 → PASS
+
+### 4-6. Phase S-6: RPi4 성능 프로파일링
+
+**목적**: 센서 서버 + API 서버 동시 구동 시 RPi4 리소스 여유 확인
+
+```bash
+# CPU/메모리 확인
+top -bn1 | head -20
+
+# CPU 온도
+vcgencmd measure_temp
+# 기대: <70°C (정상), >80°C → 방열 필요
+
+# 센서 폴링 10Hz + API 동시 부하
+python3 scripts/sensor_server.py --mock --port 8001 &
+for i in $(seq 1 100); do
+  curl -s http://localhost:8001/sensor/distance > /dev/null
+done
+echo "100 requests done"
+vcgencmd measure_temp
+```
+
+**판정**: CPU <80%, 온도 <70°C, 100회 요청 정상 → PASS
+
+---
+
+## 5) 비범위 (Out of Scope — 센서/부품 도착 전)
+
+| 항목 | 이유 |
+|------|------|
+| HC-SR04 실제 GPIO 연동 | 센서 + 점퍼선 미도착 |
+| MPU6050 실제 I2C 연동 | IMU + 점퍼선 미도착 |
+| 전압분배기 배선 (ECHO 5V→3.3V) | 저항 + 브레드보드 미확보 |
+| Premium 등급 (±1cm) 실측 | 센서 기반 — 보류 |
+| Depth Anything Base/Large on RPi4 | ONNX Runtime ARM 호환 확인 후 |
+| SMPL-X 바디 모델 | Phase 4 — AR MVP 이후 |
+| TRELLIS.2 3D 의류 생성 | Phase 4+ — 이후 |
+| Neural Cloth Simulation | Phase 5 — 이후 |
+
+---
+
+## 6) 작업 순서 및 의존성
+
+```
+Step 1: Depth ONNX 실기 검증 ─────────────────────────────────────┐
+        └─ WASM 로드 확인, depth_source, latency 기록              │
+                                                                   ▼
+Step 2: 감도 파라미터 튜닝 ─────────────────────────────────────────┐
+        └─ 5회 측정 → 실패율 분석 → 파라미터 조정 → 재측정          │
+           성공률 ≥80% 달성 확인                                    │
+                                                                   ▼
+Step 3: GT 벤치마크 실행 ───────────────────────────────────────────┐
+        └─ 줄자 실측 + 시스템 측정 + MAE 리포트 생성                │
+           최소 6세트, 목표 15세트                                  │
+                                                                   ▼
+Step 4: 1-step 전환 Go/No-Go ───────────────────────────────────────┐
+        └─ depth MAE vs 고정 ratio MAE 비교                         │
+           GO: 1-step 코드 전환                                     │
+           NO-GO: 2-step 유지 + 근거 문서화                        │
+                                                                   ▼
+Step 5: AR 2D 오버레이 MVP ──────────────────────────────── (Go Gate 통과 후)
+        └─ Three.js 렌더링 + TPS 워핑 + 사이즈 추천 UI
+           병행 가능: 에셋 파이프라인 준비 (Step 1~4 진행 중에 착수)
+```
+
+---
+
+## 7) 완료 기준 (DoD)
+
+| 항목 | 트랙 | 기준 |
+|------|------|------|
+| Depth ONNX 실기 | W | `depth_source = "depth_anything_onnx"`, 양수 depth값 확인, latency 판정 기록 |
+| 감도 파라미터 | W | 5회 연속 측정 성공률 ≥80% + 최종 파라미터 값 문서화 |
+| GT 벤치마크 | W | 최소 6세트 MAE 리포트 생성, Standard 등급 판정 완료 |
+| 1-step 판정 | W | Go/No-Go 결과 + 판정 근거 checklist.md에 기록 |
+| AR MVP | W | 의류 1벌 이상 실시간 오버레이 + 30fps + 사이즈 추천 UI |
+| RPi4 인프라 | S | RPi4 부팅 + 웹캠 + Mock 센서 서버 + API 서버 정상 동작 |
+| Mock 틸트 보정 | S | --mock-tilt-deg 0°/5°/20° 정상 응답 + cos(θ) 보정 확인 |
+| 네트워크 통합 | S | 노트북 → RPi4 API 호출 정상 |
+
+---
+
+## 8) Go Gate (AR 2D MVP 착수 조건)
+
+- [x] P0 실기 검증 완료
+- [x] `accuracy_grade` 리팩토링 완료 (50 passed)
+- [x] Depth Anything ONNX 코드 통합 + 비동기 전환 완료
+- [x] `foot_y_ratio` clamp 수정 완료
+- [x] 캡처 루프 안정성 개선 완료 (timestamp, stableFrames, foot)
+- [x] E2E API 호출 검증 완료
+- [x] 정책 회귀 5항목 통과
+- [x] 폐기 문서 아카이브 완료
+- [ ] **Depth ONNX 실기 검증 완료 (latency 판정 기록)**
+- [ ] **감도 파라미터 튜닝 완료 (성공률 ≥80%)**
+- [ ] **GT 벤치마크 리포트 (최소 6세트)**
+- [ ] **Standard 등급 달성 또는 보정 방향 확정**
+- [ ] **1-step 전환 Go/No-Go 판정**
+
+---
+
+## 9) AR 2D MVP 이후 로드맵
+
+### AR 고도화 (온라인, 센서 불필요)
+
+- [ ] AR 2.5D: Depth Anything depth map 기반 깊이감/그림자 추가
+- [ ] 실시간 포즈 추종: pose-dependent 워핑 (자세 변화 시 의류 자연스러운 추종)
+- [ ] 멀티 의류 지원 (여러 의류 전환)
+- [ ] 사이즈 추천 UI 고도화 (브랜드별 사이즈 차트 연동)
+
+### 오프라인 모드 (센서 + 점퍼선 도착 후)
+
+- [ ] HC-SR04 GPIO 직결 배선 (전압분배기 포함)
+- [ ] MPU6050 I2C 실제 연결 + 틸트 보정 실측 검증
+- [ ] sensor_server.py 실제 GPIO 모드 가동
+- [ ] 센서 스테이션 구성 A → B → C
+- [ ] Premium 등급 (±1cm) 검증
+- [ ] Track S + Track W 통합 테스트
+
+### AR 3D 고도화 (Phase 4~5, 장기)
+
+- [ ] SMPL-X 바디 모델 통합 (β 파라미터 매핑)
+- [ ] TRELLIS.2 3D 의류 생성 PoC
+- [ ] Neural Cloth Simulation (UNIC)
+- [ ] 멀티레이어 의류 지원 (최대 3레이어)
+
+---
+
+## 10) 주요 파일 위치
+
+| 파일 | 역할 |
+|------|------|
+| `webcam-baseline/app.js` | 프론트엔드 전체 (캡처, 게이트, Depth, API 호출) |
+| `contract_api/contracts.py` | Pydantic 스키마 계약 |
+| `contract_api/service.py` | 신체 측정 로직 |
+| `contract_api/main.py` | FastAPI 엔드포인트 |
+| `scripts/gt_benchmark.py` | MAE 산출 스크립트 (`--grade` 지원) |
+| `docs/ar-overlay-research.md` | AR 오버레이 기술 사전 조사 |
+| `scripts/sensor_server.py` | 센서 HTTP 서버 (HC-SR04 + MPU6050 틸트 보정) |
+| `scripts/hcsr04_benchmark.py` | HC-SR04 벤치마크 |
+| `docs/sensor-station-wiring-test-guide.md` | 센서 스테이션 배선도 + 테스트 가이드 |
+| `docs/history.md` | 작업 이력 전체 |
