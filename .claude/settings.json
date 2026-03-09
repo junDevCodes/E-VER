@@ -16,7 +16,8 @@
       "Bash(npx *)",
       "Bash(python *)",
       "Bash(pip install*)",
-      "Bash(cd services*)"
+      "Bash(cd services*)",
+      "Bash(uv run*)"
     ],
     "deny": [
       "Bash(rm -rf*)",
@@ -26,6 +27,17 @@
     ]
   },
   "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash .claude/hooks/session-start.sh"
+          }
+        ]
+      }
+    ],
     "UserPromptSubmit": [
       {
         "matcher": "",
@@ -33,6 +45,21 @@
           {
             "type": "command",
             "command": "node .claude/hooks/skill-activation-prompt.cjs"
+          },
+          {
+            "type": "command",
+            "command": "bash .claude/hooks/userprompt-submit.sh"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash .claude/hooks/post-tool-use.sh"
           }
         ]
       }
@@ -44,6 +71,10 @@
           {
             "type": "command",
             "command": "node .claude/hooks/no-mess-left-behind.cjs"
+          },
+          {
+            "type": "command",
+            "command": "bash .claude/hooks/stop.sh"
           }
         ]
       }

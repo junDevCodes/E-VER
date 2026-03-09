@@ -1,0 +1,42 @@
+# Notebook Manifest
+#
+# Run: uv run python tools/generate_notebook.py <recipe-name>
+# Output: outputs/notebooks/<recipe-name>.ipynb
+#
+# Each cell: type (code|markdown) + source (content string)
+# Add/remove cells freely. Order = execution order in Colab.
+
+title: "Model Name — Colab Notebook"
+# gpu_type: A100
+
+cells:
+  - type: markdown
+    source: |
+      # Model Name
+      Auto-generated from `notebook_manifest.yaml`.
+
+  - type: code
+    source: |
+      #@title A) GPU Check { run: "auto" }
+      # TODO: nvidia-smi, VRAM check, fail fast if insufficient
+
+  - type: code
+    source: |
+      #@title B) Install Dependencies { run: "auto" }
+      # TODO: pip install only what Colab doesn't have
+      # Check colab-runtimes/runtimes.json for pre-installed packages
+
+  - type: code
+    source: |
+      #@title C) Clone & Setup { run: "auto" }
+      # TODO: git clone upstream, pip install -e, or sys.path.insert
+
+  - type: code
+    source: |
+      #@title D) Load Model { run: "auto" }
+      # TODO: import pipeline/model, load weights, move to GPU
+
+  - type: code
+    source: |
+      #@title E) Inference { run: "auto" }
+      # TODO: load input, run model, display output
