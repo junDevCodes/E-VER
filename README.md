@@ -451,7 +451,7 @@ is_active, has_permission, can_edit, should_render
 ├── 📂 frontend/          # 프론트엔드
 │   ├── 📂 src/
 │   │   ├── 📂 components/
-│   │   ├── 📂 pages/
+│   │   ├── 📂 app/
 │   │   ├── 📂 hooks/
 │   │   ├── 📂 services/
 │   │   ├── 📂 stores/
