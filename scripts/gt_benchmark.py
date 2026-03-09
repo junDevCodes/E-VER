@@ -61,9 +61,19 @@ CIRCUMFERENCE_KEYS = [
     "waist_circumference_cm",
 ]
 
-# Standard grade thresholds
-STANDARD_CORE_MAE_LIMIT = 2.0  # cm
+# Accuracy grade thresholds (plan.md §0-2.B)
+PREMIUM_CORE_MAE_LIMIT = 1.0   # cm — 매장 센서(HC-SR04 + 웹캠)
+PREMIUM_CIRC_MAE_LIMIT = 2.0   # cm
+STANDARD_CORE_MAE_LIMIT = 2.0  # cm — 웹캠 + 키 입력
 STANDARD_CIRC_MAE_LIMIT = 3.5  # cm
+ESTIMATE_CORE_MAE_LIMIT = 5.0  # cm — 키 미입력 (참고용)
+ESTIMATE_CIRC_MAE_LIMIT = 8.0  # cm
+
+GRADE_THRESHOLDS = {
+    "premium":  {"core": PREMIUM_CORE_MAE_LIMIT,  "circ": PREMIUM_CIRC_MAE_LIMIT},
+    "standard": {"core": STANDARD_CORE_MAE_LIMIT, "circ": STANDARD_CIRC_MAE_LIMIT},
+    "estimate": {"core": ESTIMATE_CORE_MAE_LIMIT, "circ": ESTIMATE_CIRC_MAE_LIMIT},
+}
 
 
 def median(values: list[float]) -> float:
@@ -143,8 +153,14 @@ def _compare_depth_vs_ratio(subjects: list[dict]) -> dict | None:
     return comparison if has_data else None
 
 
-def analyze_benchmark(data: dict) -> dict:
-    """Analyze full benchmark data and produce report."""
+def analyze_benchmark(data: dict, grade: str = "standard") -> dict:
+    """Analyze full benchmark data and produce report.
+
+    Args:
+        data: Benchmark JSON data with subjects.
+        grade: Accuracy grade to evaluate against ("premium", "standard", "estimate").
+    """
+    thresholds = GRADE_THRESHOLDS.get(grade, GRADE_THRESHOLDS["standard"])
     subjects = data.get("subjects", [])
     if not subjects:
         print("ERROR: No subjects found in input data.", file=sys.stderr)
@@ -186,7 +202,7 @@ def analyze_benchmark(data: dict) -> dict:
             all_signed.append(err_data["error"])
 
         is_circumference = key in CIRCUMFERENCE_KEYS
-        threshold = STANDARD_CIRC_MAE_LIMIT if is_circumference else STANDARD_CORE_MAE_LIMIT
+        threshold = thresholds["circ"] if is_circumference else thresholds["core"]
 
         mae = sum(abs_errors) / len(abs_errors)
         aggregate[key] = {
@@ -217,7 +233,8 @@ def analyze_benchmark(data: dict) -> dict:
     result = {
         "summary": {
             "total_subjects": len(subjects),
-            "standard_grade": overall_grade,
+            "evaluated_grade": grade,
+            "grade_result": overall_grade,
             "core_all_met": core_met,
             "circumference_all_met": circ_met,
         },
@@ -238,7 +255,8 @@ def print_report(result: dict) -> None:
     print("  GT BENCHMARK REPORT")
     print("=" * 60)
     print(f"  Subjects: {summary['total_subjects']}")
-    print(f"  Standard Grade: {summary['standard_grade']}")
+    print(f"  Grade Evaluated: {summary['evaluated_grade'].upper()}")
+    print(f"  Grade Result: {summary['grade_result']}")
     print()
 
     print(f"  {'Metric':<30} {'MAE':>6} {'Max':>6} {'Bias':>6} {'Limit':>6} {'Result':>8}")
@@ -252,9 +270,11 @@ def print_report(result: dict) -> None:
         )
 
     print()
-    print("  Core metrics (MAE ≤ 2.0cm):", "PASS" if summary["core_all_met"] else "FAIL")
+    grade = summary["evaluated_grade"]
+    t = GRADE_THRESHOLDS.get(grade, GRADE_THRESHOLDS["standard"])
+    print(f"  Core metrics (MAE ≤ {t['core']}cm):", "PASS" if summary["core_all_met"] else "FAIL")
     if any(k in aggregate for k in CIRCUMFERENCE_KEYS):
-        print("  Circumference (MAE ≤ 3.5cm):", "PASS" if summary["circumference_all_met"] else "FAIL")
+        print(f"  Circumference (MAE ≤ {t['circ']}cm):", "PASS" if summary["circumference_all_met"] else "FAIL")
     print("=" * 60)
 
     # Depth vs Fixed-ratio comparison
@@ -345,6 +365,12 @@ def main() -> None:
         action="store_true",
         help="샘플 데이터 JSON을 stdout에 출력",
     )
+    parser.add_argument(
+        "--grade",
+        choices=["premium", "standard", "estimate"],
+        default="standard",
+        help="평가 등급 (default: standard)",
+    )
     args = parser.parse_args()
 
     if args.sample:
@@ -357,7 +383,7 @@ def main() -> None:
         print("입력 파일 미지정 — 샘플 데이터로 실행합니다.\n")
         data = create_sample_data()
 
-    result = analyze_benchmark(data)
+    result = analyze_benchmark(data, grade=args.grade)
     print_report(result)
 
     if args.output:
