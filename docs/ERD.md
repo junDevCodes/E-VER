@@ -280,8 +280,8 @@ CREATE TABLE refresh_tokens (
 
 `asset_status` 상태 (API 명세 일치):
 - `pending`: 이미지만 업로드됨, 3D 미생성
-- `generating`: TRELLIS.2 메쉬 생성 중
-- `rigging`: Robust Weight Transfer 자동 리깅 중
+- `generating`: Image-to-3D 메쉬 생성 중
+- `rigging`: 자동 리깅 중
 - `optimizing`: Draco/KTX2 압축 최적화 중
 - `ready`: 3D 에셋 준비 완료
 - `failed`: 생성 실패 (asset_error_message에 원인 저장)

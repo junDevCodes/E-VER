@@ -270,7 +270,7 @@
 
 상품 사진에서 3D 모델을 자동으로 생성하는 기술이다.
 
-- Microsoft의 오픈소스 이미지-투-3D 생성 모델(TRELLIS.2)을 활용하여, 상품 사진만으로 고품질 3D 모델을 자동 생성한다.
+- Microsoft의 오픈소스 이미지-투-3D 생성 모델(TRELLIS.2 4B)을 활용하여, 상품 사진만으로 고품질 3D 모델을 자동 생성한다.
 - 생성된 모델에는 색상, 표면 질감, 광택, 거칠기 등 물리 기반 재질(PBR) 정보가 포함되어, 다양한 조명 환경에서도 사실적으로 표현된다.
 - 생성된 3D 모델은 자동으로 뼈대가 부여(리깅)되어, 사용자의 움직임에 따라 자연스럽게 변형될 수 있도록 처리된다.
 - 최종 모델은 용량을 80~90% 압축하여, 2MB 이내의 경량 파일로 브라우저에서 빠르게 로드된다.
@@ -320,8 +320,8 @@
 | 3D 렌더링 | Three.js + react-three-fiber (오픈소스) |
 | 의류 시뮬레이션 | SkinnedMesh 본 바인딩 + Normal Map 애니메이션 |
 | 물리 엔진 | Rapier.js — 의류와 신체 간 겹침 방지 (오픈소스) |
-| 3D 모델 생성 | TRELLIS.2 Image-to-3D (Microsoft, 오픈소스) |
-| 자동 리깅 | Robust Weight Transfer (학술 논문 기반, 오픈소스) |
+| 3D 모델 생성 | TRELLIS.2 4B Image-to-3D (Microsoft, MIT) |
+| 자동 리깅 | Proxy Body + Blender DATA_TRANSFER / KD-Tree 웨이트 전사 (자체 구현) |
 | 모델 최적화 | Draco 압축 + KTX2 텍스처 압축 (Google/Khronos, 오픈소스) |
 | 프론트엔드 | React 18 + TypeScript + Vite |
 | 백엔드 | Python 3.11 + FastAPI |

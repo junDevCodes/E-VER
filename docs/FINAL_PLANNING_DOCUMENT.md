@@ -510,10 +510,11 @@ v1(매장 미러)은 NVIDIA GPU가 장착된 전용 디바이스를 전제로 �
 2. 상품 기본 정보(이름, 카테고리, 소재, 핏)를 입력한다
 3. 상품 이미지를 업로드한다 (정면/후면/측면/디테일)
 4. 사이즈별 실측 치수를 입력한다
-5. 3D 모델 자동 생성을 요청한다
-6. 생성 상태(pending → processing → ready/failed)를 모니터링한다
-7. 완료된 3D 에셋을 미리보기로 확인한다
-8. 상품을 게시한다
+5. T-Pose 정규화 자동 실행 (FLUX.2 Klein 9B + Qwen2.5-VL) — 프로토타입 검증 완료
+6. 정규화된 이미지 기반 3D 모델 자동 생성을 요청한다 (TRELLIS.2)
+7. 생성 상태(pending → processing → ready/failed)를 모니터링한다
+8. 완료된 3D 에셋을 미리보기로 확인한다
+9. 상품을 게시한다
 ```
 
 #### 시나리오 3: AR 피팅 세션 (기술 흐름)
@@ -591,8 +592,10 @@ v1(매장 미러)은 NVIDIA GPU가 장착된 전용 디바이스를 전제로 �
 | 프론트엔드 | React 18 + TypeScript + Vite + Zustand + TanStack Query + Tailwind CSS | MIT |
 | 백엔드 | Python 3.11+ / FastAPI / SQLAlchemy 2.0 + Alembic | MIT |
 | 데이터베이스 | PostgreSQL 16 + Redis 7 | PostgreSQL License / BSD-3 |
-| 에셋 생성 | TRELLIS.2 Image-to-3D (풀 PBR) | MIT |
-| 자동 리깅 | Robust Weight Transfer (SIGGRAPH Asia 2023) | GPL-3.0 (서버 측) |
+| 에셋 전처리 | FLUX.2 Klein 9B T-Pose 정규화 + Qwen2.5-VL-3B VLM (프로토타입 검증 완료) | 확인 필요 / Apache 2.0 |
+| 에셋 생성 | TRELLIS.2 4B Image-to-3D (풀 PBR) | MIT |
+| 텍스처 생성 | Fabric Diffusion + xatlas UV + 로고 프로젝션 (프로토타입 검증 완료) | 확인 필요 |
+| 자동 리깅 | Proxy Body + Blender DATA_TRANSFER / KD-Tree 웨이트 전사 (프로토타입 검증 완료) | - (자체 구현) |
 | 에셋 포맷 | glTF/GLB + Draco 압축 + KTX2 텍스처 | Apache 2.0 |
 | 인증 | JWT (PyJWT + passlib) | MIT |
 | 테스트 | Vitest + Playwright (FE) / pytest + pytest-bdd (BE) | MIT |
@@ -978,14 +981,20 @@ SkinnedMesh만              SkinnedMesh만
     │ 사이즈별 실측 치수 입력
     │ 핏 타입별 변형 정의 (slim/regular/oversize)
     ↓
-Image-to-3D + PBR 추출 (TRELLIS.2, 셀프호스트 GPU)
-    │ 상품 사진 → 참조 3D 모델 + 풀 PBR 맵 자동 생성
-    │ 출력: GLB (Albedo + Normal + Roughness + Metallic)
-    │ [선택] Material Anything으로 PBR 보정
+T-Pose 정규화 (FLUX.2 Klein 9B + Qwen2.5-VL, 셀프호스트 GPU) ← 프로토타입 검증 완료
+    │ VLM 자동 분석 (캡셔닝 + 방향 감지 + 로고 감지)
+    │ In-context conditioned generation으로 T-Pose 변환
+    │ 출력: 정면/후면 T-Pose 이미지 (1536×1024 PNG, 흰색 배경)
     ↓
-Blender 헤드리스 자동화
-    │ QuadriFlow 리메쉬 (50k 폴리곤 이하)
-    │ Robust Weight Transfer (VRM 바디 프리셋 → 의류 본 웨이트 전사)
+Image-to-3D + PBR 생성 (TRELLIS.2 4B, 셀프호스트 GPU)
+    │ T-Pose 이미지 → 3D 메쉬 자동 생성
+    │ 출력: GLB with 풀 PBR (Albedo + Normal + Roughness + Metallic)
+    │ [폴백] Hunyuan3D-2mini-Turbo — OBJ 형상만 출력 (품질 열위)
+    ↓
+후처리 자동화 (Blender 헤드리스 + Python)
+    │ Blender DECIMATE 데시메이션 (20k face 타겟)
+    │ xatlas UV 언랩 + Fabric Diffusion 텍스처 생성
+    │ Proxy Body + DATA_TRANSFER 자동 리깅 (VRM 20개 본)
     │ 사이즈 검증: 메쉬 치수 vs 입력 치수 ±2cm 이내
     │ 핏 타입 변형 생성: slim/regular/oversize 스케일링
     ↓
@@ -994,6 +1003,8 @@ gltf-transform (자동화)
     ↓
 최종 GLB → CDN 서빙 → 브라우저 로드
 ```
+
+> **상세 문서 참조**: 에셋 파이프라인 전체 설계 → `docs/ASSET_PIPELINE.md`, AI VTON 프로토타입 → `docs/AI_VTON_PROTOTYPE.md`
 
 #### Step 0: 업체 상품 등록
 
@@ -1015,26 +1026,40 @@ gltf-transform (자동화)
 | 아우터 (outer) | 어깨너비, 가슴둘레, 총장, 소매길이 |
 | 액세서리 (accessory) | 해당 치수만 |
 
-#### Step 1: Image-to-3D (TRELLIS.2)
+#### Step 0.5: T-Pose 정규화 — 프로토타입 검증 완료
 
 | 항목 | 설명 |
 |------|------|
-| 생성 방식 | Image-to-3D + 풀 PBR (TRELLIS.2 셀프호스트) |
-| 입력 | 업체가 업로드한 실제 상품 사진 (앞/뒤/옆) |
-| 출력 포맷 | GLB (Albedo + Normal + Roughness + Metallic PBR 맵 포함) |
-| GPU 요구 | VRAM 24GB+ (A5000/A6000/H100) |
-| 소요 시간 | 3초(512³) ~ 60초(1536³), H100 기준 |
+| 목적 | 다양한 촬영 조건의 의류 사진 → 표준 T-Pose 이미지 정규화 |
+| 생성 모델 | FLUX.2 Klein 9B (Black Forest Labs, 9B 증류) |
+| VLM 분석 | Qwen2.5-VL-3B-Instruct (캡셔닝 + 방향 감지 + 로고 감지) |
+| 입력 | 의류 사진 정면 + 후면 |
+| 출력 | T-Pose 정규화 이미지 2장 (1536×1024 PNG, 흰색 배경) |
+| GPU 요구 | VRAM 35GB+ (A100/Blackwell) |
+| 소요 시간 | 이미지 1장당 약 10~15초 |
+| 프로토타입 브랜치 | `prototype/flux2-tpose`, `prototype/trellis2`, `prototype/ar-vton-pipeline` |
+
+> 상세: `docs/ASSET_PIPELINE.md` Step 0.5, `docs/AI_VTON_PROTOTYPE.md` §2
+
+#### Step 1: Image-to-3D + PBR 생성 (TRELLIS.2)
+
+| 항목 | 설명 |
+|------|------|
+| 기본 모델 | TRELLIS.2 4B (`microsoft/TRELLIS.2-4B`, A100, GLB with 풀 PBR 직접 출력) |
+| 폴백 모델 | Hunyuan3D-2mini-Turbo (`tencent/Hunyuan3D-2mini`, 품질 열위) — TRELLIS.2 장애 시 대안 |
+| 입력 | **Step 0.5 T-Pose 정규화 이미지** 또는 업체가 업로드한 실제 상품 사진 |
+| 출력 포맷 | GLB with PBR (TRELLIS.2) / OBJ 메쉬 형상만 (Hunyuan3D 폴백 시) |
+| GPU 요구 | 24GB+ VRAM (TRELLIS.2) / ~5GB (Hunyuan3D 폴백) |
 | 상태 추적 | pending → processing → ready / failed |
-| 라이선스 | MIT (상업 이용 가능) |
 
-#### Step 2: Blender 헤드리스 자동화
+#### Step 2: 후처리 자동화 (Blender 헤드리스 + Python)
 
-1. **리토폴로지**: QuadriFlow (목표 삼각형: 모바일 3,000~8,000 / 데스크톱 8,000~15,000)
-2. **UV 언랩 + 텍스처 베이킹**: 고폴리 → 저폴리 노멀맵 베이킹
-3. **자동 리깅**: Robust Weight Transfer (SIGGRAPH Asia 2023)
-   - VRM 바디 프리셋 → 의류 본 웨이트 자동 전사
-   - 2단계: 고신뢰 전사 → 라플라시안 인페인팅
-   - 폴백: Blender Auto Weights → UniRig
+1. **데시메이션**: Blender DECIMATE modifier (타겟 20,000 face) / trimesh quadric decimation
+2. **UV 언랩 + 텍스처 생성**: xatlas UV 자동 생성 + Fabric Diffusion 텍스처 (SD 기반 타일링 텍스처) + 로고 프로젝션
+3. **자동 리깅**: Proxy Body + Blender DATA_TRANSFER 웨이트 전사
+   - 수밀 Proxy Body(실린더/캡슐) 생성 → bone heat (항상 성공) → 의류 메쉬로 웨이트 전사
+   - 대안: KD-Tree 최근접점 웨이트 전사 (Blender 없이 Python 단독 실행)
+   - VRM Humanoid 20개 본 자동 생성 (바운딩 박스 비례)
 4. **사이즈 검증**: 메쉬 바운딩 박스 치수 vs 입력 치수 ±2cm 이내
 5. **핏 타입 변형**: MVP에서는 regular만 제작, slim/oversize는 런타임 스케일링
 
@@ -1088,6 +1113,18 @@ assets/
 │   └── vat/                    # VAT 베이킹 데이터
 └── scripts/                    # 변환/검증 자동화 스크립트
 ```
+
+### 8.6b T-Pose 정규화 프로토타입 — 프로토타입 검증 완료
+
+> **상세 문서**: `docs/AI_VTON_PROTOTYPE.md`
+
+에셋 파이프라인 Step 0.5로 통합되는 T-Pose 정규화 프로토타입이 3개 브랜치(`prototype/flux2-tpose` → `prototype/trellis2` → `prototype/ar-vton-pipeline`)에서 검증되었다.
+
+| 항목 | 내용 |
+|------|------|
+| 용도 | 의류 사진 → T-Pose 정규화 (TRELLIS.2 입력 품질 표준화) |
+| 핵심 모델 | FLUX.2 Klein 9B + Qwen2.5-VL-3B-Instruct |
+| 성숙도 | 높음 (Colab 검증 완료 — 모델 로드 + 캡셔닝 + 추론) |
 
 ---
 
@@ -1325,8 +1362,10 @@ brands ──< sdk_configs ──< fitting_sessions (선택)
 | 적합도 (Suitability) | 신체 치수와 의류 치수 간 핏 적합 정도를 백분율(%)로 표현한 값 |
 | 정확도 (Accuracy) | 신체 측정 결과의 신뢰도(표시용)를 백분율(%)로 표현한 값. 상한 99 |
 | PBR | Physically Based Rendering. 물리 기반 렌더링 (Albedo + Normal + Roughness + Metallic) |
-| TRELLIS.2 | Microsoft의 Image-to-3D 생성 모델 (MIT 라이선스). 풀 PBR 출력 지원 |
-| Robust Weight Transfer | SIGGRAPH Asia 2023 논문 기반 자동 리깅 알고리즘. 바디→의류 본 웨이트 전사 |
+| TRELLIS.2 4B | Microsoft의 Image-to-3D 생성 모델 (MIT 라이선스). 풀 PBR (Albedo + Normal + Roughness + Metallic) 포함 GLB 직접 출력. 열린 표면 O-Voxel 네이티브 처리 |
+| Hunyuan3D-2mini-Turbo | Tencent의 Image-to-3D 생성 모델 (폴백용). Shape-only OBJ 출력, 품질 열위 |
+| Proxy Body 리깅 | 웨이터타이트 캡슐/실린더 프록시 바디 생성 → bone heat 성공 → DATA_TRANSFER modifier로 의류 메쉬에 웨이트 전사하는 자동 리깅 기법 |
+| Fabric Diffusion | SD 기반 타일러블 텍스처 생성 모델 (`Yuanhao-Harry-Wang/fabric-diffusion-texture`). xatlas UV 언래핑과 함께 사용 |
 | LBS | Linear Blend Skinning. 본 가중치 기반 메쉬 변형. Candy-Wrapper 효과 등 고유 한계 존재 |
 | R3F | react-three-fiber. React 컴포넌트 모델과 Three.js의 선언적 통합 라이브러리 |
 

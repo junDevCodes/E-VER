@@ -770,7 +770,7 @@ Refresh Token으로 Access Token을 재발급한다.
 
 ### POST /api/v1/garments/{garment_id}/generate-3d (vendor|manager|admin)
 
-업로드된 상품 이미지 기반으로 TRELLIS.2 Image-to-3D 생성을 요청한다. 비동기 처리되며(TRELLIS.2 메쉬 생성 → Material Anything 재질 생성 → Robust Weight Transfer 자동 리깅 → Draco/KTX2 최적화), 완료 시 `asset_status`가 `ready` 또는 `failed`로 변경된다. vendor/manager/admin 권한 필요.
+업로드된 상품 이미지 기반으로 3D 에셋 생성을 요청한다. 비동기 처리되며(T-Pose 정규화 → Image-to-3D 메쉬 생성 → 텍스처 생성 → 자동 리깅 → Draco/KTX2 최적화), 완료 시 `asset_status`가 `ready` 또는 `failed`로 변경된다. vendor/manager/admin 권한 필요.
 
 **전제조건:** 해당 의류에 `garment_images`가 1장 이상 존재해야 한다.
 
@@ -832,8 +832,8 @@ Refresh Token으로 Access Token을 재발급한다.
 
 `asset_status` 값:
 - `pending`: 이미지만 업로드됨, 3D 미생성
-- `generating`: TRELLIS.2 메쉬 생성 중
-- `rigging`: Robust Weight Transfer 자동 리깅 중
+- `generating`: Image-to-3D 메쉬 생성 중
+- `rigging`: 자동 리깅 중
 - `optimizing`: Draco/KTX2 압축 최적화 중
 - `ready`: 3D 에셋 준비 완료 (`model_url` 설정됨)
 - `failed`: 생성 실패 (`error_message`에 원인 포함)
