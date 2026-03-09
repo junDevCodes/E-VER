@@ -16,7 +16,22 @@
       "WebFetch(domain:gist.github.com)",
       "WebFetch(domain:hackernoon.com)",
       "WebFetch(domain:help.scenario.com)",
-      "WebFetch(domain:arxiv.org)"
+      "WebFetch(domain:arxiv.org)",
+      "Bash(cp:*)",
+      "Bash(bash:*)",
+      "WebFetch(domain:openaccess.thecvf.com)",
+      "WebFetch(domain:webpages.tuni.fi)",
+      "WebFetch(domain:www.researchgate.net)",
+      "WebFetch(domain:pmc.ncbi.nlm.nih.gov)",
+      "WebFetch(domain:www.mdpi.com)",
+      "WebFetch(domain:www.nature.com)",
+      "WebFetch(domain:msis.jsc.nasa.gov)",
+      "WebFetch(domain:en.wikipedia.org)",
+      "WebFetch(domain:www.mathsisfun.com)",
+      "WebFetch(domain:www.johndcook.com)",
+      "WebFetch(domain:multisite.eos.ncsu.edu)",
+      "WebFetch(domain:roymech.org)",
+      "Bash(python3:*)"
     ]
   }
 }
