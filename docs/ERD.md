@@ -1,0 +1,1375 @@
+# 데이터베이스 스키마 설계 (ERD)
+
+> AutoFit v2 WebAR — PostgreSQL 16 데이터베이스 스키마
+> **문서 버전**: 3.0
+> **최종 갱신**: 2026-03-09
+> **변경 사유**: 인증 체계 분리 (이메일/OAuth) + 사용자 신체 프로필 테이블 추가
+
+---
+
+## 0. 변경 이력
+
+### v2 → v3 변경 이력
+
+| 항목 | v2 (이전) | v3 (현재) | 사유 |
+|------|----------|----------|------|
+| users.password_hash | users 테이블에 직접 포함 | `user_credentials` 테이블로 분리 | 인증 수단(이메일/OAuth)별 독립 관리 — 새 OAuth 공급자 추가 시 users 테이블 무변경 |
+| OAuth 지원 | 미지원 | `user_oauth_accounts` 테이블 추가 | Google OAuth 2.0 지원 + 향후 공급자(카카오, 네이버 등) 확장 용이 |
+| 사용자 신체 프로필 | 미지원 (세션별 측정만 존재) | `user_body_profiles` 테이블 추가 | 로그인 사용자의 신체 사이즈 영구 저장 (수동 입력/자동 측정) |
+| 게스트 사용자 | 암묵적 처리 | 설계 문서화 | 비로그인 사용자는 DB user 레코드 없이 `fitting_sessions.user_id = NULL`로 처리 |
+| fitting_sessions 참조 | body_preset_id만 참조 | `body_profile_id` FK 추가 | 저장된 신체 프로필 기반 피팅 세션 지원 |
+
+### v1 → v2 변경 이력
+
+| 항목 | v1 (이전) | v2 (현재) | 사유 |
+|------|----------|----------|------|
+| garment_variants 치수 | 치수 8개 컬럼 직접 포함 | `garment_sizes` 테이블 분리 (2NF 정규화) | 같은 사이즈·핏이면 색상과 무관하게 치수 동일 — 중복 제거 |
+| asset_status 상태값 | 4개 (pending/processing/ready/failed) | 6개 (pending/generating/rigging/optimizing/ready/failed) | API 명세와 일치 |
+| body_presets 사이즈 | S/M/L/XL (8종) | XS/S/M/L/XL/XXL (12종) | 최종 기획서 바디 프리셋 12종 반영 |
+| garments 필드 | 기본 필드만 | `material`, `price`, `external_url` 추가 | FR-003-04 가격·소재, 쇼핑몰 딥링크 반영 |
+| 태그 검색 | 미지원 | `tags`, `garment_tags` 테이블 추가 | FR-003-05 태그 기반 검색 반영 |
+| users 필드 | 기본 필드만 | `last_login_at` 추가 | FR-006-04 대시보드 마지막 접속 조회 반영 |
+| fit_evaluations 참조 | variant_id (색상 포함) | `garment_size_id` (치수만 참조) | 핏 평가는 치수 비교 — 색상과 무관 |
+| 중복 인덱스 | UNIQUE 컬럼에 별도 인덱스 | 중복 제거 | UNIQUE 제약이 자동으로 인덱스 생성 |
+
+---
+
+## 1. 엔티티 관계 개요
+
+```
+brands ──< garments ──< garment_images
+               │
+               ├──< garment_sizes ──< garment_variants
+               │         │
+               │         └──< fit_evaluations
+               │
+               └──< garment_tags >── tags
+
+users ──< user_credentials (이메일/비밀번호 인증)
+  │
+  ├──< user_oauth_accounts (Google OAuth 등)
+  │
+  ├──< user_body_profiles (신체 프로필)
+  │
+  ├──< favorites >── garments
+  │
+  ├──< fitting_sessions >── garment_variants
+  │         │
+  │         ├── body_presets (참조)
+  │         ├── user_body_profiles (참조, 선택)
+  │         │
+  │         └──< body_measurements ──< fit_evaluations
+  │
+  └──< refresh_tokens
+
+brands ──< sdk_configs ──< fitting_sessions (선택)
+```
+
+### 관계 설명
+
+- `brands` → `garments` (1:N) — 브랜드가 의류를 등록
+- `garments` → `garment_images` (1:N) — 의류 다각도 이미지
+- `garments` → `garment_sizes` (1:N) — 의류별 사이즈·핏 치수 (**정규화 핵심**)
+- `garment_sizes` → `garment_variants` (1:N) — 같은 사이즈에 색상·패턴 변형
+- `garments` → `garment_tags` → `tags` (N:M) — 의류 태그
+- `users` → `user_credentials` (1:0..1) — 이메일/비밀번호 인증 정보 (이메일 로그인 사용자만)
+- `users` → `user_oauth_accounts` (1:N) — OAuth 공급자별 계정 연동 (Google 등)
+- `users` → `user_body_profiles` (1:N) — 사용자 신체 프로필 (다중 프로필 지원)
+- `users` ↔ `garments` via `favorites` (N:M) — 즐겨찾기
+- `users` → `fitting_sessions` (1:N) — 피팅 세션
+- `fitting_sessions` → `body_measurements` (1:N) — 신체 측정
+- `body_measurements` + `garment_sizes` → `fit_evaluations` — 핏 평가
+- `users` → `refresh_tokens` (1:N) — JWT 토큰 관리
+- `brands` → `sdk_configs` (1:N) — SDK 클라이언트 설정
+
+> **게스트(비로그인) 사용자**: DB에 user 레코드를 생성하지 않는다.
+> `fitting_sessions.user_id = NULL`로 세션을 생성하며, 피팅/측정은 가능하지만
+> 즐겨찾기·신체 프로필 저장 등 사용자 귀속 기능은 사용할 수 없다.
+
+---
+
+## 2. 테이블 정의
+
+### brands — 업체/브랜드
+
+| 컬럼 | 타입 | 제약조건 | 설명 |
+|------|------|----------|------|
+| id | UUID | PK, DEFAULT gen_random_uuid() | 브랜드 고유 ID |
+| name | VARCHAR(200) | NOT NULL | 브랜드/업체명 |
+| logo_url | VARCHAR(500) | - | 로고 이미지 URL |
+| website_url | VARCHAR(500) | - | 웹사이트 URL |
+| contact_email | VARCHAR(255) | - | 담당자 이메일 |
+| is_active | BOOLEAN | DEFAULT TRUE, NOT NULL | 활성화 여부 (소프트 삭제용) |
+| created_at | TIMESTAMPTZ | DEFAULT NOW() | 생성 일시 |
+| updated_at | TIMESTAMPTZ | DEFAULT NOW() | 수정 일시 |
+
+```sql
+CREATE TABLE brands (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    name VARCHAR(200) NOT NULL,
+    logo_url VARCHAR(500),
+    website_url VARCHAR(500),
+    contact_email VARCHAR(255),
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- 활성 브랜드 이름 중복 방지
+CREATE UNIQUE INDEX uq_brands_name_active ON brands(name) WHERE is_active;
+```
+
+---
+
+### users — 사용자
+
+> **인증 분리**: `password_hash`를 `user_credentials`로 분리하여 이메일 인증과 OAuth 인증을 독립 관리한다.
+> 이메일 로그인 사용자는 `user_credentials` 레코드를, OAuth 사용자는 `user_oauth_accounts` 레코드를 가진다.
+> 두 인증 수단을 동시에 보유할 수도 있다 (계정 연동).
+
+| 컬럼 | 타입 | 제약조건 | 설명 |
+|------|------|----------|------|
+| id | UUID | PK, DEFAULT gen_random_uuid() | 사용자 고유 ID |
+| email | VARCHAR(255) | UNIQUE, NOT NULL | 대표 이메일 (이메일 또는 OAuth 제공) |
+| name | VARCHAR(100) | NOT NULL | 사용자 이름 |
+| role | VARCHAR(20) | NOT NULL, DEFAULT 'user', CHECK | 권한 역할 (user/vendor/manager/admin) |
+| brand_id | UUID | FK → brands(id) ON DELETE SET NULL | 소속 브랜드 ID (vendor만 사용) |
+| is_active | BOOLEAN | NOT NULL, DEFAULT TRUE | 계정 활성화 여부 |
+| last_login_at | TIMESTAMPTZ | - | 마지막 로그인 일시 (FR-006-04) |
+| created_at | TIMESTAMPTZ | DEFAULT NOW() | 생성 일시 |
+| updated_at | TIMESTAMPTZ | DEFAULT NOW() | 수정 일시 |
+
+```sql
+CREATE TABLE users (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    email VARCHAR(255) UNIQUE NOT NULL,
+    name VARCHAR(100) NOT NULL,
+    role VARCHAR(20) NOT NULL DEFAULT 'user' CHECK (
+        role IN ('user', 'vendor', 'manager', 'admin')
+    ),
+    brand_id UUID REFERENCES brands(id) ON DELETE SET NULL,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    last_login_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
+    CONSTRAINT email_format CHECK (
+        email ~* '^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$'
+    ),
+    CONSTRAINT chk_users_vendor_brand CHECK (
+        (role <> 'vendor' AND brand_id IS NULL) OR
+        (role = 'vendor' AND brand_id IS NOT NULL)
+    )
+);
+```
+
+---
+
+### user_credentials — 이메일/비밀번호 인증
+
+> 이메일 로그인을 사용하는 사용자만 레코드를 가진다.
+> OAuth 전용 사용자는 이 테이블에 레코드가 없다.
+
+| 컬럼 | 타입 | 제약조건 | 설명 |
+|------|------|----------|------|
+| id | UUID | PK, DEFAULT gen_random_uuid() | 인증 정보 고유 ID |
+| user_id | UUID | FK → users(id) ON DELETE CASCADE, UNIQUE, NOT NULL | 사용자 ID (1:1) |
+| password_hash | VARCHAR(255) | NOT NULL | bcrypt 해시된 비밀번호 |
+| email_verified | BOOLEAN | NOT NULL, DEFAULT FALSE | 이메일 인증 완료 여부 |
+| email_verified_at | TIMESTAMPTZ | - | 이메일 인증 완료 일시 |
+| created_at | TIMESTAMPTZ | DEFAULT NOW() | 생성 일시 |
+| updated_at | TIMESTAMPTZ | DEFAULT NOW() | 수정 일시 |
+
+```sql
+CREATE TABLE user_credentials (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+    password_hash VARCHAR(255) NOT NULL,
+    email_verified BOOLEAN NOT NULL DEFAULT FALSE,
+    email_verified_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+```
+
+---
+
+### user_oauth_accounts — OAuth 계정 연동
+
+> OAuth 공급자별 계정 연동 정보. 현재 Google 지원, 향후 카카오·네이버 등 추가 시
+> `provider` CHECK에 값을 추가하면 된다. 같은 공급자에 동일 계정 중복 연동 방지.
+
+| 컬럼 | 타입 | 제약조건 | 설명 |
+|------|------|----------|------|
+| id | UUID | PK, DEFAULT gen_random_uuid() | OAuth 계정 고유 ID |
+| user_id | UUID | FK → users(id) ON DELETE CASCADE, NOT NULL | 사용자 ID |
+| provider | VARCHAR(20) | NOT NULL, CHECK | OAuth 공급자 (google 등) |
+| provider_user_id | VARCHAR(255) | NOT NULL | 공급자 측 사용자 고유 ID |
+| provider_email | VARCHAR(255) | - | 공급자 제공 이메일 |
+| provider_display_name | VARCHAR(200) | - | 공급자 제공 표시 이름 |
+| provider_avatar_url | VARCHAR(500) | - | 공급자 제공 프로필 이미지 URL |
+| created_at | TIMESTAMPTZ | DEFAULT NOW() | 최초 연동 일시 |
+| updated_at | TIMESTAMPTZ | DEFAULT NOW() | 수정 일시 |
+
+```sql
+CREATE TABLE user_oauth_accounts (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    provider VARCHAR(20) NOT NULL CHECK (
+        provider IN ('google')
+    ),
+    provider_user_id VARCHAR(255) NOT NULL,
+    provider_email VARCHAR(255),
+    provider_display_name VARCHAR(200),
+    provider_avatar_url VARCHAR(500),
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
+    CONSTRAINT uq_oauth_provider_user UNIQUE (provider, provider_user_id),
+    CONSTRAINT uq_oauth_user_provider UNIQUE (user_id, provider)
+);
+```
+
+---
+
+### refresh_tokens — Refresh Token (회전/폐기)
+
+| 컬럼 | 타입 | 제약조건 | 설명 |
+|------|------|----------|------|
+| id | UUID | PK, DEFAULT gen_random_uuid() | 토큰 고유 ID |
+| user_id | UUID | FK → users(id) ON DELETE CASCADE, NOT NULL | 사용자 ID |
+| token_hash | VARCHAR(255) | UNIQUE, NOT NULL | Refresh Token 해시 (원문 미저장) |
+| expires_at | TIMESTAMPTZ | NOT NULL | 만료 일시 |
+| revoked_at | TIMESTAMPTZ | - | 폐기 일시 (로그아웃/재사용 탐지) |
+| replaced_by | UUID | FK → refresh_tokens(id) ON DELETE SET NULL | 회전(rotate)으로 교체된 다음 토큰 ID |
+| created_at | TIMESTAMPTZ | DEFAULT NOW() | 생성 일시 |
+
+> Refresh Token은 **원문을 DB에 저장하지 않고** 단방향 해시(`token_hash`)만 저장한다.
+
+```sql
+CREATE TABLE refresh_tokens (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    token_hash VARCHAR(255) UNIQUE NOT NULL,
+    expires_at TIMESTAMPTZ NOT NULL,
+    revoked_at TIMESTAMPTZ,
+    replaced_by UUID REFERENCES refresh_tokens(id) ON DELETE SET NULL,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+```
+
+---
+
+### garments — 의류
+
+| 컬럼 | 타입 | 제약조건 | 설명 |
+|------|------|----------|------|
+| id | UUID | PK, DEFAULT gen_random_uuid() | 의류 고유 ID |
+| brand_id | UUID | FK → brands(id) ON DELETE RESTRICT, NOT NULL | 소속 브랜드 ID |
+| name | VARCHAR(200) | NOT NULL | 의류명 |
+| category | VARCHAR(50) | NOT NULL, CHECK | 카테고리 |
+| description | TEXT | - | 의류 설명 |
+| material | VARCHAR(100) | - | 소재 (FR-004-01: 이름/카테고리/소재/핏/브랜드) |
+| price | NUMERIC(10,2) | - | 표시 가격 (FR-003-04, 결제 미포함 — 디스플레이 전용) |
+| external_url | VARCHAR(500) | - | 외부 쇼핑몰 상품 페이지 URL (딥링크) |
+| thumbnail_url | VARCHAR(500) | - | 썸네일 이미지 URL |
+| model_url | VARCHAR(500) | - | 기본 3D 모델 URL (glTF/GLB, 에셋 생성 완료 후 설정) |
+| asset_status | VARCHAR(20) | NOT NULL, DEFAULT 'pending', CHECK | 3D 에셋 생성 상태 |
+| asset_error_message | TEXT | - | 3D 에셋 생성 실패 사유 |
+| is_active | BOOLEAN | NOT NULL, DEFAULT TRUE | 활성화 여부 (소프트 삭제용) |
+| created_at | TIMESTAMPTZ | DEFAULT NOW() | 생성 일시 |
+| updated_at | TIMESTAMPTZ | DEFAULT NOW() | 수정 일시 |
+
+`asset_status` 상태 (API 명세 일치):
+- `pending`: 이미지만 업로드됨, 3D 미생성
+- `generating`: TRELLIS.2 메쉬 생성 중
+- `rigging`: Robust Weight Transfer 자동 리깅 중
+- `optimizing`: Draco/KTX2 압축 최적화 중
+- `ready`: 3D 에셋 준비 완료
+- `failed`: 생성 실패 (asset_error_message에 원인 저장)
+
+```sql
+CREATE TABLE garments (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    brand_id UUID NOT NULL REFERENCES brands(id) ON DELETE RESTRICT,
+    name VARCHAR(200) NOT NULL,
+    category VARCHAR(50) NOT NULL CHECK (
+        category IN ('top', 'bottom', 'dress', 'outer', 'accessory')
+    ),
+    description TEXT,
+    material VARCHAR(100),
+    price NUMERIC(10,2) CHECK (price IS NULL OR price >= 0),
+    external_url VARCHAR(500),
+    thumbnail_url VARCHAR(500),
+    model_url VARCHAR(500),
+    asset_status VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (
+        asset_status IN ('pending', 'generating', 'rigging', 'optimizing', 'ready', 'failed')
+    ),
+    asset_error_message TEXT,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+```
+
+---
+
+### garment_images — 상품 이미지 (다각도)
+
+| 컬럼 | 타입 | 제약조건 | 설명 |
+|------|------|----------|------|
+| id | UUID | PK, DEFAULT gen_random_uuid() | 이미지 고유 ID |
+| garment_id | UUID | FK → garments(id) ON DELETE CASCADE, NOT NULL | 소속 의류 ID |
+| image_url | VARCHAR(500) | NOT NULL | 이미지 URL |
+| image_type | VARCHAR(30) | NOT NULL, CHECK | 이미지 유형 |
+| sort_order | INTEGER | NOT NULL, DEFAULT 0 | 정렬 순서 |
+| is_primary | BOOLEAN | NOT NULL, DEFAULT FALSE | 대표 이미지 여부 |
+| created_at | TIMESTAMPTZ | DEFAULT NOW() | 생성 일시 |
+| updated_at | TIMESTAMPTZ | DEFAULT NOW() | 수정 일시 |
+
+```sql
+CREATE TABLE garment_images (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    garment_id UUID NOT NULL REFERENCES garments(id) ON DELETE CASCADE,
+    image_url VARCHAR(500) NOT NULL,
+    image_type VARCHAR(30) NOT NULL CHECK (
+        image_type IN ('front', 'back', 'side_left', 'side_right', 'detail', 'multi_angle', 'flat_lay')
+    ),
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    is_primary BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+```
+
+---
+
+### garment_sizes — 의류 사이즈별 치수 (정규화 핵심)
+
+> **2NF 정규화**: 치수(어깨너비, 가슴둘레 등)는 `(garment_id, size, fit_type)` 에 함수적 종속이다.
+> 이전 설계에서는 `garment_variants`에 치수 컬럼이 포함되어 같은 사이즈·핏의 다른 색상 변형마다
+> 치수 데이터가 중복 저장되었다. 이를 분리하여 데이터 무결성과 유지보수성을 확보한다.
+
+| 컬럼 | 타입 | 제약조건 | 설명 |
+|------|------|----------|------|
+| id | UUID | PK, DEFAULT gen_random_uuid() | 사이즈 고유 ID |
+| garment_id | UUID | FK → garments(id) ON DELETE CASCADE, NOT NULL | 소속 의류 ID |
+| size | VARCHAR(10) | NOT NULL, CHECK | 사이즈 (XS/S/M/L/XL/XXL/FREE) |
+| fit_type | VARCHAR(20) | NOT NULL, DEFAULT 'regular', CHECK | 핏 타입 (slim/regular/oversize) |
+| shoulder_width_cm | NUMERIC(5,1) | - | 어깨너비 (cm) |
+| chest_cm | NUMERIC(5,1) | - | 가슴둘레 (cm) |
+| total_length_cm | NUMERIC(5,1) | - | 총장 (cm) |
+| waist_cm | NUMERIC(5,1) | - | 허리둘레 (cm) |
+| hip_cm | NUMERIC(5,1) | - | 힙둘레 (cm) |
+| sleeve_length_cm | NUMERIC(5,1) | - | 소매길이 (cm) |
+| inseam_cm | NUMERIC(5,1) | - | 인심 (cm, 하의용) |
+| rise_cm | NUMERIC(5,1) | - | 밑위 (cm, 하의용) |
+| created_at | TIMESTAMPTZ | DEFAULT NOW() | 생성 일시 |
+| updated_at | TIMESTAMPTZ | DEFAULT NOW() | 수정 일시 |
+
+> 모든 치수 컬럼은 NULL 허용 — 카테고리별 필요 항목이 다르기 때문.
+> - 상의(top): shoulder_width_cm, chest_cm, total_length_cm, sleeve_length_cm 필수 권장
+> - 하의(bottom): waist_cm, hip_cm, total_length_cm, inseam_cm, rise_cm 필수 권장
+> - 원피스(dress): shoulder_width_cm, chest_cm, waist_cm, total_length_cm 필수 권장
+> - 아우터(outer): shoulder_width_cm, chest_cm, total_length_cm, sleeve_length_cm 필수 권장
+
+```sql
+CREATE TABLE garment_sizes (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    garment_id UUID NOT NULL REFERENCES garments(id) ON DELETE CASCADE,
+    size VARCHAR(10) NOT NULL CHECK (
+        size IN ('XS', 'S', 'M', 'L', 'XL', 'XXL', 'FREE')
+    ),
+    fit_type VARCHAR(20) NOT NULL DEFAULT 'regular' CHECK (
+        fit_type IN ('slim', 'regular', 'oversize')
+    ),
+    shoulder_width_cm NUMERIC(5,1),
+    chest_cm NUMERIC(5,1),
+    total_length_cm NUMERIC(5,1),
+    waist_cm NUMERIC(5,1),
+    hip_cm NUMERIC(5,1),
+    sleeve_length_cm NUMERIC(5,1),
+    inseam_cm NUMERIC(5,1),
+    rise_cm NUMERIC(5,1),
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
+    CONSTRAINT uq_garment_size UNIQUE (garment_id, size, fit_type)
+);
+```
+
+---
+
+### garment_variants — 의류 변형 (색상·패턴·3D 모델)
+
+> 정규화 후: 치수 데이터는 `garment_sizes`에서 관리.
+> `garment_variants`는 시각적 변형(색상, 패턴)과 3D 모델 URL만 보유.
+
+| 컬럼 | 타입 | 제약조건 | 설명 |
+|------|------|----------|------|
+| id | UUID | PK, DEFAULT gen_random_uuid() | 변형 고유 ID |
+| garment_id | UUID | FK → garments(id) ON DELETE CASCADE, NOT NULL | 소속 의류 ID |
+| garment_size_id | UUID | FK → garment_sizes(id) ON DELETE CASCADE, NOT NULL | 소속 사이즈 ID |
+| color | VARCHAR(50) | NOT NULL | 색상 |
+| pattern | VARCHAR(50) | NOT NULL, DEFAULT 'solid' | 패턴 (solid/stripe/check/floral 등) |
+| model_url | VARCHAR(500) | - | 변형별 3D 모델 URL |
+| is_default | BOOLEAN | NOT NULL, DEFAULT FALSE | 기본 변형 여부 (variant_id 미지정 시 선택) |
+| created_at | TIMESTAMPTZ | DEFAULT NOW() | 생성 일시 |
+| updated_at | TIMESTAMPTZ | DEFAULT NOW() | 수정 일시 |
+
+```sql
+CREATE TABLE garment_variants (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    garment_id UUID NOT NULL REFERENCES garments(id) ON DELETE CASCADE,
+    garment_size_id UUID NOT NULL REFERENCES garment_sizes(id) ON DELETE CASCADE,
+    color VARCHAR(50) NOT NULL,
+    pattern VARCHAR(50) NOT NULL DEFAULT 'solid',
+    model_url VARCHAR(500),
+    is_default BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
+    CONSTRAINT uq_variant UNIQUE (garment_size_id, color, pattern)
+);
+```
+
+---
+
+### tags — 태그 마스터 (FR-003-05)
+
+| 컬럼 | 타입 | 제약조건 | 설명 |
+|------|------|----------|------|
+| id | UUID | PK, DEFAULT gen_random_uuid() | 태그 고유 ID |
+| name | VARCHAR(50) | UNIQUE, NOT NULL | 태그명 |
+| created_at | TIMESTAMPTZ | DEFAULT NOW() | 생성 일시 |
+
+```sql
+CREATE TABLE tags (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    name VARCHAR(50) UNIQUE NOT NULL,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+```
+
+---
+
+### garment_tags — 의류-태그 매핑 (N:M)
+
+| 컬럼 | 타입 | 제약조건 | 설명 |
+|------|------|----------|------|
+| garment_id | UUID | PK, FK → garments(id) ON DELETE CASCADE | 의류 ID |
+| tag_id | UUID | PK, FK → tags(id) ON DELETE CASCADE | 태그 ID |
+
+```sql
+CREATE TABLE garment_tags (
+    garment_id UUID NOT NULL REFERENCES garments(id) ON DELETE CASCADE,
+    tag_id UUID NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
+    PRIMARY KEY (garment_id, tag_id)
+);
+```
+
+---
+
+### favorites — 의류 즐겨찾기 (N:M)
+
+| 컬럼 | 타입 | 제약조건 | 설명 |
+|------|------|----------|------|
+| user_id | UUID | PK, FK → users(id) ON DELETE CASCADE | 사용자 ID |
+| garment_id | UUID | PK, FK → garments(id) ON DELETE CASCADE | 의류 ID |
+| created_at | TIMESTAMPTZ | DEFAULT NOW() | 생성 일시 |
+
+```sql
+CREATE TABLE favorites (
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    garment_id UUID NOT NULL REFERENCES garments(id) ON DELETE CASCADE,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    PRIMARY KEY (user_id, garment_id)
+);
+```
+
+---
+
+### body_presets — 바디 프리셋 (12종)
+
+> 최종 기획서 Section 8.3 반영: 남녀 각 6사이즈(XS/S/M/L/XL/XXL) = 총 12종
+
+| 컬럼 | 타입 | 제약조건 | 설명 |
+|------|------|----------|------|
+| id | UUID | PK, DEFAULT gen_random_uuid() | 프리셋 고유 ID |
+| gender | VARCHAR(10) | NOT NULL, CHECK | 성별 (male/female) |
+| size | VARCHAR(10) | NOT NULL, CHECK | 사이즈 (XS/S/M/L/XL/XXL) |
+| model_url | VARCHAR(500) | NOT NULL | 3D 바디 모델 URL (.vrm) |
+| height_cm | NUMERIC(5,1) | NOT NULL | 키 (cm) |
+| chest | NUMERIC(5,1) | NOT NULL | 가슴둘레 (cm) |
+| waist | NUMERIC(5,1) | NOT NULL | 허리 둘레 (cm) |
+| hip | NUMERIC(5,1) | NOT NULL | 엉덩이 둘레 (cm) |
+| shoulder_width | NUMERIC(5,1) | NOT NULL | 어깨 너비 (cm) |
+| arm_length | NUMERIC(5,1) | NOT NULL | 팔길이 (cm) |
+| inseam | NUMERIC(5,1) | NOT NULL | 다리안쪽 길이 (cm) |
+| created_at | TIMESTAMPTZ | DEFAULT NOW() | 생성 일시 |
+| updated_at | TIMESTAMPTZ | DEFAULT NOW() | 수정 일시 |
+
+```sql
+CREATE TABLE body_presets (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    gender VARCHAR(10) NOT NULL CHECK (gender IN ('male', 'female')),
+    size VARCHAR(10) NOT NULL CHECK (size IN ('XS', 'S', 'M', 'L', 'XL', 'XXL')),
+    model_url VARCHAR(500) NOT NULL,
+    height_cm NUMERIC(5,1) NOT NULL,
+    chest NUMERIC(5,1) NOT NULL,
+    waist NUMERIC(5,1) NOT NULL,
+    hip NUMERIC(5,1) NOT NULL,
+    shoulder_width NUMERIC(5,1) NOT NULL,
+    arm_length NUMERIC(5,1) NOT NULL,
+    inseam NUMERIC(5,1) NOT NULL,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
+    CONSTRAINT uq_body_preset UNIQUE (gender, size)
+);
+```
+
+---
+
+### user_body_profiles — 사용자 신체 프로필
+
+> 로그인한 사용자가 자신의 신체 사이즈를 저장하는 테이블.
+> 수동 입력 또는 피팅 세션에서 자동 측정된 값을 영구 저장한다.
+> 한 사용자가 여러 프로필을 보유할 수 있으며(예: 시기별 측정), `is_default`로 기본 프로필을 지정한다.
+> 모든 길이 단위는 **cm**, 체중은 **kg**이다.
+> 향후 측정 항목 추가 시 컬럼을 확장한다 (NULL 허용 설계).
+
+| 컬럼 | 타입 | 제약조건 | 설명 |
+|------|------|----------|------|
+| id | UUID | PK, DEFAULT gen_random_uuid() | 프로필 고유 ID |
+| user_id | UUID | FK → users(id) ON DELETE CASCADE, NOT NULL | 소속 사용자 ID |
+| profile_name | VARCHAR(100) | NOT NULL, DEFAULT '기본 프로필' | 프로필 이름 |
+| height_cm | NUMERIC(5,1) | - | 키 (cm) |
+| weight_kg | NUMERIC(5,1) | CHECK (> 0) | 체중 (kg) |
+| shoulder_width_cm | NUMERIC(5,1) | - | 어깨너비 (cm) |
+| chest_circumference_cm | NUMERIC(5,1) | - | 가슴둘레 (cm) |
+| waist_width_cm | NUMERIC(5,1) | - | 허리너비 (cm) |
+| waist_circumference_cm | NUMERIC(5,1) | - | 허리둘레 (cm) |
+| hip_circumference_cm | NUMERIC(5,1) | - | 힙둘레 (cm, 핏 평가 연동) |
+| left_arm_length_cm | NUMERIC(5,1) | - | 왼팔 길이 (cm) |
+| right_arm_length_cm | NUMERIC(5,1) | - | 오른팔 길이 (cm) |
+| left_leg_length_cm | NUMERIC(5,1) | - | 왼다리 길이 (cm) |
+| right_leg_length_cm | NUMERIC(5,1) | - | 오른다리 길이 (cm) |
+| torso_length_cm | NUMERIC(5,1) | - | 몸통 길이 (cm) |
+| inseam_cm | NUMERIC(5,1) | - | 인심 (cm) |
+| is_default | BOOLEAN | NOT NULL, DEFAULT FALSE | 기본 프로필 여부 |
+| created_at | TIMESTAMPTZ | DEFAULT NOW() | 생성 일시 |
+| updated_at | TIMESTAMPTZ | DEFAULT NOW() | 수정 일시 |
+
+```sql
+CREATE TABLE user_body_profiles (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    profile_name VARCHAR(100) NOT NULL DEFAULT '기본 프로필',
+    height_cm NUMERIC(5,1),
+    weight_kg NUMERIC(5,1) CHECK (weight_kg IS NULL OR weight_kg > 0),
+    shoulder_width_cm NUMERIC(5,1),
+    chest_circumference_cm NUMERIC(5,1),
+    waist_width_cm NUMERIC(5,1),
+    waist_circumference_cm NUMERIC(5,1),
+    hip_circumference_cm NUMERIC(5,1),
+    left_arm_length_cm NUMERIC(5,1),
+    right_arm_length_cm NUMERIC(5,1),
+    left_leg_length_cm NUMERIC(5,1),
+    right_leg_length_cm NUMERIC(5,1),
+    torso_length_cm NUMERIC(5,1),
+    inseam_cm NUMERIC(5,1),
+    is_default BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
+    CONSTRAINT uq_user_body_profile_name UNIQUE (user_id, profile_name)
+);
+
+-- 사용자당 기본 프로필 1개 강제
+CREATE UNIQUE INDEX uq_user_body_profiles_default ON user_body_profiles(user_id)
+    WHERE is_default;
+```
+
+---
+
+### sdk_configs — SDK 설정
+
+| 컬럼 | 타입 | 제약조건 | 설명 |
+|------|------|----------|------|
+| id | UUID | PK, DEFAULT gen_random_uuid() | 설정 고유 ID |
+| brand_id | UUID | FK → brands(id) ON DELETE CASCADE, NOT NULL | 소속 브랜드 ID |
+| api_key_hash | VARCHAR(255) | UNIQUE, NOT NULL | SDK API 키 해시 (원문 미저장) |
+| api_key_prefix | VARCHAR(16) | NOT NULL | API 키 표시용 prefix (예: `af_live_abc123`) |
+| client_name | VARCHAR(200) | NOT NULL | 클라이언트 이름 (쇼핑몰명 등) |
+| permissions | JSONB | NOT NULL, DEFAULT '["fit_evaluation", "body_measurement"]' | 허용 권한 목록 |
+| rate_limit | INTEGER | NOT NULL, DEFAULT 1000, CHECK (> 0) | 분당 API 호출 제한 |
+| allowed_origins | JSONB | NOT NULL, DEFAULT '["*"]' | 허용 오리진 목록 |
+| is_active | BOOLEAN | NOT NULL, DEFAULT TRUE | 활성화 여부 |
+| created_at | TIMESTAMPTZ | DEFAULT NOW() | 생성 일시 |
+| updated_at | TIMESTAMPTZ | DEFAULT NOW() | 수정 일시 |
+
+```sql
+CREATE TABLE sdk_configs (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    brand_id UUID NOT NULL REFERENCES brands(id) ON DELETE CASCADE,
+    api_key_hash VARCHAR(255) UNIQUE NOT NULL,
+    api_key_prefix VARCHAR(16) NOT NULL,
+    client_name VARCHAR(200) NOT NULL,
+    permissions JSONB NOT NULL DEFAULT '["fit_evaluation", "body_measurement"]',
+    rate_limit INTEGER NOT NULL DEFAULT 1000 CHECK (rate_limit > 0),
+    allowed_origins JSONB NOT NULL DEFAULT '["*"]',
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+```
+
+---
+
+### fitting_sessions — 피팅 세션
+
+| 컬럼 | 타입 | 제약조건 | 설명 |
+|------|------|----------|------|
+| id | UUID | PK, DEFAULT gen_random_uuid() | 세션 고유 ID |
+| user_id | UUID | FK → users(id) ON DELETE SET NULL | 사용자 ID (비회원 시 NULL) |
+| sdk_config_id | UUID | FK → sdk_configs(id) ON DELETE SET NULL | SDK 설정 ID (SDK 경유 시) |
+| garment_id | UUID | FK → garments(id) ON DELETE SET NULL | 피팅한 의류 ID |
+| variant_id | UUID | FK → garment_variants(id) ON DELETE SET NULL | 선택한 변형 ID |
+| body_preset_id | UUID | FK → body_presets(id) ON DELETE SET NULL | 바디 프리셋 ID |
+| body_profile_id | UUID | FK → user_body_profiles(id) ON DELETE SET NULL | 사용자 신체 프로필 ID (로그인 사용자) |
+| measurement_id | UUID | FK → body_measurements(id) ON DELETE SET NULL | 최종 신체 측정 ID (역정규화 — 성능 최적화) |
+| depth_distance_m | FLOAT | CHECK (> 0) | 카메라-사용자 거리 (m, 세션 레벨 스냅샷) |
+| duration_seconds | INTEGER | CHECK (>= 0) | 피팅 소요 시간 (초) |
+| screenshot_url | VARCHAR(500) | - | 스크린샷 URL (비공개 저장소 권장) |
+| created_at | TIMESTAMPTZ | DEFAULT NOW() | 세션 생성 일시 |
+| updated_at | TIMESTAMPTZ | DEFAULT NOW() | 수정 일시 |
+
+> `measurement_id`는 순환 참조(fitting_sessions ↔ body_measurements)를 형성하나,
+> "해당 세션에서 사용된 최종 측정"을 O(1)로 조회하기 위한 의도적 역정규화이다.
+> 마이그레이션에서 FK를 후순위로 추가하여 순환을 해결한다.
+
+```sql
+CREATE TABLE fitting_sessions (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID REFERENCES users(id) ON DELETE SET NULL,
+    sdk_config_id UUID REFERENCES sdk_configs(id) ON DELETE SET NULL,
+    garment_id UUID REFERENCES garments(id) ON DELETE SET NULL,
+    variant_id UUID REFERENCES garment_variants(id) ON DELETE SET NULL,
+    body_preset_id UUID REFERENCES body_presets(id) ON DELETE SET NULL,
+    body_profile_id UUID REFERENCES user_body_profiles(id) ON DELETE SET NULL,
+    -- measurement_id FK는 body_measurements 생성 후 ALTER TABLE로 추가
+    measurement_id UUID,
+    depth_distance_m FLOAT CHECK (depth_distance_m IS NULL OR depth_distance_m > 0),
+    duration_seconds INTEGER CHECK (duration_seconds IS NULL OR duration_seconds >= 0),
+    screenshot_url VARCHAR(500),
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+```
+
+---
+
+### body_measurements — 신체 측정
+
+| 컬럼 | 타입 | 제약조건 | 설명 |
+|------|------|----------|------|
+| id | UUID | PK, DEFAULT gen_random_uuid() | 측정 고유 ID |
+| session_id | UUID | FK → fitting_sessions(id) ON DELETE CASCADE, NOT NULL | 피팅 세션 ID |
+| measurement_method | VARCHAR(20) | NOT NULL, DEFAULT 'user_input', CHECK | 측정 방식 (depth/pose_scale/user_input) |
+| camera_distance_m | FLOAT | CHECK (> 0) | 카메라-사용자 거리 (m, depth 사용 시) |
+| shoulder_width_cm | NUMERIC(5,1) | - | 어깨너비 (cm) |
+| chest_circumference_cm | NUMERIC(5,1) | - | 가슴둘레 (cm) |
+| waist_circumference_cm | NUMERIC(5,1) | - | 허리둘레 (cm) |
+| hip_circumference_cm | NUMERIC(5,1) | - | 힙둘레 (cm) |
+| height_cm | NUMERIC(5,1) | - | 키 (cm) |
+| arm_length_cm | NUMERIC(5,1) | - | 팔길이 (cm) |
+| inseam_cm | NUMERIC(5,1) | - | 인심 (cm) |
+| measurement_accuracy | FLOAT | CHECK (>= 0 AND <= 99) | 측정 정확도 (%, 상한 99) |
+| confidence_score | FLOAT | CHECK (>= 0 AND <= 1) | 신뢰도 점수 (0~1) |
+| depth_model_version | VARCHAR(50) | DEFAULT 'v2-metric-small' | Depth 모델 버전 |
+| created_at | TIMESTAMPTZ | DEFAULT NOW() | 생성 일시 |
+
+```sql
+CREATE TABLE body_measurements (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    session_id UUID NOT NULL REFERENCES fitting_sessions(id) ON DELETE CASCADE,
+    measurement_method VARCHAR(20) NOT NULL DEFAULT 'user_input' CHECK (
+        measurement_method IN ('depth', 'pose_scale', 'user_input')
+    ),
+    camera_distance_m FLOAT CHECK (camera_distance_m IS NULL OR camera_distance_m > 0),
+    shoulder_width_cm NUMERIC(5,1),
+    chest_circumference_cm NUMERIC(5,1),
+    waist_circumference_cm NUMERIC(5,1),
+    hip_circumference_cm NUMERIC(5,1),
+    height_cm NUMERIC(5,1),
+    arm_length_cm NUMERIC(5,1),
+    inseam_cm NUMERIC(5,1),
+    measurement_accuracy FLOAT CHECK (
+        measurement_accuracy IS NULL OR (measurement_accuracy >= 0 AND measurement_accuracy <= 99)
+    ),
+    confidence_score FLOAT CHECK (
+        confidence_score IS NULL OR (confidence_score >= 0 AND confidence_score <= 1)
+    ),
+    depth_model_version VARCHAR(50) DEFAULT 'v2-metric-small',
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- 순환 참조 해결: body_measurements 생성 후 fitting_sessions에 FK 추가
+ALTER TABLE fitting_sessions
+    ADD CONSTRAINT fk_fitting_sessions_measurement
+    FOREIGN KEY (measurement_id) REFERENCES body_measurements(id) ON DELETE SET NULL;
+```
+
+---
+
+### fit_evaluations — 핏 평가
+
+> **변경**: `variant_id` → `garment_size_id`. 핏 평가는 신체 치수와 의류 치수의 비교이므로
+> 색상·패턴(variant)과 무관하다. 치수 정보를 가진 `garment_sizes`를 직접 참조한다.
+
+| 컬럼 | 타입 | 제약조건 | 설명 |
+|------|------|----------|------|
+| id | UUID | PK, DEFAULT gen_random_uuid() | 평가 고유 ID |
+| measurement_id | UUID | FK → body_measurements(id) ON DELETE CASCADE, NOT NULL | 신체 측정 ID |
+| garment_size_id | UUID | FK → garment_sizes(id) ON DELETE CASCADE, NOT NULL | 의류 사이즈 ID (치수 비교 대상) |
+| suitability_pct | FLOAT | NOT NULL, CHECK (0~100) | 종합 적합도 (%) |
+| accuracy_pct | FLOAT | NOT NULL, CHECK (0~99) | 측정 정확도 (%, 상한 99) |
+| shoulder_diff_cm | NUMERIC(5,1) | - | 어깨 차이 (cm, 양수=여유/음수=타이트) |
+| chest_diff_cm | NUMERIC(5,1) | - | 가슴 차이 (cm) |
+| waist_diff_cm | NUMERIC(5,1) | - | 허리 차이 (cm) |
+| hip_diff_cm | NUMERIC(5,1) | - | 힙 차이 (cm) |
+| evaluation_details | JSONB | - | 항목별 상세 평가 (JSON) |
+| created_at | TIMESTAMPTZ | DEFAULT NOW() | 생성 일시 |
+
+```sql
+CREATE TABLE fit_evaluations (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    measurement_id UUID NOT NULL REFERENCES body_measurements(id) ON DELETE CASCADE,
+    garment_size_id UUID NOT NULL REFERENCES garment_sizes(id) ON DELETE CASCADE,
+    suitability_pct FLOAT NOT NULL CHECK (suitability_pct >= 0 AND suitability_pct <= 100),
+    accuracy_pct FLOAT NOT NULL CHECK (accuracy_pct >= 0 AND accuracy_pct <= 99),
+    shoulder_diff_cm NUMERIC(5,1),
+    chest_diff_cm NUMERIC(5,1),
+    waist_diff_cm NUMERIC(5,1),
+    hip_diff_cm NUMERIC(5,1),
+    evaluation_details JSONB,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    CONSTRAINT uq_fit_evaluation UNIQUE (measurement_id, garment_size_id)
+);
+```
+
+---
+
+## 3. 인덱스
+
+```sql
+-- ============================================================
+-- 의류 카탈로그 조회 최적화
+-- ============================================================
+
+-- 브랜드별 의류 조회
+CREATE INDEX idx_garments_brand_id ON garments(brand_id);
+
+-- 카테고리별 의류 필터링
+CREATE INDEX idx_garments_category ON garments(category);
+
+-- 3D 에셋 생성 상태별 조회 (관리 대시보드용)
+CREATE INDEX idx_garments_asset_status ON garments(asset_status);
+
+-- 활성 의류 필터링 (가장 빈번한 조건)
+CREATE INDEX idx_garments_is_active ON garments(is_active) WHERE is_active;
+
+-- 의류명 검색 (LIKE 매칭 최적화)
+CREATE INDEX idx_garments_name_trgm ON garments USING gin (name gin_trgm_ops);
+
+-- ============================================================
+-- 의류 이미지
+-- ============================================================
+
+-- 의류별 이미지 조회
+CREATE INDEX idx_garment_images_garment_id ON garment_images(garment_id);
+
+-- 의류당 대표 이미지 1장 강제 (부분 유니크 인덱스)
+CREATE UNIQUE INDEX uq_garment_images_primary ON garment_images(garment_id)
+    WHERE is_primary;
+
+-- ============================================================
+-- 의류 사이즈 (정규화 신규)
+-- ============================================================
+
+-- 의류별 사이즈 조회
+CREATE INDEX idx_garment_sizes_garment_id ON garment_sizes(garment_id);
+
+-- 사이즈·핏별 조회 최적화
+CREATE INDEX idx_garment_sizes_garment_size_fit
+    ON garment_sizes(garment_id, size, fit_type);
+
+-- ============================================================
+-- 의류 변형
+-- ============================================================
+
+-- 의류별 변형 조회
+CREATE INDEX idx_garment_variants_garment_id ON garment_variants(garment_id);
+
+-- 사이즈 ID별 변형 조회
+CREATE INDEX idx_garment_variants_garment_size_id ON garment_variants(garment_size_id);
+
+-- 의류당 기본 변형 1개 강제 (부분 유니크 인덱스)
+CREATE UNIQUE INDEX uq_garment_variants_default ON garment_variants(garment_id)
+    WHERE is_default;
+
+-- ============================================================
+-- 태그 검색
+-- ============================================================
+
+-- 태그별 의류 조회
+CREATE INDEX idx_garment_tags_tag_id ON garment_tags(tag_id);
+
+-- ============================================================
+-- 피팅 세션
+-- ============================================================
+
+-- 사용자별 피팅 세션 조회
+CREATE INDEX idx_fitting_sessions_user_id ON fitting_sessions(user_id);
+
+-- SDK별 피팅 세션 조회 (사용량/통계)
+CREATE INDEX idx_fitting_sessions_sdk_config_id ON fitting_sessions(sdk_config_id);
+
+-- 의류별 피팅 세션 통계
+CREATE INDEX idx_fitting_sessions_garment_id ON fitting_sessions(garment_id);
+
+-- 최신 세션 우선 정렬
+CREATE INDEX idx_fitting_sessions_created_at ON fitting_sessions(created_at DESC);
+
+-- 세션의 측정 참조
+CREATE INDEX idx_fitting_sessions_measurement_id ON fitting_sessions(measurement_id);
+
+-- 신체 프로필 기반 세션 조회
+CREATE INDEX idx_fitting_sessions_body_profile_id ON fitting_sessions(body_profile_id);
+
+-- ============================================================
+-- 신체 측정
+-- ============================================================
+
+-- 세션별 신체 측정 조회 (최신 우선)
+CREATE INDEX idx_body_measurements_session_created
+    ON body_measurements(session_id, created_at DESC);
+
+-- ============================================================
+-- 핏 평가
+-- ============================================================
+
+-- 측정별 핏 평가 조회
+CREATE INDEX idx_fit_evaluations_measurement_id ON fit_evaluations(measurement_id);
+
+-- 사이즈별 핏 평가 조회
+CREATE INDEX idx_fit_evaluations_garment_size_id ON fit_evaluations(garment_size_id);
+
+-- ============================================================
+-- SDK 설정
+-- ============================================================
+
+-- SDK 소속 브랜드 조회
+CREATE INDEX idx_sdk_configs_brand_id ON sdk_configs(brand_id);
+
+-- ============================================================
+-- 즐겨찾기
+-- ============================================================
+
+-- 의류별 즐겨찾기 수 조회
+CREATE INDEX idx_favorites_garment_id ON favorites(garment_id);
+
+-- ============================================================
+-- Refresh Token
+-- ============================================================
+
+-- 사용자별 토큰 조회 (로그아웃/폐기)
+CREATE INDEX idx_refresh_tokens_user_id ON refresh_tokens(user_id);
+
+-- ============================================================
+-- 이메일 인증 (user_credentials)
+-- ============================================================
+
+-- user_id는 UNIQUE 제약이 자동 인덱스 생성 — 별도 불필요
+
+-- ============================================================
+-- OAuth 계정 (user_oauth_accounts)
+-- ============================================================
+
+-- 사용자별 OAuth 계정 조회
+CREATE INDEX idx_user_oauth_accounts_user_id ON user_oauth_accounts(user_id);
+
+-- 공급자별 조회 (관리/통계)
+CREATE INDEX idx_user_oauth_accounts_provider ON user_oauth_accounts(provider);
+
+-- ============================================================
+-- 사용자 신체 프로필
+-- ============================================================
+
+-- 사용자별 프로필 조회
+CREATE INDEX idx_user_body_profiles_user_id ON user_body_profiles(user_id);
+```
+
+> **참고**: `users.email`, `refresh_tokens.token_hash`, `sdk_configs.api_key_hash`, `tags.name` 등
+> UNIQUE 제약이 걸린 컬럼은 PostgreSQL이 자동으로 B-tree 인덱스를 생성하므로 별도 인덱스를 추가하지 않는다.
+
+> **참고**: `idx_garments_name_trgm` 인덱스는 `pg_trgm` 확장이 필요하다.
+> `CREATE EXTENSION IF NOT EXISTS pg_trgm;` 를 마이그레이션 초기에 실행한다.
+
+---
+
+## 4. updated_at 자동 갱신 트리거
+
+```sql
+-- updated_at 자동 갱신 함수
+CREATE OR REPLACE FUNCTION update_updated_at_column()
+RETURNS TRIGGER AS $$
+BEGIN
+    NEW.updated_at = NOW();
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+-- 트리거 적용 대상 테이블 (updated_at 컬럼 보유 테이블)
+DO $$
+DECLARE
+    tbl TEXT;
+BEGIN
+    FOR tbl IN SELECT unnest(ARRAY[
+        'brands', 'users', 'user_credentials', 'user_oauth_accounts',
+        'garments', 'garment_images', 'garment_sizes', 'garment_variants',
+        'body_presets', 'user_body_profiles', 'fitting_sessions', 'sdk_configs'
+    ])
+    LOOP
+        EXECUTE format(
+            'CREATE TRIGGER trg_%s_updated_at
+                BEFORE UPDATE ON %I
+                FOR EACH ROW
+                EXECUTE FUNCTION update_updated_at_column();',
+            tbl, tbl
+        );
+    END LOOP;
+END $$;
+```
+
+---
+
+## 5. 시드 데이터
+
+```sql
+-- pg_trgm 확장 (텍스트 검색용)
+CREATE EXTENSION IF NOT EXISTS pg_trgm;
+
+-- ============================================================
+-- 샘플 브랜드
+-- ============================================================
+INSERT INTO brands (name, logo_url, website_url, contact_email) VALUES
+    ('AutoFit 기본', '/assets/brands/autofit_logo.png', 'https://autofit.com', 'contact@autofit.com'),
+    ('모던웨어', '/assets/brands/modernwear_logo.png', 'https://modernwear.co.kr', 'biz@modernwear.co.kr'),
+    ('스타일랩', '/assets/brands/stylelab_logo.png', 'https://stylelab.kr', 'partner@stylelab.kr');
+
+-- ============================================================
+-- 바디 프리셋 (12종 — 최종 기획서 Section 8.3 기준)
+-- ============================================================
+INSERT INTO body_presets (gender, size, model_url, height_cm, chest, waist, hip, shoulder_width, arm_length, inseam) VALUES
+    -- 남성 6사이즈
+    ('male',   'XS', '/assets/body-presets/body_male_XS.vrm',  165.0,  86.0, 72.0,  90.0, 40.0, 57.0, 75.0),
+    ('male',   'S',  '/assets/body-presets/body_male_S.vrm',   170.0,  89.0, 76.0,  93.0, 42.0, 58.0, 76.0),
+    ('male',   'M',  '/assets/body-presets/body_male_M.vrm',   175.0,  92.0, 80.0,  96.0, 44.0, 60.0, 78.0),
+    ('male',   'L',  '/assets/body-presets/body_male_L.vrm',   178.0,  98.0, 86.0, 100.0, 46.0, 62.0, 80.0),
+    ('male',   'XL', '/assets/body-presets/body_male_XL.vrm',  180.0, 104.0, 92.0, 104.0, 48.0, 63.0, 81.0),
+    ('male',   'XXL','/assets/body-presets/body_male_XXL.vrm', 183.0, 110.0, 98.0, 108.0, 50.0, 64.0, 82.0),
+    -- 여성 6사이즈
+    ('female', 'XS', '/assets/body-presets/body_female_XS.vrm', 155.0,  78.0, 60.0,  84.0, 36.0, 54.0, 72.0),
+    ('female', 'S',  '/assets/body-presets/body_female_S.vrm',  158.0,  82.0, 64.0,  88.0, 38.0, 55.0, 73.0),
+    ('female', 'M',  '/assets/body-presets/body_female_M.vrm',  163.0,  86.0, 68.0,  92.0, 40.0, 57.0, 75.0),
+    ('female', 'L',  '/assets/body-presets/body_female_L.vrm',  165.0,  92.0, 74.0,  96.0, 42.0, 58.0, 76.0),
+    ('female', 'XL', '/assets/body-presets/body_female_XL.vrm', 168.0,  98.0, 80.0, 100.0, 44.0, 59.0, 77.0),
+    ('female', 'XXL','/assets/body-presets/body_female_XXL.vrm',170.0, 104.0, 86.0, 104.0, 46.0, 60.0, 78.0);
+
+-- ============================================================
+-- 관리자 계정
+-- ============================================================
+INSERT INTO users (email, name, role) VALUES
+    ('admin@autofit.com', '관리자', 'admin');
+
+-- 관리자 이메일 인증 정보 (비밀번호: admin123! → bcrypt 해시)
+INSERT INTO user_credentials (user_id, password_hash, email_verified, email_verified_at) VALUES
+    ((SELECT id FROM users WHERE email = 'admin@autofit.com'),
+     '$2b$12$LJ3m4ys2YG0h5gHnKzqXxeZbZG9aHmPKjKz3v1A2B3C4D5E6F7G8H',
+     TRUE,
+     NOW());
+
+-- ============================================================
+-- 기본 태그
+-- ============================================================
+INSERT INTO tags (name) VALUES
+    ('캐주얼'), ('포멀'), ('스포티'), ('빈티지'), ('미니멀'),
+    ('스트릿'), ('오피스룩'), ('데이트룩'), ('여름'), ('겨울'),
+    ('봄가을'), ('면'), ('폴리에스터'), ('데님'), ('니트');
+```
+
+---
+
+## 6. Mermaid ER 다이어그램
+
+```mermaid
+erDiagram
+    brands {
+        UUID id PK
+        VARCHAR name "NOT NULL"
+        VARCHAR logo_url
+        VARCHAR website_url
+        VARCHAR contact_email
+        BOOLEAN is_active "NOT NULL DEFAULT TRUE"
+        TIMESTAMPTZ created_at
+        TIMESTAMPTZ updated_at
+    }
+
+    users {
+        UUID id PK
+        VARCHAR email UK "UNIQUE NOT NULL"
+        VARCHAR name "NOT NULL"
+        VARCHAR role "NOT NULL DEFAULT 'user'"
+        UUID brand_id FK
+        BOOLEAN is_active "NOT NULL DEFAULT TRUE"
+        TIMESTAMPTZ last_login_at
+        TIMESTAMPTZ created_at
+        TIMESTAMPTZ updated_at
+    }
+
+    user_credentials {
+        UUID id PK
+        UUID user_id FK_UK "UNIQUE NOT NULL"
+        VARCHAR password_hash "NOT NULL"
+        BOOLEAN email_verified "NOT NULL DEFAULT FALSE"
+        TIMESTAMPTZ email_verified_at
+        TIMESTAMPTZ created_at
+        TIMESTAMPTZ updated_at
+    }
+
+    user_oauth_accounts {
+        UUID id PK
+        UUID user_id FK "NOT NULL"
+        VARCHAR provider "NOT NULL"
+        VARCHAR provider_user_id "NOT NULL"
+        VARCHAR provider_email
+        VARCHAR provider_display_name
+        VARCHAR provider_avatar_url
+        TIMESTAMPTZ created_at
+        TIMESTAMPTZ updated_at
+    }
+
+    refresh_tokens {
+        UUID id PK
+        UUID user_id FK "NOT NULL"
+        VARCHAR token_hash UK "UNIQUE NOT NULL"
+        TIMESTAMPTZ expires_at "NOT NULL"
+        TIMESTAMPTZ revoked_at
+        UUID replaced_by FK
+        TIMESTAMPTZ created_at
+    }
+
+    garments {
+        UUID id PK
+        UUID brand_id FK "NOT NULL"
+        VARCHAR name "NOT NULL"
+        VARCHAR category "NOT NULL"
+        TEXT description
+        VARCHAR material
+        NUMERIC price
+        VARCHAR external_url
+        VARCHAR thumbnail_url
+        VARCHAR model_url
+        VARCHAR asset_status "NOT NULL DEFAULT 'pending'"
+        TEXT asset_error_message
+        BOOLEAN is_active "NOT NULL DEFAULT TRUE"
+        TIMESTAMPTZ created_at
+        TIMESTAMPTZ updated_at
+    }
+
+    garment_images {
+        UUID id PK
+        UUID garment_id FK "NOT NULL"
+        VARCHAR image_url "NOT NULL"
+        VARCHAR image_type "NOT NULL"
+        INTEGER sort_order "NOT NULL DEFAULT 0"
+        BOOLEAN is_primary "NOT NULL DEFAULT FALSE"
+        TIMESTAMPTZ created_at
+        TIMESTAMPTZ updated_at
+    }
+
+    garment_sizes {
+        UUID id PK
+        UUID garment_id FK "NOT NULL"
+        VARCHAR size "NOT NULL"
+        VARCHAR fit_type "NOT NULL DEFAULT 'regular'"
+        NUMERIC shoulder_width_cm
+        NUMERIC chest_cm
+        NUMERIC total_length_cm
+        NUMERIC waist_cm
+        NUMERIC hip_cm
+        NUMERIC sleeve_length_cm
+        NUMERIC inseam_cm
+        NUMERIC rise_cm
+        TIMESTAMPTZ created_at
+        TIMESTAMPTZ updated_at
+    }
+
+    garment_variants {
+        UUID id PK
+        UUID garment_id FK "NOT NULL"
+        UUID garment_size_id FK "NOT NULL"
+        VARCHAR color "NOT NULL"
+        VARCHAR pattern "NOT NULL DEFAULT 'solid'"
+        VARCHAR model_url
+        BOOLEAN is_default "NOT NULL DEFAULT FALSE"
+        TIMESTAMPTZ created_at
+        TIMESTAMPTZ updated_at
+    }
+
+    tags {
+        UUID id PK
+        VARCHAR name UK "UNIQUE NOT NULL"
+        TIMESTAMPTZ created_at
+    }
+
+    garment_tags {
+        UUID garment_id PK_FK
+        UUID tag_id PK_FK
+    }
+
+    favorites {
+        UUID user_id PK_FK
+        UUID garment_id PK_FK
+        TIMESTAMPTZ created_at
+    }
+
+    body_presets {
+        UUID id PK
+        VARCHAR gender "NOT NULL"
+        VARCHAR size "NOT NULL"
+        VARCHAR model_url "NOT NULL"
+        NUMERIC height_cm "NOT NULL"
+        NUMERIC chest "NOT NULL"
+        NUMERIC waist "NOT NULL"
+        NUMERIC hip "NOT NULL"
+        NUMERIC shoulder_width "NOT NULL"
+        NUMERIC arm_length "NOT NULL"
+        NUMERIC inseam "NOT NULL"
+        TIMESTAMPTZ created_at
+        TIMESTAMPTZ updated_at
+    }
+
+    user_body_profiles {
+        UUID id PK
+        UUID user_id FK "NOT NULL"
+        VARCHAR profile_name "NOT NULL DEFAULT '기본 프로필'"
+        NUMERIC height_cm
+        NUMERIC weight_kg
+        NUMERIC shoulder_width_cm
+        NUMERIC chest_circumference_cm
+        NUMERIC waist_width_cm
+        NUMERIC waist_circumference_cm
+        NUMERIC hip_circumference_cm
+        NUMERIC left_arm_length_cm
+        NUMERIC right_arm_length_cm
+        NUMERIC left_leg_length_cm
+        NUMERIC right_leg_length_cm
+        NUMERIC torso_length_cm
+        NUMERIC inseam_cm
+        BOOLEAN is_default "NOT NULL DEFAULT FALSE"
+        TIMESTAMPTZ created_at
+        TIMESTAMPTZ updated_at
+    }
+
+    sdk_configs {
+        UUID id PK
+        UUID brand_id FK "NOT NULL"
+        VARCHAR api_key_hash UK "UNIQUE NOT NULL"
+        VARCHAR api_key_prefix "NOT NULL"
+        VARCHAR client_name "NOT NULL"
+        JSONB permissions
+        INTEGER rate_limit "NOT NULL DEFAULT 1000"
+        JSONB allowed_origins
+        BOOLEAN is_active "NOT NULL DEFAULT TRUE"
+        TIMESTAMPTZ created_at
+        TIMESTAMPTZ updated_at
+    }
+
+    fitting_sessions {
+        UUID id PK
+        UUID user_id FK
+        UUID sdk_config_id FK
+        UUID garment_id FK
+        UUID variant_id FK
+        UUID body_preset_id FK
+        UUID body_profile_id FK
+        UUID measurement_id FK "역정규화"
+        FLOAT depth_distance_m
+        INTEGER duration_seconds
+        VARCHAR screenshot_url
+        TIMESTAMPTZ created_at
+        TIMESTAMPTZ updated_at
+    }
+
+    body_measurements {
+        UUID id PK
+        UUID session_id FK "NOT NULL"
+        VARCHAR measurement_method "NOT NULL DEFAULT 'user_input'"
+        FLOAT camera_distance_m
+        NUMERIC shoulder_width_cm
+        NUMERIC chest_circumference_cm
+        NUMERIC waist_circumference_cm
+        NUMERIC hip_circumference_cm
+        NUMERIC height_cm
+        NUMERIC arm_length_cm
+        NUMERIC inseam_cm
+        FLOAT measurement_accuracy "0~99"
+        FLOAT confidence_score "0~1"
+        VARCHAR depth_model_version
+        TIMESTAMPTZ created_at
+    }
+
+    fit_evaluations {
+        UUID id PK
+        UUID measurement_id FK "NOT NULL"
+        UUID garment_size_id FK "NOT NULL"
+        FLOAT suitability_pct "NOT NULL 0~100"
+        FLOAT accuracy_pct "NOT NULL 0~99"
+        NUMERIC shoulder_diff_cm
+        NUMERIC chest_diff_cm
+        NUMERIC waist_diff_cm
+        NUMERIC hip_diff_cm
+        JSONB evaluation_details
+        TIMESTAMPTZ created_at
+    }
+
+    %% ========== 관계 ==========
+
+    brands ||--o{ garments : "상품 등록"
+    brands ||--o{ users : "소속 (vendor)"
+    brands ||--o{ sdk_configs : "SDK 설정"
+
+    garments ||--o{ garment_images : "이미지 보유"
+    garments ||--o{ garment_sizes : "사이즈 정의"
+    garment_sizes ||--o{ garment_variants : "색상 변형"
+
+    garments ||--o{ garment_tags : "태그 부여"
+    tags ||--o{ garment_tags : "태그 대상"
+
+    users ||--o| user_credentials : "이메일 인증"
+    users ||--o{ user_oauth_accounts : "OAuth 연동"
+    users ||--o{ user_body_profiles : "신체 프로필"
+
+    users ||--o{ favorites : "즐겨찾기"
+    garments ||--o{ favorites : "즐겨찾기 대상"
+
+    users ||--o{ refresh_tokens : "토큰 발급"
+
+    sdk_configs ||--o{ fitting_sessions : "SDK 세션"
+    users ||--o{ fitting_sessions : "피팅 수행"
+    garments ||--o{ fitting_sessions : "피팅 대상"
+    garment_variants ||--o{ fitting_sessions : "변형 선택"
+    body_presets ||--o{ fitting_sessions : "체형 적용"
+    user_body_profiles ||--o{ fitting_sessions : "프로필 적용"
+
+    fitting_sessions ||--o{ body_measurements : "측정 수행"
+    body_measurements ||--o{ fit_evaluations : "핏 평가"
+    garment_sizes ||--o{ fit_evaluations : "치수 비교 대상"
+```
+
+---
+
+## 7. 정규화 분석
+
+### 제1정규형 (1NF) ✅
+- 모든 컬럼이 원자값(atomic value)을 가짐
+- `permissions`, `allowed_origins` (JSONB)은 PostgreSQL 네이티브 타입으로 조회/검증이 가능하며, 별도 테이블 분리 대비 실용적 트레이드오프
+
+### 제2정규형 (2NF) ✅
+- **핵심 정규화**: `garment_sizes` 테이블 분리
+  - 이전: 치수(shoulder_width_cm 등)가 `garment_variants`에 포함 → (garment_id, size, fit_type)에 종속이나 variant의 후보키 (garment_id, color, size, fit_type)의 부분 종속
+  - 이후: 치수는 `garment_sizes(garment_id, size, fit_type)`에 독립 저장 → 부분 종속 제거
+
+### 제3정규형 (3NF) ✅
+- 이행적 종속(transitive dependency) 없음
+- `fitting_sessions.measurement_id`는 의도적 역정규화로, 성능 목적을 문서화함
+- **인증 분리 정규화**: `password_hash`가 users에 포함되면 OAuth 전용 사용자에게 NULL 컬럼이 발생 — `user_credentials`로 분리하여 NULL 의존 제거
+
+### 보이스-코드 정규형 (BCNF) ✅
+- 모든 결정자(determinant)가 후보키(candidate key)임
+
+### 의도적 역정규화 (문서화)
+
+| 테이블 | 컬럼 | 사유 |
+|--------|------|------|
+| fitting_sessions | measurement_id | 세션의 최종 측정을 O(1)로 조회. 정규화 시 JOIN + ORDER BY + LIMIT 1 필요 |
+| fitting_sessions | depth_distance_m | body_measurements.camera_distance_m의 세션 레벨 스냅샷. 세션 생성 시점의 거리를 독립 보존 |
+
+---
+
+## 8. 마이그레이션 순서
+
+Alembic 마이그레이션 실행 순서:
+
+1. `001_extensions` — pg_trgm 확장 생성
+2. `002_create_brands` — brands 테이블 생성
+3. `003_create_users` — users 테이블 생성 (password_hash 분리, role, brand_id, is_active, last_login_at)
+4. `004_create_user_credentials` — user_credentials 테이블 생성 (이메일/비밀번호 인증)
+5. `005_create_user_oauth_accounts` — user_oauth_accounts 테이블 생성 (Google OAuth 등)
+6. `006_create_refresh_tokens` — refresh_tokens 테이블 생성
+7. `007_create_garments` — garments 테이블 생성 (material, price, external_url, 6개 asset_status)
+8. `008_create_garment_images` — garment_images 테이블 생성
+9. `009_create_garment_sizes` — garment_sizes 테이블 생성 (**정규화 핵심**)
+10. `010_create_garment_variants` — garment_variants 테이블 생성 (garment_size_id FK)
+11. `011_create_tags` — tags 테이블 생성
+12. `012_create_garment_tags` — garment_tags 테이블 생성
+13. `013_create_favorites` — favorites 테이블 생성
+14. `014_create_body_presets` — body_presets 테이블 생성 (XS~XXL 12종)
+15. `015_create_user_body_profiles` — user_body_profiles 테이블 생성 (사용자 신체 프로필)
+16. `016_create_sdk_configs` — sdk_configs 테이블 생성
+17. `017_create_fitting_sessions` — fitting_sessions 테이블 생성 (body_profile_id FK 포함, measurement_id FK 제외)
+18. `018_create_body_measurements` — body_measurements 테이블 생성
+19. `019_create_fit_evaluations` — fit_evaluations 테이블 생성 (garment_size_id FK)
+20. `020_add_measurement_to_fitting_sessions` — fitting_sessions에 measurement_id FK 추가 (순환 참조 해결)
+21. `021_create_indexes` — 인덱스/부분 유니크 인덱스 생성
+22. `022_create_triggers` — updated_at 트리거 생성
+23. `023_seed_brands` — 브랜드 시드 데이터
+24. `024_seed_body_presets` — 바디 프리셋 시드 데이터 (12종)
+25. `025_seed_admin_user` — 관리자 계정 + user_credentials 시드 데이터
+26. `026_seed_tags` — 기본 태그 시드 데이터
+
+---
+
+## 9. API ↔ ERD 매핑 참고
+
+> API 계층에서의 호환성 가이드. `garment_sizes` 분리 후 API 응답은 JOIN으로 조합한다.
+
+### 의류 변형 목록 조회 (GET /api/v1/garments/{id}/variants)
+
+```sql
+-- API 응답에서 variant + size 정보를 조합하여 반환
+SELECT
+    v.id, v.color, v.pattern, v.model_url, v.is_default,
+    s.size, s.fit_type,
+    s.shoulder_width_cm, s.chest_cm, s.total_length_cm,
+    s.waist_cm, s.hip_cm, s.sleeve_length_cm,
+    s.inseam_cm, s.rise_cm
+FROM garment_variants v
+JOIN garment_sizes s ON v.garment_size_id = s.id
+WHERE v.garment_id = :garment_id
+ORDER BY s.size, v.is_default DESC, v.color;
+```
+
+### 핏 평가 조회 (특정 세션)
+
+```sql
+-- 세션의 측정 → 핏 평가 → 사이즈 정보 조합
+SELECT
+    fe.suitability_pct, fe.accuracy_pct,
+    fe.shoulder_diff_cm, fe.chest_diff_cm,
+    fe.waist_diff_cm, fe.hip_diff_cm,
+    gs.size, gs.fit_type,
+    gs.shoulder_width_cm, gs.chest_cm
+FROM fit_evaluations fe
+JOIN garment_sizes gs ON fe.garment_size_id = gs.id
+JOIN body_measurements bm ON fe.measurement_id = bm.id
+WHERE bm.session_id = :session_id
+ORDER BY fe.suitability_pct DESC;
+```
