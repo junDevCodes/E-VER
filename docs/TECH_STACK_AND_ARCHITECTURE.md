@@ -244,10 +244,10 @@ TensorRT, CUDA-GL interop, Warp XPBD 등 네이티브 GPU 스택에 의존하여
 
 | 항목 | 선택 | 근거 |
 |------|------|------|
-| 프레임워크 | React 18 | 팀 전원 경험 보유, R3F 통합 |
+| 프레임워크 | Next.js 15 | 팀 전원 React 사용 경험 보유, R3F 통합 |
 | 언어 | TypeScript (strict) | 타입 안전성, 3D 좌표/본 타입 필수 |
 | 빌드 | Vite | HMR 속도, ESM 네이티브 |
-| 상태 관리 | Zustand | 경량, 3D 씬 상태 연동 용이 |
+| 상태 관리 | Zustand | 세밀한 상태 제어, 리렌더링 최적화 |
 | 서버 상태 관리 | TanStack Query 5.x | API 캐싱, 자동 리페치, 옵티미스틱 업데이트 |
 | 스타일 | Tailwind CSS | 유틸리티 퍼스트, 반응형 |
 | 3D | Three.js + R3F + drei | 씬 그래프 선언적 관리 |
@@ -350,7 +350,7 @@ TensorRT, CUDA-GL interop, Warp XPBD 등 네이티브 GPU 스택에 의존하여
 │  └──────────────────────────────────────────────────────┘          │
 │                                                                     │
 │  ┌──────────────────────┐    ┌──────────────────────┐              │
-│  │ UI (카탈로그/사이즈) │    │ 상태관리 (Zustand)   │              │
+│  │ UI (카탈로그/사이즈) │    │ 상태관리 (Jotai)   │              │
 │  └──────────────────────┘    └──────────────────────┘              │
 │                                                                     │
 │  ┌──────────────────────────────────────────────────────┐          │
@@ -446,12 +446,7 @@ function detectRenderTier(): 'full' | 'skinned-normalmap' | 'skinned-only' {
   }
 
   // 3단계: 중간 성능 → NormalMap만 (Depth 비활성화)
-  if (gpuTier >= 2) {
-    return 'skinned-normalmap';  // SkinnedMesh + Normal Map
-  }
-
-  // 4단계: 최소 모드 (NormalMap + Depth 모두 생략)
-  return 'skinned-only';
+  return 'skinned-normalmap';  // SkinnedMesh + Normal Map
 }
 ```
 
@@ -484,10 +479,11 @@ function detectRenderTier(): 'full' | 'skinned-normalmap' | 'skinned-only' {
 | three-vrm | MIT | O |
 | Draco | Apache 2.0 | O |
 | Basis Universal (KTX2 트랜스코더) | Apache 2.0 | O |
+| Next.js | MIT | O |
 | React | MIT | O |
 | Vite | MIT | O |
 | Tailwind CSS | MIT | O |
-| Zustand | MIT | O |
+| Jotai | MIT | O |
 | TanStack Query | MIT | O |
 | FastAPI | MIT | O |
 | SQLAlchemy | MIT | O |

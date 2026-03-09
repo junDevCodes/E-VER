@@ -450,8 +450,10 @@ is_active, has_permission, can_edit, should_render
 📦 S14P21M104
 ├── 📂 frontend/          # 프론트엔드
 │   ├── 📂 src/
-│   │   ├── 📂 components/
 │   │   ├── 📂 app/
+│   │   ├── 📂 components/
+│   │   ├── 📂 ar/
+│   │   ├── 📂 scene/
 │   │   ├── 📂 hooks/
 │   │   ├── 📂 services/
 │   │   ├── 📂 stores/
