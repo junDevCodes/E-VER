@@ -866,160 +866,28 @@ cells:
   - type: code
     source: |
       #@title H) Load Pipeline { run: "auto" }
-      import sys, os, subprocess, time
-      PYTHON = os.environ.get("_TRELLIS_PYTHON", sys.executable)
-      CLONE_DIR = "/content/TRELLIS.2"
+      import sys, os, time, types
+      import torch, torchvision  # must fully init before trellis2 (circular import prevention)
+      import torch.nn.functional as _F
 
+      CLONE_DIR = "/content/TRELLIS.2"
       if CLONE_DIR not in sys.path:
           sys.path.insert(0, CLONE_DIR)
 
-      # --- Patch: replace BiRefNet with dummy (avoids meta tensor crash) ---
-      # transformers v5 + accelerate use meta tensors during model init,
-      # which breaks BiRefNet's `x.item()` calls on torch.linspace output.
-      # Since we use preprocess_image=False, rembg is not needed at all.
-      from trellis2.pipelines import rembg as _rembg_mod
-
-      class _DummyBiRefNet:
-          """Dummy rembg model — not needed when preprocess_image=False."""
-          def __init__(self, *a, **kw):
-              print("[INFO] BiRefNet skipped (preprocess_image=False)")
-          def to(self, *a, **kw):
-              return self
-          def cpu(self, *a, **kw):
-              return self
-          def cuda(self, *a, **kw):
-              return self
-          def __call__(self, *a, **kw):
-              raise RuntimeError("rembg disabled — use preprocess_image=False")
-
-      _rembg_mod.BiRefNet = _DummyBiRefNet
-      print("Monkey-patched: BiRefNet → dummy (rembg not needed)")
-
-      print("Importing TRELLIS.2 pipeline...")
-      print(f"  PYTHON             = {PYTHON}")
-      print(f"  ATTN_BACKEND       = {os.environ.get('ATTN_BACKEND')}")
-      print(f"  SPARSE_CONV_BACKEND = {os.environ.get('SPARSE_CONV_BACKEND')}")
-
       t0 = time.time()
 
-      # Verify import via subprocess (correct Python env)
-      import_script = '''
-      import sys, os, json
-      sys.path.insert(0, "/content/TRELLIS.2")
-      os.environ["ATTN_BACKEND"] = os.environ.get("ATTN_BACKEND", "xformers")
-      os.environ["SPARSE_CONV_BACKEND"] = os.environ.get("SPARSE_CONV_BACKEND", "spconv")
-
-      # Pre-load torchvision and VALIDATE compiled ops before trellis2 import
-      import torch, torchvision
-
-      # Gate: torchvision::nms must be registered — this is the exact op TRELLIS uses
-      try:
-          torch.ops.torchvision.nms
-          print("PREFLIGHT:torchvision::nms OK")
-      except (AttributeError, RuntimeError) as e:
-          print(f"PREFLIGHT_FAIL:torchvision::nms not registered: {e}")
-          print(f"  torch={torch.__version__} cuda={torch.version.cuda}")
-          print(f"  torchvision={torchvision.__version__}")
-          print(f"  torchvision.__file__={torchvision.__file__}")
-          try:
-              import torchvision._C
-              print("  torchvision._C: loaded (ops not registered despite _C load)")
-          except ImportError as e2:
-              print(f"  torchvision._C: NOT loaded ({e2})")
-          sys.exit(1)
-
-      try:
-          from trellis2.pipelines import Trellis2ImageTo3DPipeline
-          print("CLASS_OK")
-      except ImportError as e:
-          print(f"CLASS_FAIL:{e}")
-          try:
-              import trellis2, pkgutil
-              mods = [m for _, m, _ in pkgutil.walk_packages(trellis2.__path__, "trellis2.")]
-              print(f"MODULES:{json.dumps(mods)}")
-          except Exception as e2:
-              print(f"PKG_FAIL:{e2}")
-      '''
-
-      r = subprocess.run(
-          [PYTHON, "-c", import_script],
-          capture_output=True, text=True, env=os.environ.copy()
-      )
-      output = r.stdout.strip()
-      print(f"\n  Import result: {output}")
-      if r.stderr.strip():
-          stderr_lines = r.stderr.strip().split("\n")
-          warn_lines = [l for l in stderr_lines if "warning" in l.lower() or "warn" in l.lower()]
-          if warn_lines:
-              for l in warn_lines[:5]:
-                  print(f"  {l}")
-
-      if "PREFLIGHT_FAIL" in output:
-          print(f"\n  Full output:\n{output}")
-          print(f"\n  Full stderr:\n{r.stderr[-500:]}")
-          raise RuntimeError(
-              "torchvision compiled ops NOT working.\n"
-              "This must be fixed BEFORE TRELLIS import.\n"
-              "Fix: Runtime > Factory reset runtime, re-run from Cell A.\n"
-              "Ensure Cell C passes torchvision::nms check."
-          )
-
-      if "CLASS_OK" not in output:
-          print(f"\n  Full stderr:\n{r.stderr[-500:]}")
-          raise RuntimeError("Pipeline import failed. Check errors above.")
-
-      # In-process import
-      try:
-          from trellis2.pipelines import Trellis2ImageTo3DPipeline
-          print(f"\n  In-process import OK")
-      except ImportError:
-          print(f"\n  In-process import failed (kernel != conda env)")
-          print(f"  Will use subprocess for inference.")
-
-      # --- Load weights ---
-      # snapshot_download first to cache ALL files locally, then load from
-      # local path. This avoids TRELLIS.2's fallback path-parsing bug where
-      # relative paths like "ckpts/model_name" get treated as HF repo IDs.
-      from huggingface_hub import snapshot_download
-
-      MODEL_ID = "microsoft/TRELLIS.2-4B"
-      print(f"\nDownloading model weights: {MODEL_ID}")
-      local_dir = snapshot_download(MODEL_ID)
-      print(f"  Local cache: {local_dir}")
-
-      print(f"Loading pipeline from local cache...")
-      try:
-          pipeline = Trellis2ImageTo3DPipeline.from_pretrained(local_dir)
-          print(f"  Pipeline loaded OK")
-      except Exception as e:
-          print(f"  Local load failed: {type(e).__name__}: {e}")
-          # Fallback: try HF repo ID directly (in case upstream fixes the bug)
-          print(f"  Trying HF repo ID directly...")
-          try:
-              pipeline = Trellis2ImageTo3DPipeline.from_pretrained(MODEL_ID)
-              print(f"  Loaded via HF repo ID")
-          except Exception as e2:
-              print(f"  Also failed: {type(e2).__name__}: {str(e2)[:300]}")
-              pipeline = None
-
-      if pipeline is None:
-          raise RuntimeError(f"Pipeline load failed for {MODEL_ID}")
-
-      # --- Fix: xformers compatibility ---
-      # xformers from PyPI is often built for a different torch version.
-      # Replace with a shim backed by PyTorch native SDPA (flash-attn on A100).
-      import types, torch, torch.nn.functional as _F
-
+      # ====== Fix 1: xformers shim (BEFORE any trellis2 import) ======
+      # PyPI xformers is built for wrong torch version (2.10 vs our 2.6).
+      # Must be installed before trellis2 modules register attention backends.
       _xf_ok = False
       try:
           import xformers.ops
           _xf_ok = True
-          print("\nxformers: OK")
+          print("xformers: OK")
       except (ImportError, Exception) as e:
-          print(f"\nxformers unavailable: {e}")
+          print(f"xformers unavailable ({type(e).__name__})")
 
       if not _xf_ok:
-          print("Installing xformers shim (PyTorch SDPA)...")
           for _k in list(sys.modules.keys()):
               if 'xformers' in _k:
                   del sys.modules[_k]
@@ -1058,21 +926,45 @@ cells:
           sys.modules['xformers'] = _xf
           sys.modules['xformers.ops'] = _ops
           sys.modules['xformers.ops.fmha'] = _fmha
-          print("xformers shim installed (SDPA + BlockDiagonalMask)")
+          print("xformers shim installed (PyTorch SDPA + BlockDiagonalMask)")
 
-      # Move to GPU
-      print("\nMoving to GPU...")
-      try:
-          pipeline.cuda()
-      except Exception:
-          try:
-              pipeline.to("cuda")
-          except Exception:
-              print("  Staying on CPU (slow)")
+      # ====== Fix 2: BiRefNet monkey-patch (BEFORE pipeline import) ======
+      # transformers v5 + accelerate use meta tensors → BiRefNet .item() crash.
+      # We use preprocess_image=False, so rembg is not needed.
+      from trellis2.pipelines import rembg as _rembg_mod
 
+      class _DummyBiRefNet:
+          def __init__(self, *a, **kw):
+              print("[INFO] BiRefNet skipped (preprocess_image=False)")
+          def to(self, *a, **kw): return self
+          def cpu(self, *a, **kw): return self
+          def cuda(self, *a, **kw): return self
+          def __call__(self, *a, **kw):
+              raise RuntimeError("rembg disabled")
+
+      _rembg_mod.BiRefNet = _DummyBiRefNet
+      print("BiRefNet → dummy")
+
+      # ====== Import pipeline ======
+      from trellis2.pipelines import Trellis2ImageTo3DPipeline
+      print("Pipeline class imported")
+
+      # ====== Download + load weights ======
+      from huggingface_hub import snapshot_download
+
+      MODEL_ID = "microsoft/TRELLIS.2-4B"
+      print(f"\nDownloading weights: {MODEL_ID}")
+      local_dir = snapshot_download(MODEL_ID)
+      print(f"  Cache: {local_dir}")
+
+      pipeline = Trellis2ImageTo3DPipeline.from_pretrained(local_dir)
+      print(f"  Loaded ({time.time()-t0:.0f}s)")
+
+      # ====== Move to GPU ======
+      pipeline.cuda()
       vram = torch.cuda.memory_allocated() / 1e9
       total = torch.cuda.get_device_properties(0).total_memory / 1e9
-      print(f"VRAM: {vram:.1f} / {total:.0f} GB")
+      print(f"\nVRAM: {vram:.1f} / {total:.0f} GB")
       print(f"Pipeline ready ({time.time()-t0:.0f}s)")
 
   # ================================================================
