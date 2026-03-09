@@ -152,6 +152,7 @@ def auto_rig_garment(
     garment_mesh: MeshResult,
     body_vertices: np.ndarray | None = None,
     body_weights: list[BoneWeight] | None = None,
+    rest_pose: str = "auto",
 ) -> RiggedMesh:
     """
     Transfer bone weights from a VRM body mesh to the garment mesh.
@@ -163,6 +164,7 @@ def auto_rig_garment(
         garment_mesh: The garment mesh from 2D→3D conversion
         body_vertices: VRM body mesh vertices (N_body, 3) — optional
         body_weights: Per-vertex bone weights for the body — optional
+        rest_pose: "tpose" for T-pose, "armsdown" for arms-down, "auto" to detect
 
     Returns:
         RiggedMesh with skeleton binding ready for GLB export
@@ -171,6 +173,20 @@ def auto_rig_garment(
 
     garment_verts = garment_mesh.vertices
 
+    # Determine bone positions based on rest_pose
+    if rest_pose == "auto":
+        # Auto-detect: if mesh X extent is wide relative to Y, it's T-pose
+        x_extent = garment_verts[:, 0].max() - garment_verts[:, 0].min()
+        y_extent = garment_verts[:, 1].max() - garment_verts[:, 1].min()
+        is_tpose = x_extent / y_extent > 1.2
+        bone_positions = VRM_BONE_POSITIONS if is_tpose else GARMENT_REST_POSITIONS
+        logger.info(f"Auto-detected rest pose: {'T-pose' if is_tpose else 'arms-down'} "
+                     f"(X/Y ratio: {x_extent/y_extent:.2f})")
+    elif rest_pose == "tpose":
+        bone_positions = VRM_BONE_POSITIONS
+    else:
+        bone_positions = GARMENT_REST_POSITIONS
+
     if body_vertices is not None and body_weights is not None:
         # Method 1: KD-Tree weight transfer from body mesh
         logger.info("Rigging via KD-Tree weight transfer from body mesh")
@@ -178,12 +194,13 @@ def auto_rig_garment(
         weights = _transfer_weights_from_body(
             tree, body_vertices, body_weights, garment_verts
         )
-        skeleton = _build_skeleton(VRM_BONE_POSITIONS)
     else:
-        # Method 2: Topology-based segmentation + arms-down rest pose
+        # Method 2: Topology-based segmentation
         logger.info("Rigging via topology segmentation (garment-aware)")
-        weights = _assign_weights_segmented(garment_verts, garment_mesh.faces)
-        skeleton = _build_skeleton(GARMENT_REST_POSITIONS)
+        weights = _assign_weights_segmented(garment_verts, garment_mesh.faces,
+                                            bone_positions)
+
+    skeleton = _build_skeleton(bone_positions)
 
     return RiggedMesh(
         vertices=garment_mesh.vertices,
@@ -253,12 +270,12 @@ def _transfer_weights_from_body(
 def _segment_mesh(
     vertices: np.ndarray,
     faces: np.ndarray,
+    bone_positions: np.ndarray,
 ) -> tuple[set[int], set[int], set[int]]:
     """
     Segment garment mesh into left_sleeve, right_sleeve, torso via BFS.
 
-    Seeds are vertices clearly in sleeve territory (|x| > 0.20, mid-height).
-    BFS floods along mesh edges, stopping before crossing into deep torso.
+    Adapts seed/stop thresholds based on bone positions (T-pose vs arms-down).
     """
     from collections import deque
 
@@ -270,11 +287,28 @@ def _segment_mesh(
         adj[f[1]].add(f[0]); adj[f[1]].add(f[2])
         adj[f[2]].add(f[0]); adj[f[2]].add(f[1])
 
-    SEED_Y_MIN, SEED_Y_MAX = 0.85, 1.05
-    SEED_X_THRESH = 0.20
-    # Torso half-width ≈ 0.12 from mesh analysis.
-    # BFS stops before crossing into torso body.
-    STOP_X_THRESH = 0.12
+    # Detect T-pose vs arms-down from bone positions
+    # T-pose: leftHand(idx=8) X is far from center, Y ~ same as upperChest
+    left_hand_pos = bone_positions[8]   # leftHand
+    right_hand_pos = bone_positions[11] # rightHand
+    upper_chest_pos = bone_positions[3] # upperChest
+    is_tpose = abs(left_hand_pos[0]) > 0.4 and abs(left_hand_pos[1] - upper_chest_pos[1]) < 0.1
+
+    if is_tpose:
+        # T-pose: arms extend horizontally at chest height
+        # Seed: vertices far from center X, around arm Y height
+        arm_y = upper_chest_pos[1]  # ~1.35
+        SEED_Y_MIN = arm_y - 0.15
+        SEED_Y_MAX = arm_y + 0.15
+        SEED_X_THRESH = 0.20
+        STOP_X_THRESH = 0.13
+        logger.info(f"T-pose segmentation: seed Y=[{SEED_Y_MIN:.2f},{SEED_Y_MAX:.2f}], X>{SEED_X_THRESH}")
+    else:
+        # Arms-down: sleeves hang below shoulders
+        SEED_Y_MIN, SEED_Y_MAX = 0.85, 1.05
+        SEED_X_THRESH = 0.20
+        STOP_X_THRESH = 0.12
+        logger.info(f"Arms-down segmentation: seed Y=[{SEED_Y_MIN},{SEED_Y_MAX}], X>{SEED_X_THRESH}")
 
     left_seeds: set[int] = set()
     right_seeds: set[int] = set()
@@ -319,6 +353,7 @@ def _segment_mesh(
 def _assign_weights_segmented(
     vertices: np.ndarray,
     faces: np.ndarray,
+    bone_positions: np.ndarray,
 ) -> list[BoneWeight]:
     """
     Topology-segmented weight assignment + Laplacian smoothing.
@@ -327,7 +362,7 @@ def _assign_weights_segmented(
     2. Hard assignment: torso → torso bones, sleeve → arm bones
     3. Laplacian smoothing blends weights across the boundary
     """
-    left_sleeve, right_sleeve, torso = _segment_mesh(vertices, faces)
+    left_sleeve, right_sleeve, torso = _segment_mesh(vertices, faces, bone_positions)
 
     num_verts = len(vertices)
     num_bones = len(VRM_BONE_NAMES)  # 18
@@ -336,9 +371,9 @@ def _assign_weights_segmented(
     LEFT_ARM_IDS = [6, 7, 8]
     RIGHT_ARM_IDS = [9, 10, 11]
 
-    torso_positions = GARMENT_REST_POSITIONS[TORSO_BONE_IDS]
-    left_arm_positions = GARMENT_REST_POSITIONS[LEFT_ARM_IDS]
-    right_arm_positions = GARMENT_REST_POSITIONS[RIGHT_ARM_IDS]
+    torso_positions = bone_positions[TORSO_BONE_IDS]
+    left_arm_positions = bone_positions[LEFT_ARM_IDS]
+    right_arm_positions = bone_positions[RIGHT_ARM_IDS]
     sigma = 0.12
 
     # --- Step 1: Hard assignment into dense weight matrix ---
