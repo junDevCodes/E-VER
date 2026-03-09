@@ -62,6 +62,10 @@ in-process reload 시도하면 ABI mismatch crash 발생.
 - **spconv-cu124**: A100+cu124에서는 PyPI wheel 존재. torchsparse fallback 유지.
 - **ATTN_BACKEND=xformers**: flash-attn 빌드 회피.
 - **preprocess_image=False**: rembg/BiRefNet 우회. RGBA 직접 입력.
+- **HF gated model**: `facebook/dinov3-vitl16-pretrain-lvd1689m` (DINOv3 image encoder)은
+  Meta gated model. HF 로그인 + Meta license 동의 + HF_TOKEN 필수.
+  동의 없이 접근하면 HF가 404 반환 (403이 아님).
+  model ID는 `microsoft/TRELLIS.2-4B` (dot, not hyphen). 500M/1B 없음, 4B만 존재.
 
 ### Discovered Issues (Colab Test 중 발견)
 
@@ -83,7 +87,30 @@ in-process reload 시도하면 ABI mismatch crash 발생.
 - **torchvision::nms operator not exist**: trellis2 import 시 torchvision C++ ops가
   미등록 상태에서 fake op 등록 시도. Fix: `import torch, torchvision` 선행 후 trellis2 import.
 - **o-voxel 빌드 실패**: ninja compile 단계에서 `Error compiling objects for extension`.
-  4/5 ext로 진행 가능 (o-voxel은 voxel 연산용, core inference에 필수 아닐 수 있음).
+  Root cause: `--depth 1` clone이 `third_party/eigen` submodule을 초기화하지 않음 → Eigen 헤더 부재.
+  Fix: Cell D에 `git submodule update --init --recursive` 추가 +
+  Cell E에서 Eigen 부재 시 gitlab에서 직접 clone하는 fallback 추가.
+  **o-voxel은 core inference에 필수** (`shape_slat_decoder` 모델이 `import o_voxel` 함).
+  이전에 "mesh export에만 필요"로 잘못 판단했음 → 수정됨.
+- **torchvision::nms operator does not exist**: Cell H에서 TRELLIS import 시 발생.
+  torchvision의 C++ compiled ops (`torchvision._C`)가 제대로 로드되지 않음.
+  Root cause 후보: mixed CUDA wheel source, CPU-only torchvision, stale install, 중복 site-packages.
+  Fix: Cell C에서 기존 torch/vision/audio를 pip uninstall 후 cu124 단일 소스로 --no-cache-dir 재설치.
+  Cell C에서 `torchvision::nms` op registration을 검증 gate로 추가.
+  Cell H에서도 PREFLIGHT check로 TRELLIS import 전 torchvision ops 검증.
+- **BiRefNet meta tensor 에러**: `briaai/RMBG-2.0` 로딩 시 transformers v5 + accelerate가
+  init_empty_weights(meta device) 위에 모델을 생성. BiRefNet의 SwinTransformer.__init__에서
+  `dpr = [x.item() for x in torch.linspace(0, drop_path_rate, sum(depths))]` 호출 →
+  meta tensor에서 .item() 불가 → RuntimeError.
+  위치: `trellis2/pipelines/trellis2_image_to_3d.py:105`
+  `pipeline.rembg_model = getattr(rembg, args['rembg_model']['name'])(**args['rembg_model']['args'])`
+  Fix 방안: (1) 소스 패치로 rembg 로딩을 try/except 감싸기 (preprocess_image=False면 불필요),
+  (2) BiRefNet 코드의 .item()을 .tolist()로 교체, (3) accelerate의 init_empty_weights 비활성화.
+  pipeline.json에서 rembg_model 키를 제거하면 KeyError 발생 (코드가 하드코딩).
+- **TRELLIS.2 from_pretrained fallback 버그**: `models.from_pretrained(f"{path}/{v}")`
+  실패 시 `models.from_pretrained(v)` fallback → 상대경로 `ckpts/model_name`이 HF repo ID로
+  해석되어 fake 404 발생. 실제 에러(예: ModuleNotFoundError)가 가려짐.
+  Fix: snapshot_download로 전체 repo를 로컬에 받고 로컬 경로로 from_pretrained 호출.
 
 ## Risks
 

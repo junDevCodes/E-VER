@@ -269,20 +269,58 @@ cells:
       # STEP 1: Install PyTorch 2.6.0+cu124 (upstream default)
       # ============================================================
       print(f"\n[1/3] Installing PyTorch 2.6.0+cu124...")
+
+      # Show any pre-existing torch packages (diagnostic)
+      _pip_list = subprocess.run(
+          [PYTHON, "-m", "pip", "list", "--format=columns"],
+          capture_output=True, text=True
+      )
+      for _line in _pip_list.stdout.split("\n"):
+          if any(_line.lower().startswith(p) for p in ["torch ", "torchvision ", "torchaudio "]):
+              print(f"  [pre-existing] {_line.strip()}")
+
+      # Remove ALL existing torch/vision/audio to prevent mixed-source wheels
+      # (e.g. conda torch + pip torchvision, or cu118 + cu124 mix)
+      subprocess.run(
+          [PYTHON, "-m", "pip", "uninstall", "-y",
+           "torch", "torchvision", "torchaudio"],
+          capture_output=True, text=True
+      )
+
+      # Install from a SINGLE cu124 wheel source — no cache to avoid stale CPU wheels
       subprocess.check_call([
-          PYTHON, "-m", "pip", "install", "-q",
+          PYTHON, "-m", "pip", "install", "-q", "--no-cache-dir",
           "torch==2.6.0", "torchvision==0.21.0", "torchaudio==2.6.0",
           "--index-url", "https://download.pytorch.org/whl/cu124"
       ])
 
       os.environ["TORCH_CUDA_ARCH_LIST"] = "8.0;8.6;8.9;9.0"
 
-      # Verify via subprocess (reliable — uses conda Python)
-      verify = subprocess.check_output([
-          PYTHON, "-c",
-          "import torch; print(f'torch={torch.__version__} cuda={torch.version.cuda} avail={torch.cuda.is_available()}')"
-      ]).decode().strip()
-      print(f"  {verify}")
+      # Thorough verification: versions + locations + torchvision compiled ops
+      _verify_script = """
+      import torch, torchvision, torchaudio, pathlib
+      print(f'torch={torch.__version__} cuda={torch.version.cuda} avail={torch.cuda.is_available()}')
+      print(f'torchvision={torchvision.__version__}')
+      print(f'torchaudio={torchaudio.__version__}')
+      print(f'torch location: {pathlib.Path(torch.__file__).parent}')
+      print(f'torchvision location: {pathlib.Path(torchvision.__file__).parent}')
+      try:
+          torch.ops.torchvision.nms
+          print('torchvision::nms: OK')
+      except (AttributeError, RuntimeError) as e:
+          print(f'torchvision::nms: FAIL ({e})')
+      """
+      verify = subprocess.check_output(
+          [PYTHON, "-c", _verify_script]
+      ).decode().strip()
+      for line in verify.split("\n"):
+          print(f"  {line}")
+
+      if "torchvision::nms: FAIL" in verify:
+          raise RuntimeError(
+              "torchvision::nms op not registered — compiled ops broken.\n"
+              "Fix: Runtime > Factory reset runtime, then re-run from Cell A."
+          )
 
       # ============================================================
       # STEP 2: Configure CUDA toolkit from host
@@ -363,6 +401,22 @@ cells:
           ["git", "-C", CLONE_DIR, "rev-parse", "HEAD"]
       ).decode().strip()
       print(f"  commit: {sha[:12]}")
+
+      # --- Init submodules (o-voxel needs third_party/eigen) ---
+      print("Initializing submodules...")
+      r = subprocess.run(
+          ["git", "-C", CLONE_DIR, "submodule", "update", "--init", "--recursive"],
+          capture_output=True, text=True, timeout=120
+      )
+      if r.returncode == 0:
+          sm = subprocess.run(
+              ["git", "-C", CLONE_DIR, "submodule", "status", "--recursive"],
+              capture_output=True, text=True
+          )
+          for line in (sm.stdout.strip().split("\n") if sm.stdout.strip() else []):
+              print(f"  {line.strip()}")
+      else:
+          print(f"  submodule init failed (non-fatal): {r.stderr.strip()[:100]}")
 
       # --- Set env vars ---
       os.environ["ATTN_BACKEND"] = "xformers"
@@ -658,6 +712,22 @@ cells:
       # ---- o-voxel (local, from cloned repo) ----
       ovoxel_local = os.path.join(CLONE_DIR, "o-voxel")
       if os.path.isdir(ovoxel_local):
+          # Ensure Eigen headers exist (submodule may be empty from --depth 1 clone)
+          eigen_dir = os.path.join(ovoxel_local, "third_party", "eigen")
+          if not os.path.isdir(os.path.join(eigen_dir, "Eigen")):
+              print(f"\n[o-voxel] Eigen headers missing — cloning from gitlab...")
+              shutil.rmtree(eigen_dir, ignore_errors=True)
+              os.makedirs(os.path.dirname(eigen_dir), exist_ok=True)
+              subprocess.run(
+                  ["git", "clone", "--depth", "1",
+                   "https://gitlab.com/libeigen/eigen.git", eigen_dir],
+                  capture_output=True, text=True, timeout=60
+              )
+          # Remove stale build dir from previous failed attempt
+          stale = os.path.join(EXT_DIR, "o-voxel")
+          if os.path.isdir(stale):
+              shutil.rmtree(stale, ignore_errors=True)
+
           NATIVE_EXT_STATUS["o_voxel"] = build_local(
               "o-voxel", ovoxel_local, "o_voxel", timeout=600
           )
@@ -730,8 +800,11 @@ cells:
           else:
               os.environ["SPARSE_CONV_BACKEND"] = "spconv"
 
-      # --- xformers ---
-      xformers_ok = pip_install(["xformers"], "xformers", "xformers")
+      # --- xformers (must match torch version — use PyTorch wheel index) ---
+      xformers_ok = pip_install(
+          ["xformers", "--extra-index-url", "https://download.pytorch.org/whl/cu124"],
+          "xformers", "xformers (from PyTorch index, matching torch 2.6.0+cu124)"
+      )
       if xformers_ok:
           r = subprocess.run(
               [PYTHON, "-c", "import xformers.ops; print('ops OK')"],
@@ -800,6 +873,28 @@ cells:
       if CLONE_DIR not in sys.path:
           sys.path.insert(0, CLONE_DIR)
 
+      # --- Patch: replace BiRefNet with dummy (avoids meta tensor crash) ---
+      # transformers v5 + accelerate use meta tensors during model init,
+      # which breaks BiRefNet's `x.item()` calls on torch.linspace output.
+      # Since we use preprocess_image=False, rembg is not needed at all.
+      from trellis2.pipelines import rembg as _rembg_mod
+
+      class _DummyBiRefNet:
+          """Dummy rembg model — not needed when preprocess_image=False."""
+          def __init__(self, *a, **kw):
+              print("[INFO] BiRefNet skipped (preprocess_image=False)")
+          def to(self, *a, **kw):
+              return self
+          def cpu(self, *a, **kw):
+              return self
+          def cuda(self, *a, **kw):
+              return self
+          def __call__(self, *a, **kw):
+              raise RuntimeError("rembg disabled — use preprocess_image=False")
+
+      _rembg_mod.BiRefNet = _DummyBiRefNet
+      print("Monkey-patched: BiRefNet → dummy (rembg not needed)")
+
       print("Importing TRELLIS.2 pipeline...")
       print(f"  PYTHON             = {PYTHON}")
       print(f"  ATTN_BACKEND       = {os.environ.get('ATTN_BACKEND')}")
@@ -814,8 +909,24 @@ cells:
       os.environ["ATTN_BACKEND"] = os.environ.get("ATTN_BACKEND", "xformers")
       os.environ["SPARSE_CONV_BACKEND"] = os.environ.get("SPARSE_CONV_BACKEND", "spconv")
 
-      # Pre-load torchvision so its C++ ops are registered before trellis2 tries to use them
+      # Pre-load torchvision and VALIDATE compiled ops before trellis2 import
       import torch, torchvision
+
+      # Gate: torchvision::nms must be registered — this is the exact op TRELLIS uses
+      try:
+          torch.ops.torchvision.nms
+          print("PREFLIGHT:torchvision::nms OK")
+      except (AttributeError, RuntimeError) as e:
+          print(f"PREFLIGHT_FAIL:torchvision::nms not registered: {e}")
+          print(f"  torch={torch.__version__} cuda={torch.version.cuda}")
+          print(f"  torchvision={torchvision.__version__}")
+          print(f"  torchvision.__file__={torchvision.__file__}")
+          try:
+              import torchvision._C
+              print("  torchvision._C: loaded (ops not registered despite _C load)")
+          except ImportError as e2:
+              print(f"  torchvision._C: NOT loaded ({e2})")
+          sys.exit(1)
 
       try:
           from trellis2.pipelines import Trellis2ImageTo3DPipeline
@@ -843,6 +954,16 @@ cells:
               for l in warn_lines[:5]:
                   print(f"  {l}")
 
+      if "PREFLIGHT_FAIL" in output:
+          print(f"\n  Full output:\n{output}")
+          print(f"\n  Full stderr:\n{r.stderr[-500:]}")
+          raise RuntimeError(
+              "torchvision compiled ops NOT working.\n"
+              "This must be fixed BEFORE TRELLIS import.\n"
+              "Fix: Runtime > Factory reset runtime, re-run from Cell A.\n"
+              "Ensure Cell C passes torchvision::nms check."
+          )
+
       if "CLASS_OK" not in output:
           print(f"\n  Full stderr:\n{r.stderr[-500:]}")
           raise RuntimeError("Pipeline import failed. Check errors above.")
@@ -856,28 +977,90 @@ cells:
           print(f"  Will use subprocess for inference.")
 
       # --- Load weights ---
-      print(f"\nLoading model weights...")
-      MODEL_IDS = [
-          "JeffreyXiang/TRELLIS-2-500M",
-          "microsoft/TRELLIS-2-500M",
-          "microsoft/TRELLIS-2-1B",
-      ]
+      # snapshot_download first to cache ALL files locally, then load from
+      # local path. This avoids TRELLIS.2's fallback path-parsing bug where
+      # relative paths like "ckpts/model_name" get treated as HF repo IDs.
+      from huggingface_hub import snapshot_download
 
-      pipeline = None
-      for mid in MODEL_IDS:
-          print(f"  Trying: {mid}")
+      MODEL_ID = "microsoft/TRELLIS.2-4B"
+      print(f"\nDownloading model weights: {MODEL_ID}")
+      local_dir = snapshot_download(MODEL_ID)
+      print(f"  Local cache: {local_dir}")
+
+      print(f"Loading pipeline from local cache...")
+      try:
+          pipeline = Trellis2ImageTo3DPipeline.from_pretrained(local_dir)
+          print(f"  Pipeline loaded OK")
+      except Exception as e:
+          print(f"  Local load failed: {type(e).__name__}: {e}")
+          # Fallback: try HF repo ID directly (in case upstream fixes the bug)
+          print(f"  Trying HF repo ID directly...")
           try:
-              pipeline = Trellis2ImageTo3DPipeline.from_pretrained(mid)
-              print(f"  Loaded: {mid}")
-              break
-          except Exception as e:
-              print(f"  Failed: {type(e).__name__}: {str(e)[:100]}")
+              pipeline = Trellis2ImageTo3DPipeline.from_pretrained(MODEL_ID)
+              print(f"  Loaded via HF repo ID")
+          except Exception as e2:
+              print(f"  Also failed: {type(e2).__name__}: {str(e2)[:300]}")
+              pipeline = None
 
       if pipeline is None:
-          raise RuntimeError(f"All model IDs failed: {MODEL_IDS}")
+          raise RuntimeError(f"Pipeline load failed for {MODEL_ID}")
+
+      # --- Fix: xformers compatibility ---
+      # xformers from PyPI is often built for a different torch version.
+      # Replace with a shim backed by PyTorch native SDPA (flash-attn on A100).
+      import types, torch, torch.nn.functional as _F
+
+      _xf_ok = False
+      try:
+          import xformers.ops
+          _xf_ok = True
+          print("\nxformers: OK")
+      except (ImportError, Exception) as e:
+          print(f"\nxformers unavailable: {e}")
+
+      if not _xf_ok:
+          print("Installing xformers shim (PyTorch SDPA)...")
+          for _k in list(sys.modules.keys()):
+              if 'xformers' in _k:
+                  del sys.modules[_k]
+
+          class _BlockDiagonalMask:
+              def __init__(self, q_seqlen, kv_seqlen):
+                  self.q_seqlen = list(q_seqlen)
+                  self.kv_seqlen = list(kv_seqlen)
+              @classmethod
+              def from_seqlens(cls, q_seqlen, kv_seqlen=None):
+                  return cls(q_seqlen, kv_seqlen if kv_seqlen is not None else q_seqlen)
+
+          def _mem_eff_attn(q, k, v, attn_bias=None, p=0.0, scale=None, **kw):
+              if isinstance(attn_bias, _BlockDiagonalMask):
+                  parts = []
+                  q_off, kv_off = 0, 0
+                  for ql, kvl in zip(attn_bias.q_seqlen, attn_bias.kv_seqlen):
+                      qb = q[:, q_off:q_off+ql].transpose(1, 2)
+                      kb = k[:, kv_off:kv_off+kvl].transpose(1, 2)
+                      vb = v[:, kv_off:kv_off+kvl].transpose(1, 2)
+                      parts.append(_F.scaled_dot_product_attention(qb, kb, vb, dropout_p=p, scale=scale).transpose(1, 2))
+                      q_off += ql; kv_off += kvl
+                  return torch.cat(parts, dim=1)
+              if q.dim() == 4:
+                  q, k, v = q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2)
+                  return _F.scaled_dot_product_attention(q, k, v, dropout_p=p, scale=scale).transpose(1, 2)
+              return _F.scaled_dot_product_attention(q, k, v, dropout_p=p, scale=scale)
+
+          _ops = types.ModuleType('xformers.ops')
+          _ops.memory_efficient_attention = _mem_eff_attn
+          _fmha = types.ModuleType('xformers.ops.fmha')
+          _fmha.BlockDiagonalMask = _BlockDiagonalMask
+          _ops.fmha = _fmha
+          _xf = types.ModuleType('xformers')
+          _xf.ops = _ops
+          sys.modules['xformers'] = _xf
+          sys.modules['xformers.ops'] = _ops
+          sys.modules['xformers.ops.fmha'] = _fmha
+          print("xformers shim installed (SDPA + BlockDiagonalMask)")
 
       # Move to GPU
-      import torch
       print("\nMoving to GPU...")
       try:
           pipeline.cuda()
@@ -907,19 +1090,27 @@ cells:
 
       #@markdown ### Test Image
       IMAGE_SOURCE = "url"  #@param ["url", "upload", "generate"]
-      TEST_IMAGE_URL = "https://huggingface.co/datasets/diffusers/docs-images/resolve/main/t2i/chair.png"  #@param {type:"string"}
+      TEST_IMAGE_URL = "https://raw.githubusercontent.com/microsoft/TRELLIS/main/assets/example_image/typical_building.png"  #@param {type:"string"}
 
       if IMAGE_SOURCE == "url":
           import urllib.request
           img_path = "/content/test_input.png"
           if not os.path.exists(img_path):
-              urllib.request.urlretrieve(TEST_IMAGE_URL, img_path)
-          test_image = Image.open(img_path)
-      elif IMAGE_SOURCE == "upload":
+              try:
+                  urllib.request.urlretrieve(TEST_IMAGE_URL, img_path)
+              except Exception as e:
+                  print(f"URL download failed: {e}")
+                  print("Falling back to generated test image")
+                  IMAGE_SOURCE = "generate"
+          if os.path.exists(img_path):
+              test_image = Image.open(img_path)
+
+      if IMAGE_SOURCE == "upload":
           from google.colab import files
           uploaded = files.upload()
           test_image = Image.open(list(uploaded.keys())[0])
-      else:
+
+      if IMAGE_SOURCE == "generate" or "test_image" not in dir():
           test_image = Image.new("RGBA", (512, 512), (200, 200, 200, 255))
 
       if test_image.mode != "RGBA":
@@ -931,10 +1122,14 @@ cells:
       t0 = time.time()
 
       try:
-          output = pipeline.run(test_image, preprocess_image=False)
+          raw_output = pipeline.run(test_image, preprocess_image=False)
           elapsed = time.time() - t0
           print(f"\nDone in {elapsed:.1f}s")
-          print(f"Output type: {type(output)}")
+          print(f"Raw output type: {type(raw_output)}")
+
+          # pipeline.run() returns a list (one result per image)
+          output = raw_output[0] if isinstance(raw_output, list) and len(raw_output) > 0 else raw_output
+          print(f"Result type: {type(output)}")
 
           if isinstance(output, dict):
               for k, v in output.items():
@@ -946,6 +1141,8 @@ cells:
                       print(f"  {k}: {type(v).__name__}")
           elif hasattr(output, 'vertices'):
               print(f"  Mesh: {len(output.vertices)} verts")
+          else:
+              print(f"  Content: {output}")
 
           print("\nSUCCESS")
       except Exception as e:
@@ -963,28 +1160,60 @@ cells:
   - type: code
     source: |
       #@title J) Mesh Export to GLB { run: "auto" }
-      import os
+      import os, time
+
+      #@markdown ### Export Settings
+      DECIMATION_TARGET = 500000   #@param {type:"integer"}
+      TEXTURE_SIZE = 2048          #@param [1024, 2048, 4096] {type:"raw"}
 
       required = ["nvdiffrast", "cumesh", "o_voxel"]
       missing = [e for e in required if not NATIVE_EXT_STATUS.get(e)]
 
       if missing:
-          print(f"SKIP: missing {missing}")
+          print(f"SKIP: missing native extensions {missing}")
       elif 'output' not in dir():
           print("Run Cell I first.")
       else:
+          import o_voxel
+
+          t0 = time.time()
+          print(f"Input mesh: {len(output.vertices)} verts, {len(output.faces)} faces")
+
+          # Step 1: Simplify to nvdiffrast triangle limit
+          print("Simplifying mesh...")
+          output.simplify(16777216)
+          print(f"  After simplify: {len(output.vertices)} verts, {len(output.faces)} faces")
+
+          # Step 2: Full GLB export with PBR texture baking
+          print(f"Exporting GLB (decimation={DECIMATION_TARGET}, texture={TEXTURE_SIZE})...")
           try:
-              mesh = output if hasattr(output, 'to_glb') else (output.get('mesh') if isinstance(output, dict) else None)
-              if mesh and hasattr(mesh, 'to_glb'):
-                  out_path = "/content/trellis2_output.glb"
-                  mesh.to_glb(out_path)
-                  print(f"Exported: {out_path} ({os.path.getsize(out_path)/1e6:.1f} MB)")
-                  from google.colab import files
-                  files.download(out_path)
-              else:
-                  print(f"Output ({type(output).__name__}) doesn't support GLB export.")
+              glb = o_voxel.postprocess.to_glb(
+                  vertices          = output.vertices,
+                  faces             = output.faces,
+                  attr_volume       = output.attrs,
+                  coords            = output.coords,
+                  attr_layout       = output.layout,
+                  voxel_size        = output.voxel_size,
+                  aabb              = [[-0.5, -0.5, -0.5], [0.5, 0.5, 0.5]],
+                  decimation_target = DECIMATION_TARGET,
+                  texture_size      = TEXTURE_SIZE,
+                  remesh            = True,
+                  remesh_band       = 1,
+                  remesh_project    = 0,
+                  verbose           = True,
+              )
+
+              out_path = "/content/trellis2_output.glb"
+              glb.export(out_path, extension_webp=True)
+              size_mb = os.path.getsize(out_path) / 1e6
+              print(f"\nExported: {out_path} ({size_mb:.1f} MB, {time.time()-t0:.0f}s)")
+
+              from google.colab import files
+              files.download(out_path)
           except Exception as e:
-              print(f"Export failed: {e}")
+              import traceback
+              print(f"\nExport failed: {e}")
+              traceback.print_exc()
 
       print(f"\nFinal extension status:")
       for name, ok in NATIVE_EXT_STATUS.items():

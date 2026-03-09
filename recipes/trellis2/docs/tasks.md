@@ -39,10 +39,30 @@
   - o-voxel: FAIL (ninja compile error — 추후 디버깅)
   - Key fix: LD_LIBRARY_PATH에 nvidia/*/lib/ 추가 (libcusparseLt.so.0)
 - [x] Colab: Cell F (spconv-cu124 + xformers) — spconv 2.3.8 + xformers 0.0.35 OK
-- [ ] Colab: Cell H (pipeline import + weight load)
-  - torchvision::nms fix 적용됨 (import 순서), total_memory fix 적용됨
-  - 아직 미실행
-- [ ] Colab: Cell I (inference test)
+- [x] Colab: Cell E — o-voxel 빌드 성공 (Eigen submodule fix)
+  - Root cause: --depth 1 clone이 third_party/eigen submodule 초기화 안 함
+  - Fix: gitlab에서 Eigen 직접 clone → 빌드 OK, import OK
+  - o-voxel은 core inference에 필수 (shape_slat_decoder가 import o_voxel)
+- [x] Colab: Cell C — torchvision::nms 검증 gate 통과
+  - pip uninstall + cu124 단일 소스 재설치 + nms ops 검증 추가
+- [x] Colab: Cell H — pipeline import (CLASS_OK) + torchvision PREFLIGHT OK
+- [x] Colab: Cell H — snapshot_download + 로컬 로딩 전략 적용
+  - model ID: microsoft/TRELLIS.2-4B (dot, not hyphen)
+  - HF gated model (DINOv3) → HF_TOKEN + Meta license 동의 필요
+  - TRELLIS models 415개 weight 로딩 OK
+- [x] Cell H — BiRefNet(rembg) meta tensor 에러 수정
+  - Root cause: transformers v5 + accelerate의 init_empty_weights → meta tensor .item() 불가
+  - Fix: trellis2_image_to_3d.py:105 rembg 로딩을 try/except 감싸기 (rembg_model=None)
+  - 안전성: run(preprocess_image=False) → rembg 호출 경로 없음, to(device)도 None 체크 있음
+- [x] Colab: Cell H — rembg monkey-patch + xformers shim + pipeline.cuda() OK
+  - BiRefNet: rembg 모듈의 BiRefNet 클래스를 DummyBiRefNet으로 교체
+  - xformers: PyPI 버전이 torch 2.10용 → sys.modules shim으로 PyTorch SDPA 대체
+  - shim 구현: memory_efficient_attention + BlockDiagonalMask (sparse attention 포함)
+- [x] Colab: Cell I — inference SUCCESS (24.5s)
+  - Sparse structure 12/12, Shape SLat 12/12×2, Texture SLat 12/12
+  - Output: MeshWithVoxel (375568 verts)
+  - Native ext 5/5 OK
+- [ ] Colab: Cell J — GLB export (o_voxel.postprocess.to_glb)
 
 ---
 
