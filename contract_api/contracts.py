@@ -413,8 +413,8 @@ class BodyScaleMeasurementV1(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# Webcam-only beta track (STM32 sensor not yet available)
-# Replace assumed_distance_mm with real sensor reading once hardware arrives.
+# Webcam-only beta track (RPi4 sensor station not yet connected)
+# Replace assumed_distance_mm with real sensor reading once RPi4 HC-SR04 is active.
 # ---------------------------------------------------------------------------
 
 WEBCAM_BETA_SOURCE = "webcam_beta"
@@ -526,6 +526,13 @@ class WebcamBodyScaleAlignmentInputV1(BaseModel):
     )
     temporal_trim_ratio: float | None = Field(default=None, ge=0.0, le=0.49, strict=True)
     stable_pass_count: int = Field(ge=0, strict=True)
+
+    # Silhouette-based widths from segmentation mask (body surface boundary).
+    silhouette_shoulder_px: float | None = Field(default=None, ge=0.0, strict=True)
+    silhouette_waist_px: float | None = Field(default=None, ge=0.0, strict=True)
+    silhouette_chest_px: float | None = Field(default=None, ge=0.0, strict=True)
+    silhouette_hip_px: float | None = Field(default=None, ge=0.0, strict=True)
+    silhouette_mask_available: bool | None = Field(default=None)
 
     @model_validator(mode="after")
     def validate_positions(self) -> "WebcamBodyScaleAlignmentInputV1":

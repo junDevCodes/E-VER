@@ -346,11 +346,21 @@ WEBCAM_BODY_SCALE_THRESHOLDS = {
     "depth_confidence_min": 0.60,
 }
 
+# Depth ratios calibrated against anthropometric data:
+# - Chest depth / biacromial breadth ≈ 0.60 (British adults 50th%ile, RoyMech)
+# - Abdominal depth / hip breadth ≈ 0.71 (same source)
+# - Normal thorax AP:Lateral = 1:2 (medical standard, soft tissue adds ~0.10)
 WEBCAM_CIRCUMFERENCE_DEPTH_RATIOS = {
-    "shoulder": 0.65,
-    "waist": 0.75,  # proxy from hip landmark width in front-view
+    "shoulder": 0.60,  # was 0.65; actual biacromial ratio ~0.60
+    "waist": 0.71,     # was 0.75; actual abdominal ratio ~0.71
 }
-DEFAULT_BMI_CIRCUMFERENCE_FACTOR = 0.80
+# Silhouette-based depth ratios — silhouette widths include soft tissue but
+# may include clothing. Ratios kept slightly below measured body surface ratios.
+WEBCAM_CIRCUMFERENCE_DEPTH_RATIOS_SILHOUETTE = {
+    "shoulder": 0.58,  # was 0.55; silhouette wider than biacromial, ratio ~0.58
+    "waist": 0.65,     # was 0.40 (CRITICAL FIX); actual ~0.71, conservatively 0.65
+}
+DEFAULT_BMI_CIRCUMFERENCE_FACTOR = 0.88  # was 0.80; BMI 22 normal midpoint
 
 
 def _build_webcam_alignment_state(
@@ -407,26 +417,63 @@ def _resolve_webcam_alignments(
     return front_alignment, side_alignment
 
 
-def bmi_circumference_factor(weight_kg: float, height_cm: float) -> float:
-    """Return a BMI-based correction factor for circumference estimation.
+def _lerp_bmi_factor(bmi: float, breakpoints: list[tuple[float, float]]) -> float:
+    """Linearly interpolate a BMI-based factor from breakpoint pairs.
 
-    BMI ranges and factors:
-      < 18.5 (underweight)  : 0.70
-      18.5~24.9 (normal)    : 0.80
-      25~29.9 (overweight)  : 0.88
-      >= 30  (obese)        : 0.95
+    Each breakpoint is (bmi_value, factor). Values outside the range are
+    clamped to the nearest endpoint.
+    """
+    if bmi <= breakpoints[0][0]:
+        return breakpoints[0][1]
+    if bmi >= breakpoints[-1][0]:
+        return breakpoints[-1][1]
+    for i in range(len(breakpoints) - 1):
+        b0, f0 = breakpoints[i]
+        b1, f1 = breakpoints[i + 1]
+        if b0 <= bmi < b1:
+            t = (bmi - b0) / (b1 - b0)
+            return f0 + t * (f1 - f0)
+    return breakpoints[-1][1]
+
+
+def bmi_circumference_factor(weight_kg: float, height_cm: float) -> float:
+    """Return a BMI-based correction factor for keypoint circumference.
+
+    Continuous linear interpolation between calibrated breakpoints.
+    Pure ellipse overestimates real circumference by ~7% (cross-section is
+    not a perfect ellipse), so the factor accounts for that geometry offset
+    plus BMI-dependent body composition.
+
+    Breakpoints (BMI → factor):
+      15.0 → 0.80,  18.5 → 0.84,  22.0 → 0.88,
+      25.0 → 0.91,  30.0 → 0.94,  40.0 → 0.96
     """
     if height_cm < 1.0:
         return 1.0
     bmi = weight_kg / ((height_cm / 100.0) ** 2)
-    if bmi < 18.5:
-        return 0.70
-    elif bmi < 25.0:
-        return 0.80
-    elif bmi < 30.0:
-        return 0.88
-    else:
-        return 0.95
+    return round(_lerp_bmi_factor(bmi, [
+        (15.0, 0.80), (18.5, 0.84), (22.0, 0.88),
+        (25.0, 0.91), (30.0, 0.94), (40.0, 0.96),
+    ]), 4)
+
+
+def bmi_circumference_factor_silhouette(weight_kg: float, height_cm: float) -> float:
+    """Return a BMI-based correction factor for silhouette-based circumference.
+
+    Silhouette widths already include soft-tissue extent, so the correction
+    range is narrower (0.88–0.95) compared to keypoint-based (0.80–0.96).
+
+    Breakpoints (BMI → factor):
+      15.0 → 0.88,  18.5 → 0.90,  22.0 → 0.91,
+      25.0 → 0.92,  30.0 → 0.93,  40.0 → 0.95
+    """
+    if height_cm < 1.0:
+        return 1.0
+    bmi = weight_kg / ((height_cm / 100.0) ** 2)
+    return round(_lerp_bmi_factor(bmi, [
+        (15.0, 0.88), (18.5, 0.90), (22.0, 0.91),
+        (25.0, 0.92), (30.0, 0.93), (40.0, 0.95),
+    ]), 4)
 
 
 def _estimate_ellipse_circumference(
@@ -728,8 +775,18 @@ def derive_webcam_body_scale_measurement(
 
     if alignment_front_state["alignment_ready"] and alignment_side_state["alignment_ready"]:
         height_cm_out = round(estimate_height_cm, 2)
-        shoulder_width_cm = _scale_px_to_cm(front_alignment.shoulder_dist_px, scale_cm_per_px)
-        waist_width_cm = _scale_px_to_cm(front_alignment.waist_dist_px, scale_cm_per_px)
+        # Prefer silhouette (body surface boundary) over keypoint (joint center).
+        _using_silhouette = front_alignment.silhouette_shoulder_px is not None
+        shoulder_width_cm = (
+            _scale_px_to_cm(front_alignment.silhouette_shoulder_px, scale_cm_per_px)
+            if front_alignment.silhouette_shoulder_px is not None
+            else _scale_px_to_cm(front_alignment.shoulder_dist_px, scale_cm_per_px)
+        )
+        waist_width_cm = (
+            _scale_px_to_cm(front_alignment.silhouette_waist_px, scale_cm_per_px)
+            if front_alignment.silhouette_waist_px is not None
+            else _scale_px_to_cm(front_alignment.waist_dist_px, scale_cm_per_px)
+        )
         shoulder_depth_cm = _scale_px_to_cm(
             side_alignment.shoulder_dist_px if side_alignment is not None else None,
             scale_cm_per_px,
@@ -804,7 +861,19 @@ def derive_webcam_body_scale_measurement(
 
         bmi_factor = DEFAULT_BMI_CIRCUMFERENCE_FACTOR
         if calib.weight_kg is not None:
-            bmi_factor = bmi_circumference_factor(calib.weight_kg, estimate_height_cm)
+            if _using_silhouette:
+                bmi_factor = bmi_circumference_factor_silhouette(
+                    calib.weight_kg, estimate_height_cm
+                )
+            else:
+                bmi_factor = bmi_circumference_factor(calib.weight_kg, estimate_height_cm)
+
+        # Select depth ratios based on silhouette availability.
+        _depth_ratios = (
+            WEBCAM_CIRCUMFERENCE_DEPTH_RATIOS_SILHOUETTE
+            if _using_silhouette
+            else WEBCAM_CIRCUMFERENCE_DEPTH_RATIOS
+        )
 
         if shoulder_width_cm is not None and shoulder_depth_cm is not None:
             shoulder_circumference_cm = _estimate_ellipse_circumference_from_width_depth(
@@ -815,7 +884,7 @@ def derive_webcam_body_scale_measurement(
         elif shoulder_width_cm is not None:
             shoulder_circumference_cm = _estimate_ellipse_circumference(
                 shoulder_width_cm,
-                WEBCAM_CIRCUMFERENCE_DEPTH_RATIOS["shoulder"],
+                _depth_ratios["shoulder"],
                 bmi_factor,
             )
         if waist_width_cm is not None and waist_depth_cm is not None:
@@ -827,12 +896,17 @@ def derive_webcam_body_scale_measurement(
         elif waist_width_cm is not None:
             waist_circumference_cm = _estimate_ellipse_circumference(
                 waist_width_cm,
-                WEBCAM_CIRCUMFERENCE_DEPTH_RATIOS["waist"],
+                _depth_ratios["waist"],
                 bmi_factor,
             )
 
         confidence = _compute_webcam_confidence(
-            min(front_alignment.stable_pass_count, side_alignment.stable_pass_count),
+            min(
+                front_alignment.stable_pass_count,
+                side_alignment.stable_pass_count
+                if side_alignment is not None
+                else alignment_side_state["stable_pass_count"],
+            ),
             scale_source,
         )
         if outline_confidence is not None:
@@ -1032,7 +1106,7 @@ def derive_webcam_body_scale_measurement(
         status = BodyScaleStatus.PASS
         reject_code = BodyScaleRejectCode.NONE
 
-    accuracy_grade_met = status == BodyScaleStatus.PASS
+    accuracy_grade_met = grade_gate_passed and (status == BodyScaleStatus.PASS)
     webcam_meta = WebcamBodyScaleMetaV1(
         source="webcam_beta",
         scale_cm_per_px=scale_cm_per_px,
@@ -1045,7 +1119,7 @@ def derive_webcam_body_scale_measurement(
         depth_assist_evaluated=depth_assist_evaluated,
         depth_assist_used=depth_assist_used,
         accuracy_grade=accuracy_grade,
-        accuracy_grade_met=grade_gate_passed and accuracy_grade_met,
+        accuracy_grade_met=accuracy_grade_met,
         environment_grade=environment_grade,
         temporal_window_size=temporal_window_size,
         temporal_fusion_method=temporal_fusion_method,

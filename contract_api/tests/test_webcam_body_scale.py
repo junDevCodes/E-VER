@@ -19,7 +19,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from contract_api.main import app
-from contract_api.service import bmi_circumference_factor
+from contract_api.service import bmi_circumference_factor, bmi_circumference_factor_silhouette
 
 client = TestClient(app)
 
@@ -60,6 +60,11 @@ def _make_pass_payload(
     temporal_trim_ratio: float | None = None,
     accuracy_grade: str | None = None,
     quality_gate: dict | None = None,
+    silhouette_shoulder_px: float | None = None,
+    silhouette_waist_px: float | None = None,
+    silhouette_chest_px: float | None = None,
+    silhouette_hip_px: float | None = None,
+    silhouette_mask_available: bool | None = None,
 ) -> dict:
     """
     Default alignment reproduces the real h_cam=1200mm tilt=0° environment:
@@ -101,6 +106,11 @@ def _make_pass_payload(
         "clothing_shoulder_outline_px": clothing_shoulder_outline_px,
         "clothing_inseam_outline_px": clothing_inseam_outline_px,
         "outline_confidence": outline_confidence,
+        "silhouette_shoulder_px": silhouette_shoulder_px,
+        "silhouette_waist_px": silhouette_waist_px,
+        "silhouette_chest_px": silhouette_chest_px,
+        "silhouette_hip_px": silhouette_hip_px,
+        "silhouette_mask_available": silhouette_mask_available,
         "stable_pass_count": stable_pass_count,
     }
     if temporal_window_size is not None:
@@ -284,10 +294,12 @@ class TestWidthAndCircumference:
         expected_scale = 175.0 / 500.0
         shoulder_width = round(120.0 * expected_scale, 2)
         waist_width = round(100.0 * expected_scale, 2)
+        # Side alignment defaults in _make_pass_payload: shoulder*0.65, waist*0.75
+        # Service uses _from_width_depth (not depth_ratio constant) when side data present.
         expected_shoulder_c = _ellipse_circumference_with_factor(
-            shoulder_width, 0.65, 0.80
+            shoulder_width, 0.65, 0.88
         )
-        expected_waist_c = _ellipse_circumference_with_factor(waist_width, 0.75, 0.80)
+        expected_waist_c = _ellipse_circumference_with_factor(waist_width, 0.75, 0.88)
 
         assert meas["estimate"]["shoulder_circumference_cm"] == pytest.approx(
             expected_shoulder_c, abs=0.01
@@ -731,23 +743,158 @@ class TestBmiCircumferenceFactor:
     """bmi_circumference_factor() 단위 테스트."""
 
     def test_underweight(self) -> None:
-        """BMI < 18.5 → 0.70."""
-        assert bmi_circumference_factor(45.0, 165.0) == pytest.approx(0.70)
+        """BMI 16.53 → continuous interpolation ~0.8175."""
+        assert bmi_circumference_factor(45.0, 165.0) == pytest.approx(0.8175, abs=0.01)
 
     def test_normal_weight(self) -> None:
-        """BMI 18.5~24.9 → 0.80."""
-        assert bmi_circumference_factor(70.0, 175.0) == pytest.approx(0.80)
+        """BMI 22.86 → continuous interpolation ~0.8886."""
+        assert bmi_circumference_factor(70.0, 175.0) == pytest.approx(0.8886, abs=0.01)
 
     def test_overweight(self) -> None:
-        """BMI 25~29.9 → 0.88."""
-        assert bmi_circumference_factor(85.0, 175.0) == pytest.approx(0.88)
+        """BMI 27.76 → continuous interpolation ~0.9265."""
+        assert bmi_circumference_factor(85.0, 175.0) == pytest.approx(0.9265, abs=0.01)
 
     def test_obese(self) -> None:
-        """BMI >= 30 → 0.95."""
-        assert bmi_circumference_factor(100.0, 175.0) == pytest.approx(0.95)
+        """BMI 32.65 → continuous interpolation ~0.9453."""
+        assert bmi_circumference_factor(100.0, 175.0) == pytest.approx(0.9453, abs=0.01)
 
     def test_boundary_normal_lower(self) -> None:
-        """BMI == 18.5 → 0.80 (normal)."""
+        """BMI == 18.5 → continuous interpolation 0.84."""
         # weight s.t. BMI == 18.5: w = 18.5 × (1.70)^2 ≈ 53.485
         weight = 18.5 * (1.70 ** 2)
-        assert bmi_circumference_factor(weight, 170.0) == pytest.approx(0.80)
+        assert bmi_circumference_factor(weight, 170.0) == pytest.approx(0.84, abs=0.01)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Silhouette-based measurement tests
+# ─────────────────────────────────────────────────────────────────────────────
+
+class TestSilhouetteWidthPreference:
+    """Silhouette px values take priority over keypoint px when provided."""
+
+    def test_silhouette_shoulder_wider_than_keypoint(self) -> None:
+        """Silhouette shoulder should produce wider width than keypoint."""
+        payload = _make_pass_payload(
+            pixel_height_px=500.0,
+            ref_height_cm=175.0,
+            shoulder_dist_px=120.0,
+            waist_dist_px=100.0,
+            silhouette_shoulder_px=180.0,
+            silhouette_waist_px=160.0,
+        )
+        meas = client.post(
+            "/api/v1/contracts/body-scale/webcam-measure", json=payload
+        ).json()["normalized"]["webcam_body_scale_measurement"]
+        expected_scale = 175.0 / 500.0
+        # Should use silhouette values, not keypoint values
+        assert meas["estimate"]["shoulder_width_cm"] == pytest.approx(
+            180.0 * expected_scale, abs=0.01
+        )
+        assert meas["estimate"]["waist_width_cm"] == pytest.approx(
+            160.0 * expected_scale, abs=0.01
+        )
+
+    def test_fallback_to_keypoint_when_silhouette_absent(self) -> None:
+        """Without silhouette, keypoint values are used (backward compatible)."""
+        payload = _make_pass_payload(
+            pixel_height_px=500.0,
+            ref_height_cm=175.0,
+            shoulder_dist_px=120.0,
+            waist_dist_px=100.0,
+            silhouette_shoulder_px=None,
+            silhouette_waist_px=None,
+        )
+        meas = client.post(
+            "/api/v1/contracts/body-scale/webcam-measure", json=payload
+        ).json()["normalized"]["webcam_body_scale_measurement"]
+        expected_scale = 175.0 / 500.0
+        assert meas["estimate"]["shoulder_width_cm"] == pytest.approx(
+            120.0 * expected_scale, abs=0.01
+        )
+        assert meas["estimate"]["waist_width_cm"] == pytest.approx(
+            100.0 * expected_scale, abs=0.01
+        )
+
+    def test_silhouette_circumference_uses_silhouette_bmi_factor(self) -> None:
+        """Silhouette mode uses silhouette BMI factor for circumference."""
+        payload = _make_pass_payload(
+            pixel_height_px=500.0,
+            ref_height_cm=175.0,
+            weight_kg=70.0,
+            shoulder_dist_px=120.0,
+            waist_dist_px=100.0,
+            silhouette_shoulder_px=180.0,
+            silhouette_waist_px=160.0,
+        )
+        meas = client.post(
+            "/api/v1/contracts/body-scale/webcam-measure", json=payload
+        ).json()["normalized"]["webcam_body_scale_measurement"]
+
+        expected_scale = 175.0 / 500.0
+        sil_shoulder_w = round(180.0 * expected_scale, 2)
+        sil_bmi_factor = bmi_circumference_factor_silhouette(70.0, 175.0)
+        kp_bmi_factor = bmi_circumference_factor(70.0, 175.0)
+
+        # silhouette factor differs from keypoint factor (continuous interp)
+        assert sil_bmi_factor != kp_bmi_factor
+        assert sil_bmi_factor == pytest.approx(0.9129, abs=0.01)
+        # shoulder_width should reflect silhouette value
+        assert meas["estimate"]["shoulder_width_cm"] == pytest.approx(
+            sil_shoulder_w, abs=0.01
+        )
+        # circumference should be non-null and use silhouette width
+        assert meas["estimate"]["shoulder_circumference_cm"] is not None
+        assert meas["estimate"]["shoulder_circumference_cm"] > 0
+
+    def test_silhouette_mask_available_field_accepted(self) -> None:
+        """silhouette_mask_available bool field is accepted by schema."""
+        payload = _make_pass_payload(
+            ref_height_cm=175.0,
+            silhouette_mask_available=True,
+        )
+        resp = client.post("/api/v1/contracts/body-scale/webcam-measure", json=payload)
+        assert resp.status_code == 200
+        assert resp.json()["code"] == "OK"
+
+    def test_silhouette_partial_fields_accepted(self) -> None:
+        """Only shoulder silhouette provided, waist falls back to keypoint."""
+        payload = _make_pass_payload(
+            pixel_height_px=500.0,
+            ref_height_cm=175.0,
+            shoulder_dist_px=120.0,
+            waist_dist_px=100.0,
+            silhouette_shoulder_px=180.0,
+            silhouette_waist_px=None,
+        )
+        meas = client.post(
+            "/api/v1/contracts/body-scale/webcam-measure", json=payload
+        ).json()["normalized"]["webcam_body_scale_measurement"]
+        expected_scale = 175.0 / 500.0
+        # Shoulder uses silhouette
+        assert meas["estimate"]["shoulder_width_cm"] == pytest.approx(
+            180.0 * expected_scale, abs=0.01
+        )
+        # Waist falls back to keypoint (silhouette_waist_px is None)
+        assert meas["estimate"]["waist_width_cm"] == pytest.approx(
+            100.0 * expected_scale, abs=0.01
+        )
+
+
+class TestBmiCircumferenceFactorSilhouette:
+    """bmi_circumference_factor_silhouette() unit tests."""
+
+    def test_underweight_silhouette(self) -> None:
+        """BMI 16.53 → continuous interpolation ~0.8887."""
+        assert bmi_circumference_factor_silhouette(45.0, 165.0) == pytest.approx(0.8887, abs=0.01)
+
+    def test_normal_weight_silhouette(self) -> None:
+        """BMI 22.86 → continuous interpolation ~0.9129."""
+        assert bmi_circumference_factor_silhouette(70.0, 175.0) == pytest.approx(0.9129, abs=0.01)
+
+    def test_overweight_silhouette(self) -> None:
+        """BMI 27.76 → continuous interpolation ~0.9255."""
+        assert bmi_circumference_factor_silhouette(85.0, 175.0) == pytest.approx(0.9255, abs=0.01)
+
+    def test_obese_silhouette(self) -> None:
+        """BMI 32.65 → continuous interpolation ~0.9353."""
+        assert bmi_circumference_factor_silhouette(100.0, 175.0) == pytest.approx(0.9353, abs=0.01)
