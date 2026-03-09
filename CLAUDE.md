@@ -67,35 +67,22 @@ services/inference/ → FastAPI WebSocket backend (Python)
 
 ---
 
-# Colab Test Harness (from infra/colab-harness)
+# Harness Infrastructure (from infra/colab-harness)
 
 ## Session Resume
 
 If `.claude/_resume_state.md` exists, it contains critical context from a previous `/fresh-start`.
 **Read it FIRST before responding to any user message.**
 
-## Single Source of Truth (SSOT)
+## SSOT (Single Source of Truth)
 
-Every recipe lives under `recipes/<recipe>/` and its **docs triad** is the SSOT:
+Every recipe under `recipes/<recipe>/` has a docs triad:
 
 | File | Purpose |
 |------|---------|
-| `recipes/<recipe>/docs/plan.md` | High-level goal, scope, approach |
-| `recipes/<recipe>/docs/context.md` | Architecture, dependencies, key decisions |
-| `recipes/<recipe>/docs/tasks.md` | Ordered task checklist (checkbox format) |
-
-> **Rule**: Before writing any code, read the active recipe's docs triad.
-
-## NoMessLeftBehind Rules
-
-1. **No orphan files** — every generated file must be referenced in a recipe's `notebook_manifest.yaml` or `recipe.yaml`.
-2. **No silent failures** — all scripts must exit with non-zero on error; hooks must surface errors visibly.
-3. **No stale context** — the context pack is regenerated on session start and after every stop hook.
-4. **No untracked recipes** — running `recipes/<name>/run.sh` must work standalone after `install.sh`.
-
-## Active Recipe Tracking
-
-The file `.claude/last_recipe.txt` holds the name of the currently active recipe.
+| `docs/plan.md` | Goal, scope, approach |
+| `docs/context.md` | Architecture, dependencies, key decisions |
+| `docs/tasks.md` | Ordered task checklist |
 
 ## Standard Commands
 
@@ -103,22 +90,19 @@ The file `.claude/last_recipe.txt` holds the name of the currently active recipe
 |---------|-------------|
 | `uv run python scripts/make_context_pack.py` | Rebuild context pack |
 | `uv run python scripts/smoke_test.py` | Run basic compile + import checks |
-| `uv run python tools/generate_notebook.py <recipe>` | Generate Colab notebook from manifest |
 
 ## Hooks
 
 - **SessionStart** → `session-start.sh` → rebuilds context pack
 - **UserPromptSubmit** → `userprompt-submit.sh` → skill auto-suggestion
-- **PostToolUse** → `post-tool-use.sh` → tracks edited files to `_edited_files.log`
-- **Stop** → `stop.sh` → NoMessLeftBehind validation
+- **PostToolUse** → `post-tool-use.sh` → tracks edited files
+- **Stop** → `stop.sh` → code validation + context pack refresh
 
 ## Skills
 
 | Skill | Trigger | Description |
 |-------|---------|-------------|
 | `/recipe-authoring` | recipe, template, SSOT | Create/modify recipes and docs |
-| `/colab-debugging` | pip error, CUDA, ImportError | Debug Colab compatibility issues |
-| `/notebook-builder` | notebook, generate, manifest | Generate notebooks from manifests |
 | `/session-end` | session end, handoff | Wrap up: docs + memory + commit + push |
 | `/pre-compact` | compact, context full | Persist context before auto-compact |
 | `/fresh-start` | clear, fresh start | Save to SSOT + /clear for clean restart |
@@ -130,21 +114,3 @@ The file `.claude/last_recipe.txt` holds the name of the currently active recipe
 | `code-reviewer` | Code review, consistency |
 | `compat-debugger` | Install/package conflicts |
 | `plan-architect` | SSOT docs creation |
-
-## Colab Runtime Reference
-
-`colab-runtimes/` contains auto-synced package snapshots.
-
-| File | Description |
-|------|-------------|
-| `colab-runtimes/runtimes.json` | Key packages per runtime version |
-| `colab-runtimes/SUMMARY.md` | Side-by-side comparison table |
-| `colab-runtimes/quick-reference.md` | Compact reference for AI context |
-
-## Adding a New Recipe
-
-```bash
-cp -r recipes/_template recipes/<new-name>
-echo "<new-name>" > .claude/last_recipe.txt
-# Edit recipes/<new-name>/docs/plan.md to define the goal
-```
