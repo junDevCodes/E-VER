@@ -20,7 +20,7 @@
 │                  우선순위 기반 Cloth Simulation                │
 │                                                             │
 │  P0 (MVP): SkinnedMesh 본 바인딩                             │
-│    → Kalidokit 본 회전으로 의류 SkinnedMesh 변형              │
+│    → PoseMapper 본 회전으로 의류 SkinnedMesh 변형              │
 │    → VRM 아바타 본 구조에 의류 바인딩                          │
 │    → 핏 타입(slim/regular/oversize)별 메쉬 자동 선택           │
 │                                                             │
@@ -95,15 +95,19 @@ function bindGarmentToAvatar(
 
 의류 glTF의 본 이름은 VRM Humanoid 본 이름과 일치해야 한다:
 
-| VRM Humanoid 본 | Blender 리깅 시 본 이름 | 용도 |
-|----------------|----------------------|------|
-| hips | hips | 전체 위치/회전 루트 |
-| spine | spine | 상체 기울기 |
-| chest | chest | 상의 상단 |
-| upperArm_L/R | upper_arm.L/R | 소매 상단 |
-| lowerArm_L/R | lower_arm.L/R | 소매 하단 |
-| upperLeg_L/R | upper_leg.L/R | 하의 상단 |
-| lowerLeg_L/R | lower_leg.L/R | 하의 하단 |
+| VRM Humanoid 본 | Blender 리깅 시 본 이름 | 용도 | 단계 |
+|----------------|----------------------|------|------|
+| hips | hips | 전체 위치/회전 루트 | MVP ✅ |
+| spine | spine | 상체 기울기 | MVP ✅ |
+| chest | chest | 상의 상단 | MVP ✅ |
+| neck | neck | 목, 상의 고정점 | MVP ✅ |
+| upperArm_L/R | upper_arm.L/R | 소매 상단 | MVP ✅ |
+| lowerArm_L/R | lower_arm.L/R | 소매 하단 | MVP ✅ |
+| upperLeg_L/R | upper_leg.L/R | 하의 상단 | MVP ✅ |
+| lowerLeg_L/R | lower_leg.L/R | 하의 하단 | MVP ✅ |
+| upperChest | upper_chest | chest↔neck 사이, 재킷/코트 레이어링 | **P1** |
+| hand_L/R | hand.L/R | 소매단 자연스러움 | **P1** |
+| foot_L/R | foot.L/R | 바지 끝단/신발 시착 | **P2** |
 
 Blender에서 의류를 리깅할 때, VRM 아바타의 아마처를 직접 임포트하여
 동일한 본 이름/계층 구조를 공유하도록 한다.
@@ -984,6 +988,7 @@ const qualityOptions: ClothQualityOption[] = [
 | 적합도 게이지 | 0~100% 프로그레스 바 | 직관적 적합도 표시 |
 | 정확도 표시 | 소수점 1자리 | 상한 99% 명시 |
 | 치수 차이 | 양수=초록(여유), 음수=빨강(타이트) | 색상으로 여유/타이트 구분 |
+| 조명 상태 인디케이터 | 좋음=초록, 보통=노랑, 역광=빨강 | LightEstimator 출력 기반, 역광 시 "조명 조정" 안내 |
 
 ### 6b.3 업데이트 주기
 
@@ -1015,6 +1020,30 @@ const FIT_TYPE_COLORS: Record<FitType, string> = {
   regular: '#10B981',  // 초록색
   oversize: '#F59E0B', // 주황색
 };
+```
+
+### 6b.4 환경 조명 연동
+
+LightEstimator의 조명 추정 결과는 의류 렌더링에 직접 반영된다.
+
+- **DirectionalLight 방향**: 추정된 dominant direction에 맞춰 의류 그림자 방향이 카메라 환경과 일치
+- **AmbientLight 강도**: luma 정규화값으로 전체 밝기 매칭
+- **조명 상태 인디케이터**: 핏 평가 오버레이에 조명 품질(좋음/보통/역광) 표시
+- **역광 경고**: `backlit=true` 시 측정 신뢰도 감쇠(0.85×) + 사용자 안내
+
+```typescript
+// 조명 상태 색상
+const LIGHT_STATUS_COLORS = {
+  good: '#10B981',     // 초록 — 조명 양호
+  moderate: '#F59E0B', // 노랑 — 조명 보통
+  backlit: '#EF4444',  // 빨강 — 역광 감지
+};
+
+function getLightStatus(estimation: LightEstimation): keyof typeof LIGHT_STATUS_COLORS {
+  if (estimation.backlit) return 'backlit';
+  if (estimation.lumaMean < 80 || estimation.lumaMean > 200) return 'moderate';
+  return 'good';
+}
 ```
 
 ---

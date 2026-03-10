@@ -1,7 +1,7 @@
-# 기술 스택 및 아키텍처 결정 근거 문서 (v2.1 — WebAR)
+# 기술 스택 및 아키텍처 결정 근거 문서 (v2.2 — WebAR)
 
-> **문서 버전**: 2.1
-> **최종 갱신**: 2026-03-03
+> **문서 버전**: 2.2
+> **최종 갱신**: 2026-03-09
 > **작성 기준**: 순수 엔지니어링 관점 — 라이선스, 성능, 생태계, 팀 역량
 
 ---
@@ -59,8 +59,8 @@ TensorRT, CUDA-GL interop, Warp XPBD 등 네이티브 GPU 스택에 의존하여
 ### 2.2 Body Tracking: MediaPipe Pose Landmarker (Heavy)
 
 **선정 근거**:
-- 33개 키포인트 + 3D 좌표(x, y, z) + 월드 좌표(미터 단위)
-- 모바일 30~60fps, 데스크톱 60fps 안정
+- 33개 키포인트 + 3D 좌표(x, y, z) + 월드 좌표(미터 단위) + 세그멘테이션 마스크(인물 실루엣, 체표면 너비 측정에 활용)
+- 모델 등급별 FPS: Heavy 모바일 25-30fps / 데스크톱 30-45fps, Full 모바일 30-45fps / 데스크톱 45-60fps, Lite 모바일 30-60fps / 데스크톱 60fps
 - 브라우저 네이티브 실행 (WASM + WebGL delegate)
 - Google 공식 지원, 장기 유지보수 보장
 
@@ -75,13 +75,35 @@ TensorRT, CUDA-GL interop, Warp XPBD 등 네이티브 GPU 스택에 의존하여
 
 **라이선스**: Apache 2.0
 
+#### Person Continuity (다중 인원 대응)
+
+기본 numPoses=1로 운영하여 추론 비용을 최소화한다. 다중 인원 대응은 IoU 기반 소프트 처리로 구현하며, numPoses>1은 추론 비용이 선형 증가하므로 필요 시에만 활성화한다. IoU 기반 Person Lock으로 기준 사용자를 프레임 간 연속 추적한다.
+
+> **MediaPipe Pose Landmarker 한계**:
+> - 다중 인원 감지 시 개인별 안정적 라벨링(ID 부여) 미지원 → Person Lock으로 보완
+> - 랜드마크 33개 고정 — 손가락 말단·발가락 등 세밀 관절 미포함 → 손 추적 필요 시 Hand Landmarker 별도 파이프라인 검토(P2 이후)
+> - numPoses>1 시 추론 비용 선형 증가 → 기본 numPoses=1, 다중 인원은 IoU 기반 소프트 처리
+
+| Stage | 기능 | 우선순위 |
+|-------|------|---------|
+| Stage 1 | Primary Person Lock (IoU 기반) | P0 (필수) |
+| Stage 2 | Multi-Person Awareness (numPoses=3) | P0 (필수) |
+| Stage 3 | Re-Identification (체형 특징 벡터) | P1 (구현 목표, 시간 여건 상 미달성 시 P2로 하향) |
+
+- 구현 파일: `src/ar/PersonTracker.ts`
+- 재활용: webcam-baseline `selectLockedRoiCandidate` IoU 로직
+- 성능: PersonTracker < 0.5ms/프레임
+
 ---
 
 ### 2.2b Depth Sensing: Depth Anything V2 Metric Depth
 
-> **스코프 조정**: Depth Anything V2 통합은 ONNX 변환, 웹 최적화, 폴백 로직까지 고려하면
-> 단독으로 2~3주가 소요될 수 있다. MVP에서는 P2로 하향하고, 신체 측정은
+> **스코프 조정**: Depth Anything V2 통합은 MVP에서 P2로 하향하며, 신체 측정은
 > 사용자 직접 입력 또는 포즈 기반 비율 추정(pose_scale)으로 폴백한다.
+> **현황 업데이트 (2026-03)**: Python baseline(`webcam-baseline`)에서 Depth Anything V2 Small ONNX 통합이
+> 완료되었으며(WASM ~8.9초 초기화, 추론 ~15-50ms, 비동기 비차단), 3-Path 측정(실루엣+depth/실루엣/keypoint)
+> 및 BMI 연속 보간 캘리브레이션이 검증되었다. 웹 포팅(TypeScript) 시 기술 불확실성은 해소된 상태이며,
+> P2 분류는 일정 우선순위 기준으로 유지한다.
 
 **선정 근거**:
 - 단안 카메라 영상으로부터 depth map을 추정 (Metric Depth는 절대 스케일을 목표로 하나 보정/품질 게이트가 필요할 수 있음)
@@ -93,6 +115,13 @@ TensorRT, CUDA-GL interop, Warp XPBD 등 네이티브 GPU 스택에 의존하여
 - ONNX 초기화 실패/메모리 압박/저사양/열화(thermal throttling) 감지 시 자동 비활성화하고 폴백(`pose_scale`/`user_input`)을 사용한다
 - Depth 출력은 환경에 따라 오차가 커질 수 있으므로, UI에는 "정확도" 대신 **신뢰도(표시용) + 품질 상태(좋음/보통/나쁨)** 를 함께 노출한다
 
+**최적화 방향**:
+- 추론은 Web Worker(non-blocking)로 분리하여 메인 스레드 렌더링 영향 제거
+- WebGPU EP 우선 시도 → 미지원 시 WebGL EP → WASM EP 순서로 자동 폴백
+- 입력 해상도 다운스케일링(518→256) 옵션으로 모바일 추론 시간 40%+ 절감 검토
+- 추론 결과 temporal smoothing(EMA)으로 프레임 간 depth 노이즈 억제
+- 모델 양자화(INT8/FP16) 적용 가능성 검토 — 정확도 trade-off 평가 필요
+
 **모델 스펙**:
 
 | 항목 | 값 |
@@ -101,8 +130,8 @@ TensorRT, CUDA-GL interop, Warp XPBD 등 네이티브 GPU 스택에 의존하여
 | 입력 해상도 | 518×518 |
 | 출력 | 단안 depth map (float32, 절대 스케일을 목표로 함) |
 | 모델 크기 (ONNX) | ~100MB |
-| 추론 시간 (데스크톱) | ~15ms |
-| 추론 시간 (모바일) | ~40ms |
+| 추론 시간 (데스크톱) | WebGPU ~15ms / WebGL ~40ms |
+| 추론 시간 (모바일) | WebGL ~50-80ms (모바일 WebGPU 미지원 다수) |
 | 런타임 | ONNX Runtime Web (WebGL/WebGPU backend) |
 
 **대안 비교**:
@@ -116,26 +145,54 @@ TensorRT, CUDA-GL interop, Warp XPBD 등 네이티브 GPU 스택에 의존하여
 
 **라이선스**: Apache 2.0 (코드 기준). 모델 가중치/재배포 조건은 별도 확인이 필요하다.
 
+#### Depth 운영 Tier화
+
+디바이스 성능에 따라 Depth 추론 주기를 자동 선택한다.
+
+| Tier | 주기 | 조건 | 설명 | 단계 |
+|------|------|------|------|------|
+| Tier 0 | 비활성 | 저사양/ONNX 실패/메모리 부족 | Depth 완전 비활성, pose_scale 폴백 | **MVP** (현재 기본 상태) |
+| Tier 1 | 1Hz | 모바일 중사양 | 최소 주기, 거리 추정만 | **MVP** (DepthSensor 구현 시) |
+| Tier 2 | 5Hz | 데스크톱/모바일 고사양 | 표준 주기, 측정 갱신 → premium grade 도달 | **P2** |
+| Tier 3 | 5Hz + 캘리브레이션 | 데스크톱 고사양 + 사용자 키 입력 보정 | 최고 정밀도 | **P2** |
+
+자동 선택 기준: GPU tier + ONNX Runtime 지원 여부 + 열화(thermal throttling) 감지
+
 ---
 
-### 2.3 포즈→본 매핑: Kalidokit
+### 2.3 포즈→본 매핑: PoseMapper (Kalidokit 대체)
 
 **선정 근거**:
-- MediaPipe 33 키포인트 랜드마크 → Three.js 본 회전값(쿼터니언/오일러) 자동 변환
-- 상반신/하반신/얼굴 회전 모두 지원
-- 소스 350줄 미만, 의존성 제로 — 필요 시 포크 후 커스텀 용이
-- VTuber/바디 트래킹 분야에서 검증된 정확도
+- MediaPipe Pose Landmarker v2 (`@mediapipe/tasks-vision`) 33 키포인트 → VRM 본 회전값(쿼터니언) 직접 변환
+- MVP 13본 VRM Humanoid 매핑 (Hips, Spine, Chest, Neck, Head, UpperArm L/R, LowerArm L/R, UpperLeg L/R, LowerLeg L/R) + P1 확장 3본 (UpperChest, Hand L/R) + P2 확장 2본 (Foot L/R) = 총 18본
+- 본별 1-Euro 필터 적용으로 시각적 지터 최소화
+- 의존성 제로, 자체 구현으로 v2 API와 완전 호환
 
-> ⚠️ **호환성 주의**: Kalidokit은 구버전 `@mediapipe/pose` (v1 API) 기준으로 설계되었다.
-> 본 프로젝트에서 사용하는 `@mediapipe/tasks-vision` (v2 API)의 랜드마크 출력 포맷이
-> 다를 수 있으므로 어댑터 레이어가 필요할 수 있다. **M2 착수 전 PoC 필수.**
+> **PoC 결과 (Kalidokit 평가)**:
+> Kalidokit은 구버전 `@mediapipe/pose` (v1 API) 기준으로 설계되어
+> `@mediapipe/tasks-vision` (v2 API)와 랜드마크 포맷이 비호환이었다.
+> - Tier A (어댑터 레이어): v1↔v2 포맷 변환 오버헤드 + 유지보수 부담
+> - **Tier B (직접 쿼터니언 솔버): 채택** — v2 landmarks에서 직접 본 회전 계산, 1-Euro 필터 내장
+> - Tier C (전면 재작성): 불필요 — Tier B로 충분
 >
-> - v1: `results.poseLandmarks` (NormalizedLandmarkList)
-> - v2: `result.landmarks` (NormalizedLandmark[][])
->
-> Kalidokit은 350줄 미만, 의존성 제로이므로 필요 시 포크하여 v2 포맷에 맞게 수정 가능하다.
+> 구현 파일: `src/ar/PoseMapper.ts`, `src/lib/kalidokit/index.ts` (Tier B 솔버)
 
-**라이선스**: MIT
+**라이선스**: MIT (자체 구현)
+
+#### Light Estimation (조명 추정)
+
+카메라 피드에서 조명 방향과 역광을 실시간 추정하여 3D 렌더링 조명을 환경에 매칭한다.
+
+| Tier | 기능 | 비용 | 갱신 주기 |
+|------|------|------|----------|
+| Tier 0 | Luma Gate (기존) | ~0ms | 매 프레임 |
+| Tier 1 | 역광 감지 + 방향 추정 | < 0.3ms | 1Hz |
+| Tier 2 | SH L1 환경 조명 | < 0.5ms | 0.5Hz |
+| Tier 3 | 색온도 매칭 | < 0.1ms | 0.2Hz |
+
+- 구현 파일: `src/ar/LightEstimator.ts`, `src/scene/LightingSetup.tsx`
+- 재활용: webcam-baseline Luma/Blur 측정 로직
+- Three.js 연동: DirectionalLight + AmbientLight + LightProbe(Tier 2)
 
 ---
 
@@ -147,7 +204,7 @@ TensorRT, CUDA-GL interop, Warp XPBD 등 네이티브 GPU 스택에 의존하여
 
 | 우선순위 | 방식 | 설명 |
 |---------|------|------|
-| **P0 (MVP)** | SkinnedMesh 본 바인딩 | Kalidokit 본 회전으로 의류 SkinnedMesh 변형, VRM 아바타 본 구조에 의류 바인딩 |
+| **P0 (MVP)** | SkinnedMesh 본 바인딩 | PoseMapper 본 회전으로 의류 SkinnedMesh 변형, VRM 아바타 본 구조에 의류 바인딩 |
 | **P1 (MVP 필수)** | Normal Map Animation | 관절 각도 → 주름 노멀맵 블렌딩, LBS 한계(Candy-Wrapper, 주름 부재) 보완. GPU 비용 < 0.5ms |
 | **P2** | VAT 프리베이크 | Blender cloth sim → glTF VAT, 물리 연산 제로 |
 | **P3 (스코프 아웃)** | 런타임 물리 (WebGPU XPBD) | 6주 6명 팀에서 구현 비현실적, 도전 과제로 분류 |
@@ -185,7 +242,7 @@ TensorRT, CUDA-GL interop, Warp XPBD 등 네이티브 GPU 스택에 의존하여
 
 **선정 근거**:
 - VRM 포맷은 일본 pixiv에서 유지보수하는 3D 아바타 표준 (glTF 확장)
-- Kalidokit과 네이티브 호환 — VRM 본 구조(VRMHumanoid)가 Kalidokit 출력과 직접 매핑
+- PoseMapper와 VRM Humanoid 본 구조 직접 매핑 (Kalidokit 대체 후에도 호환 유지)
 - 풀바디 리깅 + 표정(BlendShape) + 시선(LookAt) 내장
 - three-vrm은 Three.js 공식 생태계, R3F에서 바로 사용 가능
 - VTuber 분야에서 검증된 안정성 (Wawa Sensei 튜토리얼 등 레퍼런스 다수)
@@ -206,14 +263,22 @@ TensorRT, CUDA-GL interop, Warp XPBD 등 네이티브 GPU 스택에 의존하여
 | `regular` | 레귤러핏(적정핏) | 여유량 3~8cm |
 | `oversize` | 오버핏 | 여유량 > 8cm |
 
-**측정 항목** (7개):
+**측정 항목** (11개, 실루엣/랜드마크 양 경로 공통):
 - `shoulder_width_cm`: 어깨너비
 - `chest_circumference_cm`: 가슴둘레
 - `waist_circumference_cm`: 허리둘레
 - `hip_circumference_cm`: 힙둘레
 - `height_cm`: 키
-- `arm_length_cm`: 팔길이
-- `inseam_cm`: 인심
+- `arm_length_left_cm`: 팔길이(좌)
+- `arm_length_right_cm`: 팔길이(우)
+- `inseam_left_cm`: 다리 안쪽 길이(좌)
+- `inseam_right_cm`: 다리 안쪽 길이(우)
+- `torso_length_cm`: 상체 길이
+- `neck_to_hip_cm`: 넥-힙 길이
+
+> 실루엣 경로: 세그멘테이션 마스크 체표면 너비 기반 (옷 두께 포함 오차 존재)
+> 랜드마크 경로: 키포인트 관절 중심 기반 (체표면 갭 오차 존재)
+> 정확도 등급: premium(±1cm, 실루엣+depth), standard(±2cm, 실루엣), estimate(±5cm, 키포인트)
 
 **정확도 상한**: 99 (표시용 신뢰도 캡, 실제 실측 정확도를 의미하지 않음)
 
@@ -328,7 +393,7 @@ TensorRT, CUDA-GL interop, Warp XPBD 등 네이티브 GPU 스택에 의존하여
 │                        브라우저 (React + R3F)                        │
 │                                                                     │
 │  ┌──────────┐    ┌───────────┐    ┌───────────┐    ┌─────────────┐ │
-│  │ 웹캠     │───▶│ MediaPipe │───▶│ Kalidokit │───▶│ Three.js    │ │
+│  │ 웹캠     │───▶│ MediaPipe │───▶│ PoseMapper│───▶│ Three.js    │ │
 │  │ (Camera  │    │ Pose      │    │ 포즈→본   │    │ 본 리깅     │ │
 │  │  API)    │    │ Landmarker│    │ 매핑      │    │ + 렌더링    │ │
 │  └────┬─────┘    └───────────┘    └───────────┘    └──────┬──────┘ │
@@ -393,11 +458,11 @@ TensorRT, CUDA-GL interop, Warp XPBD 등 네이티브 GPU 스택에 의존하여
    │
 4. 1-Euro Filter 적응형 스무딩 + 품질 게이트(가림/거리/지터) 적용
    │
-5. (가능 시) Keypoints(+Depth/보정) → 신체 치수 계산 (7개 항목, cm)
+5. (가능 시) Keypoints + 실루엣(세그멘테이션 마스크) + Depth(가능 시) → 신체 치수 계산 (11개 항목, cm)
    │
 6. 신체 치수 vs 의류 실측 치수 → 핏 타입 분류 + 적합도/정확도(신뢰도) 산출
    │
-7. Kalidokit 포즈→본 매핑 (본 회전)
+7. PoseMapper 포즈→본 매핑 (쿼터니언 + 1-Euro 필터)
    │
 8. VRM 아바타 본 업데이트 (three-vrm)
    │
@@ -479,7 +544,7 @@ function detectRenderTier(): 'full' | 'skinned-normalmap' | 'skinned-only' {
 | react-three-fiber | MIT | O |
 | @react-three/drei | MIT | O |
 | MediaPipe | Apache 2.0 | O |
-| Kalidokit | MIT | O |
+| PoseMapper (자체 구현, Kalidokit 참고) | MIT | O |
 | Rapier.js | MIT / Apache 2.0 | O |
 | three-vrm | MIT | O |
 | Draco | Apache 2.0 | O |
@@ -503,3 +568,18 @@ function detectRenderTier(): 'full' | 'skinned-normalmap' | 'skinned-only' {
 > TRELLIS.2 (MIT), Material Anything (오픈소스), Robust Weight Transfer (GPL-3.0)는 각각의 라이선스 조건을 준수해야 한다. GPL-3.0인 Robust Weight Transfer는 백엔드 서버 측 처리에만 사용하며, 프론트엔드 코드에 포함하지 않는다.
 
 > 모든 핵심 의존성이 MIT/Apache 2.0/BSD 계열로, 상업적 사용에 제한 없음.
+
+---
+
+## 6. 기술 위험 및 검증 계획
+
+| 우선순위 | 연결지점 | 위험도 | 검증 방법 | 소요 |
+|---------|---------|--------|----------|------|
+| 1 | ~~Kalidokit v2 어댑터~~ | ~~HIGH~~ **해결됨** | PoseMapper(Tier B 직접 쿼터니언 솔버) 채택 완료. `src/ar/PoseMapper.ts` 13개 본, vitest 통과 | 완료 |
+| 2 | VRM + 의류 SkinnedMesh | HIGH | Blender 수동 리깅 1벌 → 런타임 bind | 1주 |
+| 3 | 카메라 + 3D depth mask | MEDIUM | 세그멘테이션 마스크 → depth buffer | 3-5일 |
+| 4 | Person Lock Stage 1-3 | MEDIUM | numPoses=3 + IoU + 재식별 테스트 | 4-5일 |
+| 5 | 조명 추정 Tier 1-3 | LOW-MED | 역광/측광/순광 3조건 테스트 | 3-4일 |
+| 6 | TRELLIS.2 의류 품질 | HIGH | 실물 사진 5종 테스트 | 1-2주 |
+| 7 | Normal Map + MToon | MEDIUM | Custom shader PoC | 2-3일 |
+| 8 | 측정 로직 포팅 | LOW | Python↔TS 수치 동일성 | 3-5일 |

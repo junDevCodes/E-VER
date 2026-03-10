@@ -18,7 +18,7 @@ Image-to-3D + PBR 추출 (TRELLIS.2, 셀프호스트 GPU)
     │ [선택] Material Anything으로 PBR 보정
     ↓
 Blender 헤드리스 자동화
-    │ QuadriFlow 리메쉬 (50k 폴리곤 이하)
+    │ Quad Remesher / Instant Meshes 리메쉬 (모바일 3k~8k / 데스크톱 8k~15k tri)
     │ Robust Weight Transfer (VRM 바디 프리셋 → 의류 본 웨이트 전사)
     │ 사이즈 검증: 메쉬 치수 vs 입력 치수 ±2cm 이내
     │ 핏 타입 변형 생성: slim/regular/oversize 스케일링
@@ -116,6 +116,9 @@ Blender 3.6+ 기준으로 Image-to-3D 결과물에 대해 다음 작업을 순�
 - 텍스처 베이킹 대상: Base Color, Normal, ORM (팩킹)
 
 #### 2-3. 자동 리깅 (Robust Weight Transfer)
+
+> **[블로커]** 리깅 실패는 VRM 런타임 본 바인딩 전체를 무효화한다. 아래 4-단계 프로세스와 검증 체크리스트를 반드시 준수한다.
+
 - **Robust Weight Transfer** (SIGGRAPH Asia 2023, GPL-3.0) 알고리즘으로 VRM 바디 프리셋의 본 웨이트를 의류 메쉬에 자동 전사한다
 - 2단계 알고리즘:
   1. **고신뢰 전사**: VRM 바디 메쉬와 의류 메쉬 간 최근접점 대응으로 신뢰도 높은 영역의 웨이트를 직접 복사
@@ -123,14 +126,52 @@ Blender 3.6+ 기준으로 Image-to-3D 결과물에 대해 다음 작업을 순�
 - GitHub: `https://github.com/sentfromspacevr/robust-weight-transfer`
 - 의존성: numpy, scipy, libigl
 - Blender 헤드리스에서 Python 스크립트로 완전 자동 실행
-- 의류 타입별 필수 본 구성은 기존과 동일 (VRM Humanoid 본 이름 기준):
-  - 상의: spine, chest, leftShoulder/rightShoulder, leftUpperArm/rightUpperArm
-  - 하의: hips, leftUpperLeg/rightUpperLeg, leftLowerLeg/rightLowerLeg
-  - 원피스: 상의 + 하의 전체
-  - 아우터: 상의와 동일 (소매/밑단 자유 영역 추가)
 
-> **폴백**: Robust Weight Transfer 실패 시 Blender 기본 `Armature Deform with Automatic Weights` 사용
-> **폴백2**: UniRig (MIT, SIGGRAPH 2025) — AI 기반 자동 스켈레톤 + 스키닝 생성. VRM 본 이름 리매핑 필요.
+##### 4-단계 리깅 프로세스
+
+| 단계 | 작업 | 자동화 수준 | 확인 기준 |
+|-----|------|-----------|---------|
+| **Step 1** | Robust Weight Transfer 실행 | 완전 자동 (CLI) | 종료 코드 0 + 경고 없음 |
+| **Step 2** | 5-포즈 시각 검증 (아래 참조) | 반자동 (Blender 렌더) | 각 포즈 클리핑 없음 |
+| **Step 3** | 폴백 트리거 판정 (Step 2 실패 시) | 자동 판정 + 수동 확인 | 폴백 적용 후 Step 2 재수행 |
+| **Step 4** | VRM 익스포트 + 런타임 검증 | 반자동 | three-vrm T-포즈 로딩 확인 |
+
+##### 5-포즈 검증 체크리스트
+
+- [ ] **T-pose**: 팔 수평 — 겨드랑이 클리핑 없음
+- [ ] **A-pose**: 팔 약 45° 하향 — 어깨 봉합선 유지
+- [ ] **팔 굽힘 90°**: 팔꿈치 주름 자연스러움 — 역전 없음
+- [ ] **앉기 포즈**: 엉덩이/무릎 굽힘 — 하의 클리핑 없음
+- [ ] **걷기 스트라이드**: 다리 30° 벌림 — 허벅지 내측 클리핑 없음
+
+##### 폴백 결정 트리
+
+```
+Robust Weight Transfer 실행
+      │
+      ├─ 성공 → 5-포즈 검증
+      │           ├─ 전체 통과 → VRM 익스포트 ✓
+      │           └─ 1개 이상 실패
+      │                   ├─ 폴백 1: Armature Deform with Automatic Weights
+      │                   │          → 5-포즈 재검증 → 통과 → VRM 익스포트 ✓
+      │                   ├─ 폴백 2: UniRig (MIT, SIGGRAPH 2025) + VRM 본 리매핑
+      │                   │          → 5-포즈 재검증 → 통과 → VRM 익스포트 ✓
+      │                   └─ 폴백 3: CLO3D/Marvelous Designer 소스 파일 존재 시
+      │                              → CLO3D FBX 익스포트 → Blender 재임포트
+      │                              → Robust Weight Transfer 재시도
+      └─ 실패 (의존성 오류) → 폴백 1 즉시 적용
+```
+
+> **CLO3D/MD 폴백 조건**: 의류 원본 소스 파일(.zprj/.zpac)이 존재하고, CLO3D FBX 익스포트 시 UV/솔기 정보가 보존되는 경우에만 적용. 소스 파일 없으면 폴백 1/2로만 처리.
+
+- 의류 타입별 필수 본 구성 (VRM Humanoid 본 이름 기준):
+  - 상의: spine, chest, neck, leftUpperArm/rightUpperArm
+    - 긴소매: + leftLowerArm/rightLowerArm (팔꿈치 아래 스키닝 필수)
+    - P1 확장: + upperChest (재킷/코트 레이어링), leftHand/rightHand (소매단)
+  - 하의: hips, leftUpperLeg/rightUpperLeg, leftLowerLeg/rightLowerLeg
+    - P2 확장: + leftFoot/rightFoot (바지 끝단/신발 시착)
+  - 원피스: 상의(긴소매 포함) + 하의 전체
+  - 아우터: 상의(긴소매 포함)와 동일 (소매/밑단 자유 영역 추가)
 
 #### 2-4. 물리 시뮬레이션 설정 (VAT 베이킹용)
 - Cloth 시뮬레이션으로 자연스러운 주름 생성
@@ -216,7 +257,7 @@ def generate_fit_variants(base_obj, output_dir):
 
 주요 자동화 항목:
 - GLB 임포트 (TRELLIS.2 출력) → 스케일/축 보정
-- QuadriFlow 리메쉬 (목표 50k 폴리곤)
+- Quad Remesher / Instant Meshes 리메쉬 (모바일 3k~8k / 데스크톱 8k~15k tri)
 - VRM 바디 프리셋 로드 + Robust Weight Transfer 실행
 - 머티리얼을 glTF PBR로 변환
 - LOD(Level of Detail) 자동 생성
