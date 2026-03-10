@@ -135,8 +135,13 @@ v1(매장 미러)은 NVIDIA GPU가 장착된 전용 디바이스를 전제로 �
 | FR-001-06 | 트래킹 결과에 스무딩 필터를 적용하여 떨림을 제거한다 | 1-Euro Filter 적응형 스무딩 (속도 기반 컷오프 조절, CHI 2012), 시각적 지터 최소화 |
 | FR-001-07 | 키포인트 오클루전 시 visibility 기반으로 처리한다 | visibility < 0.5인 키포인트는 이전 값 유지 또는 보간 |
 | FR-001-08 | Depth Anything V2 Metric Depth(선택)로 사용자-카메라 거리를 추정한다 | ONNX Runtime Web 기반, 저주기(예: 1~5Hz) 추론 + 실패 시 자동 비활성화 |
-| FR-001-09 | depth(가능 시) + 키포인트를 결합하여 7개 신체 치수(cm)를 계산한다 | 결과는 추정치이며 품질 게이트(신뢰도/가림/거리) 통과 시에만 갱신 |
+| FR-001-09 | depth(가능 시) + 세그멘테이션 마스크 + 키포인트를 결합하여 11개 신체 치수(cm)를 계산한다 | 3-Path 측정: Path1(실루엣+depth·premium), Path2(실루엣+BMI·standard), Path3(키포인트·estimate). 품질 게이트 통과 시에만 갱신 |
 | FR-001-10 | 사용자 존재를 자동 감지한다 | depth 사용 시 거리(0.5~4m) 기반, 미사용 시 Pose 감지 기반으로 폴백 |
+| FR-001-11 | 다중 인원 환경에서 기준 사용자를 프레임 간 연속 추적한다 | IoU 기반 Person Lock, 프레임 간 대상 일관성 유지 (IoU > 0.5) |
+| FR-001-12 | 기준 사용자 소실 후 재등장 시 체형 특징 기반으로 재식별한다 | 얼굴 인식 미사용, 체형 벡터(어깨/힙 비율, 신장, 팔/다리 비율) 기반 |
+| FR-001-13 | 3명 이상 감지 시 측정을 일시 중단하고 안내 메시지를 표시한다 | "1명만 화면에 서 주세요" 안내, 기준 사용자 소실 시 1.5초 유지 후 안내 |
+| FR-001-14 | 카메라 피드에서 조명 방향을 추정하여 역광 여부를 감지한다 | 얼굴 ROI luma / 배경 luma 비율 < 0.4 → 역광 판정, 1Hz 갱신 |
+| FR-001-15 | 역광 감지 시 사용자에게 조명 조정 안내 메시지를 표시한다 | "조명을 앞에서 비춰 주세요" 안내, 측정 confidence 0.85× 감쇠 |
 
 ---
 
@@ -152,15 +157,17 @@ v1(매장 미러)은 NVIDIA GPU가 장착된 전용 디바이스를 전제로 �
 
 | ID | 요구사항 | 수용 기준 |
 |----|---------|----------|
-| FR-002-01 | 의류 3D 모델을 바디 본에 리깅하여 오버레이한다 | Kalidokit으로 매핑된 본에 SkinnedMesh 부착 |
+| FR-002-01 | 의류 3D 모델을 바디 본에 리깅하여 오버레이한다 | PoseMapper로 매핑된 본에 SkinnedMesh 부착 |
 | FR-002-02 | 사용자 포즈 변경 시 의류가 실시간으로 추종한다 | 포즈 변경 후 1프레임 이내 반영 |
 | FR-002-03 | 의류 변형은 SkinnedMesh 본 바인딩(P0) + Normal Map Animation(P1)으로 구현한다 | P0은 포즈 추종 기반, P1은 LBS 한계(Candy-Wrapper, 주름 부재) 보완으로 MVP 필수. P2(VAT)는 옵션. 저사양 폴백 시 P0 단독 허용 |
 | FR-002-04 | 카메라 피드 위에 3D 의류를 합성하여 표시한다 | 카메라 배경 + 3D 오버레이 canvas 합성 |
 | FR-002-05 | 바디 프리셋을 기반으로 의류 핏을 조정한다 | 키포인트 기반 체형 추정 → 프리셋 선택 → 스케일 미세 조정 |
 | FR-002-06 | 상의+하의 동시 시착을 지원한다 | 최대 2개 의류 아이템 동시 렌더링 |
 | FR-002-07 | 핏 타입(슬림핏/레귤러핏/오버핏)을 실시간으로 전환하여 시착한다 | 사용자가 핏 타입 선택 시 해당 핏 메쉬 로드 및 표시 |
-| FR-002-08 | 실시간 핏 평가 결과(적합도%, 정확도%, 핏 타입)를 사이드바에 오버레이한다 | 핏 평가 UI가 3D 씬 위에 오버레이, 1초 간격 갱신 |
+| FR-002-08 | 실시간 핏 평가 결과(적합도%, accuracy_grade, 핏 타입)를 사이드바에 오버레이한다 | 핏 평가 UI가 3D 씬 위에 오버레이, 1초 간격 갱신 |
 | FR-002-09 | 백그라운드에서 주기적으로 신체 재측정하여 품질을 점진적으로 향상시킨다 | 최초 측정 후 5초 간격(품질 좋음일 때만) 재측정, 신뢰도(표시용) 상한 99 |
+| FR-002-10 | 다중 인원 상태(감지 수, 잠금 여부)를 시착 화면에 표시한다 | 기준 사용자 외 감지 시 "다른 사람이 화면에 보입니다" 경고 |
+| FR-002-11 | 추정된 조명 방향에 맞춰 3D 의류 렌더링 조명을 매칭한다 | DirectionalLight 방향 = 추정 dominant direction, AmbientLight 강도 = luma 정규화 |
 
 ---
 
@@ -263,7 +270,7 @@ v1(매장 미러)은 NVIDIA GPU가 장착된 전용 디바이스를 전제로 �
 
 | ID | 요구사항 | 수용 기준 |
 |----|---------|----------|
-| FR-007-01 | 신체 측정 결과(7개 치수)와 의류 실측 치수를 매칭하여 사이즈를 추천한다 | 어깨/가슴/허리/힙 치수 비교, 가장 적합한 사이즈+핏 타입 조합 추천 |
+| FR-007-01 | 신체 측정 결과(11개 치수)와 의류 실측 치수를 매칭하여 사이즈를 추천한다 | 어깨/가슴/허리/힙 치수 비교, 가장 적합한 사이즈+핏 타입 조합 추천 |
 | FR-007-02 | 핏 타입별(슬림핏/레귤러핏/오버핏) 추천 사이즈를 제공한다 | 각 핏 타입에 대해 최적 사이즈와 적합도(%) 표시 |
 | FR-007-03 | 추천 결과를 시착 화면에 실시간 표시한다 | "M 레귤러핏 추천 (적합도 87%)" 형태로 표시 |
 | FR-007-04 | 사용자가 수동으로 사이즈와 핏 타입을 변경할 수 있다 | 추천과 무관하게 XS/S/M/L/XL/XXL/FREE × 슬림핏/레귤러핏/오버핏 조합 선택 가능 |
@@ -280,7 +287,7 @@ v1(매장 미러)은 NVIDIA GPU가 장착된 전용 디바이스를 전제로 �
 | **설명** | Depth Anything V2 Metric Depth(가능 시)를 사용해 신체 측정 정확도를 보강한다. 미지원/불안정 환경에서는 pose 기반/사용자 입력으로 폴백한다 |
 
 > **우선순위 변경**: P1 → P2. Depth Anything V2 ONNX 웹 통합의 기술적 복잡도(100MB 모델, WebGPU/WebGL 폴백, focal length 미확보)를 고려하여 MVP 이후로 연기한다.
-> 신체 측정은 사용자 입력(user_input) + 포즈 비율 추정(pose_scale)으로 폴백한다.
+> 신체 측정은 사용자 입력(user_input) + 키포인트 비율 추정(keypoint)으로 폴백한다.
 
 **세부 요구사항**:
 
@@ -289,7 +296,7 @@ v1(매장 미러)은 NVIDIA GPU가 장착된 전용 디바이스를 전제로 �
 | FR-008-01 | Depth Anything V2 Metric Depth 모델을 ONNX Runtime Web으로 로드하고 추론한다 | 모델 초기화 < 10초. 추론은 저주기(예: 1~5Hz)로 수행하며 실패 시 자동 비활성화 |
 | FR-008-02 | depth map에서 사용자-카메라 거리(m)를 추출한다 | 키포인트 위치 depth 샘플링 + 중앙값 기반 거리(추정치) 산출 |
 | FR-008-03 | 거리/스케일 팩터 + 키포인트 좌표를 결합하여 신체 치수(cm)를 계산한다 | 핀홀 모델 기반 역투영(가능 시) + 캘리브레이션/폴백 포함 |
-| FR-008-04 | 측정 결과에 정확도(%) 및 신뢰도 점수를 부여한다 | depth 안정성 + 키포인트 visibility 기반, 신뢰도(표시용) 상한 99 |
+| FR-008-04 | 측정 결과에 accuracy_grade(premium·standard·estimate) 및 신뢰도 점수를 부여한다 | 3-Path 측정 경로에 따라 등급 자동 결정, confidence_score 0~1 |
 | FR-008-05 | 측정이 불가능한 환경(거리 초과, 조명 부족)에서 사용자에게 안내한다 | "카메라에 가까이 와주세요" 등 상황별 안내 메시지 |
 
 ---
@@ -300,14 +307,15 @@ v1(매장 미러)은 NVIDIA GPU가 장착된 전용 디바이스를 전제로 �
 |------|------|
 | **ID** | FR-009 |
 | **우선순위** | 필수 (P0) |
-| **설명** | 신체 치수(측정 방식: `depth`/`pose_scale`/`user_input`)와 의류 실측 치수를 실시간으로 비교하여 핏 적합도를 평가한다 |
+| **설명** | 신체 치수(측정 방식: `silhouette_depth`/`silhouette_bmi`/`keypoint`/`user_input`)와 의류 실측 치수를 실시간으로 비교하여 핏 적합도를 평가한다 |
 
 > **폴백 전략**: FR-009는 신체 치수 입력을 3가지 방식으로 지원하므로 FR-008(Depth 기반 측정, P2)이 미구현이어도 독립적으로 동작한다:
 > 1. **user_input** (P0): 사용자가 직접 키/몸무게/체형 입력
-> 2. **pose_scale** (P0): MediaPipe 키포인트 비율 기반 추정
-> 3. **depth** (P2): Depth Anything V2 기반 정밀 측정
+> 2. **keypoint** (P0): MediaPipe 키포인트 비율 기반 추정 (Path3·estimate ±5cm)
+> 3. **silhouette_bmi** (P1): 세그멘테이션 실루엣 + BMI 보간 (Path2·standard ±2cm)
+> 4. **silhouette_depth** (P2): 실루엣 + Depth Anything V2 (Path1·premium ±1cm)
 >
-> MVP에서는 user_input + pose_scale만으로 핏 평가를 제공한다.
+> MVP에서는 user_input + keypoint만으로 핏 평가를 제공한다.
 
 **세부 요구사항**:
 
@@ -315,7 +323,7 @@ v1(매장 미러)은 NVIDIA GPU가 장착된 전용 디바이스를 전제로 �
 |----|---------|----------|
 | FR-009-01 | 신체 치수와 의류 실측 치수의 차이를 기반으로 핏 타입(slim/regular/oversize)을 분류한다 | 여유량 < 3cm → slim, 3~8cm → regular, > 8cm → oversize |
 | FR-009-02 | 항목별(어깨/가슴/허리/힙) 적합도(%)를 산출한다 | 각 항목의 여유량이 해당 핏 타입 적정 범위 내 → 100%, 벗어난 정도에 비례하여 감소 |
-| FR-009-03 | 종합 적합도(%)와 측정 정확도(%)를 시착 화면에 실시간 표시한다 | 사이드바 오버레이, 1초 간격 갱신, 신뢰도(표시용) 상한 99 |
+| FR-009-03 | 종합 적합도(%)와 accuracy_grade(premium·standard·estimate)를 시착 화면에 실시간 표시한다 | 사이드바 오버레이, 1초 간격 갱신 |
 | FR-009-04 | 핏 평가 상세 결과(항목별 차이cm, 핏 타입별 비교)를 확장 패널로 제공한다 | 확장 패널 클릭 시 상세 표 표시 |
 | FR-009-05 | 핏 평가 결과를 서버에 저장하여 이력 조회를 지원한다 | 피팅 세션에 핏 평가 결과 연동 저장 |
 
@@ -538,7 +546,7 @@ v1(매장 미러)은 NVIDIA GPU가 장착된 전용 디바이스를 전제로 �
 │                        브라우저 (React + R3F)                        │
 │                                                                     │
 │  ┌──────────┐    ┌───────────┐    ┌───────────┐    ┌─────────────┐ │
-│  │ 웹캠     │───▶│ MediaPipe │───▶│ Kalidokit │───▶│ Three.js    │ │
+│  │ 웹캠     │───▶│ MediaPipe │───▶│ PoseMapper│───▶│ Three.js    │ │
 │  │ (Camera  │    │ Pose      │    │ 포즈→본   │    │ 본 리깅     │ │
 │  │  API)    │    │ Landmarker│    │ 매핑      │    │ + 렌더링    │ │
 │  └────┬─────┘    └───────────┘    └───────────┘    └──────┬──────┘ │
@@ -551,7 +559,7 @@ v1(매장 미러)은 NVIDIA GPU가 장착된 전용 디바이스를 전제로 �
 │                               ▼                            │        │
 │  ┌──────────────────────────────────────────────────────┐ │        │
 │  │              Fit Evaluation Engine                    │ │        │
-│  │  핏 타입 분류 + 적합도/정확도 산출 → UI 오버레이      │◀┘        │
+│  │  핏 타입 분류 + 적합도/accuracy_grade 산출 → UI 오버레이│◀┘        │
 │  └──────────────────────────────────────────────────────┘          │
 │                                                                     │
 │  ┌──────────────────────────────────────────────────────┐          │
@@ -584,7 +592,7 @@ v1(매장 미러)은 NVIDIA GPU가 장착된 전용 디바이스를 전제로 �
 | 3D 렌더링 | Three.js + react-three-fiber (R3F) | MIT |
 | 아바타 | three-vrm + VRM 포맷 | MIT |
 | Body Tracking | MediaPipe Pose Landmarker (Heavy) | Apache 2.0 |
-| 포즈→본 매핑 | Kalidokit | MIT |
+| 포즈→본 매핑 | PoseMapper (직접 구현, Tier B 쿼터니언 솔버) | 자체 |
 | 물리 엔진 | Rapier.js (@react-three/rapier) | Apache 2.0 |
 | Cloth Simulation | SkinnedMesh 본 바인딩 (P0) + Normal Map Animation (P1) + VAT (P2) | - |
 | Depth Sensing (P2) | Depth Anything V2 Metric Depth + ONNX Runtime Web | Apache 2.0 |
@@ -655,16 +663,19 @@ MediaPipe Pose Landmarker     Depth Anything V2 (P2)
                  │
                  ▼
   Body Measurer (신체 치수 계산)
-    │  depth + keypoints → 7개 신체 치수 (cm)
+    │  3-Path 측정 → 11개 신체 치수 (cm)
+    │  Path1: 실루엣+depth (premium ±1cm)
+    │  Path2: 실루엣+BMI (standard ±2cm)
+    │  Path3: 키포인트 (estimate ±5cm)
     │
     ▼
   Fit Evaluation Engine
     │  신체 치수 vs 의류 실측 치수 → 핏 타입 분류
-    │  적합도(%) + 정확도(%) 산출
+    │  적합도(%) + accuracy_grade 산출
     │
     ▼
-  Kalidokit 포즈→본 매핑
-    │  각 본의 쿼터니언/오일러 회전값
+  PoseMapper 포즈→본 매핑
+    │  13개 VRM 본 쿼터니언 회전값 + 1-Euro 필터
     │
     ▼
   Three.js VRM 아바타 본 업데이트 + 의류 리깅
@@ -729,40 +740,38 @@ MediaPipe Pose Landmarker     Depth Anything V2 (P2)
 | 스무딩 필터 | < 0.5ms | 1-Euro Filter |
 | 신체 측정 계산 | < 1ms | depth + 키포인트 연산 |
 | 핏 평가 계산 | < 0.5ms | 치수 비교 + 핏 분류 |
-| Kalidokit 매핑 | < 0.5ms | 벡터/쿼터니언 연산 |
+| PoseMapper 매핑 | < 0.5ms | 13개 VRM 본 쿼터니언 연산 |
 | 본 업데이트 + 렌더 | < 3ms | Three.js 씬 그래프 갱신 |
 | **총계 (포즈 루프)** | **< 20ms** | **목표: 50~60fps** |
 
 ---
 
-### 8.2 Kalidokit 포즈→본 매핑
+### 8.2 PoseMapper 포즈→본 매핑 (Kalidokit 대체)
 
-Kalidokit은 MediaPipe의 33개 키포인트를 Three.js 본 시스템의 회전값으로 변환한다.
+PoseMapper는 MediaPipe Pose Landmarker v2의 33개 키포인트를 VRM 본 회전값(쿼터니언)으로 직접 변환하는 자체 구현 모듈이다.
 
-#### 상반신 본 매핑
+> **Kalidokit 폐기 경위**: Kalidokit은 구버전 `@mediapipe/pose` (v1 API) 기준 설계로, 본 프로젝트의 `@mediapipe/tasks-vision` (v2 API)와 호환 불가. PoC 결과 Tier A(어댑터) 탈락, **Tier B(직접 쿼터니언 솔버) 채택**.
 
-| 본 이름 | 입력 키포인트 | 출력 | 설명 |
-|---------|-------------|------|------|
-| Spine | 11, 12, 23, 24 | pitch, roll | 몸통 전후/좌우 기울기 |
-| Chest | 11, 12 | pitch, roll, yaw | 가슴 회전 |
-| Neck | 0, 11, 12 | pitch, yaw, roll | 목 회전 |
-| Head | 0, 1~10 | pitch, yaw, roll | 머리 회전 |
-| LeftUpperArm | 11, 13 | pitch, roll, yaw | 왼쪽 상완 |
-| LeftLowerArm | 13, 15 | pitch | 왼쪽 전완 |
-| RightUpperArm | 12, 14 | pitch, roll, yaw | 오른쪽 상완 |
-| RightLowerArm | 14, 16 | pitch | 오른쪽 전완 |
-
-#### 하반신 본 매핑
+#### 13개 VRM Humanoid 본 매핑
 
 | 본 이름 | 입력 키포인트 | 출력 | 설명 |
 |---------|-------------|------|------|
-| Hips | 23, 24 | position, rotation | 루트 본 |
-| LeftUpperLeg | 23, 25 | pitch, roll | 왼쪽 허벅지 |
-| LeftLowerLeg | 25, 27 | pitch | 왼쪽 종아리 |
-| RightUpperLeg | 24, 26 | pitch, roll | 오른쪽 허벅지 |
-| RightLowerLeg | 26, 28 | pitch | 오른쪽 종아리 |
+| hips | 23, 24 | position, quaternion | 루트 본 |
+| spine | 11, 12, 23, 24 | quaternion | 몸통 전후/좌우 기울기 |
+| chest | 11, 12 | quaternion | 가슴 회전 |
+| neck | 0, 11, 12 | quaternion | 목 회전 |
+| head | 0, 1~10 | quaternion | 머리 회전 |
+| leftShoulder | 11, 13 | quaternion | 왼쪽 어깨 |
+| rightShoulder | 12, 14 | quaternion | 오른쪽 어깨 |
+| leftUpperArm | 11, 13 | quaternion | 왼쪽 상완 |
+| leftLowerArm | 13, 15 | quaternion | 왼쪽 전완 |
+| rightUpperArm | 12, 14 | quaternion | 오른쪽 상완 |
+| rightLowerArm | 14, 16 | quaternion | 오른쪽 전완 |
+| leftUpperLeg | 23, 25 | quaternion | 왼쪽 허벅지 |
+| rightUpperLeg | 24, 26 | quaternion | 오른쪽 허벅지 |
 
-> **호환성 주의**: Kalidokit은 구버전 `@mediapipe/pose` (v1 API) 기준으로 설계되었다. 본 프로젝트의 `@mediapipe/tasks-vision` (v2 API)와 호환을 위해 어댑터 레이어가 필요하다. Kalidokit은 350줄 미만, 의존성 제로이므로 포크하여 v2 포맷에 맞게 수정 가능하다.
+- 본별 1-Euro 필터 적용 (속도 적응형 스무딩)
+- 파일: `frontend/src/ar/PoseMapper.ts`
 
 ---
 
@@ -770,7 +779,7 @@ Kalidokit은 MediaPipe의 33개 키포인트를 Three.js 본 시스템의 회전
 
 #### VRM 포맷 채택 근거
 
-- Kalidokit과 네이티브 호환 — VRM 본 구조(VRMHumanoid)가 Kalidokit 출력과 직접 매핑
+- PoseMapper와 네이티브 호환 — VRM 본 구조(VRMHumanoid)가 PoseMapper 출력과 직접 매핑
 - 풀바디 리깅 + 표정(BlendShape) + 시선(LookAt) 내장
 - three-vrm은 Three.js 공식 생태계, R3F에서 바로 사용 가능
 
@@ -805,23 +814,28 @@ Kalidokit은 MediaPipe의 33개 키포인트를 Three.js 본 시스템의 회전
 | `regular` | 레귤러핏(적정핏) | 여유량 3~8cm |
 | `oversize` | 오버핏 | 여유량 > 8cm |
 
-#### 측정 항목 (7개)
+#### 측정 항목 (11개)
 
 - `shoulder_width_cm`: 어깨너비
 - `chest_circumference_cm`: 가슴둘레
 - `waist_circumference_cm`: 허리둘레
 - `hip_circumference_cm`: 힙둘레
 - `height_cm`: 키
-- `arm_length_cm`: 팔길이
-- `inseam_cm`: 인심
+- `arm_length_left_cm`: 좌측 팔길이
+- `arm_length_right_cm`: 우측 팔길이
+- `inseam_left_cm`: 좌측 인심
+- `inseam_right_cm`: 우측 인심
+- `torso_length_cm`: 몸통길이
+- `neck_to_hip_cm`: 목-엉덩이 길이
 
-#### 신체 치수 입력 방식 (3가지 폴백)
+#### 신체 치수 입력 방식 (3-Path + user_input)
 
-| 방식 | 우선순위 | 설명 |
-|------|---------|------|
-| user_input | P0 (MVP) | 사용자가 직접 키/몸무게/체형 입력 |
-| pose_scale | P0 (MVP) | MediaPipe 키포인트 비율 기반 추정 |
-| depth | P2 (선택) | Depth Anything V2 + 키포인트 결합 정밀 측정 |
+| 방식 | 우선순위 | accuracy_grade | 설명 |
+|------|---------|---------------|------|
+| user_input | P0 (MVP) | — | 사용자가 직접 키/몸무게/체형 입력 |
+| keypoint | P0 (MVP) | estimate (±5cm) | MediaPipe 키포인트 비율 + 고정 depth ratio (Path 3) |
+| silhouette_bmi | P1 | standard (±2cm) | 세그멘테이션 실루엣 + BMI 연속 보간 depth ratio (Path 2) |
+| silhouette_depth | P2 | premium (±1cm) | 실루엣 + Depth Anything V2 → Ramanujan II 타원 둘레 (Path 1) |
 
 #### 핏 평가 UI 오버레이
 
@@ -832,7 +846,7 @@ Kalidokit은 MediaPipe의 33개 키포인트를 Three.js 본 시스템의 회전
 │  │                 │                                     │
 │  │ 핏 타입: 레귤러핏│                                     │
 │  │ 적합도: 87%     │                                     │
-│  │ 정확도: 92%     │                                     │
+│  │ 등급: Premium   │                                     │
 │  │                 │                                     │
 │  │ ▼ 상세 보기     │                                     │
 │  │ ┌─────────────┐ │                                     │
@@ -850,7 +864,7 @@ Kalidokit은 MediaPipe의 33개 키포인트를 Three.js 본 시스템의 회전
 | 사이드바 배경 | 반투명 (rgba(0,0,0,0.7)) | 3D 씬 위 오버레이 |
 | 핏 타입 뱃지 | 슬림핏=파란, 레귤러핏=초록, 오버핏=주황 | 색상으로 핏 구분 |
 | 적합도 게이지 | 0~100% 프로그레스 바 | 직관적 적합도 표시 |
-| 정확도 표시 | 소수점 1자리, 상한 99% | 표시용 신뢰도 캡 |
+| 등급 표시 | Premium(±1cm) / Standard(±2cm) / Estimate(±5cm) | accuracy_grade 뱃지 |
 | 치수 차이 | 양수=초록(여유), 음수=빨강(타이트) | 색상으로 구분 |
 
 ---
@@ -864,7 +878,7 @@ Kalidokit은 MediaPipe의 33개 키포인트를 Three.js 본 시스템의 회전
 │                  우선순위 기반 Cloth Simulation                │
 │                                                             │
 │  P0 (MVP): SkinnedMesh 본 바인딩                             │
-│    → Kalidokit 본 회전으로 의류 SkinnedMesh 변형              │
+│    → PoseMapper 본 회전으로 의류 SkinnedMesh 변형              │
 │    → VRM 아바타 본 구조에 의류 바인딩                          │
 │    → 핏 타입(slim/regular/oversize)별 메쉬 자동 선택           │
 │                                                             │
@@ -1093,7 +1107,7 @@ assets/
 
 ### 8.7 Depth 기반 신체 측정 (P2)
 
-> **스코프 조정**: MVP에서는 P2로 하향하고, 신체 측정은 사용자 직접 입력 또는 포즈 기반 비율 추정(pose_scale)으로 폴백한다.
+> **스코프 조정**: MVP에서는 P2로 하향하고, 신체 측정은 사용자 직접 입력(user_input) 또는 키포인트 비율 추정(keypoint·estimate)으로 폴백한다.
 
 #### Depth Anything V2 모델 스펙
 
@@ -1118,8 +1132,8 @@ assets/
 
 1. 카메라-사용자 절대 거리 추출 (핵심 키포인트 depth 샘플링 + 중앙값)
 2. 핀홀 카메라 모델 역투영으로 픽셀 거리 → 실세계 거리 변환
-3. 키포인트 간 거리 기반 7개 신체 치수 산출
-4. 둘레 치수는 타원 근사 (정면 영상 한계로 추정치)
+3. 세그멘테이션 실루엣 + depth 기반 11개 신체 치수 산출 (Path 1·premium)
+4. 둘레 치수는 Ramanujan II 타원 근사: C ≈ π[3(a+b) - √((3a+b)(a+3b))]
 
 #### Focal Length 획득 순서
 
@@ -1143,7 +1157,7 @@ assets/
 | garment_variants | 의류 변형 (색상, 사이즈, 핏 타입, 실측 치수) |
 | body_presets | 바디 프리셋 (성별+사이즈별 VRM 모델) |
 | fitting_sessions | 피팅 세션 로그 |
-| body_measurements | 신체 측정 결과 (7개 치수, 측정 방식) |
+| body_measurements | 신체 측정 결과 (11개 치수, 측정 방식, accuracy_grade) |
 | fit_evaluations | 핏 평가 결과 (핏 타입, 적합도, 항목별 차이) |
 | favorites | 의류 즐겨찾기 (users ↔ garments N:M) |
 | sdk_configs | SDK 설정 (API 키, 도메인 제한) |
@@ -1253,7 +1267,7 @@ brands ──< sdk_configs ──< fitting_sessions (선택)
 | WebGPU 지원 | Chrome/Edge만 안정 지원 (2026.02 기준) | 폴백 전략 필수 |
 | iOS Safari | WebGPU 제한적, 성능/메모리 제약 | Depth 비활성화 + P0 중심 폴백 + UI 가이드 |
 | 정면 영상 한계 | 단안 카메라로 전후 깊이 측정 불가 | 둘레 치수(가슴/허리/힙)는 타원 근사 추정치 |
-| Kalidokit 호환성 | v1 API 기준 설계, v2와 비호환 | 어댑터 레이어 또는 포크 필요 |
+| MediaPipe v2 API | Kalidokit(v1 API) 비호환으로 폐기 | PoseMapper(Tier B 직접 솔버)로 대체 완료 |
 
 ### 12.2 비즈니스 제약
 
@@ -1319,11 +1333,11 @@ brands ──< sdk_configs ──< fitting_sessions (선택)
 | 1-Euro Filter | 입력 신호의 속도에 따라 컷오프 주파수를 적응적으로 조절하는 저역통과 필터. 저속 시 강한 스무딩(지터 제거), 고속 시 약한 스무딩(지연 최소화). Casiez et al., CHI 2012 |
 | SkinnedMesh | 본 리깅이 적용된 3D 메쉬. 본 변환에 따라 변형 |
 | VRM | pixiv에서 유지보수하는 3D 아바타 표준 포맷 (glTF 확장). VRMHumanoid 본 구조 표준화 |
-| Kalidokit | MediaPipe 키포인트 → 휴머노이드 본 회전값 변환 라이브러리 |
+| PoseMapper | MediaPipe Pose Landmarker v2 키포인트 → VRM 본 쿼터니언 직접 변환 모듈 (Kalidokit 대체, Tier B 솔버) |
 | Depth Anything V2 | 단안 카메라 영상으로부터 depth map을 추정하는 모델. Metric Depth는 절대 스케일(미터)을 목표로 함 |
 | Fit Type (핏 타입) | 의류와 신체 간 여유량에 따른 핏 분류. slim(슬림핏), regular(레귤러핏), oversize(오버핏) |
 | 적합도 (Suitability) | 신체 치수와 의류 치수 간 핏 적합 정도를 백분율(%)로 표현한 값 |
-| 정확도 (Accuracy) | 신체 측정 결과의 신뢰도(표시용)를 백분율(%)로 표현한 값. 상한 99 |
+| accuracy_grade | 신체 측정 정확도 등급. premium(±1cm, 실루엣+depth), standard(±2cm, 실루엣+BMI), estimate(±5cm, 키포인트) |
 | PBR | Physically Based Rendering. 물리 기반 렌더링 (Albedo + Normal + Roughness + Metallic) |
 | TRELLIS.2 | Microsoft의 Image-to-3D 생성 모델 (MIT 라이선스). 풀 PBR 출력 지원 |
 | Robust Weight Transfer | SIGGRAPH Asia 2023 논문 기반 자동 리깅 알고리즘. 바디→의류 본 웨이트 전사 |

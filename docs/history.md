@@ -1731,3 +1731,611 @@ BMI < 18.5 → 0.70  |  18.5~25 → 0.80  |  25~30 → 0.88  |  ≥30 → 0.95
   - 11개 테스트 기대값 업데이트 (연속 보간 + 신규 상수 반영)
   - 59 passed 확인
 - `scripts/analyze_silhouette_log.mjs`: 실루엣 로그 분석 스크립트 신규
+
+---
+
+## §45. GT 벤치마크 6명 통합 결과 (2026-03-09)
+
+### 측정 개요
+
+- 측정일: 2026-03-09 11:44~14:14 KST
+- 피험자: 6명 (LJY, BYG, JS, MJ, MW, YJ) × 5회 = 30세트
+- 시스템: webcam-baseline (실루엣 기반, Phase 2D 상수 캘리브레이션 적용)
+- 모드: live (front + side 2-step), accuracy_grade: standard
+
+### 피험자 프로필
+
+| 이니셜 | 키(cm) | 체중(kg) | 어깨GT | 허리GT | BMI |
+|--------|--------|----------|--------|--------|-----|
+| LJY | 176.5 | 90 | 47.0 | 47.0 | 28.9 |
+| BYG | 167.0 | 65 | 47.0 | 32.0 | 23.3 |
+| JS | 168.0 | 58 | 43.0 | 27.0 | 20.5 |
+| MJ | 176.0 | 89 | 44.5 | 34.0 | 28.7 |
+| MW | 168.0 | 76 | 45.5 | 32.0 | 26.9 |
+| YJ | 170.0 | 68 | 43.0 | 34.0 | 23.5 |
+
+### 이상치 탐지
+
+- 심각한 이상치 2건 (GT 대비 ±100% 이상): BYG run2(+218%), BYG run4(+135%)
+- 중간 이상치 5건 (GT 대비 ±50% 이상): LJY run1, BYG run5, MJ run2, JS run5, MW run1
+- **이상치 비율: 7/30 runs (23%) — 매우 높음**
+
+### 전체 통합 오차 (이상치 2건 제외, 28세트)
+
+| 항목 | GT 평균 | 시스템 평균 | MAE | 오차% | 등급 |
+|------|---------|-----------|-----|-------|------|
+| 어깨 너비 | 44.9 | 52.0 | 13.3 | +15.9% | FAIL |
+| 허리 너비 | 34.5 | 62.0 | 27.5 | +79.7% | FAIL |
+| 어깨 둘레 | 100.1 | 111.3 | 21.0 | +11.2% | FAIL |
+| 허리 둘레 | 93.0 | 120.1 | 35.2 | +29.2% | FAIL |
+| 팔 길이 | 48.2 | 56.6 | 10.1 | +17.4% | FAIL |
+| 다리 길이 | 89.8 | 74.3 | 15.6 | -17.3% | FAIL |
+| 몸통 | 46.2 | 58.7 | 12.5 | +27.1% | FAIL |
+| **인심** | **71.4** | **74.2** | **5.5** | **+3.9%** | **PASS** |
+
+> Standard 등급 기준: 핵심 치수 MAE ≤ 2.0cm, 둘레 MAE ≤ 3.5cm
+> **현재 달성: 인심만 PASS, 나머지 전항목 FAIL**
+
+### Phase 2C/2D 대비 변화 (keypoint → 실루엣)
+
+| 항목 | keypoint 오차 | 실루엣 오차 | 변화 |
+|------|-------------|-----------|------|
+| 어깨 너비 | -16.9% (과소) | +15.9% (과대) | 방향 반전 (pendulum) |
+| 허리 너비 | -53.8% (과소) | +79.7% (과대) | 방향 반전 (심각) |
+| 다리 | -5~7% (과소) | -17~18% (과소) | 악화 |
+| 인심 | +8.7% (과대) | +3.9% (과대) | **개선** |
+
+### 근본 원인 3가지
+
+1. **실루엣 너비 과대 추정**: 정면 자세에서 팔이 몸통 옆에 있으면 실루엣이 팔+체간 전체 폭을 측정. 실제 허리 32cm인데 62cm로 측정 (팔+손 포함)
+2. **scale_cm_per_px 불안정**: front→side 전환 시 pixel_height가 비정상값으로 잡히면 scale이 왜곡 → 전항목 동비율 증폭/축소 → 23% 이상치
+3. **landmark↔체표면 오프셋**: MediaPipe hip=고관절 중심(대전자보다 내측·상방) → 다리 과소, shoulder=glenohumeral(어깨끝보다 안쪽) → 팔 과대, hip landmark가 골반 상단보다 ~10cm 아래 → 몸통 과대
+
+### 산출물
+
+- `docs/gt_benchmark_6subjects.md`: 전체 분석 리포트
+- 피험자별: `docs/{id}_gt.md` (6개), `webcam-baseline/logs/{id}_gt_data.json` (6개)
+- 로그: `webcam-baseline/logs/{id}_gt_log_{1~5}.json` (30개)
+
+---
+
+## §46. Phase 2E 보정 계획 수립 (2026-03-09)
+
+### 배경
+
+GT 벤치마크 6명 30세트 분석 결과, 현재 파이프라인으로 Standard 등급(±2cm) 달성 불가.
+3가지 구조적 문제(실루엣 팔 포함, scale 불안정, 길이 오프셋)에 대한 단계적 보정 계획을 수립.
+
+### Phase 2E 구조
+
+| 단계 | 우선순위 | 대상 문제 | 기대 효과 |
+|------|---------|----------|----------|
+| E-1 | P0 (즉시) | scale 불안정 + 이상치 | 이상치율 23% → <5% |
+| E-2 | P1 (단기) | 실루엣 팔 포함 → 너비/둘레 과대 | 허리 너비 +80% → ±10% |
+| E-3 | P2 (중기) | landmark↔체표면 오프셋 → 길이 편향 | 팔/다리/몸통 오차 ±5% 이내 |
+| E-4 | 검증 | GT 재벤치마크 | Standard 등급 달성 확인 |
+
+### E-1: Scale 안정화 + 해부학적 타당성 검증 (P0)
+
+**변경 파일**: `contract_api/service.py`, `webcam-baseline/app.js`
+
+1. `scale_cm_per_px` 하한 추가 (현재 상한 10.0만 존재)
+   - 유효 범위: 0.05 ~ 0.25 cm/px (720p 기준 전신 ~500px → scale ~0.35, 최소 300px → ~0.59)
+   - 범위 이탈 시 `quality_gate["measurable"] = False`
+
+2. 해부학적 타당성 범위 검증 (service.py)
+   - 어깨 너비: 25~75cm (성인 남녀 범위)
+   - 허리 너비: 20~65cm
+   - 팔 길이: 30~80cm
+   - 다리 길이: 50~120cm
+   - 몸통: 25~70cm
+   - 인심: 40~100cm
+   - 둘레: 너비의 1.5~4.0배 범위
+   - 범위 이탈 항목은 해당 부위만 null 처리 (전체 reject가 아닌 부분 무효화)
+
+3. side 캡처 품질 게이트 강화 (app.js)
+   - side 전환 후 최소 안정 프레임 수 강화
+   - pixel_height 급변(±30% 이상) 시 재캡처 요구
+
+### E-2: 팔 제외 실루엣 — Keypoint 체간 클리핑 (P1)
+
+**변경 파일**: `webcam-baseline/app.js`
+
+1. `extractTorsoSilhouetteWidthAtY(mask, y, landmarks)` 신규 함수
+   - 기존 `extractSilhouetteWidthAtY()`는 전체 실루엣 좌우 경계 사용
+   - 신규: 해당 Y 높이의 실루엣 범위를 keypoint 기반 체간 경계로 클리핑
+   - 어깨 높이: shoulder landmark(11,12) x좌표 ± anthropometric margin(4cm → ~15px)
+   - 허리 높이: hip landmark(23,24) x좌표 ± margin(8cm → ~30px)
+   - 클리핑 범위 내 실루엣 좌우 경계만 사용
+
+2. 하이브리드 너비 = max(keypoint 너비, 클리핑된 실루엣 너비)
+   - keypoint(과소) < clipped silhouette ≤ full silhouette(과대) 중 중간값 기대
+   - full silhouette은 폴백으로만 유지
+
+### E-3: GT 기반 길이 보정 계수 (P2)
+
+**변경 파일**: `contract_api/service.py`
+
+GT 6명 데이터 회귀 분석 기반 체계적 보정 계수 도입:
+
+| 부위 | 시스템 편향 | 보정 계수 | 적용 수식 |
+|------|-----------|----------|----------|
+| 팔 길이 | +17.4% (과대) | ×0.85 | `arm_cm = raw_arm_cm * 0.85` |
+| 다리 길이 | -17.3% (과소) | ×1.20 | `leg_cm = raw_leg_cm * 1.20` |
+| 몸통 길이 | +27.1% (과대) | ×0.78 | `torso_cm = raw_torso_cm * 0.78` |
+| 인심 | +3.9% (과대) | ×0.96 | `inseam_cm = raw_inseam_cm * 0.96` |
+
+- 보정 계수를 `WEBCAM_LENGTH_CORRECTION_FACTORS` 상수 dict로 관리
+- 보정 적용 여부를 `webcam_meta`에 `length_correction_applied: bool` 로 기록
+- 너비/둘레 보정은 E-2(팔 클리핑)가 선행되어야 하므로 E-3에서는 길이만 대상
+
+### E-4: GT 재벤치마크
+
+- E-1~E-3 코드 반영 후 동일 6명 × 5회 재측정
+- 목표: 핵심 치수 MAE ≤ 2.0cm, 둘레 MAE ≤ 3.5cm (Standard 등급)
+- 이상치율 <5%
+
+### 문서 갱신
+
+- `docs/task.md`: Phase 2E 작업 계획 추가
+- `docs/checklist.md`: Phase 2E 체크리스트 추가
+- `docs/history.md`: §45~§46 기록
+
+---
+
+## §47. 프로덕션 스캐폴딩 완료 (2026-03-09)
+
+### 배경
+
+설계 문서(AR_BODY_TRACKING, WEBAR_ARCHITECTURE, TECH_STACK_AND_ARCHITECTURE 등 7개)가 v2.2까지 갱신 완료.
+기존 `webcam-baseline/`(Vanilla JS 프로토타입)과 `contract_api/`(Python 측정 로직)만 존재하던 상태에서,
+프로덕션용 `frontend/` + `backend/` + `infra/` 3개 디렉토리를 생성하고 전체 스캐폴딩을 완료.
+
+### 기술스택 확정 (8개 핵심 결정)
+
+| # | 결정 | 선택 | 근거 |
+|---|------|------|------|
+| 1 | FE 패키지 관리 | pnpm 10.x | 디스크 효율, 엄격한 의존성 |
+| 2 | BE 패키지 관리 | uv | pip 대비 10-100x 빠름, lock 파일 |
+| 3 | 모노레포 구조 | 단일 리포, 디렉토리 분리 | frontend/ + backend/ + infra/ |
+| 4 | Three.js 버전 | 0.172.0 (pinned) | R3F 8.x + drei 9.x + three-vrm 3.x 호환 |
+| 5 | React 버전 | React 18.3 | R3F 9.x는 React 19 필요, 안정성 우선 |
+| 6 | Kalidokit | 인라인 포크 | v2 MediaPipe 어댑터 필요 |
+| 7 | ONNX 캐싱 | IndexedDB (idb-keyval) | ~100MB 모델 재다운로드 방지 |
+| 8 | 마이그레이션 | 점진적 | webcam-baseline 수식/상수 → TS 포팅 |
+
+### 버전 호환성 체인
+
+```
+React 18.3.1 → @react-three/fiber 8.18.0 → three 0.172.0
+  ├─ @types/three 0.172.0
+  ├─ @react-three/drei 9.122.0
+  ├─ @pixiv/three-vrm 3.5.0
+  └─ @react-three/rapier 1.5.0
+@mediapipe/tasks-vision 0.10.32
+onnxruntime-web 1.24.3
+Zustand 5.0.11 / TanStack Query 5.90.21
+TypeScript 5.9.3 / Vite 6.4.1 / Tailwind 3.4.19
+
+FastAPI 0.135.1 / SQLAlchemy 2.0.48 / asyncpg 0.31.0
+Alembic 1.18.4 / Pydantic 2.12.5 / PyJWT 2.11.0
+PostgreSQL 16 / Redis 7 / nginx 1.27
+```
+
+### Frontend 생성 파일 (38개)
+
+- 설정: `package.json`, `vite.config.ts`, `tsconfig.json`, `tsconfig.node.json`, `tailwind.config.ts`, `postcss.config.js`, `index.html`, `.env.example`
+- 엔트리: `src/main.tsx`, `src/App.tsx`, `src/index.css`, `src/vite-env.d.ts`
+- AR 코어 (9 셸): `src/ar/BodyTracker.ts`, `PersonTracker.ts`, `LightEstimator.ts`, `PoseMapper.ts`, `BodyMeasurer.ts`, `QualityGate.ts`, `BodyMeshManager.ts`, `ClothSimulator.ts`, `GarmentLoader.ts`, `index.ts`
+- 씬 (4): `src/scene/TryOnScene.tsx`, `CameraFeed.tsx`, `LightingSetup.tsx`, `MaterialVariant.tsx`
+- 컴포넌트 (4): `GarmentSelector.tsx`, `SizeSelector.tsx`, `FitOverlay.tsx`, `LoadingOverlay.tsx`
+- 훅 (3): `useBodyTracking.ts`, `useGarment.ts`, `useFitEvaluation.ts`
+- 상태 (2): `tryOnStore.ts`, `catalogStore.ts`
+- Kalidokit (1): `src/lib/kalidokit/index.ts`
+- 타입 (1): `src/types/index.ts`
+
+### Backend 생성 파일 (19개)
+
+- 설정: `pyproject.toml`, `alembic.ini`, `Dockerfile`, `.env.example`
+- 코어: `app/main.py`, `app/config.py`, `app/core/database.py`, `app/core/security.py`, `app/core/redis.py`
+- API: `app/api/v1/auth.py`, `garments.py`, `measurements.py`, `fitting.py`
+- 모델: `app/models/user.py`, `garment.py`, `measurement.py`
+- 서비스: `app/services/auth_service.py`, `garment_service.py`, `measurement_service.py`
+- Alembic: `alembic/env.py`, `alembic/script.py.mako`
+
+### Infra 생성 파일 (6개)
+
+- `docker-compose.yml` (6 서비스: nginx, api, postgres, redis, prometheus, grafana)
+- `docker-compose.dev.yml` (개발 오버라이드 — 핫리로드)
+- `nginx/nginx.conf` (HTTPS + COOP/COEP + 리버스 프록시 + SPA)
+- `prometheus/prometheus.yml`
+- `nginx/ssl/.gitkeep`, `grafana/provisioning/.gitkeep`
+
+### 검증 결과
+
+| 항목 | 결과 |
+|------|------|
+| `pnpm install` | 326 패키지 설치 완료 |
+| `pnpm build` (tsc + vite) | 빌드 성공 — three-core 689KB, r3f 275KB |
+| `uv sync` | 35 패키지 설치 완료 |
+| FastAPI import | `AutoFit API v0.1.0` 정상 생성 |
+| `.gitignore` 갱신 | frontend/dist, backend/.venv, infra/ssl 패턴 추가 |
+
+### Vite 빌드 설정 핵심
+
+- **COOP/COEP 헤더**: SharedArrayBuffer 활성화 (ONNX WASM 멀티스레드 필수)
+- **수동 청크 분할**: three-core, r3f, mediapipe, onnx, vrm
+- **onnxruntime-web**: optimizeDeps 제외 (WASM 번들링 방지)
+- **@/* 경로 별칭**: `src/*` 매핑
+
+### AR 코어 모듈 설계 요약
+
+| 모듈 | 역할 | 상태 |
+|------|------|------|
+| BodyTracker | MediaPipe v2 Pose Landmarker 래퍼 | 셸 (인터페이스 정의) |
+| PersonTracker | 사람 세그멘테이션 (실루엣 마스크) | 셸 |
+| LightEstimator | 카메라 영상 조명 추정 | 셸 |
+| PoseMapper | v2 landmarks → VRM 본 회전 (Kalidokit 어댑터) | 셸 |
+| BodyMeasurer | service.py TS 포팅 (BMI 보간, Ramanujan, depth ratios) | 셸 (상수 정의 완료) |
+| QualityGate | contracts.py 품질 게이트 포팅 | 기본 구현 완료 |
+| BodyMeshManager | VRM 모델 로딩 + 본 업데이트 | 셸 |
+| ClothSimulator | rapier 기반 옷감 물리 시뮬레이션 | 셸 |
+| GarmentLoader | GLB/GLTF 의류 모델 로딩 + 캐싱 | 셸 |
+
+### Kalidokit v2 어댑터 전략
+
+3-Tier 대응:
+- Tier A (우선): 얇은 어댑터 (v2 → v1 포맷 변환 후 Pose.solve()) — 1일
+- Tier B (폴백): 인라인 포크 (내부 로직 직접 수정) — 2-3일
+- Tier C (탈출구): 직접 쿼터니언 계산 — 1주
+
+### 다음 단계
+
+1. **Step 5: Kalidokit PoC** (HIGH 위험도) — v2 어댑터 구현 + VRM 본 회전 테스트
+2. **Step 6: 측정 로직 포팅** — service.py → BodyMeasurer.ts, Python↔TS ±0.01cm 동일성 검증
+3. **Phase 2E** (병행) — Scale 안정화 + 팔 클리핑 + 길이 보정 + GT 재벤치마크
+
+### 문서 갱신
+
+- `plan.md`: Phase 3 스캐폴딩 + 기술스택 확정 반영, 전체 재구성
+- `docs/task.md`: 프로덕션 스캐폴딩 완료 스프린트로 전면 갱신
+- `docs/checklist.md`: Phase 3 체크리스트 추가, Step 5~8 미래 작업 추가
+- `docs/history.md`: §47 기록
+
+---
+
+## §48 — 기획 문서 정밀 검토 및 이슈 대처 계획 수립 (2026-03-09)
+
+### 배경
+
+프로덕션 스캐폴딩 완료(§47) 이후, AR 코어 구현 착수 전에 `docs/design/`과 `docs/planning/`
+전체 설계 문서를 시니어 개발자 관점에서 정밀 검토. 구현 착수 시 문제가 될 수 있는 이슈 8건 발견.
+
+### 발견 이슈 요약
+
+| # | 이슈 | 긴급도 | 영향 범위 |
+|---|------|--------|-----------|
+| 1 | Kalidokit v2 PoC 블로커 경로 미명시 | **즉시** | `AR_BODY_TRACKING.md`, `REQUIREMENTS_SPECIFICATION.md` |
+| 2 | Body Measurer → Fit Evaluation 포팅 계약 불명확 | 중간 | `WEBAR_ARCHITECTURE.md` |
+| 3 | Depth P2 분류와 현 구현 상태 불일치 | 높음 | `REQUIREMENTS_SPECIFICATION.md`, `TECH_STACK_AND_ARCHITECTURE.md` |
+| 4 | 실루엣 측정 → Three.js depth buffer 연동 누락 | 중간 | `AR_BODY_TRACKING.md` |
+| 5 | Depth 추론 성능 수치 혼재 (초기화 vs 추론) | 낮음 | `REQUIREMENTS_SPECIFICATION.md` |
+| 6 | PersonTracker 재식별(Stage 3) 우선순위 충돌 P0 vs "시간 내 최대" | 높음 | `REQUIREMENTS_SPECIFICATION.md`, `TECH_STACK_AND_ARCHITECTURE.md` |
+| 7 | VRM 바디 프리셋 12종 매핑 알고리즘 설계 공백 | 중간 | `AR_BODY_TRACKING.md`, `ASSET_PIPELINE.md` |
+| 8 | TRELLIS.2 → VRM 리깅 수동/자동 여부 불명확 + fallback 없음 | **즉시** | `ASSET_PIPELINE.md` |
+
+### 핵심 판단
+
+- **이슈 1 (Kalidokit)**: 현재 `docs/task.md` Step 5에 Tier A→B→C 3단계 대응 전략이 이미
+  정의되어 있으나, `AR_BODY_TRACKING.md`와 `REQUIREMENTS_SPECIFICATION.md`에는 반영되지 않아
+  설계 문서만 보는 팀원이 블로커 심각도를 파악하지 못할 수 있음. 설계 문서에도 동기화 필요.
+
+- **이슈 3 (Depth 불일치)**: `webcam-baseline`에서 Depth가 Phase 2C/2D에서 이미 작동 중.
+  기획서 P2 분류는 유지하되, 근거를 "기술 불확실" → "일정 우선순위"로 정정해야 함.
+
+- **이슈 6 (재식별 우선순위)**: FR-001-12는 P0이지만 기술 문서는 "시간 내 최대" — 상충.
+  Stage 1(IoU Lock)만 P0, Stage 2/3은 P1/P2로 두 문서 통일 필요.
+
+- **이슈 8 (리깅 fallback 없음)**: 기술 위험 2번이 HIGH인데 실패 시 경로가 없음.
+  CLO3D/MD 수동 의류를 fallback으로 명시하고, 리깅 N벌 소요 계획을 문서에 추가해야 함.
+
+### 대처 계획 수립
+
+`docs/plan.md` 섹션 10 신설, `docs/task.md` Step 9 신설, `docs/checklist.md` Step 9 체크리스트 추가.
+수정 작업은 이슈 긴급도에 따라 단계적으로 진행하며, 코드 의존성이 없으므로 Step 5~8과 병행 가능.
+
+### 문서 갱신
+
+- `docs/plan.md`: 섹션 10 "기획 문서 이슈 대처 계획" 신설 (이슈 1~8 대처 방안 상세)
+- `docs/task.md`: Step 9 "기획 문서 보완 작업" 신설
+- `docs/checklist.md`: Step 9 체크리스트 신설 (9-1 긴급 ~ 9-6 낮음 순)
+- `docs/history.md`: §48 기록
+
+---
+
+## §49 AR 코어 모듈 구현 — Step 5+6+6b 코드 완료 (2026-03-09)
+
+### 요약
+
+프로덕션 스캐폴딩(Phase 3) 이후, AR 코어 모듈 전체를 코드 레벨에서 구현 완료.
+`tsc --noEmit` 신규 에러 0건, `vite build` 성공, Vitest 96건 전체 통과.
+**단, 브라우저 실행을 통한 E2E 검증(카메라→트래킹→측정→UI)은 아직 미완.**
+
+### Step 5: Kalidokit v2 PoC — Tier B 채택
+
+- Kalidokit v1 API가 MediaPipe v2와 호환 불가 → Tier A(어댑터) 스킵
+- **Tier B(직접 쿼터니언)** 채택:
+  - `src/lib/kalidokit/index.ts` — 벡터 외적/내적 기반 쿼터니언 포즈 솔버 + 1-Euro 필터
+  - `src/ar/PoseMapper.ts` — solvePose → VRM 13개 본 매핑 + 필터
+  - `src/ar/BodyMeshManager.ts` — GLTFLoader + VRMLoaderPlugin VRM 로딩
+- **Go/No-Go 판정 대기**: T-pose ±10°, ≥20fps, 떨림 <5° — 브라우저 실행 테스트 필요
+
+### Step 6: 측정 로직 TS 포팅 — 96 vitest PASS
+
+**service.py → BodyMeasurer.ts 전체 포팅 완료:**
+- `lerpBmiFactor()` — BMI 연속 보간 (keypoint/silhouette 별도 브레이크포인트 6개)
+- `ellipsePerimeter()` — Ramanujan II 근사 (h = ((a-b)/(a+b))²)
+- `BodyMeasurer.measure()` — 전체 파이프라인:
+  1. 랜드마크에서 픽셀 측정값 추출 (height, shoulder dist, waist dist, limb lengths)
+  2. 3-path 스케일: refHeight(A) → worldHeight(B) → pinhole(C)
+  3. 실루엣 우선 너비 + keypoint 폴백
+  4. BMI factor 적용 (실루엣/키포인트 별도)
+  5. Ramanujan 둘레 계산 (shoulder, waist, chest, hip)
+  6. MeasurementResult 14필드 반환 (Cm 접미사 통일)
+
+**교차 검증:**
+- `scripts/cross_validate_ts_py.py` → `cross_vectors.json` (15 BMI factor + 15 circumference factor + 10 circumference = 70 vectors)
+- `CrossValidation.test.ts` — 70건 모두 Python과 ±0.01cm 이내
+
+### Step 6b: 트래킹+측정 통합 인프라
+
+**비디오 공유 인프라:**
+- `useCameraStream` 훅 신규 — getUserMedia(1280×720) + videoRef 반환
+- `CameraFeed.tsx` 리팩토링 — 자체 video 생성 → 외부 videoRef/isReady props
+- `TryOnScene.tsx` + `App.tsx` 연동
+
+**BodyTracker 구현:**
+- PoseLandmarker v2 + `outputSegmentationMasks: true`
+- GPU→CPU 폴백 (try-catch 패턴, app.js와 동일)
+- BodyTrackerResult에 segmentationMask/maskWidth/maskHeight 추가
+
+**PersonTracker 구현:**
+- 모델 로딩 제거 → 순수 연산 클래스
+- `extractSilhouette()` — 마스크에서 밴드 평균(±5행) 너비 추출
+- arm clipping (PoC-3) — shoulder/elbow/wrist polyline arm zone 배제, A/B 스위치
+
+**Hooks + Store + UI:**
+- `useBodyTracking` — PersonTracker 실루엣 추출 연동
+- `useMeasurement` 신규 — BodyMeasurer 호출 래퍼
+- `tryOnStore` — userHeightCm/userWeightKg 필드 + 액션 추가
+- `useFitEvaluation` — MeasurementResult 필드명 반영 (shoulderWidth→shoulderWidthCm 등)
+- `MeasurementOverlay.tsx` — 실시간 측정값 오버레이 (12수치+등급+신뢰도+소스)
+- `UserInputForm.tsx` — 키/체중 입력 폼
+
+**AR 추가 모듈 (동일 세션):**
+- `GarmentWarper.ts` (PoC-2) — TPS 2D 워핑, r²·log(r) 커널, 12-16 제어점, 20×20 mesh
+- `GarmentLoader.ts` — GLTFLoader + DRACOLoader + 캐시
+
+### 빌드 + 테스트 결과
+
+| 항목 | 결과 |
+|------|------|
+| `npx tsc --noEmit` | 신규 에러 0건 (기존 GarmentWarper/kalidokit strict 에러만 잔존) |
+| `npx vite build` | 성공 (5.77초) |
+| `npx vitest run` | 96/96 PASS (BodyMeasurer 19 + PersonTracker 7 + CrossValidation 70) |
+| 59 pytest (contract_api) | 기존 유지 |
+
+### 파일 변경 목록
+
+| 파일 | 작업 |
+|------|------|
+| `frontend/src/hooks/useCameraStream.ts` | **신규** |
+| `frontend/src/hooks/useMeasurement.ts` | **신규** |
+| `frontend/src/components/MeasurementOverlay.tsx` | **신규** |
+| `frontend/src/components/UserInputForm.tsx` | **신규** |
+| `frontend/src/__tests__/BodyMeasurer.test.ts` | **신규** |
+| `frontend/src/__tests__/PersonTracker.test.ts` | **신규** |
+| `frontend/src/__tests__/CrossValidation.test.ts` | **신규** |
+| `frontend/src/__tests__/cross_vectors.json` | **신규** |
+| `scripts/cross_validate_ts_py.py` | **신규** |
+| `frontend/src/ar/BodyTracker.ts` | 스텁 → 구현 |
+| `frontend/src/ar/PersonTracker.ts` | 스텁 → 구현 (+ arm clipping) |
+| `frontend/src/ar/BodyMeasurer.ts` | 스텁 → 전체 구현 |
+| `frontend/src/ar/index.ts` | export 확장 |
+| `frontend/src/scene/CameraFeed.tsx` | 외부 videoRef 수신으로 리팩토링 |
+| `frontend/src/scene/TryOnScene.tsx` | videoRef/isReady props 추가 |
+| `frontend/src/hooks/useBodyTracking.ts` | PersonTracker 연동 |
+| `frontend/src/hooks/useFitEvaluation.ts` | 필드명 반영 |
+| `frontend/src/stores/tryOnStore.ts` | userHeight/Weight 추가 |
+| `frontend/src/App.tsx` | useCameraStream 연동 |
+
+### 미완료 (다음 단계)
+
+1. **브라우저 실행 E2E 테스트** — 카메라→트래킹→측정→UI 실시간 동작 검증
+2. **Kalidokit v2 Go/No-Go 판정** — T-pose ±10°, ≥20fps, 떨림 <5°
+3. **AR 2D 오버레이 통합** — GarmentWarper + 의류 에셋 + TryOnScene 연결
+4. **백엔드 API 구현** (Step 8)
+5. **Phase 2E GT 보정** (병행)
+
+---
+
+## §50 — Phase 4 구현 스프린트 계획 수립 (2026-03-09)
+
+### 배경
+
+§49(Step 5+6+6b 코드 완료)에서 코드 레벨 구현이 끝났으나 브라우저 실행을 통한
+E2E 검증이 미완인 상태. §48(설계 문서 이슈 8건 대처)에서 도출된 작업 항목과 함께
+다음 구체적인 구현 스프린트를 계획함.
+
+### Phase 4 스프린트 구성
+
+| 스텝 | 작업 | 착수 조건 | 기간 |
+|------|------|---------|------|
+| **Step 10** | 브라우저 실행 E2E 검증 + Kalidokit Go/No-Go | 즉시 | Day 1~2 |
+| **Step 11** | AR 2D Overlay MVP 완성 (에셋+통합+스케일+추천) | Step 10 GO | Day 2~5 |
+| **Step 12** | Phase 2E GT 보정 구현 (scale/클리핑/길이보정) | 즉시 병행 | Day 2~5 |
+| **Step 13** | 백엔드 API 완성 (Auth/CRUD/Fitting/Docker) | 즉시 병행 | Day 3~7 |
+| **Step 14** | Frontend-Backend 통합 (API 클라이언트+연동) | Step 11+13 | Day 5~8 |
+
+### 주요 판단
+
+- **Step 10 최우선**: 코드가 아무리 잘 짜여도 브라우저에서 안 돌면 무의미. Day 1에 `pnpm dev` 실행이 첫 번째 작업.
+
+- **Kalidokit NO-GO 대응**: Tier B(직접 쿼터니언)으로 구현했으므로 NO-GO 가능성 낮으나,
+  T-pose 오차 측정 결과 ±10° 초과 시 `PoseMapper.ts` 수정(Tier C) 착수. 3일 버퍼 확보.
+
+- **Step 12 병행**: Phase 2E는 `webcam-baseline/` 코드 수정이므로 프론트엔드와 독립적. Day 1부터 병행 가능.
+
+- **Step 13 병행**: 백엔드 스캐폴딩이 완료된 상태. 로직만 구현하면 되므로 Step 11과 병행 가능.
+
+- **의류 에셋 병목**: Step 11의 핵심 병목은 의류 에셋 준비(배경 제거 PNG + 앵커 JSON).
+  Day 2에 즉시 착수. 상용 서비스 없으면 `rembg` 로컬 실행.
+
+### Phase 4 완료 기준
+
+| 항목 | 기준 |
+|------|------|
+| Kalidokit Go/No-Go | 판정 완료 + 결과 문서화 |
+| AR 2D 오버레이 | 의류 1벌 ≥30fps 실시간 오버레이 + 사이즈 추천 UI |
+| Phase 2E 보정 | 이상치율 <5%, MAE ≤ 2.0cm (핵심), ≤ 3.5cm (둘레) |
+| 백엔드 API | Auth/Garment/Measurement/Fitting + Docker 6-service |
+| Frontend-Backend | 측정 → 저장 → 핏 평가 end-to-end 동작 |
+
+### 문서 갱신
+
+- `docs/plan.md`: 섹션 11 "Phase 4 구현 스프린트 상세 계획" 신설 (Step 10~14 전체)
+- `docs/task.md`: "다음 스프린트: Phase 4" 섹션 신설 (Step 10~14 작업 상세)
+- `docs/checklist.md`: Phase 4 체크리스트 신설 (Step 10~14 실행 체크리스트)
+- `docs/history.md`: §50 기록
+
+---
+
+## 51) AR 코어 모듈 구현 + 기술 구현 가능성 종합 검토 (2026-03-09)
+
+### 작업 개요
+
+프로덕션 스캐폴딩 완료 후, AR 코어 모듈(Step 5~7)의 핵심 코드를 구현하고,
+기술간 연동 포인트와 고난이도 구현 영역을 식별하는 종합 기술 검토를 수행했다.
+
+### 기술 검토 문서 작성
+
+**파일**: `docs/research/autofit-v2-technical-review.md`
+
+검토 범위:
+
+- **Part 1**: 기술간 연동 포인트 7개
+  - A-1. MediaPipe Pose v2 → Kalidokit → VRM 본 회전 [HIGH]
+  - A-2. 세그멘테이션 마스크 → 실루엣 너비 → 둘레 추정 [MEDIUM-HIGH]
+  - A-3. Depth Anything V2 → 측정 보정 [MEDIUM]
+  - A-4. 포즈 랜드마크 → 의류 앵커 → TPS 워핑 [HIGH]
+  - A-5. 신체 측정 → 핏 평가 → 사이즈 추천 [MEDIUM]
+  - A-6. TRELLIS.2 → 에셋 파이프라인 → 런타임 [MEDIUM-HIGH]
+  - A-7. Python → TypeScript 포팅 [MEDIUM]
+
+- **Part 2**: 고난이도 기능 6개
+  - B-1. Kalidokit v2 호환 — 포즈→본 매핑 [★★★★★]
+  - B-2. AR 2D TPS 실시간 워핑 [★★★★☆]
+  - B-3. 체형 측정 정확도 Standard 달성 [★★★★☆]
+  - B-4. TRELLIS.2 의류 3D 자동 생성 [★★★★☆]
+  - B-5. 모바일 30fps 유지 [★★★☆☆]
+  - B-6. 멀티레이어 의류 렌더링 [★★★★★]
+
+- **Part 3**: MVP 리스크 완화 로드맵
+  - 3개 PoC 병렬 검증 계획 (PoC-1/2/3)
+  - Go/No-Go 분기 시나리오
+  - 6주 마일스톤 + 안티패턴 6가지
+
+### Step 5: Kalidokit v2 Tier B 구현
+
+**결정**: Tier A(어댑터) 스킵 → **Tier B(직접 쿼터니언)** 채택.
+Kalidokit v1 API가 MediaPipe v2 출력과 비호환이므로 직접 계산.
+
+구현 파일 및 내용:
+
+- **`frontend/src/lib/kalidokit/index.ts`** (~469행, 전면 재작성)
+  - `solvePose()`: 33 랜드마크 → 13개 본 쿼터니언
+  - 벡터/쿼터니언 수학 라이브러리: `quatFromTo()`, `quatFromAxisAngle()`, `quatMul()`, `quatInv()`, `slerp()` 등
+  - `localRotation()`: 부모-자식 본 계층 구조 고려
+  - 좌표 변환: `mpToThree()` — MediaPipe Y-down → Three.js Y-up, Z 반전
+  - 휴식 포즈 방향: T-pose 기준 (spine↑, leftArm←, rightArm→, legs↓)
+  - `OneEuroFilter`: 속도 적응형 저역 필터 (minCutoff=1.0, beta=0.007)
+  - `createPoseFilters()`, `filterPose()`: 13개 본별 필터 인스턴스 관리
+
+- **`frontend/src/ar/PoseMapper.ts`** (전면 재작성)
+  - `BONE_MAP`: 내부 본 이름 → VRM 1.0 HumanBone 이름 매핑
+  - `applyPose()`: solvePose → filterPose → VRM 본 쿼터니언 세팅 → vrm.update()
+  - `VRMHumanBoneName` 타입 캐스팅 처리
+
+- **`frontend/src/ar/BodyMeshManager.ts`** (구현)
+  - GLTFLoader + VRMLoaderPlugin 등록
+  - `loadModel()`: Promise 기반 VRM 로딩, 180° Y회전
+  - `updateBones()`: Map<string, Quaternion> → VRM 본 적용
+
+### Step 6b: PersonTracker 팔 클리핑 (PoC-3)
+
+**파일**: `frontend/src/ar/PersonTracker.ts`
+
+기존 실루엣 추출에 arm clipping 추가:
+- `computeArmZones()`: shoulder→elbow→wrist polyline 기반 팔 영역 계산
+- `buildArmZone()`: 좌/우 독립 계산, ARM_PADDING_RATIO=0.02
+- `getArmXRangeAtY()`: 스캔라인별 동적 팔 배제 범위 계산
+- `extractWidthWithArmClip()`: 기존 너비 추출에 팔 픽셀 배제 로직 통합
+- `setArmClipping()`: A/B 테스트 스위치
+
+### Step 7: GarmentWarper TPS 엔진 (PoC-2)
+
+**파일**: `frontend/src/ar/GarmentWarper.ts` (~338행, 신규)
+
+- **TPS(Thin-Plate Spline) 워핑**:
+  - `tpsKernel()`: r²·log(r) 방사 기저 함수
+  - `solveTPS()`: [K P; P' 0] 선형계 구성 + Gaussian elimination
+  - `applyTPS()`: 단일 점 변환 (어핀 + 비선형 합산)
+  - 정규화 1e-6 (수치 안정성)
+
+- **GarmentWarper 클래스**:
+  - `computeWarpedVertices()`: 20×20 그리드 (441 정점) TPS 워핑 → Float32Array
+  - `landmarksToBodyAnchors()`: MediaPipe 33점 → 13개 GarmentAnchors 변환
+  - 출력: Three.js NDC 좌표 (x ∈ [-1,1], y ∈ [-1,1], z=0)
+
+- **GarmentAnchors 인터페이스**: neckCenter, leftShoulder, rightShoulder, leftSleeveEnd, rightSleeveEnd, leftWaist, rightWaist, leftHem, rightHem + 선택: elbow, armpit
+
+**파일**: `frontend/src/ar/GarmentLoader.ts` (신규)
+
+- GLTFLoader + DRACOLoader (CDN decoder path)
+- In-memory 캐시 + clone-on-read 패턴
+- 머티리얼 자동 설정: DoubleSide, transparent, alphaTest 0.01
+
+### TypeScript strict 모드 수정
+
+`noUncheckedIndexedAccess: true` 대응:
+- `BodyMeasurer.ts`: `breakpoints[0] as [number, number]`, `lm[i]!`, `lm[LM.NOSE]!.y`
+- `GarmentWarper.ts`: `src[i]!.x`, 배열 swap 시 explicit temp + `as number[]`
+- `BodyTracker.ts`: `result.segmentationMasks[0]!` + null 체크
+- `PoseMapper.ts`: `as VRMHumanBoneName` 캐스팅
+- `BodyMeshManager.ts`: `as VRMHumanBoneName` 캐스팅
+
+### 검증 결과
+
+| 항목 | 결과 |
+|------|------|
+| `tsc --noEmit` | **0 errors** |
+| `vite build` | **성공** (10.69s) |
+| vitest | **96/96 PASS** (BodyMeasurer 19 + PersonTracker 7 + CrossValidation 70) |
+| pytest (contract_api) | **59 passed** |
+
+### 문서 갱신
+
+- `docs/research/autofit-v2-technical-review.md`: 기술 검토 문서 신규 작성
+- `docs/plan.md`: Step 5~7 상태 업데이트, 완료 항목 추가
+- `docs/task.md`: 스프린트 테이블 업데이트, Go Gate 항목 추가
+- `docs/checklist.md`: Step 5~7 완료 항목 체크, Phase 4 게이트 업데이트
+- `docs/history.md`: §51 기록
+
+### 다음 작업 (Phase 4 Step 10~14)
+
+1. **Step 10 (최우선)**: 브라우저 E2E 실행 검증 + Kalidokit Go/No-Go 판정
+   - `pnpm dev` → 카메라 → 랜드마크 → 측정 → VRM 포즈 전체 검증
+2. **Step 11**: AR 2D 오버레이 MVP — 의류 에셋 + TryOnScene 통합 + 스케일 매핑
+3. **Step 12 (병행)**: Phase 2E GT 보정 — scale 안정화 + 팔 클리핑 + 길이 보정
+4. **Step 13 (병행)**: 백엔드 API 완성 — Alembic + Auth + CRUD + Fitting + Docker
+5. **Step 14**: Frontend-Backend 통합 — API 클라이언트 + React Query 훅

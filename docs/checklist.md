@@ -1,145 +1,482 @@
-# 작업 체크리스트 — 이중 트랙 스프린트 (2026-03-09)
+# 작업 체크리스트 — 프로덕션 스캐폴딩 + AR 코어 (2026-03-09)
 
-> **[이중 트랙 운영]**
-> - **Track W (온라인)**: 브라우저 웹캠 + Depth Anything ONNX 기반 온라인 측정 완성
-> - **Track S (오프라인 사전 검증)**: RPi4 + 웹캠 인프라 검증 + Mock 센서 서버 테스트
->   (HC-SR04, MPU6050, 점퍼선 미도착 → 실제 GPIO 테스트 불가, Mock 모드 선제 검증)
-
----
-
-## 이전 스프린트 완료 항목 (2026-03-08 기준)
-
-### P0 실기 검증 — 완료
-
-- [x] P0-1 `captureStep` 미선언 코드 수정 완료 (ReferenceError → 게이트 waiting 고착 근본 원인 제거)
-- [x] P0-2 front→side `runtime.gatePassedAt = null` 리셋 수정 완료
-- [x] P0-3 `foot_y_ratio > 1` clamp 수정 (`buildAlignmentPayloadFromSnapshot` + photo 경로)
-- [x] `node --check webcam-baseline/app.js` 통과
-- [x] `python -m pytest contract_api/tests -q` → `50 passed`
-- [x] 브라우저 실기: front→side 전환 + `quality-gate-pass` 발화 정상 확인
-- [x] 브라우저 실기: 게이트 15/15 안정, foot/head/span 통과 확인
-
-### 캡처 루프 안정성 개선 — 완료
-
-- [x] MediaPipe timestamp mismatch 에러 수정 (가드 +0.001ms → +1ms)
-- [x] 포즈 복구 시 `lastDetectTimestampMs = 0` 리셋
-- [x] `stableFrames` 하드 리셋(=0) → 점진적 감소(−3) 변경
-- [x] `BOTTOM_BAND_RATIO` 0.08 → 0.15 완화 (foot 인식 안정화)
-
-### E2E API 호출 검증 — 완료
-
-- [x] FastAPI 서버 기동 확인
-- [x] Front+Side 캡처 → API 호출 → status=pass, 200 OK
-- [x] `accuracy_grade: "standard"` 정상 확인
-- [x] `accuracy_grade_met` 필드 존재, `per_sample_each_metric_pass` 없음 확인
-- [x] 측정 결과 UI: PASS + confidence 0.99 + 수치 정상 표시
-
-### accuracy_grade 리팩토링 — 완료
-
-- [x] `contracts.py`: PREMIUM/STANDARD/ESTIMATE 상수, 필드명 전환
-- [x] `service.py`: 등급별 confidence_threshold, grade_gate_passed 로직
-- [x] `app.js`: `GRADE_THRESHOLDS` 등급별 테이블, 게이트 판정 분기
-- [x] 테스트: 등급별 시나리오 추가, 49 → 50 passed
-- [x] `strict_1pct` 활성 코드 참조 → **0건** (deprecated alias 1건만 잔존)
-- [x] `per_sample_each_metric_pass` 코드베이스 → **0건**
-
-### Depth Anything V2 ONNX 통합 — 완료
-
-- [x] ONNX 모델 파일 생성 (99.1MB)
-- [x] 추론 코드 통합 (`ensureOrtLoaded` → `ensureDepthSession` → `preprocessFrameForDepth` → `extractBodyDepthFromMap`)
-- [x] `contracts.py`: `WebcamBodyScaleDepthMetaInputV1`에 `shoulder_depth_cm`, `waist_depth_cm` 추가
-- [x] `service.py`: depth_meta 제공 시 side-alignment 대신 depth-model 값 우선 사용
-- [x] 실기: WASM 폴백 정상, waist ~10.47cm 합리적 결과
-- [x] 비동기 전환 완료 (WASM ~8.9초, non-blocking)
-- [x] 기하 보정 계수 적용 (shoulder×3.0, waist×7.0, 11점 수평 프로파일)
-- [x] WebGL→WASM 명시적 폴백 구현
-- [x] Depth 세션 프리로드 구현 (카메라 초기화 시 백그라운드 `ensureDepthSession()`)
-
-### 정책 회귀 5항목 — 통과
-
-- [x] 원본 프레임 영구 저장 0건
-- [x] TTL 24h 정책 유지
-- [x] SCHEMA_MISMATCH fail-fast 유지
-- [x] 로그 스키마 버전 유지 (`capture-runtime-v5`, `eventSchemaVersion=v4`)
-- [x] 전체 회귀: pytest 50 passed + node --check 통과
-
-### service.py 버그 수정 — 완료
-
-- [x] L835: `side_alignment.stable_pass_count` None 접근 가드 추가
-- [x] L1040: `accuracy_grade_met` 단일 소스 통합 (`grade_gate_passed AND status==PASS`)
-- [x] `app.js`: depth 프리로드 `.catch(() => {})` → `console.warn` 로깅으로 교체
-- [x] `scripts/gt_benchmark.py`: premium/estimate 임계값 추가, `--grade` 인자 지원
-
-### 문서 통합 — 완료
-
-- [x] `plans/` 디렉토리 삭제
-- [x] `docs/` 단일 정규 위치로 확정
-- [x] `docs/ar-overlay-research.md` 생성 (Three.js + TPS + 앵커 매핑 정리)
-- [x] MEMORY.md + plan.md 동기화 완료
-
-### MPU6050 틸트 감지 + cos(θ) 보정 구현 — 완료 (2026-03-09)
-
-- [x] `sensor_server.py`: MPU6050 상수 추가 (addr=0x68, 1Hz 폴링, 15° 경고, 2초 캘리브레이션)
-- [x] `_MockTiltSensor` 클래스: `--mock-tilt-deg` 고정 틸트 반환
-- [x] `_RealTiltSensor` 클래스: smbus2 I2C → pitch = atan2(ax, sqrt(ay²+az²))
-- [x] `TiltPoller` 클래스: 1Hz 비동기 폴링, calibrate() 중앙값 오프셋, get_tilt() 접근자
-- [x] `SensorPoller._sample()`: `median_mm × cos(tilt_deg)` 보정, |tilt| > 15° → TILT_WARNING
-- [x] `/sensor/tilt` 엔드포인트 추가
-- [x] CLI `--mock-tilt-deg <float>` 인자 추가, `--mock` 시 자동 0° mock
-- [x] Graceful fallback: MPU6050 미연결 → 보정 없이 동작 (하위 호환 100%)
-- [x] `docs/sensor-station-wiring-test-guide.md`: BOM, 배선도, 핀맵, 테스트 항목 업데이트
-- [x] Python 구문 검증 통과 + pytest 50 passed + node --check 통과
+> **[현재 상태]** 프로덕션 스캐폴딩(Phase 3) 완료.
+> 프론트엔드(React 18.3 + R3F + Three.js), 백엔드(FastAPI + SQLAlchemy async),
+> 인프라(Docker Compose 6-service), AR 코어 모듈(9 shells) 전체 구축 완료.
+> 다음 단계: Kalidokit v2 PoC → 측정 로직 TS 포팅 → AR 2D 오버레이 MVP.
 
 ---
 
-## 현재 스프린트 — Track W (2026-03-09 — 온라인 모드)
+## 이전 스프린트 완료 항목 (2026-03-09 기준)
 
-### Step 1. Depth ONNX 브라우저 실기 검증
+### Phase 1 — 기반 구축
 
-#### 1-1. 서버 기동
+- [x] P0 실기 검증 (captureStep 미선언 수정, front→side 리셋, foot_y_ratio clamp)
+- [x] 캡처 루프 안정성 개선 (timestamp mismatch, stableFrames 점진 감소, BOTTOM_BAND_RATIO 완화)
+- [x] E2E API 호출 검증 (FastAPI 기동, Front+Side → 200 OK, accuracy_grade standard)
+- [x] 정책 회귀 5항목 통과 (원본 미저장, TTL 24h, SCHEMA_MISMATCH, 로그 스키마, pytest)
 
-- [x] 백엔드: `python -m uvicorn contract_api.main:app --host 0.0.0.0 --port 8000 --reload`
-- [x] 프론트: `cd webcam-baseline && npx serve .`
-- [x] 브라우저: `http://localhost:3000`
+### Phase 2 — accuracy_grade 리팩토링 + Depth ONNX
 
-#### 1-2. Depth 추론 검증
+- [x] accuracy_grade 3등급 전환 (premium ±1cm / standard ±2cm / estimate ±5cm)
+- [x] strict_1pct 활성 코드 참조 0건, per_sample_each_metric_pass 0건
+- [x] Depth Anything V2 Small ONNX 통합 (WASM ~8.9초, non-blocking 비동기)
+- [x] WebGL→WASM 명시적 폴백, Depth 세션 프리로드
+- [x] service.py 버그 수정 (side_alignment None 가드, accuracy_grade_met 단일 소스)
+- [x] 문서 통합 (plans/ 삭제 → docs/ 단일 정규 위치)
 
-- [x] ONNX 모델 로드 에러 없음 (provider: wasm 정상)
-- [x] `depth_meta.depth_source = "depth_anything_onnx"` 확인
-- [x] `[Depth] Model vs fixed-ratio comparison` 콘솔 로그 출력 확인
-- [x] `shouldEvaluateDepthAssist` 버그 수정 (standard/premium 등급 시 항상 depth 실행)
-- [x] `shoulder_depth_cm` → 2.26cm (정면 뷰 한계: 중앙-에지 차이 4mm, 비현실적)
-- [x] `waist_depth_cm` → null (semiMinor=0, 정면 뷰 깊이 차이 미검출)
-- [x] `subject_distance_m` → ~2.6m (카메라-피사체 거리, 물리적 정확)
+### Phase 2B — Depth 브라우저 검증 + 1-step 판정
 
-**결론**: 정면 depth map에서 body thickness 추정은 물리적 한계 (Go/No-Go 근거 #1).
-카메라 거리 추정 + scale 검증 용도로 유효.
+- [x] Depth ONNX 브라우저 실기 검증 (depth_source 확인, latency 6713ms budget 내)
+- [x] 1-step 전환 Go/No-Go: **NO-GO 확정** (정면 depth body thickness 물리적 불가)
+- [x] 2-step(front+side) 유지 확정, depth 보조 활용 방향 문서화
 
-#### 1-3. Latency 측정
+### Phase 2C — 체표면 실루엣 기반 측정
 
-- [x] latency_ms 기록: **6713 ms**
-- [x] 판정: WASM 비동기 경로 (non-blocking) — 측정 UX에 영향 없음, budget 10s 이내 PASS
+- [x] PoseLandmarker segmentation mask 활성화 + 실루엣 너비 추출
+- [x] 실루엣 우선 너비 측정 전환 (None 시 keypoint 폴백, 하위 호환)
+- [x] bmi_circumference_factor_silhouette() + DEPTH_RATIOS_SILHOUETTE 상수
+- [x] 실루엣 화면 시각화 (emerald 오버레이, 수평 측정선, 스켈레톤 간소화)
+- [x] pytest 59 passed (50 기존 + 9 신규)
 
-#### 1-4. 검증 결과
+### Phase 2D — 수식 검증 + 상수 캘리브레이션
 
-- [x] foot_y_ratio clamp 검증 (SCHEMA_MISMATCH 에러 없음)
-- [x] depth 추론 실행 정상 → Step 2 진행 가능
-- [x] Step 1 결과: **PASS (depth 모델 동작 확인, body depth 정면 한계 기록)**
+- [x] Ramanujan 2nd / Pinhole camera model / 인체측정학 교차 검증
+- [x] depth ratio 상수 교정 (keypoint shoulder 0.60 waist 0.71, silhouette 0.58/0.65)
+- [x] BMI factor 연속 보간 전환 (_lerp_bmi_factor, step function 완전 제거)
+- [x] GT 벤치마크 6명×5회=30세트 완료 (인심만 PASS, 나머지 FAIL → Phase 2E 필요)
+
+### 기타 완료 항목
+
+- [x] MPU6050 틸트 감지 + cos(θ) 보정 구현 (Mock/Real, graceful fallback)
+- [x] sensor-station-wiring-test-guide.md 업데이트
+- [x] 폐기 확인 완료 (SwiftTry, DWPose+SAM2, R1~R4 폴백, strict_1pct 전환, 아카이브 이동)
 
 ---
 
-### Step 2. 감도 파라미터 튜닝
+## 현재 스프린트 — 프로덕션 스캐폴딩 + AR 코어
 
-#### 2-1. 현재 설정으로 5회 측정
+### Phase 3: 프로덕션 스캐폴딩 ✅ DONE
 
-- [ ] 시도 1: (PASS / FAIL — reject 코드: _____)
-- [ ] 시도 2: (PASS / FAIL — reject 코드: _____)
-- [ ] 시도 3: (PASS / FAIL — reject 코드: _____)
-- [ ] 시도 4: (PASS / FAIL — reject 코드: _____)
-- [ ] 시도 5: (PASS / FAIL — reject 코드: _____)
-- [ ] 성공률: ___/5 (_____%)
+#### 3-1. 프론트엔드 스캐폴딩
 
-#### 2-2. 파라미터 조정 (실패율 >20% 시)
+- [x] frontend/ 디렉토리 구조 생성
+- [x] package.json (React 18.3, Three.js 0.172.0 pinned, R3F 8.18, etc.)
+- [x] vite.config.ts (COOP/COEP, proxy, manual chunks)
+- [x] tsconfig.json (strict, ES2022, @/* path alias)
+- [x] tailwind.config.ts + postcss.config.js
+- [x] index.html + main.tsx + App.tsx
+- [x] pnpm install (326 packages)
+- [x] pnpm build — TypeScript + Vite build PASS
+
+#### 3-2. AR 코어 모듈 (Shell)
+
+- [x] src/ar/BodyTracker.ts — MediaPipe v2 Pose Landmarker wrapper
+- [x] src/ar/PersonTracker.ts — segmentation mask
+- [x] src/ar/LightEstimator.ts — camera lighting analysis
+- [x] src/ar/PoseMapper.ts — landmarks → VRM bone rotation
+- [x] src/ar/BodyMeasurer.ts — service.py TS port target (constants defined)
+- [x] src/ar/QualityGate.ts — quality gate (basic implementation)
+- [x] src/ar/BodyMeshManager.ts — VRM model management
+- [x] src/ar/ClothSimulator.ts — cloth physics shell
+- [x] src/ar/GarmentLoader.ts — GLB/GLTF loading + cache
+- [x] src/ar/index.ts — barrel exports
+
+#### 3-3. 씬 + UI + 상태
+
+- [x] src/scene/TryOnScene.tsx — Canvas root
+- [x] src/scene/CameraFeed.tsx — webcam video texture background
+- [x] src/scene/LightingSetup.tsx — ambient + directional
+- [x] src/scene/MaterialVariant.tsx — fabric material shell
+- [x] src/components/ (4 components: GarmentSelector, SizeSelector, FitOverlay, LoadingOverlay)
+- [x] src/hooks/ (3 hooks: useBodyTracking, useGarment, useFitEvaluation)
+- [x] src/stores/ (2 Zustand stores: tryOnStore, catalogStore)
+- [x] src/lib/kalidokit/ — v2 adapter shell
+
+#### 3-4. 백엔드 스캐폴딩
+
+- [x] pyproject.toml (FastAPI 0.135, SQLAlchemy 2.0 async, asyncpg, Alembic, JWT, etc.)
+- [x] uv sync (35 packages)
+- [x] app/main.py — FastAPI app factory + CORS + 4 routers
+- [x] app/config.py — pydantic-settings
+- [x] app/core/database.py — async SQLAlchemy engine
+- [x] app/core/security.py — JWT + bcrypt
+- [x] app/core/redis.py — async Redis client
+- [x] app/api/v1/ (auth, garments, measurements, fitting routers)
+- [x] app/models/ (User, Garment, GarmentSize, Measurement)
+- [x] app/services/ (auth, garment, measurement services)
+- [x] alembic/ setup (env.py, script.py.mako)
+- [x] Dockerfile (uv-based)
+- [x] FastAPI app import verification PASS
+
+#### 3-5. 인프라 스캐폴딩
+
+- [x] docker-compose.yml (6 services: nginx, api, postgres, redis, prometheus, grafana)
+- [x] docker-compose.dev.yml (hot-reload override)
+- [x] nginx.conf (HTTPS + COOP/COEP + reverse proxy + SPA fallback)
+- [x] prometheus.yml
+- [x] .gitignore updated
+
+---
+
+### Step 5: Kalidokit v2 PoC ✅ 코드 완료 (실행 테스트 미완)
+
+> **Tier B(직접 쿼터니언) 채택** — Kalidokit v1 API 호환 불가로 Tier A 스킵.
+> 코드 구현 완료, 브라우저 실행 통한 Go/No-Go 판정은 미완.
+
+- [x] Kalidokit npm 패키지 분석 (v1 API surface) — v2 비호환 확인
+- [x] Tier B: 직접 쿼터니언 포즈 솔버 구현 (`src/lib/kalidokit/index.ts`)
+  - [x] 벡터 외적/내적 기반 쿼터니언 생성
+  - [x] 1-Euro 필터 적용 (떨림 저감)
+- [x] PoseMapper 구현 (`src/ar/PoseMapper.ts`) — VRM 13개 본 매핑
+- [x] BodyMeshManager 구현 (`src/ar/BodyMeshManager.ts`) — GLTFLoader + VRMLoaderPlugin
+- [ ] **⚠️ 브라우저 실행 테스트 미완** — T-pose ±10°, ≥20fps, 떨림 <5° 검증 필요
+- [ ] **⚠️ Go/No-Go 판정 대기** — 실행 테스트 결과에 따라 판정
+
+---
+
+### Step 6: 측정 로직 TS 포팅 ✅ 코드 완료 (96 vitest PASS, 실행 테스트 미완)
+
+> 96건 단위 테스트 + Python↔TS 교차 검증 70건 모두 통과.
+> 브라우저 실행 통한 실시간 측정 E2E 검증은 미완.
+
+- [x] lerpBmiFactor() 포팅 + 단위 테스트 (BMI_BREAKPOINTS_KEYPOINT, BMI_BREAKPOINTS_SILHOUETTE)
+- [x] ellipsePerimeter() (Ramanujan II) 포팅 + 단위 테스트
+- [x] CIRCUMFERENCE_DEPTH_RATIOS 상수 검증 (silhouette/keypoint 양쪽)
+- [x] BodyMeasurer.measure() 전체 파이프라인 구현
+  - [x] 3-path 스케일: ref_height → world_landmark → pinhole_fallback
+  - [x] 실루엣 우선 너비 + keypoint 폴백
+  - [x] BMI factor 계산 (실루엣/키포인트 별도 브레이크포인트)
+  - [x] Ramanujan 둘레 계산 (shoulder, waist, chest, hip)
+  - [x] 길이 측정 (arm, leg, torso, inseam)
+  - [x] MeasurementResult 14개 필드 반환
+- [x] Python↔TS 수치 동일성 테스트 (70 cases, ±0.01cm) — `CrossValidation.test.ts`
+- [x] `cross_validate_ts_py.py` 스크립트 작성 (테스트 벡터 JSON 자동 생성)
+- [ ] **⚠️ 브라우저 실행 테스트 미완** — 실시간 웹캠 → 측정 E2E 검증 필요
+
+---
+
+### Step 6b: 트래킹 + 측정 통합 인프라 ✅ 코드 완료 (실행 테스트 미완)
+
+> BodyTracker, PersonTracker, 비디오 공유 훅, Store 확장, UI 컴포넌트 구현 완료.
+> `tsc --noEmit` 0건 신규 에러, `vite build` 성공. 브라우저 실행 검증 미완.
+
+#### 비디오 공유 인프라
+- [x] `useCameraStream` 훅 신규 (`src/hooks/useCameraStream.ts`)
+- [x] `CameraFeed.tsx` 리팩토링 — 외부 videoRef 수신
+- [x] `TryOnScene.tsx` + `App.tsx` 비디오 공유 연동
+
+#### BodyTracker 구현
+- [x] BodyTracker.init() — PoseLandmarker v2 + GPU→CPU 폴백
+- [x] BodyTracker.detect() — 33 랜드마크 + segmentationMask 반환
+- [x] BodyTrackerResult에 segmentationMask/maskWidth/maskHeight 추가
+
+#### PersonTracker 구현
+- [x] 모델 로딩 제거 → 순수 연산 클래스로 변경
+- [x] extractSilhouette() — 마스크에서 어깨/가슴/허리/엉덩이 너비 추출
+- [x] arm clipping (PoC-3) — polyline arm zone 배제, A/B 스위치
+
+#### Hooks + Store + UI
+- [x] `useBodyTracking` 훅 — PersonTracker 실루엣 추출 연동
+- [x] `useMeasurement` 훅 신규 — BodyMeasurer 호출 래퍼
+- [x] `tryOnStore` 확장 — userHeightCm, userWeightKg 필드 추가
+- [x] `useFitEvaluation` 수정 — MeasurementResult 필드명 반영
+- [x] `MeasurementOverlay.tsx` 신규 — 실시간 측정값 오버레이 (12수치+등급)
+- [x] `UserInputForm.tsx` 신규 — 키/체중 입력 폼
+
+#### 빌드 + 테스트 검증
+- [x] `tsc --noEmit` — 신규 에러 0건
+- [x] `vite build` — 성공
+- [x] Vitest 96/96 PASS (BodyMeasurer 19 + PersonTracker 7 + CrossValidation 70)
+- [ ] **⚠️ 브라우저 실행 테스트 미완** — 카메라 → 트래킹 → 측정 → UI 표시 E2E
+
+---
+
+### Step 7: AR 2D 오버레이 MVP (부분 완료 — 코드 레벨)
+
+> GarmentWarper TPS(PoC-2) + GarmentLoader 구현 완료, 의류 에셋 + 씬 통합 데모 미완.
+
+#### 7-1. MediaPipe 포즈 추적 통합
+
+- [x] BodyTracker.init() — MediaPipe PoseLandmarker v2 초기화 (Step 6b에서 완료)
+- [x] BodyTracker.detect() — 실시간 프레임 처리 (Step 6b에서 완료)
+- [x] useBodyTracking hook 연동 (Step 6b에서 완료)
+
+#### 7-2. 의류 렌더링 + 앵커 매핑
+
+- [x] GarmentWarper TPS 구현 (`src/ar/GarmentWarper.ts` ~338행)
+  - [x] TPS 커널: r²·log(r) + 정규화 1e-6
+  - [x] Gaussian elimination + partial pivoting
+  - [x] `solveTPS()`: [K P; P' 0] 선형계 풀이
+  - [x] `computeWarpedVertices()`: 20×20 메시 (441 정점) → Float32Array
+  - [x] `landmarksToBodyAnchors()`: 33 랜드마크 → 13개 의류 앵커
+  - [x] `GarmentAnchors` 인터페이스: neckCenter, shoulders, sleeveEnds, waist, hem, elbows, armpits
+- [x] GarmentLoader 구현 (`src/ar/GarmentLoader.ts`)
+  - [x] GLTFLoader + DRACOLoader (CDN decoder)
+  - [x] In-memory 캐시 (clone-on-read 패턴)
+  - [x] DoubleSide + transparent + alphaTest: 0.01 자동 적용
+- [x] `src/ar/index.ts` barrel export 추가 (GarmentWarper, GarmentAnchors, Point2D)
+- [ ] 의류 이미지 에셋 준비 (배경 제거 PNG + 앵커 포인트 JSON)
+- [ ] 의류 오버레이 씬 통합 (TryOnScene에 GarmentWarper 연결)
+
+#### 7-3. 스케일 매핑
+
+- [ ] shoulder_width → 의류 가로 스케일 매핑
+- [ ] torso_length → 의류 세로 스케일 매핑
+- [ ] 다른 체형 시 의류 크기 자동 조정 확인
+
+#### 7-4. 사이즈 추천 UI
+
+- [ ] 측정값 → S/M/L 판정 로직 (SizeSelector component)
+- [ ] 추천 사이즈 표시 + 자동 업데이트
+
+#### 7-5. 통합 검증
+
+- [ ] **⚠️ 30fps 렌더링 확인 (브라우저 실행 테스트 필요)**
+- [ ] 의류 1벌 이상 정상 오버레이 시각적 확인
+- [ ] Front 캡처 → 측정 → AR 오버레이 end-to-end 동작
+
+---
+
+### Step 8: 백엔드 API 구현
+
+#### 8-1. 인증
+
+- [ ] Auth: register / login / refresh with JWT
+- [ ] 비밀번호 bcrypt 해시 + access/refresh 토큰 발급
+
+#### 8-2. 의류 API
+
+- [ ] Garments: CRUD 엔드포인트
+- [ ] Size chart 연동 (GarmentSize 모델)
+
+#### 8-3. 측정 API
+
+- [ ] Measurements: create / latest / history
+- [ ] contract_api 측정 로직 연동
+
+#### 8-4. 피팅 API
+
+- [ ] Fitting: evaluate + recommend
+- [ ] 사이즈 추천 로직 (측정값 vs 사이즈 차트)
+
+#### 8-5. 인프라 통합
+
+- [ ] Alembic initial migration 실행
+- [ ] Docker Compose 전체 기동 테스트 (6 services)
+- [ ] Health check endpoint 확인
+
+---
+
+### Step 9: 기획 문서 보완 작업 (병행 진행)
+
+> 설계 문서 정밀 검토(2026-03-09) 결과 발견된 이슈 8건. 코드 의존성 없으므로 즉시 착수 가능.
+
+#### 9-1. 긴급 (블로커) — `AR_BODY_TRACKING.md` + `REQUIREMENTS_SPECIFICATION.md`
+
+- [ ] `AR_BODY_TRACKING.md`: Kalidokit v2 Go/No-Go 절 추가
+  - [ ] PoC 판정 기준 (T-pose ±10°, ≥20fps, 떨림 <5°)
+  - [ ] Tier A→B→C 폴백 경로 명시
+  - [ ] NO-GO 시 일정 버퍼 3일 반영
+- [ ] `REQUIREMENTS_SPECIFICATION.md`: FR-001 전제 조건에 Kalidokit PoC 게이트 주석 추가
+
+#### 9-2. 긴급 (블로커) — `ASSET_PIPELINE.md`
+
+- [ ] `ASSET_PIPELINE.md`: 리깅 프로세스 4단계 명확화
+  - [ ] Step 1: TRELLIS.2 메쉬 자동 생성
+  - [ ] Step 2: Blender 반자동 바인딩 + 수동 검수 명시
+  - [ ] Step 3: Robust Weight Transfer 서버 사이드 자동화
+  - [ ] Step 4: 주요 자세 5개 렌더 검증 기준
+- [ ] `ASSET_PIPELINE.md`: Fallback 경로 추가 (CLO3D/MD 수동 의류 우선 사용)
+- [ ] `ASSET_PIPELINE.md`: 기술 위험 2번 소요 기준 구체화 (N벌 × 1주/벌)
+
+#### 9-3. 높음 — `REQUIREMENTS_SPECIFICATION.md` + `TECH_STACK_AND_ARCHITECTURE.md`
+
+- [ ] `REQUIREMENTS_SPECIFICATION.md` FR-008 P2 근거 수정
+  - [ ] "기술 불확실" → "Python 베이스라인 검증 완료(Phase 2C/2D), 웹 포팅 일정 P2"
+- [ ] `TECH_STACK_AND_ARCHITECTURE.md` 2.2b 스코프 주석 동일하게 수정
+- [ ] `REQUIREMENTS_SPECIFICATION.md` FR-001-12 우선순위 P0 → P1 통일
+  - [ ] 미구현 폴백 수용 기준 추가: "소실 후 신규 사용자로 처리"
+- [ ] `TECH_STACK_AND_ARCHITECTURE.md` Stage 1 P0, Stage 2/3 P1/P2로 명시
+
+#### 9-4. 중간 — `AR_BODY_TRACKING.md` (추가 2건)
+
+- [ ] 바디 프리셋 12종 선택 알고리즘 절 추가
+  - [ ] 입력 치수 3종 (어깨너비 + 키 + 힙)
+  - [ ] 성별 직접 입력 (자동 추정 금지 — 프라이버시)
+  - [ ] 키 1차 분류 → 최근접 프리셋 선택 → ±10% 본 스케일 미세조정
+- [ ] 실루엣 ↔ 3D 렌더 연동 절 추가
+  - [ ] DepthTexture / `gl.readPixels` 활용 방안
+  - [ ] keypoint 폴백 경로 명시
+  - [ ] 기술 위험 3번 상태 갱신
+
+#### 9-5. 중간 — `ASSET_PIPELINE.md` + `WEBAR_ARCHITECTURE.md`
+
+- [ ] `ASSET_PIPELINE.md`: 프리셋 12종 기준 치수 테이블 추가 (6사이즈×2성별)
+- [ ] `WEBAR_ARCHITECTURE.md` 10.1 마이그레이션 테이블에 입출력 타입 열 추가
+- [ ] `WEBAR_ARCHITECTURE.md`: 자동 검증 방법론 절 추가 (GT 교차 검증 절차)
+
+#### 9-6. 낮음 — `REQUIREMENTS_SPECIFICATION.md` (수치 혼재 수정)
+
+- [ ] NFR-001-13 단서 추가: `(1회 추론, 모델 로드 이후 기준)`
+- [ ] NFR-001-14 동일 단서 추가
+- [ ] Depth 초기화 NFR 항목 신설: `< 15초 (WASM, 첫 로드 기준)`
+
+---
+
+### Phase 2E: GT 기반 보정 스프린트 (병행 진행)
+
+> **GT 벤치마크 6명 30세트 분석 결과 — 3가지 구조적 문제 보정**
+> 1. 실루엣 팔 포함 → 너비/둘레 과대 (+16~80%)
+> 2. scale_cm_per_px 불안정 → 23% 이상치
+> 3. landmark↔체표면 오프셋 → 길이 체계적 편향 (±17~27%)
+
+#### Phase 2E-1. Scale 안정화 + 해부학적 타당성 검증 (P0)
+
+- [ ] `service.py`: `scale_cm_per_px` 하한 0.05 추가 (기존 상한 10.0만 존재)
+- [ ] `service.py`: `scale_cm_per_px` 상한 10.0 → 0.25 강화
+- [ ] `service.py`: 해부학적 타당성 범위 검증 함수 추가
+  - [ ] 어깨 너비 25~75cm
+  - [ ] 허리 너비 20~65cm
+  - [ ] 팔 길이 30~80cm
+  - [ ] 다리 길이 50~120cm
+  - [ ] 몸통 길이 25~70cm
+  - [ ] 인심 길이 40~100cm
+  - [ ] 둘레: 너비×1.5 ~ 너비×4.0
+- [ ] `service.py`: 범위 이탈 부위 null 처리 (전체 reject가 아닌 부분 무효화)
+- [ ] `app.js`: side pixel_height 급변 감지 (front 대비 ±30%) → 재캡처 유도
+- [ ] 테스트: 범위 이탈 시 null 반환, 범위 내 정상 계산 검증
+- [ ] pytest 회귀 확인 (59+ passed)
+
+#### Phase 2E-2. 팔 제외 실루엣 — Keypoint 체간 클리핑 (P1)
+
+- [ ] `app.js`: `extractTorsoSilhouetteWidthAtY(mask, y, landmarks)` 신규 함수
+  - [ ] 어깨 높이: shoulder(11,12) x좌표 ± 15px(~4cm) 범위로 클리핑
+  - [ ] 허리 높이: hip(23,24) x좌표 ± 30px(~8cm) 범위로 클리핑
+  - [ ] 클리핑 범위 내 실루엣 좌우 경계만 사용
+- [ ] `app.js`: `extractAllSilhouetteWidths()` 하이브리드 너비 적용
+  - [ ] 하이브리드 = max(keypoint 너비, clipped 실루엣 너비)
+- [ ] `app.js`: 기존 full silhouette은 로그 비교용으로만 유지
+- [ ] 시각적 검증: 마스크 오버레이에 클리핑 범위 표시
+- [ ] 테스트: 클리핑 전후 너비 비교 로그 확인
+
+#### Phase 2E-3. GT 기반 길이 보정 계수 (P2)
+
+- [ ] `service.py`: `WEBCAM_LENGTH_CORRECTION_FACTORS` 상수 dict 추가
+  - [ ] `arm: 0.85` (팔 +17.4% 과대 보정)
+  - [ ] `leg: 1.20` (다리 -17.3% 과소 보정)
+  - [ ] `torso: 0.78` (몸통 +27.1% 과대 보정)
+  - [ ] `inseam: 0.96` (인심 +3.9% 과대 보정)
+- [ ] `service.py`: 길이 계산 후 보정 계수 곱셈 적용
+- [ ] `contracts.py`: `webcam_meta`에 `length_correction_applied: bool` 추가
+- [ ] 테스트: 보정 전후 길이값 검증
+- [ ] pytest 회귀 확인
+
+#### Phase 2E-4. GT 재벤치마크 (보정 후)
+
+- [ ] E-1~E-3 코드 반영 완료 확인
+- [ ] 동일 6명 × 5회 재측정
+- [ ] 이상치율 확인: <5% 목표
+- [ ] 핵심 치수 MAE ≤ 2.0cm 확인
+- [ ] 둘레 MAE ≤ 3.5cm 확인
+- [ ] Standard 등급 달성 여부 최종 판정
+
+---
+
+## Go Gate (AR 2D MVP 착수 조건)
+
+### 완료 항목
+
+- [x] P0 실기 검증 완료
+- [x] accuracy_grade 리팩토링 완료 (50 passed)
+- [x] Depth Anything ONNX 통합 + 비동기 전환 완료
+- [x] foot_y_ratio clamp 수정 완료
+- [x] 캡처 루프 안정성 개선 완료
+- [x] E2E API 호출 검증 완료
+- [x] 정책 회귀 5항목 통과
+- [x] 폐기 문서 아카이브 완료
+- [x] GT 벤치마크 리포트 (6명×5회=30세트) — 인심만 PASS, 나머지 FAIL
+- [x] 1-step 전환 Go/No-Go — NO-GO 확정
+- [x] **프로덕션 스캐폴딩 Phase 3 완료** (frontend + backend + infra + AR shells)
+- [x] **AR 코어 모듈 구현 완료** (Step 5+6+6b 코드 완료, 96 vitest PASS)
+- [x] **측정 로직 TS 포팅 완료** (Python↔TS 교차 검증 70건 ±0.01cm PASS)
+
+### 미완료 항목
+
+- [ ] **⚠️ 브라우저 실행 테스트** — 카메라→트래킹→측정→UI E2E 실행 검증
+- [ ] **⚠️ Kalidokit v2 Go/No-Go 판정** — 실행 테스트 후 T-pose 검증
+- [ ] **감도 파라미터 튜닝 완료 (성공률 ≥80%)**
+- [ ] **Standard 등급 달성 또는 보정 방향 확정** — Phase 2E 보정 진행 중
+- [ ] **Phase 2E 보정 완료 (P0 scale + P1 팔 클리핑 + P2 길이 보정)**
+- [ ] **GT 재벤치마크 Standard 등급 달성**
+
+---
+
+## 보류 항목 (센서 + 부품 도착 후 재개)
+
+> 아래 항목은 HC-SR04 센서, MPU6050 IMU, 점퍼선/브레드보드 도착 시 재개한다.
+> RPi4 인프라 + Mock 소프트웨어 검증은 Track S 사전 검증으로 선제 완료 가능.
+
+### Track S — RPi4 인프라 사전 검증
+
+- [ ] Phase S-1: RPi4 부팅 + OS 검증 (SSH, Python3.11+, 패키지 설치)
+- [ ] Phase S-2: USB 웹캠 인식 + 프레임 캡처 (720p, ≥15fps)
+- [ ] Phase S-3: sensor_server.py Mock 모드 전체 테스트 (7개 항목)
+- [ ] Phase S-4: contract_api 서버 RPi4 실행 (API 호출 + pytest)
+- [ ] Phase S-5: 네트워크 통합 (노트북 → RPi4, 센서/틸트/측정 API)
+- [ ] Phase S-6: RPi4 성능 프로파일링 (CPU/온도/부하)
+
+### Track S — 실제 GPIO 연동 (센서 도착 후)
+
+- [ ] HC-SR04 배선 (전압분배기 포함, `docs/benchmark/sensor-station-wiring-test-guide.md` 참조)
+- [ ] MPU6050 I2C 배선 (Pin 1/3/5/9) + `i2cdetect -y 1` → 0x68 확인
+- [ ] sensor_server.py 실제 GPIO 모드 기동
+- [ ] 틸트 캘리브레이션 실측 + cos(θ) 보정 실측 검증
+- [ ] 거리 측정 ±20mm 이내 확인 (hcsr04_benchmark.py)
+- [ ] 센서 스테이션 구성 A (RPi4 프로토타입)
+- [ ] Premium 등급(±1cm) 달성 확인
+
+---
+
+## 백로그
+
+### Kalidokit + VRM 고도화
+
+- [x] ~~Kalidokit v2 adapter 완성~~ → Tier B 직접 쿼터니언 솔버로 대체 (Step 5 완료)
+- [x] VRM 모델 로드 + T-pose 본 회전 (BodyMeshManager + PoseMapper 구현 완료)
+- [ ] 실시간 포즈 추종 (자세 변화 시 의류 자연스러운 추종) — 브라우저 E2E 검증 필요
+
+### AR 2D 고도화
+
+- [x] TPS(Thin Plate Spline) 워핑 구현 → GarmentWarper (Step 7, PoC-2 완료)
+- [ ] 멀티 의류 지원 및 전환 UI
+- [ ] 사이즈 추천 고도화 (브랜드별 사이즈 차트)
+- [ ] 의류 에셋 준비 (배경 제거 PNG + 앵커 포인트 JSON)
+
+### AR 2.5D (온라인)
+
+- [ ] Depth Anything depth map 기반 깊이감/그림자
+- [ ] 바디 실루엣 기반 의류 마스킹 개선 (MediaPipe segmentation)
+
+### Phase 4~5 (장기)
+
+- [ ] SMPL-X 바디 모델 통합
+- [ ] TRELLIS.2 3D 의류 생성 PoC
+- [ ] Neural Cloth Simulation (UNIC)
+- [ ] 멀티레이어 충돌 처리 (GNN)
+
+### 인프라 / 운영
+
+- [ ] Docker Compose 프로덕션 배포 (SSL, 도메인)
+- [ ] CI/CD 파이프라인 구축 (GitLab CI)
+- [ ] 모니터링 대시보드 (Prometheus + Grafana)
+- [ ] 부하 테스트 (k6 또는 locust)
+
+---
+
+## 감도 튜닝 참조 (Step 2 보류 중)
+
+> Phase 2E 보정 완료 후 재실행 예정
 
 조정 대상 (`webcam-baseline/app.js`):
 
@@ -158,381 +495,215 @@ GRADE_THRESHOLDS.standard:
   minGuideScore:         70   → 60
 ```
 
-- [ ] 파라미터 조정 실행 (필요 시)
-- [ ] 조정된 파라미터 기록:
-  - kpMin: _____
-  - motionMax: _____
-  - stableWindow: _____
-  - BODY_SPAN_MIN: _____
-  - ALIGN_STABLE_N: _____
+---
 
-#### 2-3. 조정 후 재측정
+## 주요 파일 참조
 
-- [ ] 재측정 5회 성공률: ___/5 (_____%)
-- [ ] 성공률 ≥80% 확인 → Step 3 진행
+| 영역 | 파일 경로 |
+|------|-----------|
+| 프론트 (프로토타입) | `webcam-baseline/app.js` |
+| 프론트 (프로덕션) | `frontend/` (React + R3F + TS) |
+| AR 코어 | `frontend/src/ar/` (9 modules) |
+| 씬 | `frontend/src/scene/` (4 components) |
+| UI 컴포넌트 | `frontend/src/components/` (4) |
+| Hooks | `frontend/src/hooks/` (3) |
+| Stores | `frontend/src/stores/` (2 Zustand) |
+| 백엔드 (프로토타입) | `contract_api/` |
+| 백엔드 (프로덕션) | `backend/app/` (FastAPI + SQLAlchemy) |
+| 인프라 | `docker-compose.yml`, `nginx.conf`, `prometheus.yml` |
+| 계약/스키마 | `contract_api/contracts.py` |
+| 측정 로직 | `contract_api/service.py` |
+| GT 벤치마크 | `scripts/gt_benchmark.py` |
+| GT 결과 | `docs/benchmark/gt-reports/`, `docs/benchmark/gt_benchmark_6subjects.md` |
 
 ---
 
-### Step 3. GT 벤치마크 실행 (온라인 모드 전용)
+## Phase 4: AR 2D MVP 완성 + 백엔드 API + GT 보정 스프린트 (2026-03-09 수립)
 
-> **GT 벤치마크 6세트 실행 완료 — CONDITIONAL PASS (docs/ljy_gt.md 참조)**
-
-#### 3-1. 사전 준비
-
-- [x] 줄자 확보 (cm, 0.5cm 정밀도)
-- [x] 측정 대상자 확보 (최소 2명, 목표 5명)
-- [x] 촬영 환경 고정 (밝은 실내, 카메라 ~1.2m 높이, 거리 ~3m)
-- [x] `scripts/gt_benchmark.py` 준비 완료 (완료)
-- [x] Depth 세션 프리로드 적용 완료 (완료)
-
-#### 3-2. 줄자 실측 GT (목표 5명 × 3회)
-
-```
-측정 항목: 키, 어깨 너비, 허리 너비, 상의 기장, 인심, (선택: 어깨/허리 둘레)
-```
-
-- [ ] 대상자 A: 3회 실측 완료 (키: ___, 어깨: ___, 허리: ___)
-- [ ] 대상자 B: 3회 실측 완료
-- [ ] 대상자 C: 3회 실측 완료
-- [ ] 대상자 D: 3회 실측 완료
-- [ ] 대상자 E: 3회 실측 완료
-
-#### 3-3. 시스템 측정값 수집 (동일 인원 × 3회 API 응답)
-
-- [ ] 대상자 A: 3회 API 응답 기록 (JSON 저장)
-- [ ] 대상자 B: 3회 API 응답 기록
-- [ ] 대상자 C: 3회 API 응답 기록
-- [ ] 대상자 D: 3회 API 응답 기록
-- [ ] 대상자 E: 3회 API 응답 기록
-
-#### 3-4. MAE 산출
-
-```bash
-python scripts/gt_benchmark.py benchmark_data.json --grade standard
-```
-
-Standard 등급 판정 결과:
-
-- [ ] 키 MAE ≤ 1.0cm: _____ cm (PASS / FAIL)
-- [ ] 어깨 너비 MAE ≤ 2.0cm: _____ cm (PASS / FAIL)
-- [ ] 허리 너비 MAE ≤ 2.0cm: _____ cm (PASS / FAIL)
-- [ ] 상의 기장 MAE ≤ 2.0cm: _____ cm (PASS / FAIL)
-- [ ] 인심 MAE ≤ 2.0cm: _____ cm (PASS / FAIL)
-- [ ] 어깨 둘레 MAE ≤ 3.5cm: _____ cm (PASS / FAIL / 미측정)
-- [ ] 허리 둘레 MAE ≤ 3.5cm: _____ cm (PASS / FAIL / 미측정)
-
-#### 3-5. Depth vs 고정 ratio 비교
-
-- [ ] 어깨 둘레: depth MAE _____ cm vs 고정 ratio MAE _____ cm
-- [ ] 허리 둘레: depth MAE _____ cm vs 고정 ratio MAE _____ cm
-- [ ] depth 개선 여부: (YES / NO)
+> **착수 조건**: 충족 (Step 5~6b 코드 완료, 96 vitest PASS)
+> **Day 1 최우선**: 브라우저 실행 E2E 검증 + Kalidokit Go/No-Go 판정
 
 ---
 
-### Step 4. 1-step 전환 판단
+### Step 10: 브라우저 실행 E2E 검증
 
-- [x] depth 둘레 MAE 전체 항목 < 고정 ratio 둘레 MAE → **NO-GO**
-- [x] 판정 근거 기록:
-  ```
-  판정: NO-GO — 정면 depth map body thickness 추정 물리적 불가.
-  근거: shoulder 2.79~17.64cm (GT~20cm, null 다수), waist 2.27~4.83cm,
-        latency 6370~6588ms (budget 1500ms 초과).
-  2-step(front+side) 유지.
-  ```
-- [ ] GO 시: 1-step 전환 코드 구현 착수
-  - [ ] `captureStep` "side" 상태 제거
-  - [ ] `updateCaptureStepUI()` "STEP 1/1" 표시
-  - [ ] `isSideStep` 분기 및 side 임계값 제거
-  - [ ] `service.py` `alignment_side` nullable 처리
-  - [ ] 전환 후 `pytest 50+ passed` 회귀 확인
-- [x] NO-GO 시: 2-step 유지 확정 기록, depth 보조 활용 방향 문서화
+#### 10-1. 프론트엔드 기동 + 기본 동작
 
----
+- [ ] `pnpm dev` 기동 → localhost:5173 접근
+- [ ] 카메라 권한 허용 + 웹캠 피드 표시 확인
+- [ ] BodyTracker.init() 완료 로그 확인 (MediaPipe WASM ~5초)
+- [ ] 33 랜드마크 오버레이 표시 (≥25fps)
 
-### Phase 2C. 체표면 실루엣 기반 측정 개선 (2026-03-09 착수)
+#### 10-2. 측정 파이프라인 동작
 
-#### Phase 2C-1. 세그멘테이션 통합 + 실루엣 너비 추출
+- [ ] PersonTracker 실루엣 추출 → 어깨/허리 너비(px) MeasurementOverlay 표시
+- [ ] BodyMeasurer 측정값 12수치 + 등급(premium/standard/estimate) 표시
+- [ ] UserInputForm 키/체중 입력 → 측정값 자동 갱신
 
-- [x] PoseLandmarker `outputSegmentationMasks: true` 활성화 (VIDEO + IMAGE 모드)
-- [x] 마스크 데이터 추출 (`runtime.pose.latestSegMask` 저장)
-- [x] `extractSilhouetteWidthAtY()` — 특정 Y좌표 body 픽셀 좌우 경계 탐색
-- [x] `extractAllSilhouetteWidths()` — 어깨/가슴/허리/엉덩이 4개 높이 추출
-- [x] 캡처 파이프라인 연결 (`bodyScaleBetaState` 실루엣 필드 저장)
-- [x] 이중 로깅 (keypoint vs 실루엣 콘솔 비교 출력)
+#### 10-3. Kalidokit v2 Go/No-Go 판정
 
-#### Phase 2C-2. 너비/둘레 측정 교체
-
-- [x] Frontend: 페이로드에 `silhouette_*_px` + `silhouette_mask_available` 필드 추가
-- [x] Backend: `WebcamBodyScaleAlignmentInputV1`에 5개 Optional 필드 추가
-- [x] Backend: 너비 계산 실루엣 우선 전환 (None이면 keypoint 폴백)
-- [x] Backend: `bmi_circumference_factor_silhouette()` 추가 (k=0.85~0.92)
-- [x] Backend: `WEBCAM_CIRCUMFERENCE_DEPTH_RATIOS_SILHOUETTE` 추가 (shoulder: 0.55, waist: 0.40)
-- [x] 사진 업로드 경로(`buildAlignmentFromPhotoLandmarks`) 동일 적용
-- [x] Temporal fusion 실루엣 필드 포함
-
-#### Phase 2C-3. 테스트
-
-- [x] 실루엣 페이로드 → 기존보다 큰 shoulder_width_cm 확인
-- [x] 실루엣 None → 기존과 동일 결과 확인 (하위 호환)
-- [x] `bmi_circumference_factor_silhouette()` BMI 범위별 테스트
-- [x] 부분 실루엣 (shoulder만) → 혼합 동작 확인
-- [x] `silhouette_mask_available` 필드 스키마 수용 확인
-- [x] pytest 59 passed (50 기존 + 9 신규)
-
-#### Phase 2C-4. 실루엣 화면 시각화
-
-- [x] OffscreenCanvas 기반 실루엣 마스크 오버레이 (emerald 20% opacity)
-- [x] 어깨/허리 높이 수평 측정선 (orange dashed)
-- [x] 실루엣 활성 시 스켈레톤 간소화 (핵심 6개 관절만)
-- [x] 런타임 로그에 실루엣 메트릭 추가 (sil/kp ratio, px 값 9개 필드)
-- [x] 브라우저 시각 확인 완료 (실루엣 채우기 + 수평선 정상 표시)
+- [ ] VRM 샘플 파일 로드 확인 (BodyMeshManager)
+- [ ] T-pose 취하기 → 팔/다리 회전 오차 콘솔 로깅
+- [ ] **팔 회전 오차 ±10° 이내** 확인
+- [ ] **다리 회전 오차 ±10° 이내** 확인
+- [ ] **추론 ≥20fps** 확인
+- [ ] **정지 5초 떨림 <5°** 확인
+- [ ] **Go/No-Go 판정 결과 docs/history.md §50 기록**
+  - [ ] GO → Step 11 착수
+  - [ ] NO-GO → Tier C PoseMapper 전환 착수 (3일 버퍼)
 
 ---
 
-### Phase 2D. 수식 검증 + 상수 캘리브레이션 (2026-03-09)
+### Step 11: AR 2D Overlay MVP 완성
 
-#### Phase 2D-1. 수식 검증
+#### 11-1. 의류 에셋 준비
 
-- [x] Ramanujan 2nd approximation 정확성 확인 (O(λ¹⁰) 오차)
-- [x] Pinhole camera model 수학적 정확성 확인
-- [x] 인체측정학 근거 교차 검증 (RoyMech British adults 50th percentile)
+- [ ] 의류 정면 사진 확보 (마네킹/행거 촬영)
+- [ ] `rembg` 배경 제거 → `frontend/public/garments/shirt_001.png`
+- [ ] 앵커 포인트 JSON 작성 → `frontend/public/garments/shirt_001.json`
+  - [ ] leftShoulder / rightShoulder 좌표 [0~1]
+  - [ ] leftWaist / rightWaist 좌표 [0~1]
+  - [ ] leftHem / rightHem 좌표 [0~1]
+  - [ ] `refShoulderCm` / `refTorsoCm` 기준 치수 기입
 
-#### Phase 2D-2. 상수 교정
+#### 11-2. TryOnScene GarmentWarper 통합
 
-- [x] `WEBCAM_CIRCUMFERENCE_DEPTH_RATIOS` shoulder 0.65→0.60, waist 0.75→0.71
-- [x] `WEBCAM_CIRCUMFERENCE_DEPTH_RATIOS_SILHOUETTE` shoulder 0.55→0.58, waist 0.40→0.65 (**치명적 수정**)
-- [x] `DEFAULT_BMI_CIRCUMFERENCE_FACTOR` 0.80→0.88
+- [ ] `TryOnScene.tsx` — `<canvas id="garment-overlay">` 오버레이 레이어 추가
+- [ ] 랜드마크 NDC → canvas px 좌표 변환 함수 구현
+- [ ] GarmentWarper.warp() 매 프레임 호출 연결
+- [ ] ctx.drawImage() 합성 + 실루엣 마스크 클리핑
 
-#### Phase 2D-3. BMI factor 연속 보간 전환
+#### 11-3. 스케일 매핑 + 사이즈 추천
 
-- [x] `_lerp_bmi_factor()` 함수 신규 구현 (breakpoint 6개, 선형 보간)
-- [x] `bmi_circumference_factor()` keypoint용 breakpoint 교체
-- [x] `bmi_circumference_factor_silhouette()` silhouette용 breakpoint 교체
-- [x] step function 완전 제거
+- [ ] shoulderWidthCm / refShoulderCm 비율 → 의류 가로 스케일
+- [ ] torsoLengthCm / refTorsoCm 비율 → 의류 세로 스케일
+- [ ] SizeSelector.tsx XS/S/M/L/XL 판정 테이블 구현
+- [ ] 측정 완료 시 추천 사이즈 자동 갱신
 
-#### Phase 2D-4. 테스트 업데이트
+#### 11-4. 통합 검증
 
-- [x] 11개 테스트 기대값 업데이트 (연속 보간 + 신규 상수 반영)
-- [x] `test_default_bmi_factor_without_weight` side depth ratio 정합 수정
-- [x] pytest 59 passed 확인
-
-#### Phase 2D-5. GT 재벤치마크 (실기 필요)
-
-- [ ] 수정 상수 기반 GT 재측정 (LJY 동일 기준 6세트)
-- [ ] keypoint vs 실루엣 비교 리포트
-- [ ] 너비 오차 ≤5%, 둘레 오차 ≤10% 확인
-
----
-
-### Step 5. AR 2D 오버레이 MVP (Go Gate 통과 후)
-
-#### 5-1. 렌더링 엔진 구축
-
-- [ ] `webcam-baseline/ar-overlay.js` 파일 생성
-- [ ] Three.js CDN 로드 또는 번들 추가
-- [ ] Canvas 2D + WebGL 오버레이 초기 렌더링 동작 확인
-
-#### 5-2. 앵커 매핑 구현
-
-- [ ] MediaPipe 33 랜드마크 → 의류 앵커 좌표 변환 함수 구현
-- [ ] 어깨(11,12), 허리(23,24), 무릎(25,26) 앵커 추출 확인
-- [ ] 화면 좌표 ↔ 픽셀 좌표 변환 정상 확인
-
-#### 5-3. TPS 워핑 구현
-
-- [ ] TPS 알고리즘 구현 (또는 라이브러리 적용)
-- [ ] 의류 이미지 → 신체 앵커에 맞춰 워핑 기본 동작 확인
-- [ ] 고정 자세에서 의류 정합 시각적 확인
-
-#### 5-4. 스케일 매핑
-
-- [ ] `shoulder_width_cm` → 의류 가로 스케일 매핑
-- [ ] `torso_length_cm` → 의류 세로 스케일 매핑
-- [ ] 다른 체형(ref_height 변경) 시 의류 크기 자동 조정 확인
-
-#### 5-5. 사이즈 추천 UI
-
-- [ ] 측정값 → S/M/L 판정 로직 구현
-- [ ] 추천 사이즈 텍스트 UI 표시 확인
-- [ ] 측정값 변경 시 추천 사이즈 자동 업데이트 확인
-
-#### 5-6. 의류 에셋 준비
-
-- [ ] 테스트용 의류 이미지 1벌 준비 (정면 촬영, 마네킹 또는 납작한 상태)
-- [ ] 배경 제거 PNG 생성
-- [ ] 앵커 포인트 JSON 메타 작성
-- [ ] `webcam-baseline/assets/garments/` 저장 확인
-
-#### 5-7. 통합 검증
-
-- [ ] Front 캡처 → 측정 → AR 오버레이 end-to-end 동작 확인
-- [ ] 렌더링 30fps 이상 유지 확인
-- [ ] 의류 1벌 이상 정상 오버레이 시각적 확인
+- [ ] 실시간 오버레이 ≥30fps 확인
+- [ ] 팔 벌리기/내리기 시 1프레임 이내 의류 추종 확인
+- [ ] Front 캡처 → 측정 → 오버레이 → 사이즈 추천 end-to-end 확인
 
 ---
 
-## 현재 스프린트 — Track S (2026-03-09 — 오프라인 사전 검증)
+### Step 12: Phase 2E GT 보정 구현
 
-> **[오프라인 모드 계획]** RPi4 + 웹캠 보유, HC-SR04/MPU6050/점퍼선 미도착.
-> Mock 모드로 소프트웨어 스택 선제 검증하여 센서 도착 시 즉시 실제 연동 가능한 상태 확보.
->
-> **[전원 경고]** 9V 배터리 → RPi4 직결 **절대 금지** (5V 초과 → 보드 손상).
-> 스마트폰 충전기(5V 2A+) + USB-C 케이블 사용 권장.
+#### 12-1. Scale 안정화 (P0 — `contract_api/service.py`)
 
-### Phase S-1. RPi4 부팅 + OS 검증
+- [ ] `SCALE_MIN_CM_PER_PX = 0.05` 하한 추가
+- [ ] `SCALE_MAX_CM_PER_PX = 0.25` 상한 강화 (기존 10.0)
+- [ ] `validate_anatomical_ranges(measurements)` 함수 추가
+  - [ ] shoulder_width: 25~75cm
+  - [ ] waist_width: 20~65cm
+  - [ ] arm_length: 30~80cm
+  - [ ] leg_length: 50~120cm
+  - [ ] torso_length: 25~70cm
+  - [ ] inseam: 40~100cm
+- [ ] 범위 이탈 부위 → 해당 부위만 None 처리 (전체 reject 금지)
+- [ ] pytest 회귀 확인 (59 passed 유지)
 
-- [ ] **S1-1** 전원 확보: 5V USB-C 전원 연결 (스마트폰 충전기 or USB 보조배터리)
-- [ ] **S1-2** RPi4 부팅 확인 (전원 LED 적색 점등, 활동 LED 녹색 깜빡임)
-- [ ] **S1-3** SSH 접속 성공: `ssh pi@raspberrypi.local` 또는 IP로 접속
-- [ ] **S1-4** OS 확인: `cat /etc/os-release` → Raspberry Pi OS 64-bit
-- [ ] **S1-5** Python3 버전 확인: `python3 --version` → 3.11+
-- [ ] **S1-6** 필수 패키지 설치: `pip3 install fastapi uvicorn[standard] requests`
+#### 12-2. 팔 제외 실루엣 클리핑 (P1 — `webcam-baseline/app.js`)
 
-```
-판정: S1-1~S1-6 전체 PASS → Phase S-2 진행
-```
+- [ ] `extractTorsoSilhouetteWidthAtY(mask, y, landmarks, part)` 신규 함수
+  - [ ] shoulder: keypoint(11,12) ± 15px 클리핑
+  - [ ] waist: keypoint(23,24) ± 30px 클리핑
+- [ ] 하이브리드 너비: max(keypointWidth, clippedSilhouetteWidth)
+- [ ] 마스크 오버레이에 클리핑 범위 시각화 추가
 
-### Phase S-2. USB 웹캠 인식 + 프레임 캡처
+#### 12-3. 길이 보정 계수 (P2 — `contract_api/service.py`)
 
-- [ ] **S2-1** 웹캠 디바이스 확인: `ls /dev/video*` → `/dev/video0` 존재
-- [ ] **S2-2** OpenCV 프레임 캡처 테스트: `Capture: True, Shape: (720, 1280, 3)`
-- [ ] **S2-3** 해상도/FPS 확인: 720p 이상, FPS ≥ 15
+- [ ] `WEBCAM_LENGTH_CORRECTION_FACTORS` dict 추가 (arm 0.85, leg 1.20, torso 0.78, inseam 0.96)
+- [ ] 길이 계산 후 보정 계수 적용
+- [ ] `webcam_meta.length_correction_applied: bool` 필드 추가
+- [ ] pytest 회귀 확인
 
-```
-판정: S2-1~S2-3 전체 PASS → Phase S-3 진행
-      웹캠 미인식 → USB 포트 변경, 전원 확인, 외부 전원 허브 시도
-```
+#### 12-4. GT 재벤치마크
 
-### Phase S-3. sensor_server.py Mock 모드 전체 테스트
-
-- [ ] **S3-1** Mock 기본 모드 서버 기동: `python3 scripts/sensor_server.py --mock --port 8001`
-- [ ] **S3-2** Health 확인: `curl /health` → `{"status":"ok","sensor_status":"OK","tilt_status":"OK"}`
-- [ ] **S3-3** Distance 확인: `curl /sensor/distance` → `distance_mm ≈ 1500, status=OK`
-- [ ] **S3-4** Tilt 확인 (0°): `curl /sensor/tilt` → `{"tilt_deg":0.0,"status":"OK"}`
-- [ ] **S3-5** Mock 틸트 5°: `--mock-tilt-deg 5.0` → distance_mm ≈ 1494, tilt_deg=5.0
-- [ ] **S3-6** Mock 틸트 20°: `--mock-tilt-deg 20.0` → status=TILT_WARNING
-- [ ] **S3-7** 연속 10회 폴링 안정성: 10회 모두 정상 응답
-
-```
-판정: S3-1~S3-7 전체 PASS → Phase S-4 진행
-```
-
-### Phase S-4. contract_api 서버 RPi4 실행
-
-- [ ] **S4-1** FastAPI 서버 기동: `python3 -m uvicorn contract_api.main:app --host 0.0.0.0 --port 8000`
-- [ ] **S4-2** API 호출 테스트: `POST /api/v1/contracts/body-scale/measure` → 200 OK
-- [ ] **S4-3** pytest 실행: `python3 -m pytest contract_api/tests -q` → 50 passed
-
-```
-판정: S4-1~S4-3 전체 PASS → Phase S-5 진행
-```
-
-### Phase S-5. 네트워크 통합 (노트북 → RPi4)
-
-- [ ] **S5-1** RPi4 IP 확인: `hostname -I` → ___.___.___.___ 기록
-- [ ] **S5-2** 센서 서버 + API 서버 동시 기동 (RPi4)
-- [ ] **S5-3** 노트북에서 센서 API: `curl http://<RPi4_IP>:8001/sensor/distance` → 정상 응답
-- [ ] **S5-4** 노트북에서 틸트 API: `curl http://<RPi4_IP>:8001/sensor/tilt` → 정상 응답
-- [ ] **S5-5** 노트북에서 측정 API: `curl http://<RPi4_IP>:8000/health` → 정상 응답
-
-```
-판정: S5-1~S5-5 전체 PASS → Phase S-6 진행
-```
-
-### Phase S-6. RPi4 성능 프로파일링
-
-- [ ] **S6-1** CPU/메모리 확인: `top -bn1 | head -20` → CPU < 80%
-- [ ] **S6-2** 온도 확인: `vcgencmd measure_temp` → < 70°C
-- [ ] **S6-3** 부하 테스트: 100회 연속 API 호출 후 온도/CPU 재확인 → 정상 범위
-
-```
-판정: S6-1~S6-3 전체 PASS → 오프라인 인프라 사전 검증 완료
-      센서 도착 시 실제 GPIO 배선 후 즉시 연동 가능
-```
-
-### Track S 결과 기록
-
-```
-날짜: ____-__-__
-전원: _______________ (충전기 모델/출력)
-RPi4: Model B ___GB / OS: ___________
-웹캠: _______________ (모델명)
-
-Phase S-1 부팅/OS:    [ ] PASS  [ ] FAIL (항목: ___)
-Phase S-2 웹캠:       [ ] PASS  [ ] FAIL (항목: ___)
-Phase S-3 Mock 센서:  [ ] PASS  [ ] FAIL (항목: ___)
-Phase S-4 API 서버:   [ ] PASS  [ ] FAIL (항목: ___)
-Phase S-5 네트워크:   [ ] PASS  [ ] FAIL (항목: ___)
-Phase S-6 성능:       [ ] PASS  [ ] FAIL (항목: ___)
-
-비고:
-```
+- [ ] E-1~E-3 코드 반영 완료 확인
+- [ ] 6명 × 5회 = 30세트 재측정 실행
+- [ ] **이상치율 <5%** 달성 확인
+- [ ] **MAE ≤ 2.0cm (핵심 치수)** 달성 확인
+- [ ] **MAE ≤ 3.5cm (둘레)** 달성 확인
 
 ---
 
-## Go Gate (AR 2D MVP 착수 조건)
+### Step 13: 백엔드 API 완성
 
-- [x] P0 실기 검증 완료
-- [x] `accuracy_grade` 리팩토링 완료 (50 passed)
-- [x] Depth Anything ONNX 통합 + 비동기 전환 완료
-- [x] `foot_y_ratio` clamp 수정 완료
-- [x] 캡처 루프 안정성 개선 완료 (timestamp, stableFrames, foot)
-- [x] E2E API 호출 검증 완료
-- [x] 정책 회귀 5항목 통과
-- [x] 폐기 문서 아카이브 완료
-- [ ] **감도 파라미터 튜닝 완료 (성공률 ≥80%)**
-- [ ] **GT 벤치마크 리포트 (최소 6세트)**
-- [ ] **Standard 등급 달성 또는 보정 방향 확정**
-- [ ] **1-step 전환 Go/No-Go 판정**
+#### 13-1. DB 마이그레이션
 
----
+- [ ] `alembic revision --autogenerate -m "init"` 실행
+- [ ] `alembic upgrade head` 실행
+- [ ] 4개 테이블 생성 확인 (User, Garment, GarmentSize, Measurement)
 
-## 보류 항목 (센서 + 점퍼선 도착 후 재개)
+#### 13-2. 인증 (auth.py)
 
-> 아래 항목은 HC-SR04 센서, MPU6050 IMU, 점퍼선/브레드보드 도착 시 재개한다.
-> RPi4 인프라 + Mock 소프트웨어 검증은 Track S 사전 검증으로 선제 완료 가능.
+- [ ] `POST /api/v1/auth/register` — bcrypt 해시 + User 저장
+- [ ] `POST /api/v1/auth/login` — JWT 액세스(30분) + 리프레시(7일) 발급
+- [ ] `POST /api/v1/auth/refresh` — 리프레시 검증 + 새 액세스 발급
+- [ ] `GET  /api/v1/auth/me` — JWT 미들웨어 + 현재 사용자
+- [ ] pytest: 정상/비밀번호 불일치/만료 케이스
 
-### Track S 실제 GPIO 연동 — 센서/부품 도착 후
+#### 13-3. 의류 API (garments.py)
 
-- [ ] HC-SR04 배선 (전압분배기 포함, `docs/sensor-station-wiring-test-guide.md` 참조)
-- [ ] MPU6050 I2C 배선 (Pin 1/3/5/9)
-- [ ] `i2cdetect -y 1` → 0x68 확인
-- [ ] sensor_server.py 실제 GPIO 모드 기동
-- [ ] 틸트 캘리브레이션 실측 확인 (MPU6050 실제 데이터)
-- [ ] 거리 측정 ±20mm 이내 확인 (hcsr04_benchmark.py)
-- [ ] cos(θ) 보정 실측 검증 (5° 기울기 → 거리 오차 보정 확인)
-- [ ] 센서 스테이션 구성 A (RPi4 프로토타입)
-- [ ] Premium 등급(±1cm) 달성 확인
+- [ ] GET /garments (목록 + 페이지네이션)
+- [ ] GET /garments/{id} (상세 + GarmentSize 사이즈 차트)
+- [ ] POST /garments (등록, 관리자 권한)
+- [ ] PUT /garments/{id} / DELETE /garments/{id}
 
----
+#### 13-4. 측정 + 핏 API
 
-## 백로그 (온라인 모드 AR 고도화)
+- [ ] POST /measurements — accuracy_grade 포함 저장
+- [ ] GET /measurements — 내 이력 (최신순)
+- [ ] POST /fitting/evaluate — 측정 ID + 의류 ID → 사이즈 추천 + 적합도(%)
+- [ ] GET /fitting/history
 
-### AR 2D 고도화
+#### 13-5. Docker Compose 통합
 
-- [ ] 실시간 포즈 추종 (자세 변화 시 의류 자연스러운 추종)
-- [ ] 멀티 의류 지원 및 전환 UI
-- [ ] 사이즈 추천 고도화 (브랜드별 사이즈 차트)
-
-### AR 2.5D (온라인)
-
-- [ ] Depth Anything depth map 기반 깊이감/그림자
-- [ ] 바디 실루엣 기반 의류 마스킹 개선 (MediaPipe segmentation)
-
-### Phase 4~5 (장기)
-
-- [ ] SMPL-X 바디 모델 통합
-- [ ] TRELLIS.2 3D 의류 생성 PoC
-- [ ] Neural Cloth Simulation (UNIC)
-- [ ] 멀티레이어 충돌 처리 (GNN)
+- [ ] `docker compose up --build` 6-service 기동 성공
+- [ ] GET /health 200 OK 확인
+- [ ] postgres + redis 연결 확인
 
 ---
 
-## 폐기 확인 (완료)
+### Step 14: Frontend-Backend 통합
 
-- [x] SwiftTry 연동 항목 전체 폐기 (plan.md 반영)
-- [x] DWPose + SAM2 폐기
-- [x] R1~R4 폴백/rembg 캐시 폐기
-- [x] `strict_1pct` → `accuracy_grade` 전환 실행 완료
-- [x] 정확도 목표 절대 오차 기반 전환 완료
-- [x] 폐기 기획 문서 아카이브 이동 완료 (`docs/archive/deprecated-2026-03-05/`)
+#### 14-1. API 클라이언트
+
+- [ ] `src/api/client.ts` — axios + JWT Bearer 인터셉터 + 토큰 갱신
+- [ ] `src/api/auth.ts` / `garments.ts` / `measurements.ts` / `fitting.ts`
+
+#### 14-2. React Query 훅
+
+- [ ] `src/hooks/useAuth.ts` — 인증 상태 관리
+- [ ] `src/hooks/useGarment.ts` — 의류 목록/상세 쿼리
+- [ ] `useMeasurement` 확장 — 측정 완료 시 POST 자동 저장
+- [ ] `useFitEvaluation` 확장 — 핏 평가 API 연동
+
+#### 14-3. 페이지 연동
+
+- [ ] 카탈로그 페이지 — 의류 목록 API 연동 (hardcode → API)
+- [ ] 시착 페이지 — 측정 저장 + 핏 평가 흐름 연동
+
+#### 14-4. 통합 검증
+
+- [ ] 로그인 → 카탈로그 → 시착 → 측정 → 저장 → 추천 전체 흐름
+- [ ] Docker Compose dev mode 프론트+백 연동 확인
+
+---
+
+### Phase 4 완료 게이트
+
+| 항목 | 완료 기준 | 상태 |
+|------|---------|------|
+| Kalidokit Tier B 코드 | 직접 쿼터니언 솔버 + PoseMapper + BodyMeshManager | ✅ 완료 |
+| GarmentWarper TPS | 20×20 메시 워핑 + 앵커 매핑 | ✅ 완료 |
+| GarmentLoader | DRACO + 캐시 | ✅ 완료 |
+| 측정 TS 포팅 | 96 vitest + 70 교차 검증 PASS | ✅ 완료 |
+| 기술 검토 문서 | autofit-v2-technical-review.md | ✅ 완료 |
+| Kalidokit Go/No-Go | 브라우저 실행 T-pose ±10° 판정 | [ ] |
+| AR 2D 오버레이 | 의류 1벌 ≥30fps + 사이즈 추천 | [ ] |
+| Phase 2E 보정 | 이상치율 <5%, MAE ≤ 2.0cm | [ ] |
+| 백엔드 API | 4개 라우터 동작 + Docker 6-service | [ ] |
+| Frontend-Backend | 측정→저장→핏평가 end-to-end | [ ] |
