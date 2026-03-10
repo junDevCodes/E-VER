@@ -502,6 +502,8 @@ CREATE TABLE favorites (
 | shoulder_width | NUMERIC(5,1) | NOT NULL | 어깨 너비 (cm) |
 | arm_length | NUMERIC(5,1) | NOT NULL | 팔길이 (cm) |
 | inseam | NUMERIC(5,1) | NOT NULL | 다리안쪽 길이 (cm) |
+| torso_length | NUMERIC(5,1) | NOT NULL | 몸통 길이 (cm) |
+| neck_to_hip | NUMERIC(5,1) | NOT NULL | 목-힙 길이 (cm) |
 | created_at | TIMESTAMPTZ | DEFAULT NOW() | 생성 일시 |
 | updated_at | TIMESTAMPTZ | DEFAULT NOW() | 수정 일시 |
 
@@ -518,6 +520,8 @@ CREATE TABLE body_presets (
     shoulder_width NUMERIC(5,1) NOT NULL,
     arm_length NUMERIC(5,1) NOT NULL,
     inseam NUMERIC(5,1) NOT NULL,
+    torso_length NUMERIC(5,1) NOT NULL,
+    neck_to_hip NUMERIC(5,1) NOT NULL,
     created_at TIMESTAMPTZ DEFAULT NOW(),
     updated_at TIMESTAMPTZ DEFAULT NOW(),
     CONSTRAINT uq_body_preset UNIQUE (gender, size)
@@ -551,6 +555,7 @@ CREATE TABLE body_presets (
 | left_leg_length_cm | NUMERIC(5,1) | - | 왼다리 길이 (cm) |
 | right_leg_length_cm | NUMERIC(5,1) | - | 오른다리 길이 (cm) |
 | torso_length_cm | NUMERIC(5,1) | - | 몸통 길이 (cm) |
+| neck_to_hip_cm | NUMERIC(5,1) | - | 목-힙 길이 (cm) |
 | inseam_cm | NUMERIC(5,1) | - | 인심 (cm) |
 | is_default | BOOLEAN | NOT NULL, DEFAULT FALSE | 기본 프로필 여부 |
 | created_at | TIMESTAMPTZ | DEFAULT NOW() | 생성 일시 |
@@ -573,6 +578,7 @@ CREATE TABLE user_body_profiles (
     left_leg_length_cm NUMERIC(5,1),
     right_leg_length_cm NUMERIC(5,1),
     torso_length_cm NUMERIC(5,1),
+    neck_to_hip_cm NUMERIC(5,1),
     inseam_cm NUMERIC(5,1),
     is_default BOOLEAN NOT NULL DEFAULT FALSE,
     created_at TIMESTAMPTZ DEFAULT NOW(),
@@ -670,16 +676,20 @@ CREATE TABLE fitting_sessions (
 |------|------|----------|------|
 | id | UUID | PK, DEFAULT gen_random_uuid() | 측정 고유 ID |
 | session_id | UUID | FK → fitting_sessions(id) ON DELETE CASCADE, NOT NULL | 피팅 세션 ID |
-| measurement_method | VARCHAR(20) | NOT NULL, DEFAULT 'user_input', CHECK | 측정 방식 (depth/pose_scale/user_input) |
-| camera_distance_m | FLOAT | CHECK (> 0) | 카메라-사용자 거리 (m, depth 사용 시) |
+| measurement_method | VARCHAR(20) | NOT NULL, DEFAULT 'user_input', CHECK | 측정 방식 (silhouette_depth/silhouette_bmi/keypoint/user_input) |
+| camera_distance_m | FLOAT | CHECK (> 0) | 카메라-사용자 거리 (m, silhouette_depth 사용 시) |
 | shoulder_width_cm | NUMERIC(5,1) | - | 어깨너비 (cm) |
 | chest_circumference_cm | NUMERIC(5,1) | - | 가슴둘레 (cm) |
 | waist_circumference_cm | NUMERIC(5,1) | - | 허리둘레 (cm) |
 | hip_circumference_cm | NUMERIC(5,1) | - | 힙둘레 (cm) |
 | height_cm | NUMERIC(5,1) | - | 키 (cm) |
-| arm_length_cm | NUMERIC(5,1) | - | 팔길이 (cm) |
-| inseam_cm | NUMERIC(5,1) | - | 인심 (cm) |
-| measurement_accuracy | FLOAT | CHECK (>= 0 AND <= 99) | 측정 정확도 (%, 상한 99) |
+| arm_length_left_cm | NUMERIC(5,1) | - | 왼팔 길이 (cm) |
+| arm_length_right_cm | NUMERIC(5,1) | - | 오른팔 길이 (cm) |
+| inseam_left_cm | NUMERIC(5,1) | - | 왼다리 인심 (cm) |
+| inseam_right_cm | NUMERIC(5,1) | - | 오른다리 인심 (cm) |
+| torso_length_cm | NUMERIC(5,1) | - | 몸통 길이 (cm) |
+| neck_to_hip_cm | NUMERIC(5,1) | - | 목-힙 길이 (cm) |
+| accuracy_grade | VARCHAR(20) | NOT NULL, CHECK | 측정 등급 (premium/standard/estimate) |
 | confidence_score | FLOAT | CHECK (>= 0 AND <= 1) | 신뢰도 점수 (0~1) |
 | depth_model_version | VARCHAR(50) | DEFAULT 'v2-metric-small' | Depth 모델 버전 |
 | created_at | TIMESTAMPTZ | DEFAULT NOW() | 생성 일시 |
@@ -689,7 +699,7 @@ CREATE TABLE body_measurements (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     session_id UUID NOT NULL REFERENCES fitting_sessions(id) ON DELETE CASCADE,
     measurement_method VARCHAR(20) NOT NULL DEFAULT 'user_input' CHECK (
-        measurement_method IN ('depth', 'pose_scale', 'user_input')
+        measurement_method IN ('silhouette_depth', 'silhouette_bmi', 'keypoint', 'user_input')
     ),
     camera_distance_m FLOAT CHECK (camera_distance_m IS NULL OR camera_distance_m > 0),
     shoulder_width_cm NUMERIC(5,1),
@@ -697,10 +707,14 @@ CREATE TABLE body_measurements (
     waist_circumference_cm NUMERIC(5,1),
     hip_circumference_cm NUMERIC(5,1),
     height_cm NUMERIC(5,1),
-    arm_length_cm NUMERIC(5,1),
-    inseam_cm NUMERIC(5,1),
-    measurement_accuracy FLOAT CHECK (
-        measurement_accuracy IS NULL OR (measurement_accuracy >= 0 AND measurement_accuracy <= 99)
+    arm_length_left_cm NUMERIC(5,1),
+    arm_length_right_cm NUMERIC(5,1),
+    inseam_left_cm NUMERIC(5,1),
+    inseam_right_cm NUMERIC(5,1),
+    torso_length_cm NUMERIC(5,1),
+    neck_to_hip_cm NUMERIC(5,1),
+    accuracy_grade VARCHAR(20) NOT NULL CHECK (
+        accuracy_grade IN ('premium', 'standard', 'estimate')
     ),
     confidence_score FLOAT CHECK (
         confidence_score IS NULL OR (confidence_score >= 0 AND confidence_score <= 1)
@@ -728,7 +742,7 @@ ALTER TABLE fitting_sessions
 | measurement_id | UUID | FK → body_measurements(id) ON DELETE CASCADE, NOT NULL | 신체 측정 ID |
 | garment_size_id | UUID | FK → garment_sizes(id) ON DELETE CASCADE, NOT NULL | 의류 사이즈 ID (치수 비교 대상) |
 | suitability_pct | FLOAT | NOT NULL, CHECK (0~100) | 종합 적합도 (%) |
-| accuracy_pct | FLOAT | NOT NULL, CHECK (0~99) | 측정 정확도 (%, 상한 99) |
+| accuracy_grade | VARCHAR(20) | NOT NULL, CHECK | 측정 등급 (premium/standard/estimate) |
 | shoulder_diff_cm | NUMERIC(5,1) | - | 어깨 차이 (cm, 양수=여유/음수=타이트) |
 | chest_diff_cm | NUMERIC(5,1) | - | 가슴 차이 (cm) |
 | waist_diff_cm | NUMERIC(5,1) | - | 허리 차이 (cm) |
@@ -742,7 +756,9 @@ CREATE TABLE fit_evaluations (
     measurement_id UUID NOT NULL REFERENCES body_measurements(id) ON DELETE CASCADE,
     garment_size_id UUID NOT NULL REFERENCES garment_sizes(id) ON DELETE CASCADE,
     suitability_pct FLOAT NOT NULL CHECK (suitability_pct >= 0 AND suitability_pct <= 100),
-    accuracy_pct FLOAT NOT NULL CHECK (accuracy_pct >= 0 AND accuracy_pct <= 99),
+    accuracy_grade VARCHAR(20) NOT NULL CHECK (
+        accuracy_grade IN ('premium', 'standard', 'estimate')
+    ),
     shoulder_diff_cm NUMERIC(5,1),
     chest_diff_cm NUMERIC(5,1),
     waist_diff_cm NUMERIC(5,1),
@@ -966,21 +982,21 @@ INSERT INTO brands (name, logo_url, website_url, contact_email) VALUES
 -- ============================================================
 -- 바디 프리셋 (12종 — 최종 기획서 Section 8.3 기준)
 -- ============================================================
-INSERT INTO body_presets (gender, size, model_url, height_cm, chest, waist, hip, shoulder_width, arm_length, inseam) VALUES
+INSERT INTO body_presets (gender, size, model_url, height_cm, chest, waist, hip, shoulder_width, arm_length, inseam, torso_length, neck_to_hip) VALUES
     -- 남성 6사이즈
-    ('male',   'XS', '/assets/body-presets/body_male_XS.vrm',  165.0,  86.0, 72.0,  90.0, 40.0, 57.0, 75.0),
-    ('male',   'S',  '/assets/body-presets/body_male_S.vrm',   170.0,  89.0, 76.0,  93.0, 42.0, 58.0, 76.0),
-    ('male',   'M',  '/assets/body-presets/body_male_M.vrm',   175.0,  92.0, 80.0,  96.0, 44.0, 60.0, 78.0),
-    ('male',   'L',  '/assets/body-presets/body_male_L.vrm',   178.0,  98.0, 86.0, 100.0, 46.0, 62.0, 80.0),
-    ('male',   'XL', '/assets/body-presets/body_male_XL.vrm',  180.0, 104.0, 92.0, 104.0, 48.0, 63.0, 81.0),
-    ('male',   'XXL','/assets/body-presets/body_male_XXL.vrm', 183.0, 110.0, 98.0, 108.0, 50.0, 64.0, 82.0),
+    ('male',   'XS', '/assets/body-presets/body_male_XS.vrm',  165.0,  86.0, 72.0,  90.0, 40.0, 57.0, 75.0, 44.0, 52.0),
+    ('male',   'S',  '/assets/body-presets/body_male_S.vrm',   170.0,  89.0, 76.0,  93.0, 42.0, 58.0, 76.0, 45.0, 53.0),
+    ('male',   'M',  '/assets/body-presets/body_male_M.vrm',   175.0,  92.0, 80.0,  96.0, 44.0, 60.0, 78.0, 46.5, 55.0),
+    ('male',   'L',  '/assets/body-presets/body_male_L.vrm',   178.0,  98.0, 86.0, 100.0, 46.0, 62.0, 80.0, 47.5, 56.0),
+    ('male',   'XL', '/assets/body-presets/body_male_XL.vrm',  180.0, 104.0, 92.0, 104.0, 48.0, 63.0, 81.0, 48.0, 57.0),
+    ('male',   'XXL','/assets/body-presets/body_male_XXL.vrm', 183.0, 110.0, 98.0, 108.0, 50.0, 64.0, 82.0, 49.0, 58.0),
     -- 여성 6사이즈
-    ('female', 'XS', '/assets/body-presets/body_female_XS.vrm', 155.0,  78.0, 60.0,  84.0, 36.0, 54.0, 72.0),
-    ('female', 'S',  '/assets/body-presets/body_female_S.vrm',  158.0,  82.0, 64.0,  88.0, 38.0, 55.0, 73.0),
-    ('female', 'M',  '/assets/body-presets/body_female_M.vrm',  163.0,  86.0, 68.0,  92.0, 40.0, 57.0, 75.0),
-    ('female', 'L',  '/assets/body-presets/body_female_L.vrm',  165.0,  92.0, 74.0,  96.0, 42.0, 58.0, 76.0),
-    ('female', 'XL', '/assets/body-presets/body_female_XL.vrm', 168.0,  98.0, 80.0, 100.0, 44.0, 59.0, 77.0),
-    ('female', 'XXL','/assets/body-presets/body_female_XXL.vrm',170.0, 104.0, 86.0, 104.0, 46.0, 60.0, 78.0);
+    ('female', 'XS', '/assets/body-presets/body_female_XS.vrm', 155.0,  78.0, 60.0,  84.0, 36.0, 54.0, 72.0, 40.0, 48.0),
+    ('female', 'S',  '/assets/body-presets/body_female_S.vrm',  158.0,  82.0, 64.0,  88.0, 38.0, 55.0, 73.0, 41.0, 49.0),
+    ('female', 'M',  '/assets/body-presets/body_female_M.vrm',  163.0,  86.0, 68.0,  92.0, 40.0, 57.0, 75.0, 42.5, 50.5),
+    ('female', 'L',  '/assets/body-presets/body_female_L.vrm',  165.0,  92.0, 74.0,  96.0, 42.0, 58.0, 76.0, 43.0, 51.0),
+    ('female', 'XL', '/assets/body-presets/body_female_XL.vrm', 168.0,  98.0, 80.0, 100.0, 44.0, 59.0, 77.0, 44.0, 52.0),
+    ('female', 'XXL','/assets/body-presets/body_female_XXL.vrm',170.0, 104.0, 86.0, 104.0, 46.0, 60.0, 78.0, 44.5, 53.0);
 
 -- ============================================================
 -- 관리자 계정
@@ -1152,6 +1168,8 @@ erDiagram
         NUMERIC shoulder_width "NOT NULL"
         NUMERIC arm_length "NOT NULL"
         NUMERIC inseam "NOT NULL"
+        NUMERIC torso_length "NOT NULL"
+        NUMERIC neck_to_hip "NOT NULL"
         TIMESTAMPTZ created_at
         TIMESTAMPTZ updated_at
     }
@@ -1172,6 +1190,7 @@ erDiagram
         NUMERIC left_leg_length_cm
         NUMERIC right_leg_length_cm
         NUMERIC torso_length_cm
+        NUMERIC neck_to_hip_cm
         NUMERIC inseam_cm
         BOOLEAN is_default "NOT NULL DEFAULT FALSE"
         TIMESTAMPTZ created_at
@@ -1218,9 +1237,13 @@ erDiagram
         NUMERIC waist_circumference_cm
         NUMERIC hip_circumference_cm
         NUMERIC height_cm
-        NUMERIC arm_length_cm
-        NUMERIC inseam_cm
-        FLOAT measurement_accuracy "0~99"
+        NUMERIC arm_length_left_cm
+        NUMERIC arm_length_right_cm
+        NUMERIC inseam_left_cm
+        NUMERIC inseam_right_cm
+        NUMERIC torso_length_cm
+        NUMERIC neck_to_hip_cm
+        VARCHAR accuracy_grade "NOT NULL premium/standard/estimate"
         FLOAT confidence_score "0~1"
         VARCHAR depth_model_version
         TIMESTAMPTZ created_at
@@ -1231,7 +1254,7 @@ erDiagram
         UUID measurement_id FK "NOT NULL"
         UUID garment_size_id FK "NOT NULL"
         FLOAT suitability_pct "NOT NULL 0~100"
-        FLOAT accuracy_pct "NOT NULL 0~99"
+        VARCHAR accuracy_grade "NOT NULL premium/standard/estimate"
         NUMERIC shoulder_diff_cm
         NUMERIC chest_diff_cm
         NUMERIC waist_diff_cm
@@ -1362,7 +1385,7 @@ ORDER BY s.size, v.is_default DESC, v.color;
 ```sql
 -- 세션의 측정 → 핏 평가 → 사이즈 정보 조합
 SELECT
-    fe.suitability_pct, fe.accuracy_pct,
+    fe.suitability_pct, fe.accuracy_grade,
     fe.shoulder_diff_cm, fe.chest_diff_cm,
     fe.waist_diff_cm, fe.hip_diff_cm,
     gs.size, gs.fit_type,
@@ -1373,3 +1396,43 @@ JOIN body_measurements bm ON fe.measurement_id = bm.id
 WHERE bm.session_id = :session_id
 ORDER BY fe.suitability_pct DESC;
 ```
+
+---
+
+## 8. 현재 ORM 구현 상태 (2026-03-10 기준)
+
+> **ERD v3는 목표 설계이며, 백엔드 ORM은 v1 수준의 초기 스캐폴딩 상태이다.**
+> 아래 표는 ERD v3 테이블과 실제 ORM 모델(`backend/app/models/`)의 괴리를 정리한다.
+
+| ERD v3 테이블 | ORM 파일 | 구현 상태 | 주요 차이 |
+|--------------|---------|----------|----------|
+| users | user.py `User` | ⚠️ v1 | `int` PK (ERD: UUID), `hashed_password` 직접 포함 (ERD: user_credentials 분리), role/brand_id/is_active 없음 |
+| user_credentials | — | ❌ 미구현 | ERD v3에서 추가된 인증 분리 테이블 |
+| user_oauth_accounts | — | ❌ 미구현 | OAuth 연동 |
+| user_body_profiles | — | ❌ 미구현 | 사용자 신체 프로필 (좌우 분리 치수 포함) |
+| brands | — | ❌ 미구현 | garments.brand가 VARCHAR(100), FK 관계 아님 |
+| garments | garment.py `Garment` | ⚠️ v1 | `int` PK, `brand` VARCHAR, material/price/asset_status/is_active 없음 |
+| garment_images | — | ❌ 미구현 | 상품 이미지 다각도 |
+| garment_sizes | garment.py `GarmentSize` | ⚠️ v1 | `label` vs ERD `size`, fit_type/sleeve_length/inseam/rise 없음 |
+| garment_variants | — | ❌ 미구현 | 색상·패턴·3D 모델 변형 |
+| tags, garment_tags | — | ❌ 미구현 | 태그 시스템 |
+| favorites | — | ❌ 미구현 | 즐겨찾기 |
+| body_presets | — | ❌ 미구현 | 12종 바디 프리셋 |
+| body_measurements | measurement.py `Measurement` | ⚠️ v1 | 테이블명 `measurements` (ERD: `body_measurements`), session_id 없음, 좌우 분리 없음, measurement_method/confidence 없음 |
+| fit_evaluations | — | ❌ 미구현 | 핏 평가 |
+| fitting_sessions | — | ❌ 미구현 | 피팅 세션 |
+| refresh_tokens | — | ❌ 미구현 | JWT 리프레시 토큰 |
+| sdk_configs | — | ❌ 미구현 | SDK 설정 |
+
+### 구현 현황 요약
+
+- **구현 완료**: 3개 테이블 (users, garments, garment_sizes) — v1 수준 최소 스텁
+- **미구현**: 14개 테이블
+- **PK 타입 불일치**: ORM `int` → ERD `UUID` 전환 필요 (초기 단계에서 진행 시 비용 최소)
+
+### 마이그레이션 권장 순서
+
+1. `users` (UUID PK + user_credentials 분리) → `brands`
+2. `garments` (brand_id FK + asset_status) → `garment_sizes` (fit_type 추가) → `garment_variants`
+3. `fitting_sessions` → `body_measurements` (테이블명 변경 + 좌우 분리) → `fit_evaluations`
+4. 나머지: refresh_tokens, user_body_profiles, garment_images, tags, favorites, body_presets, sdk_configs

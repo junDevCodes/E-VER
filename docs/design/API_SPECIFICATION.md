@@ -1140,8 +1140,12 @@ Server-Sent Events 스트림으로 에셋 생성 상태 변경을 실시간 전�
     "waist": 80.0,
     "hip": 96.0,
     "height_cm": 175.0,
-    "arm_length": 60.0,
-    "inseam": 78.0
+    "arm_length_left": 60.0,
+    "arm_length_right": 60.0,
+    "inseam_left": 78.0,
+    "inseam_right": 78.0,
+    "torso_length": 43.0,
+    "neck_to_hip": 58.0
   },
   {
     "id": "770e8400-e29b-41d4-a716-446655440002",
@@ -1153,8 +1157,12 @@ Server-Sent Events 스트림으로 에셋 생성 상태 변경을 실시간 전�
     "waist": 64.0,
     "hip": 88.0,
     "height_cm": 158.0,
-    "arm_length": 52.0,
-    "inseam": 70.0
+    "arm_length_left": 52.0,
+    "arm_length_right": 52.0,
+    "inseam_left": 70.0,
+    "inseam_right": 70.0,
+    "torso_length": 37.0,
+    "neck_to_hip": 50.0
   }
 ]
 ```
@@ -1263,54 +1271,84 @@ Server-Sent Events 스트림으로 에셋 생성 상태 변경을 실시간 전�
 ```json
 {
   "session_id": "880e8400-e29b-41d4-a716-446655440099",
-  "measurement_method": "depth",
+  "measurement_method": "silhouette_depth",
   "camera_distance_m": 1.85,
   "shoulder_width_cm": 44.2,
   "chest_circumference_cm": 96.5,
   "waist_circumference_cm": 80.3,
   "hip_circumference_cm": 95.8,
   "height_cm": 175.5,
-  "arm_length_cm": 60.2,
-  "inseam_cm": 78.5,
-  "measurement_accuracy": 87.5,
+  "arm_length_left_cm": 60.2,
+  "arm_length_right_cm": 60.5,
+  "inseam_left_cm": 78.5,
+  "inseam_right_cm": 78.3,
+  "torso_length_cm": 42.8,
+  "neck_to_hip_cm": 58.1,
+  "accuracy_grade": "premium",
   "confidence_score": 0.92,
-  "depth_model_version": "v2-metric-small"
+  "depth_model_version": "v2-metric-small",
+  "person_locked": true,
+  "persons_detected": 1,
+  "person_reidentified": false,
+  "backlit": false,
+  "light_direction": [0.3, 0.8, 0.5],
+  "light_confidence": 0.75
 }
 ```
 
 | 필드 | 타입 | 필수 | 설명 |
 |------|------|------|------|
 | session_id | UUID | O | 피팅 세션 ID |
-| measurement_method | string | X | 측정 방식 (`depth`, `pose_scale`, `user_input`), 기본값 `depth` |
-| camera_distance_m | float | X | 카메라-사용자 거리 (m, depth 사용 시) |
+| measurement_method | string | X | 측정 방식: `silhouette_depth`(Path1·premium, **P2 이후 지원**), `silhouette_bmi`(Path2·standard), `keypoint`(Path3·estimate), `user_input`. MVP 기본값 `silhouette_bmi` |
+| camera_distance_m | float | X | 카메라-사용자 거리 (m, silhouette_depth 사용 시) |
 | shoulder_width_cm | float | X | 어깨너비 (cm) |
 | chest_circumference_cm | float | X | 가슴둘레 (cm) |
 | waist_circumference_cm | float | X | 허리둘레 (cm) |
 | hip_circumference_cm | float | X | 힙둘레 (cm) |
 | height_cm | float | X | 키 (cm) |
-| arm_length_cm | float | X | 팔길이 (cm) |
-| inseam_cm | float | X | 인심 (cm) |
-| measurement_accuracy | float | X | 측정 신뢰도(표시용, %, 상한 99) |
+| arm_length_left_cm | float | X | 좌측 팔길이 (cm) |
+| arm_length_right_cm | float | X | 우측 팔길이 (cm) |
+| inseam_left_cm | float | X | 좌측 인심 (cm) |
+| inseam_right_cm | float | X | 우측 인심 (cm) |
+| torso_length_cm | float | X | 몸통길이 (cm) |
+| neck_to_hip_cm | float | X | 목-엉덩이 길이 (cm) |
+| accuracy_grade | string | X | 측정 정확도 등급 (`premium`·±1cm, `standard`·±2cm, `estimate`·±5cm) |
 | confidence_score | float | X | 신뢰도 점수 (0~1) |
 | depth_model_version | string | X | Depth 모델 버전 |
+| person_locked | boolean | X | 기준 사용자 잠금 여부 (Person Continuity) |
+| persons_detected | integer | X | 감지된 인원 수 |
+| person_reidentified | boolean | X | 재식별 성공 여부 |
+| backlit | boolean | X | 역광 감지 여부 |
+| light_direction | array | X | 추정 조명 방향 벡터 `[x, y, z]` |
+| light_confidence | float | X | 조명 방향 추정 신뢰도 (0~1) |
 
 **응답 (201 Created):**
 ```json
 {
   "id": "990e8400-e29b-41d4-a716-446655440001",
   "session_id": "880e8400-e29b-41d4-a716-446655440099",
-  "measurement_method": "depth",
+  "measurement_method": "silhouette_depth",
   "camera_distance_m": 1.85,
   "shoulder_width_cm": 44.2,
   "chest_circumference_cm": 96.5,
   "waist_circumference_cm": 80.3,
   "hip_circumference_cm": 95.8,
   "height_cm": 175.5,
-  "arm_length_cm": 60.2,
-  "inseam_cm": 78.5,
-  "measurement_accuracy": 87.5,
+  "arm_length_left_cm": 60.2,
+  "arm_length_right_cm": 60.5,
+  "inseam_left_cm": 78.5,
+  "inseam_right_cm": 78.3,
+  "torso_length_cm": 42.8,
+  "neck_to_hip_cm": 58.1,
+  "accuracy_grade": "premium",
   "confidence_score": 0.92,
   "depth_model_version": "v2-metric-small",
+  "person_locked": true,
+  "persons_detected": 1,
+  "person_reidentified": false,
+  "backlit": false,
+  "light_direction": [0.3, 0.8, 0.5],
+  "light_confidence": 0.75,
   "created_at": "2026-03-01T10:00:00Z"
 }
 ```
@@ -1352,7 +1390,7 @@ Server-Sent Events 스트림으로 에셋 생성 상태 변경을 실시간 전�
     "camera_distance_m": 1.85,
     "shoulder_width_cm": 44.2,
     "chest_circumference_cm": 96.5,
-    "measurement_accuracy": 87.5,
+    "accuracy_grade": "premium",
     "confidence_score": 0.92,
     "created_at": "2026-03-01T10:00:00Z"
   }
@@ -1374,7 +1412,7 @@ Server-Sent Events 스트림으로 에셋 생성 상태 변경을 실시간 전�
   "variant_id": "660e8400-e29b-41d4-a716-446655440010",
   "fit_type": "regular",
   "suitability_pct": 87.5,
-  "accuracy_pct": 92.3,
+  "accuracy_grade": "premium",
   "shoulder_diff_cm": 2.8,
   "chest_diff_cm": 3.5,
   "waist_diff_cm": -0.3,
@@ -1394,7 +1432,7 @@ Server-Sent Events 스트림으로 에셋 생성 상태 변경을 실시간 전�
 | variant_id | UUID | O | 의류 변형 ID |
 | fit_type | string | O | 핏 타입 (`slim`, `regular`, `oversize`) |
 | suitability_pct | float | O | 종합 적합도 (%) |
-| accuracy_pct | float | O | 측정 신뢰도(표시용, %, 상한 99) |
+| accuracy_grade | string | O | 측정 정확도 등급 (`premium`·±1cm, `standard`·±2cm, `estimate`·±5cm) |
 | shoulder_diff_cm | float | X | 어깨 차이 (cm) |
 | chest_diff_cm | float | X | 가슴 차이 (cm) |
 | waist_diff_cm | float | X | 허리 차이 (cm) |
@@ -1686,14 +1724,14 @@ SESSION_ID=$(curl -s -X POST /api/v1/fitting-sessions \
 MEASUREMENT_ID=$(curl -s -X POST /api/v1/body-measurements \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
-  -d "{\"session_id\":\"$SESSION_ID\",\"camera_distance_m\":1.85,\"shoulder_width_cm\":44.2,\"chest_circumference_cm\":96.5,\"waist_circumference_cm\":80.3,\"hip_circumference_cm\":95.8,\"height_cm\":175.5,\"measurement_accuracy\":87.5,\"confidence_score\":0.92}" \
+  -d "{\"session_id\":\"$SESSION_ID\",\"measurement_method\":\"silhouette_depth\",\"camera_distance_m\":1.85,\"shoulder_width_cm\":44.2,\"chest_circumference_cm\":96.5,\"waist_circumference_cm\":80.3,\"hip_circumference_cm\":95.8,\"height_cm\":175.5,\"arm_length_left_cm\":60.2,\"arm_length_right_cm\":60.5,\"inseam_left_cm\":78.5,\"inseam_right_cm\":78.3,\"torso_length_cm\":42.8,\"neck_to_hip_cm\":58.1,\"accuracy_grade\":\"premium\",\"confidence_score\":0.92}" \
   | jq -r '.id')
 
 # 4. 핏 평가 수행 및 저장
 curl -s -X POST /api/v1/fit-evaluations \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
-  -d "{\"measurement_id\":\"$MEASUREMENT_ID\",\"variant_id\":\"...\",\"fit_type\":\"regular\",\"suitability_pct\":87.5,\"accuracy_pct\":92.3,\"shoulder_diff_cm\":2.8,\"chest_diff_cm\":3.5}"
+  -d "{\"measurement_id\":\"$MEASUREMENT_ID\",\"variant_id\":\"...\",\"fit_type\":\"regular\",\"suitability_pct\":87.5,\"accuracy_grade\":\"premium\",\"shoulder_diff_cm\":2.8,\"chest_diff_cm\":3.5}"
 
 # 5. 의류별 즉석 핏 평가 (전 사이즈 비교)
 curl -s -X POST /api/v1/garments/550e8400.../evaluate-fit \

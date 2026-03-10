@@ -108,6 +108,8 @@ frontend/
 │   ├── main.tsx
 │   ├── ar/                     # AR 코어 모듈
 │   │   ├── BodyTracker.ts
+│   │   ├── PersonTracker.ts
+│   │   ├── LightEstimator.ts
 │   │   ├── PoseMapper.ts
 │   │   ├── BodyMeshManager.ts
 │   │   ├── ClothSimulator.ts
@@ -150,34 +152,53 @@ frontend/
 MediaPipe Pose (WASM)   Depth Anything V2 (ONNX)
     │                      │
     ├── 33개 랜드마크 좌표   ├── depth map (미터 단위)
+    │   (기본 1명, numPoses  │
+    │    설정에 따라 확장     │
+    │    가능—선형 비용 증가) │
+    ├── segmentation mask   │
+    │   (실루엣)             │
     │                      │
     └──────────┬───────────┘
                │
                ▼
-    Body Measurer (신체 치수 계산)
+    PersonTracker (기준 사용자 선택)
                │
-               ├── 7개 신체 치수 (cm)
-               │
-               ▼
-    Fit Evaluation Engine
-               │
-               ├── 핏 타입 / 적합도% / 정확도%
+               ├── primary person landmarks
+               ├── silhouette widths (실루엣 너비)
+               ├── persons_detected, person_locked
                │
                ▼
-    포즈 변환 (랜드마크 → 바디 본 회전)
+    1-Euro Filter 적응형 스무딩
                │
-               ▼
-    Three.js 씬 업데이트
-               │
-               ├── 바디 메쉬: 본 회전 적용
-               ├── 의류 메쉬: 스키닝 + 핏 타입별 메쉬 선택
-               ├── 카메라 피드: 배경 텍스처
-               └── 핏 평가 오버레이: 사이드바 UI
-               │
-               ▼
+    ┌──────────┤
+    │          │
+    ▼          ▼
+LightEstimator  Body Measurer (신체 치수 계산)
+(1Hz)           │
+    │           ├── 11개 신체 치수 (cm)
+    │           │
+    │           ▼
+    │   Fit Evaluation Engine
+    │           │
+    │           ├── 핏 타입 / 적합도% / accuracy_grade (premium·standard·estimate)
+    │           │
+    ▼           ▼
+DirectionalLight  포즈 변환 (랜드마크 → 바디 본 회전)
+AmbientLight       │
+(Tier 2: LightProbe)  │
+    │              ▼
+    └────────▶ Three.js 씬 업데이트
+                   │
+                   ├── 바디 메쉬: 본 회전 적용
+                   ├── 의류 메쉬: 스키닝 + 핏 타입별 메쉬 선택
+                   ├── 카메라 피드: 배경 텍스처
+                   ├── 조명: LightEstimator 출력 반영
+                   └── 핏 평가 오버레이: 사이드바 UI
+                   │
+                   ▼
     WebGL 2.0 렌더링 (30fps+)
-               │
-               ▼
+                   │
+                   ▼
     Canvas 출력
 ```
 
@@ -355,13 +376,15 @@ React UI ← 의류 목록 렌더링
 
 ```
 1. 카메라 프레임 → MediaPipe Pose + Depth Anything V2 (병렬 추론)
-2. 키포인트 33개 + depth map → Body Measurer
-   │  카메라-사용자 절대 거리(m) 추출
-   │  핀홀 카메라 모델 역투영으로 키포인트 간 실제 거리(cm) 계산
-   │  7개 신체 치수 산출 (어깨/가슴/허리/힙/키/팔길이/인심)
+2. 키포인트 33개 + segmentation mask + depth map → Body Measurer
+   │  3-Path 측정:
+   │    Path 1 (Premium ±1cm): 실루엣 너비 + depth → Ramanujan II 타원 둘레
+   │    Path 2 (Standard ±2cm): 실루엣 너비 + BMI 연속 보간 depth ratio
+   │    Path 3 (Estimate ±5cm): 키포인트 간 거리 + 고정 depth ratio
+   │  11개 신체 치수 산출 (어깨너비/가슴둘레/허리둘레/힙둘레/키/좌·우 팔길이/좌·우 인심/몸통길이/목-엉덩이)
 3. 신체 치수 + 의류 실측 치수 → Fit Evaluation Engine
    │  항목별 여유량 계산 → 핏 타입 분류 (slim/regular/oversize)
-   │  적합도(%) + 정확도(%) 산출
+   │  적합도(%) + accuracy_grade (premium·standard·estimate) 산출
 4. 평가 결과 → evaluationStore (Zustand) → UI 오버레이 갱신
 5. 주기적 저장 → POST /api/v1/body-measurements + POST /api/v1/fit-evaluations
 ```
@@ -470,7 +493,7 @@ React UI ← 의류 목록 렌더링
 │   └── events.ts          # 이벤트 시스템
 ├── body-tracker/      # MediaPipe + Depth Anything V2 통합
 │   ├── BodyTracker.ts     # 통합 트래킹 매니저
-│   ├── DepthSensor.ts     # Depth 모델 래퍼
+│   ├── DepthSensor.ts     # Depth 모델 래퍼 (P2 계획, 현재 미구현)
 │   └── PoseEstimator.ts   # MediaPipe 래퍼
 ├── fit-evaluator/     # 신체 측정 + 핏 평가
 │   ├── BodyMeasurer.ts    # depth+키포인트 → 신체 치수
@@ -510,12 +533,12 @@ sdk.startTryOn();
 sdk.on('fitEvaluation', (result) => {
   console.log(result.fitType);       // 'regular'
   console.log(result.suitabilityPct); // 87.5
-  console.log(result.accuracyPct);    // 92.3
+  console.log(result.accuracyGrade);   // 'premium' | 'standard' | 'estimate'
 });
 
 > SDK 내부 타입은 camelCase를 사용하고, API 저장 시 snake_case로 매핑한다.
 > - `suitabilityPct` → `suitability_pct`
-> - `accuracyPct` → `accuracy_pct`
+> - `accuracyGrade` → `accuracy_grade`
 ```
 
 ### 9-3. 오프라인 지원
@@ -526,3 +549,77 @@ sdk.on('fitEvaluation', (result) => {
 | MediaPipe WASM + 모델 | Service Worker Cache | ~10MB | 라이브러리 업데이트 시 |
 | GLB 의류 에셋 | IndexedDB | 에셋당 1~5MB | 에셋 업데이트 시 |
 | 의류 카탈로그 JSON | IndexedDB | ~1MB | 1시간 TTL |
+
+---
+
+## 10. Baseline 마이그레이션 가이드
+
+### 10.1 재활용 자산 목록
+
+기존 webcam-baseline (Vanilla JS + Python) 구현에서 아래 자산을 React+TypeScript 아키텍처로 포팅한다.
+
+| 자산 | 원본 위치 | 포팅 대상 | 입력 타입 | 출력 타입 | 검증 기준 |
+|------|----------|----------|---------|---------|----------|
+| BMI 보정 팩터 (`_lerp_bmi_factor`) | `contract_api/service.py` | `src/ar/BodyMeasurer.ts` | `bmi: number` | `factor: number` | Python↔TS 수치 ±0.01cm |
+| 타원 둘레 근사 (Ramanujan II) | `contract_api/service.py` | `src/ar/BodyMeasurer.ts` | `a: number, b: number` (반축, cm) | `circumference: number` (cm) | Python↔TS 수치 ±0.01cm |
+| Depth ratio 상수 | `contract_api/service.py` | `src/ar/BodyMeasurer.ts` | — (상수) | `Record<BodyPart, number>` | 상수 동일성 |
+| 3-Path 스케일 캘리브레이션 | `contract_api/service.py` | `src/ar/BodyMeasurer.ts` | `BodyMeasureInput` (silhouettePx?, depthM?, keypointPx, bmi) | `BodyMeasureResult` (cm, grade) | Python↔TS 수치 ±0.01cm |
+| 품질 게이트 임계값 | `contract_api/contracts.py` | `src/ar/QualityGate.ts` | `BodyMeasureResult` | `QualityGateResult` (pass/fail, grade) | 임계값 동일성 |
+| IoU ROI 추적 | `webcam-baseline/app.js:1032-1050` | `src/ar/PersonTracker.ts` | `BoundingBox[]` (현재 프레임) | `lockedBox: BoundingBox` | IoU 결과 동일성 |
+| Luma/Blur 측정 | `webcam-baseline/app.js:901-965` | `src/ar/LightEstimator.ts` | `ImageData` (ROI) | `{ luma: number, blur: number, isBacklit: boolean }` | 값 동일성 |
+
+### 10.2 아키텍처 전환 경로
+
+```
+Vanilla JS (webcam-baseline/app.js)     React + TypeScript (frontend/src/)
+──────────────────────────────          ──────────────────────────────────
+단일 파일, 글로벌 상태               →  모듈별 분리, Zustand 상태관리
+직접 DOM 조작                       →  React 컴포넌트 + R3F 씬 그래프
+Python 측정 로직 (service.py)       →  TypeScript 포팅 (BodyMeasurer.ts)
+YOLO ROI 추적 (app.js)             →  PersonTracker.ts (IoU 로직 재활용)
+Luma/Blur 측정 (app.js)            →  LightEstimator.ts (방향 추정 확장)
+```
+
+### 10.3 측정 로직 포팅 검증 기준
+
+- Python 서비스와 TypeScript 구현 간 동일 입력에 대해 **±0.01cm 이내** 수치 동일성 보장
+- 단위 테스트: 6명 GT 데이터셋 기준 MAE 비교
+- 상수 값(depth ratio, BMI factor 등) 동일성 자동 검증 스크립트 제공
+
+### 10.4 교차 검증 방법론
+
+Python baseline과 TypeScript 포팅 간 동일성을 보장하기 위해 아래 3-레이어 검증을 적용한다.
+
+#### 레이어 1: 상수 동일성 검증
+
+```typescript
+// scripts/verify_constants.ts
+import { DEPTH_RATIOS_SILHOUETTE, DEFAULT_BMI_FACTOR } from '../src/ar/BodyMeasurer';
+import pythonConstants from './python_constants.json'; // Python service.py에서 추출
+
+assert(DEPTH_RATIOS_SILHOUETTE.shoulder === pythonConstants.shoulder, 'shoulder ratio mismatch');
+assert(DEPTH_RATIOS_SILHOUETTE.waist   === pythonConstants.waist,    'waist ratio mismatch');
+assert(DEFAULT_BMI_FACTOR              === pythonConstants.bmi_factor,'BMI factor mismatch');
+```
+
+#### 레이어 2: 수치 동일성 검증 (입력 고정)
+
+동일 입력 벡터에 대해 Python `service.py`와 TypeScript `BodyMeasurer.ts` 출력이 ±0.01cm 이내인지 확인한다.
+
+| 검증 대상 | 입력 픽스처 | 허용 오차 |
+|---------|-----------|---------|
+| `_lerp_bmi_factor` | BMI 18.0 / 22.0 / 27.0 / 32.0 | ±1e-6 |
+| 타원 둘레 Ramanujan II | a=20, b=13 / a=25, b=16 | ±0.01cm |
+| 3-Path 캘리브레이션 (Path 1) | silhouettePx=320, depthM=0.18 | ±0.01cm |
+| 3-Path 캘리브레이션 (Path 2) | silhouettePx=280, bmi=22.5 | ±0.01cm |
+| 3-Path 캘리브레이션 (Path 3) | keypointPx=260 | ±0.01cm |
+
+#### 레이어 3: GT 데이터셋 회귀 검증
+
+6명 GT 데이터셋(`docs/benchmark/gt-reports/`)을 기준으로 TypeScript 포팅 전후 MAE가 동일 범위 내인지 확인한다.
+
+```bash
+# 검증 스크립트 (포팅 완료 후 실행)
+python scripts/gt_benchmark.py --mode ts-ported --grade premium
+# 기대: MAE ≤ Python baseline MAE + 0.1cm
+```
