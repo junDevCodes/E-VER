@@ -350,11 +350,13 @@ React UI ← 의류 목록 렌더링
 관리자 → POST /api/v1/garments (model_url = asset_url)
 ```
 
-### 6-4. 에셋 생성 상태 알림
+### 6-4. 에셋 생성 호출
 
-3D 에셋 비동기 생성의 진행 상태를 관리 대시보드에 전달하기 위해:
-- **MVP**: REST 폴링 (GET /api/v1/garments/{id} → asset_status 필드, 10초 간격)
-- **확장**: Server-Sent Events (SSE) `/api/v1/events/asset-status` 엔드포인트로 실시간 알림
+3D 에셋 생성은 별도 job queue가 아니라 **동기식 요청/응답**으로 처리한다.
+- 관리 대시보드가 생성 요청을 보내면 백엔드가 Colab Gradio 엔드포인트를 순차 호출한다
+- T-Pose 정규화는 Colab Gradio 엔드포인트로 수행한다
+- TRELLIS.2 3D 생성도 Colab Gradio 엔드포인트로 수행한다
+- UI는 동일 요청 동안 로딩 상태만 표시하고, 완료 시 `model_url` 또는 오류를 즉시 반영한다
 
 ### 6-5. 신체 측정 + 핏 평가
 

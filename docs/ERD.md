@@ -24,7 +24,7 @@
 | 항목 | v1 (이전) | v2 (현재) | 사유 |
 |------|----------|----------|------|
 | garment_variants 치수 | 치수 8개 컬럼 직접 포함 | `garment_sizes` 테이블 분리 (2NF 정규화) | 같은 사이즈·핏이면 색상과 무관하게 치수 동일 — 중복 제거 |
-| asset_status 상태값 | 4개 (pending/processing/ready/failed) | 6개 (pending/generating/rigging/optimizing/ready/failed) | API 명세와 일치 |
+| asset_status 상태값 | 6개 (pending/generating/rigging/optimizing/ready/failed) | 4개 (pending/processing/ready/failed) | 동기식 MVP 플로우에 맞춰 세부 phase 저장을 단순화 |
 | body_presets 사이즈 | S/M/L/XL (8종) | XS/S/M/L/XL/XXL (12종) | 최종 기획서 바디 프리셋 12종 반영 |
 | garments 필드 | 기본 필드만 | `material`, `price`, `external_url` 추가 | FR-003-04 가격·소재, 쇼핑몰 딥링크 반영 |
 | 태그 검색 | 미지원 | `tags`, `garment_tags` 테이블 추가 | FR-003-05 태그 기반 검색 반영 |
@@ -280,9 +280,7 @@ CREATE TABLE refresh_tokens (
 
 `asset_status` 상태 (API 명세 일치):
 - `pending`: 이미지만 업로드됨, 3D 미생성
-- `generating`: Image-to-3D 메쉬 생성 중
-- `rigging`: 자동 리깅 중
-- `optimizing`: Draco/KTX2 압축 최적화 중
+- `processing`: 동기식 생성 요청 수행 중
 - `ready`: 3D 에셋 준비 완료
 - `failed`: 생성 실패 (asset_error_message에 원인 저장)
 
@@ -301,7 +299,7 @@ CREATE TABLE garments (
     thumbnail_url VARCHAR(500),
     model_url VARCHAR(500),
     asset_status VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (
-        asset_status IN ('pending', 'generating', 'rigging', 'optimizing', 'ready', 'failed')
+        asset_status IN ('pending', 'processing', 'ready', 'failed')
     ),
     asset_error_message TEXT,
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
@@ -1314,7 +1312,7 @@ Alembic 마이그레이션 실행 순서:
 4. `004_create_user_credentials` — user_credentials 테이블 생성 (이메일/비밀번호 인증)
 5. `005_create_user_oauth_accounts` — user_oauth_accounts 테이블 생성 (Google OAuth 등)
 6. `006_create_refresh_tokens` — refresh_tokens 테이블 생성
-7. `007_create_garments` — garments 테이블 생성 (material, price, external_url, 6개 asset_status)
+7. `007_create_garments` — garments 테이블 생성 (material, price, external_url, 4개 asset_status)
 8. `008_create_garment_images` — garment_images 테이블 생성
 9. `009_create_garment_sizes` — garment_sizes 테이블 생성 (**정규화 핵심**)
 10. `010_create_garment_variants` — garment_variants 테이블 생성 (garment_size_id FK)

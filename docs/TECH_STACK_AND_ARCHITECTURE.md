@@ -452,15 +452,15 @@ function detectRenderTier(): 'full' | 'skinned-normalmap' | 'skinned-only' {
 
 ---
 
-## 5. 프로토타입 검증 기술 스택 (GPU 서버 사이드)
+## 5. 에셋 생성 기술 스택 (GPU 서버 사이드)
 
-> **프로토타입 브랜치**: `prototype/flux2-tpose`, `prototype/trellis2`, `prototype/ar-vton-pipeline`
-> **검증 환경**: Google Colab (NVIDIA Blackwell 102GB / A100 80GB)
-> **인프라**: AI OpenSource Harness (YAML manifest → Colab notebook 자동 생성)
+> **런타임 환경**: Google Colab (NVIDIA Blackwell 102GB / A100 80GB)
+> **서빙 구조**: T-Pose / TRELLIS.2 각각 Gradio endpoint 제공
+> **호출 방식**: 백엔드 동기식 proxy orchestration
 
-프로토타입 단계에서 검증된 GPU 서버 사이드 AI 모델 및 라이브러리이다.
-이들은 클라이언트(브라우저)가 아닌 **백엔드 GPU 서버**에서 실행되며,
-에셋 전처리(T-Pose 정규화)에 사용된다.
+에셋 생성 파이프라인에 적용하는 외부 GPU 런타임용 AI 모델 및 라이브러리이다.
+이들은 클라이언트(브라우저)가 아닌 **Colab / 외부 GPU 런타임**에서 실행되며,
+현재 MVP 문서 기준으로는 백엔드가 이들을 **동기식 Gradio 호출**로 오케스트레이션한다.
 
 ### 5.1 T-Pose 정규화 모델
 
@@ -479,15 +479,28 @@ function detectRenderTier(): 'full' | 'skinned-normalmap' | 'skinned-only' {
 | Florence-2 (Microsoft) | 0.7B | 경량, 빠른 추론 | transformers 5.x `lm_head` 가중치 연결 버그로 캡션 품질 저하 |
 | LLaVA-1.5 | 7B/13B | 범용 VLM | VRAM 과다, 의류 특화 프롬프트 튜닝 필요 |
 
-### 5.2 프로토타입 인프라
+### 5.2 AI 인프라
 
 | 항목 | 선택 | 근거 |
 |------|------|------|
 | 런타임 | Google Colab (Blackwell 102GB / A100 80GB) | GPU VRAM 충분, 빠른 실험 반복 |
-| 코드 관리 | YAML notebook manifest | `notebook_manifest.yaml` → `.ipynb` 자동 변환 (`tools/generate_notebook.py`) |
-| API 서빙 | Gradio (share=True) | 공개 URL 즉시 생성, 프로토타입 데모/API 겸용 |
-| 컨텍스트 관리 | Claude Code hooks | 세션 관리, 컨텍스트 팩킹, 유효성 검증 자동화 |
+| 코드 관리 | Notebook/Recipe 기반 관리 | Colab 환경에서 반복 배포·수정 용이 |
+| API 서빙 | Gradio | 공개 URL 즉시 생성, AI endpoint와 데모를 동일 구조로 운영 가능 |
+| 호출 방식 | 백엔드 동기식 endpoint 호출 | 동일 요청 안에서 결과 파일을 직접 수신 |
+| 운영 방식 | 외부 GPU 런타임 오케스트레이션 | 초기 MVP에서 셀프호스트 GPU 운영 부담 축소 |
 | 의존성 | diffusers (git HEAD), transformers ≥5.0, accelerate ≥1.12 | 최신 모델 파이프라인 호환 |
+
+> MVP에서는 T-Pose와 TRELLIS.2를 모두 Google Colab Gradio endpoint로 서빙한다.
+> 백엔드는 두 endpoint를 순차 호출하여 이미지 전처리부터 GLB 생성까지 하나의 요청 흐름으로 묶는다.
+
+### 5.3 TRELLIS.2 포팅 상태
+
+| 항목 | 상태 |
+|------|------|
+| 입력 스키마 | 단일 RGBA 이미지 1장 |
+| 서빙 방식 | Google Colab A100 + Gradio endpoint |
+| 출력 | GLB with PBR (Albedo + Normal + Roughness + Metallic) |
+| 통합 해석 | 정면 T-Pose 이미지를 주 shape 입력으로 사용하고, 후면 이미지는 texture/QA 참조로 분리 |
 
 ---
 
@@ -540,12 +553,13 @@ function detectRenderTier(): 'full' | 'skinned-normalmap' | 'skinned-only' {
 | TRELLIS.2 4B | MIT | O |
 | Hunyuan3D-2mini-Turbo | Tencent 라이선스 | 확인 필요 (폴백용) |
 | StableMaterials | 확인 필요 | 확인 필요 (폴백 PBR 생성용) |
+| UniRig | MIT | O (후속 검토용) |
 | xatlas | MIT | O |
 | trimesh | MIT | O |
 | rembg | MIT | O |
 | open_clip_torch | MIT | O |
 
-### A.3 GPU 서버 사이드 (프로토타입 검증)
+### A.3 GPU 서버 사이드 (외부 GPU 런타임)
 
 | 패키지 | 라이선스 | 상업 이용 | 비고 |
 |--------|---------|----------|------|
@@ -558,6 +572,7 @@ function detectRenderTier(): 'full' | 'skinned-normalmap' | 'skinned-only' {
 > 모델 가중치/데이터셋 라이선스 및 재배포 조건(특히 Depth 모델, FLUX.2, VTON LoRA)은 별도 확인이 필요하다.
 > TRELLIS.2 (MIT)가 기본 Image-to-3D 모델이며, Hunyuan3D-2mini-Turbo (Tencent)는 폴백용이다.
 > StableMaterials 모델의 라이선스 조건은 프로덕션 배포 전 별도 확인이 필요하다.
+> UniRig는 자동 리깅 R&D 후보로 검토 가능하나, 현재 MVP 기본 경로는 Proxy Body + Blender DATA_TRANSFER이다.
 
 > 클라이언트/서버 핵심 의존성은 MIT/Apache 2.0/BSD 계열로 상업적 사용에 제한 없음.
-> GPU 서버 프로토타입 모델(FLUX.2)은 프로덕션 배포 전 라이선스 재검토 필수.
+> GPU 서버 런타임 모델(FLUX.2)은 프로덕션 배포 전 라이선스 재검토 필수.

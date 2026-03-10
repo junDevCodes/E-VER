@@ -84,13 +84,13 @@ Table garments {
   external_url VARCHAR(500) [note: '외부 쇼핑몰 상품 페이지 URL (딥링크)']
   thumbnail_url VARCHAR(500) [note: '썸네일 이미지 URL']
   model_url VARCHAR(500) [note: '기본 3D 모델 URL (glTF/GLB)']
-  asset_status VARCHAR(20) [not null, default: 'pending', note: 'pending/generating/rigging/optimizing/ready/failed']
+  asset_status VARCHAR(20) [not null, default: 'pending', note: 'pending/processing/ready/failed']
   asset_error_message TEXT [note: '3D 에셋 생성 실패 사유']
   is_active BOOLEAN [not null, default: true, note: '활성화 여부 (소프트 삭제용)']
   created_at TIMESTAMPTZ [default: `NOW()`, note: '생성 일시']
   updated_at TIMESTAMPTZ [default: `NOW()`, note: '수정 일시']
 
-  Note: 'CHECK: category IN (...), asset_status IN (...), price >= 0'
+  Note: 'CHECK: category IN (...), asset_status IN (pending/processing/ready/failed), price >= 0'
 }
 
 Table garment_images {

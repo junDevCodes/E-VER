@@ -1,9 +1,9 @@
-# AI 에셋 전처리 프로토타입 설계 문서
+# AI 에셋 전처리 및 생성 설계 문서
 
 > **문서 버전**: 1.0
 > **최종 갱신**: 2026-03-10
-> **프로토타입 브랜치**: `prototype/flux2-tpose` → `prototype/trellis2` → `prototype/ar-vton-pipeline`
-> **검증 환경**: Google Colab (NVIDIA Blackwell 102GB / A100 80GB / RTX PRO 6000 96GB)
+> **적용 범위**: T-Pose 정규화 → TRELLIS.2 3D 생성 → 백엔드 동기 연동
+> **운영 환경**: Google Colab (NVIDIA Blackwell 102GB / A100 80GB / RTX PRO 6000 96GB)
 
 ---
 
@@ -11,17 +11,16 @@
 
 ### 1.1 목적
 
-본 문서는 3개 프로토타입 브랜치에서 검증한 **의류 이미지 T-Pose 정규화 파이프라인**의
+본 문서는 **의류 이미지 T-Pose 정규화 + TRELLIS.2 Colab/Gradio 서빙 + 동기식 API 연동 패턴**의
 기술 스택, 구현 방법, 데이터 흐름, 설계 결정사항을 기록한다.
 
 ### 1.2 파이프라인 연결 관계
 
-3개 브랜치는 순차적으로 확장되며 하나의 파이프라인을 구성한다:
+각 단계는 순차적으로 연결되며 하나의 파이프라인을 구성한다:
 
 ```
-prototype/flux2-tpose  →  prototype/trellis2  →  prototype/ar-vton-pipeline
-(T-Pose 변환 초기 구현)    (하니스 프레임워크 +      (파이프라인 확장 +
-                          레시피 구조화)             통합 검증)
+T-Pose 정규화  →  TRELLIS.2 3D 생성  →  백엔드 동기 연동
+(입력 표준화)      (GLB with PBR 생성)   (저장/후처리/응답)
 ```
 
 **에셋 파이프라인 내 위치:**
@@ -47,9 +46,9 @@ prototype/flux2-tpose  →  prototype/trellis2  →  prototype/ar-vton-pipeline
 CDN 서빙 → WebAR 실시간 시착
 ```
 
-### 1.3 프로토타입 인프라: AI OpenSource Harness
+### 1.3 런타임 인프라: AI OpenSource Harness
 
-모든 프로토타입은 **AI OpenSource Harness** 프레임워크로 개발되었다.
+본 설계는 **AI OpenSource Harness** 기반의 Colab 런타임 운용 방식을 참고한다.
 
 | 항목 | 설명 |
 |------|------|
@@ -63,17 +62,20 @@ CDN 서빙 → WebAR 실시간 시착
 
 ```
 recipes/
-└── flux2-tpose/
-    ├── notebook_manifest.yaml    # T-Pose 변환 Colab 노트북 (578줄)
-    ├── recipe.yaml               # 모델 ID, 런타임 사양
+├── flux2-tpose/
+│   ├── notebook_manifest.yaml    # T-Pose 변환 Colab 노트북
+│   ├── recipe.yaml               # 모델 ID, 런타임 사양
+│   ├── docs/                     # context.md, plan.md, tasks.md
+│   └── requirements_opt1.txt     # 최소 의존성 (Colab)
+└── trellis2/
+    ├── notebook_manifest.yaml    # TRELLIS.2 Colab 포팅 노트북
+    ├── recipe.yaml               # A100 / Python 3.11 / VRAM 요구
     ├── docs/                     # context.md, plan.md, tasks.md
-    ├── install.sh                # 의존성 설치
-    ├── run.sh                    # CLI 러너
-    ├── requirements_opt1.txt     # 최소 의존성 (Colab)
-    └── requirements_opt2.txt     # 전체 의존성
+    └── requirements_opt1.txt     # staged install 기준 의존성
 
 outputs/notebooks/
-└── flux2-tpose.ipynb             # 생성된 Colab 노트북
+├── flux2-tpose.ipynb             # 생성된 T-Pose 노트북
+└── trellis2.ipynb                # 생성된 TRELLIS.2 노트북
 
 tools/
 └── generate_notebook.py          # YAML → ipynb 변환기
@@ -161,7 +163,7 @@ tools/
 
 ### 2.6 API 인터페이스
 
-**Gradio Web UI + API** (Cell H, `share=True`):
+**Gradio Web UI + API**:
 
 | 파라미터 | 타입 | 기본값 | 설명 |
 |---------|------|--------|------|
@@ -177,54 +179,73 @@ tools/
 
 ---
 
-## 3. 모델 의존성 매트릭스
+## 3. TRELLIS.2 Colab + Gradio 통합 기준
 
-| 모델 | 파라미터 | VRAM | 용도 | 라이선스 |
-|------|---------|------|------|---------|
-| FLUX.2 Klein 9B | 9B | ~29GB | T-Pose 이미지 생성 | 확인 필요 |
-| Qwen2.5-VL-3B-Instruct | 3B | ~6GB | 의류 캡셔닝 + 방향/로고 감지 | Apache 2.0 |
-| Qwen3-8B (FLUX.2 내장 인코더) | 8B | (FLUX.2에 포함) | 텍스트 인코딩 | 확인 필요 |
+> 에셋 파이프라인 내 위치: `docs/ASSET_PIPELINE.md` Step 1 참조
+
+### 3.1 목적
+
+TRELLIS.2 단계의 목표는 **single image → 3D GLB export** 경로를 Google Colab A100 환경에서 안정적으로 운영 가능한 endpoint 형태로 구성하는 것이다.
+
+본 설계의 TRELLIS 입력 규격은 멀티뷰가 아니라 **RGBA 단일 이미지 1장**이다.
+따라서 T-Pose 파이프라인이 출력하는 정면/후면 이미지 중, MVP의 shape 입력은 우선 **정면 T-Pose 1장**으로 해석해야 한다.
+후면 이미지는 texture QA 또는 후처리 참조 데이터로 별도 보관한다.
+
+### 3.2 기술 설계 반영 기준
+
+| 항목 | 설계 기준 |
+|------|------|
+| 런타임 | Google Colab A100 |
+| 입력 스키마 | RGBA 단일 이미지 1장 |
+| 출력 포맷 | GLB with PBR |
+| API 서빙 | Gradio endpoint |
+| 백엔드 연동 | 동기식 proxy 호출 |
+
+### 3.3 핵심 기술 스택
+
+| 구성 요소 | 선택 |
+|-----------|------|
+| 파이프라인 | `Trellis2ImageTo3DPipeline` |
+| 런타임 | Google Colab A100 + condacolab |
+| Python | 3.11 |
+| PyTorch | 2.6.0+cu124 |
+| 필수 CUDA 확장 | nvdiffrast, CuMesh, FlexGEMM, o-voxel, spconv |
+| attention 백엔드 | xformers shim + PyTorch SDPA |
+| 입력 전처리 | `preprocess_image=False`, cutout/RGBA 직접 입력 |
+
+### 3.4 통합 해석
+
+- 기술기획서 기준 MVP 연동 방식은 **백엔드가 Colab Gradio endpoint를 순차 호출하는 동기식 proxy 구조**다.
+- T-Pose 정규화와 TRELLIS.2 3D 생성은 동일한 Colab + Gradio 인터페이스 계층으로 맞춘다.
+- 관리자 워크플로는 사진 업로드 → T-Pose 변환 → TRELLIS.2 GLB 생성 → 후처리 결과 저장의 단일 요청 흐름으로 구성한다.
 
 ---
 
-## 4. 프로토타입 성숙도 및 프로덕션 전환
+## 4. 단계별 역할 및 통합 경로
 
-### 4.1 성숙도 현황
+### 4.1 단계별 역할
 
-| 항목 | 상태 |
-|------|------|
-| 구현 완료 | O |
-| Colab 검증 | O (모델 로드 + 캡셔닝 + 추론) |
-| API 테스트 | 부분 (Gradio) |
-| 프로덕션 준비도 | 높음 — 에셋 파이프라인 통합 가능 |
+| 구성 | 역할 | 통합 의미 | 문서 반영 |
+|------|------|-----------|-----------|
+| T-Pose 정규화 | 의류 사진 표준화 | Colab Gradio 기반 전처리 단계 정의 | Step 0.5 endpoint 구조 |
+| TRELLIS.2 생성 | 정면 이미지 기반 3D GLB 생성 | TRELLIS.2 메인 생성 단계 정의 | Step 1 endpoint 구조 |
+| 백엔드 연동 | 동기식 Colab 호출 패턴 | proxy orchestration 구조 정의 | API/아키텍처 설계 기준 |
 
-### 4.2 프로덕션 전환 시 고려사항
+### 4.2 MVP 기준 문서화 원칙
 
-| 항목 | 현재 (프로토타입) | 프로덕션 목표 |
-|------|-----------------|--------------|
-| 런타임 | Google Colab | 셀프호스트 GPU 서버 (A100/H100) |
-| API | Gradio (share=True) | FastAPI REST API + 큐 시스템 |
-| 모델 관리 | HuggingFace 직접 다운로드 | 모델 레지스트리 + 버전 관리 |
-| 스케일링 | 단일 GPU | GPU 클러스터 + 로드 밸런싱 |
-| 모니터링 | Colab 출력 | Prometheus + Grafana |
-| 라이선스 | 프로토타입 | FLUX.2 상업 라이선스 확인 필수 |
-| 에러 처리 | 기본 try/except | 재시도 로직 + 데드레터 큐 + 알림 |
+- 현재 문서는 **셀프호스트 큐 기반 비동기 파이프라인**이 아니라 **Colab + Gradio + 동기식 round-trip**을 MVP 기준으로 본다.
+- `asset_status`는 별도 job 상태 스트림이 아니라 `pending/processing/ready/failed`의 최소 상태만 기록한다.
+- 의류 실측 치수는 TRELLIS.2 직접 입력이 아니라 Blender 후처리의 스케일 보정/검수 기준으로 사용한다.
+- 멀티뷰 입력은 Hunyuan fallback에서 이미 검증되었고, TRELLIS.2 주 경로는 현재 single-image recipe를 따른다.
 
-### 4.3 에셋 파이프라인 통합 위치
+### 4.3 향후 전환 포인트
 
-```
-Step 0: 업체 상품 등록
-    ↓
-Step 0.5: T-Pose 정규화 (flux2-tpose) ← 프로토타입 검증 완료, 본 문서
-    ↓
-Step 1: Image-to-3D + PBR (TRELLIS.2)
-    ↓
-Step 2: Blender 후처리
-    ↓
-Step 3: 에셋 최적화 (Draco + KTX2)
-    ↓
-CDN 서빙 → WebAR 실시간 시착
-```
+| 항목 | 현재 문서 기준 MVP | 후속 전환 가능성 |
+|------|-------------------|------------------|
+| 런타임 | Google Colab A100 / Blackwell | 셀프호스트 GPU 서버 |
+| API | Gradio endpoint 동기 호출 | FastAPI job queue / 내부 inference worker |
+| 상태 알림 | 요청 중 로딩 UI | 별도 polling / SSE |
+| TRELLIS 입력 | 정면 T-Pose 단일 이미지 | 향후 multi-view 또는 texture-aware 확장 |
 
 ---
 
@@ -234,13 +255,15 @@ CDN 서빙 → WebAR 실시간 시착
 |---|------|----------|------|
 | 1 | Florence-2 VLM | transformers 5.x `lm_head` 버그 | 메이저 프레임워크 버전 업 시 모델 호환성 반드시 사전 검증 |
 | 2 | 2단계 T-Pose (정면→후면 템플릿) | 색상/소재 정보 손실 | In-context conditioning은 시각 토큰 의존도가 매우 높음 |
+| 3 | TRELLIS.2 direct pip Colab 포팅 | C extension / Pillow / NumPy ABI 충돌 | 3D 계열은 isolated env + staged install이 사실상 필수 |
+| 4 | 입력·출력 계약 없이 모델만 먼저 붙이기 | 파이프라인 단계별 책임이 흐려짐 | T-Pose / TRELLIS / Blender를 endpoint 단위로 분리 설계해야 함 |
 
 ---
 
-## 부록: 프로토타입 브랜치 커밋 통계
+## 부록: 단계별 참고 범위
 
-| 브랜치 | 커밋 수 | 변경 파일 | 추가/삭제 라인 |
-|--------|---------|----------|---------------|
-| `prototype/flux2-tpose` | 초기 구현 | flux2-tpose 레시피 | T-Pose 변환 핵심 코드 |
-| `prototype/trellis2` | 54 | 141 | +17,838 / -25,728 |
-| `prototype/ar-vton-pipeline` | trellis2 기반 확장 | 파이프라인 통합 검증 | 에셋 파이프라인 연동 |
+| 단계 | 참고 범위 | 문서상 역할 |
+|------|----------|-------------|
+| T-Pose 정규화 | 입력 이미지 표준화 | 정면/후면 T-Pose 산출 |
+| TRELLIS.2 생성 | Image-to-3D + PBR | GLB 결과물 생성 |
+| 백엔드 연동 | 동기식 요청/응답 | 결과 저장 및 API 응답 |

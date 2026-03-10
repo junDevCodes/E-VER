@@ -12,14 +12,14 @@ AutoFit v2의 3D 의류 에셋은 **업체 상품 등록**을 시작으로 다�
     │ 사이즈별 실측 치수 입력
     │ 핏 타입별 변형 정의 (slim/regular/oversize)
     ↓
-T-Pose 정규화 (FLUX.2 Klein 9B + Qwen2.5-VL, 셀프호스트 GPU) ← 프로토타입 검증 완료
+T-Pose 정규화 (FLUX.2 Klein 9B + Qwen2.5-VL, Google Colab + Gradio)
     │ VLM 자동 분석 (캡셔닝 + 방향 감지 + 로고 감지)
     │ In-context conditioned generation으로 T-Pose 변환
     │ 출력: 정면/후면 T-Pose 이미지 (1536×1024 PNG, 흰색 배경)
     ↓
-Image-to-3D + PBR 생성 (TRELLIS.2 4B, 셀프호스트 GPU)
-    │ T-Pose 이미지 → 3D 메쉬 자동 생성
-    │ 출력: GLB with 풀 PBR (Albedo + Normal + Roughness + Metallic)
+Image-to-3D 생성 (TRELLIS.2 4B, Google Colab + Gradio)
+    │ 입력: 정면 T-Pose 이미지 1장(주 shape 입력) + 후면 이미지 참조
+    │ 출력: GLB with PBR (Albedo + Normal + Roughness + Metallic)
     │ [폴백] Hunyuan3D-2mini-Turbo — OBJ 형상만 출력 (품질 열위)
     ↓
 후처리 자동화 (Blender 헤드리스 + Python)
@@ -74,10 +74,9 @@ gltf-transform (자동화)
 
 **사이즈**: XS, S, M, L, XL, XXL, FREE
 
-### Step 0.5: T-Pose 정규화 (FLUX.2 Klein 9B) — 프로토타입 검증 완료
+### Step 0.5: T-Pose 정규화 (FLUX.2 Klein 9B)
 
-> **프로토타입 브랜치**: `prototype/flux2-tpose`, `prototype/trellis2`, `prototype/ar-vton-pipeline`
-> **검증 환경**: Google Colab (NVIDIA Blackwell 102GB / A100 80GB)
+> **런타임**: Google Colab (NVIDIA Blackwell 102GB / A100 80GB)
 
 업체가 업로드한 단일 의류 사진(플랫레이, 행거샷 등)을 **T-Pose 정규화 이미지**로 변환하는 전처리 단계이다.
 
@@ -141,19 +140,14 @@ T-Pose 정규화 이미지 (정면 + 후면, 1536×1024 PNG)
 
 > **알려진 제한사항**: 후드 상태를 프롬프트로 제어 불가 (in-context 시각 조건이 텍스트 지시를 오버라이드). 정면/후면 후드 불일치가 하류 3D 메쉬 생성에 영향을 줄 수 있음.
 
-**API 인터페이스 (Gradio):**
+**서빙 인터페이스 (Gradio):**
 
-```python
-# Gradio API endpoint: /convert (share=True로 공개 URL 제공)
-from gradio_client import Client
-client = Client("https://xxxxx.gradio.live")
-front_tpose, back_tpose, info = client.predict(
-    front_image="front.jpg",
-    back_image="back.jpg",
-    seed=42,
-    api_name="/convert"
-)
-```
+| 항목 | 설계 |
+|------|------|
+| 서빙 방식 | Google Colab Gradio endpoint |
+| 입력 | 정면 이미지 1장 + 후면 이미지 1장 |
+| 반환 | 정면 T-Pose 이미지 + 후면 T-Pose 이미지 + 처리 로그 |
+| 호출 구조 | 백엔드가 동기식으로 호출 후 결과 파일 저장 |
 
 **모델 상세:**
 
@@ -173,11 +167,11 @@ front_tpose, back_tpose, info = client.predict(
 
 | 항목 | 설명 |
 |------|------|
-| 생성 방식 | Image-to-3D + 풀 PBR (TRELLIS.2 셀프호스트) |
-| 입력 | **Step 0.5에서 생성된 T-Pose 정규화 이미지** 또는 업체가 업로드한 실제 상품 사진 |
-| 출력 포맷 | GLB with PBR (Albedo + Normal + Roughness + Metallic, 텍스처 2048) |
-| 처리 방식 | 셀프호스트 GPU 서버 추론 |
-| 상태 추적 | pending → processing → ready / failed |
+| 생성 방식 | Google Colab A100 Gradio endpoint 기반 TRELLIS.2 Image-to-3D |
+| 입력 | cutout/RGBA 단일 이미지 1장. MVP에서는 **Step 0.5의 정면 T-Pose 이미지**를 주 shape 입력으로 사용하고, 후면 이미지는 texture/QA 참조로 유지 |
+| 출력 포맷 | GLB with PBR (Albedo + Normal + Roughness + Metallic). 폴백 경로에서는 OBJ 메쉬 형상만 허용 |
+| 처리 방식 | 백엔드가 T-Pose endpoint와 TRELLIS.2 endpoint를 순차 동기 호출하는 구조 |
+| 상태 추적 | 별도 job queue 없음. 동일 요청 안에서 processing → ready / failed 처리 |
 
 > **기본 모델**: TRELLIS.2 4B (Microsoft, MIT)
 >
@@ -187,11 +181,13 @@ front_tpose, back_tpose, info = client.predict(
 > | 파이프라인 | `Trellis2ImageTo3DPipeline` |
 > | VRAM | 24GB+ (A100 권장) |
 > | CUDA 확장 | nvdiffrast, CuMesh, FlexGEMM, o-voxel, spconv 필수 빌드 |
-> | 출력 | GLB with PBR (텍스처 2048, decimation 500k) |
-> | 추론 속도 | Colab A100 기준 ~24.5초 |
+> | 서빙 형태 | Google Colab A100 + Gradio endpoint |
+> | 기본 출력 | GLB with PBR (Albedo + Normal + Roughness + Metallic) |
+> | 추론 속도 | 요청당 수십 초 단위 (A100급 기준) |
 >
-> TRELLIS.2는 풀 PBR(Albedo + Normal + Roughness + Metallic)을 포함한 GLB를 직접 출력하며,
+> TRELLIS.2는 풀 PBR(Albedo + Normal + Roughness + Metallic)을 포함한 GLB를 직접 생성하며,
 > 열린 표면(open surface)을 O-Voxel로 네이티브 처리하여 의류 메쉬에 유리하다.
+> MVP에서는 이를 Google Colab Gradio endpoint로 서빙하고, 백엔드가 동일 요청 안에서 결과 GLB를 수신·저장한다.
 >
 > **폴백 모델**: Hunyuan3D-2mini-Turbo (Tencent) — 품질 열위, TRELLIS.2 장애 시 대안
 >
@@ -210,17 +206,17 @@ front_tpose, back_tpose, info = client.predict(
 - 메쉬 방향(법선)이 뒤집힌 경우 `Recalculate Outside` 적용
 
 **실측 치수 연동:**
-- API 호출 시 의류 실측 치수(어깨너비, 가슴둘레, 총장 등)를 메타데이터로 전달
-- 핏 타입별 변형(slim/regular/oversize)은 regular 기본 메쉬에서 런타임 스케일링으로 생성한다
-- 실측 치수는 후처리 단계에서 메쉬 스케일 보정에 사용된다
+- 의류 실측 치수(어깨너비, 가슴둘레, 총장 등)는 **TRELLIS.2 직접 입력값이 아니다**
+- 실측 치수는 Step 2의 Blender 후처리에서 메쉬 스케일 보정과 QA 리포트 기준으로 사용된다
+- 핏 타입별 변형(slim/regular/oversize)은 후처리 또는 런타임 스케일링에서 파생하며, MVP는 `regular` 기본 메쉬 1종을 우선 생성한다
 
 ### Step 2: Blender 후처리 (Image-to-3D 결과물 가공)
 
 Blender 3.6+ 기준으로 Image-to-3D 결과물에 대해 다음 작업을 순차 수행한다.
 
-#### 2-1. 데시메이션 (고폴리 → 저폴리) — 프로토타입 검증 완료
+#### 2-1. 데시메이션 (고폴리 → 저폴리)
 
-> 기존 계획(QuadriFlow/Instant Meshes)에서 변경됨. 프로토타입 검증 결과 아래 방식을 채택.
+> 본 설계에서는 데시메이션 안정성과 파이프라인 일관성을 기준으로 아래 방식을 채택한다.
 
 **방식 A — Blender DECIMATE modifier** (`blender_rig_tpose.py`):
 - `mod.ratio = TARGET_FACES / current_faces`
@@ -235,17 +231,18 @@ Blender 3.6+ 기준으로 Image-to-3D 결과물에 대해 다음 작업을 순�
 
 - 목표 삼각형 수: 모바일 3,000~8,000 / 데스크톱 6,000~10,000 (최종 출력 기준, 최대 10,000)
 
-#### 2-2. UV 언랩 + 텍스처/PBR 폴백 생성 — 프로토타입 검증 완료
+#### 2-2. UV 언랩 + 텍스처/PBR 폴백 생성
 
 > 기존 계획(Fabric Diffusion)에서 변경됨. Fabric Diffusion은 원본 로고/프린트를 질감 노이즈로 흡수하여 로고 보존 품질이 떨어져 폐기했다.
-> TRELLIS.2는 풀 PBR을 직접 출력하므로 기본 경로에서는 이 단계를 최소화하고, Hunyuan3D 등 형상 전용 폴백에서만 별도 텍스처 파이프라인을 적용한다.
+> TRELLIS.2는 direct PBR 경로를 가지므로 기본 경로에서는 이 단계를 최소화하고,
+> Hunyuan3D 등 형상 전용 폴백에서만 별도 텍스처 파이프라인을 적용한다.
 
 **UV 언랩**: xatlas (`xa.parametrize(verts, faces)`)
 - 자동 UV 생성 → UV 좌표 [0,1] 정규화
 - **핵심**: xatlas 전에 Open3D Laplacian smoothing 선행 (UV seam 정점 분리 방지)
 - 폴백: 정면 뷰 기준 평면 프로젝션 (XY plane)
 
-**기본 경로 (TRELLIS.2 직접 PBR 사용)**:
+**기본 경로 (TRELLIS.2 direct PBR 사용)**:
 - TRELLIS.2 출력 GLB의 BaseColor / Normal / Roughness / Metallic을 그대로 유지
 - 필요 시 KTX2 변환과 채널 정리만 수행
 
@@ -271,7 +268,7 @@ Blender 3.6+ 기준으로 Image-to-3D 결과물에 대해 다음 작업을 순�
 
 **PBR 머티리얼**: `metallicFactor=0.0`, `roughnessFactor=0.85`, 노멀맵은 UV 아일랜드 경계 아티팩트 방지를 위해 선택적 적용
 
-#### 2-3. 자동 리깅 — 프로토타입 검증 완료
+#### 2-3. 자동 리깅
 
 > 기존 계획(Robust Weight Transfer)에서 변경됨. 의류 메쉬는 비수밀(non-watertight)이라 Blender bone heat가 직접 실패하므로, Proxy Body 방식을 채택.
 
@@ -320,6 +317,15 @@ Proxy Body 삭제 → GLB 내보내기
 - 역거리 가중치: `w = 1/(dist + 1e-6)`
 - 정점당 상위 4개 본 유지, 정규화
 - VRM 바디 메쉬 없을 시 **토폴로지 기반 BFS 세그멘테이션**: 좌소매/우소매/토르소 자동 분류 → Gaussian 거리 가중치 (sigma=0.12) → Laplacian smoothing (3 iterations, alpha=0.4)
+
+**후속 검토 후보 — UniRig (VAST-AI Research, MIT)**:
+- 자동 리깅 오픈소스 프레임워크
+- 현재 MVP 기본 경로는 아님. **Proxy Body + DATA_TRANSFER**를 유지한다
+- 본 프로젝트는 `의류 단독 메쉬 → VRM Humanoid 본 구조` 정합성이 핵심이므로, UniRig 도입 전 아래 PoC가 필요하다
+  - 상의/하의/원피스 메쉬에서 소매/하의 본 구조가 안정적으로 분리되는지
+  - 자동 리깅 결과를 VRM Humanoid 20개 본 체계로 안정적으로 매핑 가능한지
+  - Blender 헤드리스 파이프라인과 처리 시간/성공률이 기존 방식보다 나은지
+  - 공개 릴리스 범위와 체크포인트 성숙도가 실제 운영 수준에 충분한지
 
 **본 구성** (VRM Humanoid, 20개):
 - 상의: spine, chest, upperChest, leftShoulder/rightShoulder, leftUpperArm/rightUpperArm, leftLowerArm/rightLowerArm, leftHand/rightHand

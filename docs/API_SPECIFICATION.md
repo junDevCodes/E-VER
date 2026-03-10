@@ -772,7 +772,16 @@ Refresh Token으로 Access Token을 재발급한다.
 
 ### POST /api/v1/garments/{garment_id}/generate-3d (vendor|manager|admin)
 
-업로드된 상품 이미지 기반으로 3D 에셋 생성을 요청한다. 비동기 처리되며(T-Pose 정규화 → Image-to-3D 메쉬 생성 → 필요 시 폴백 텍스처 생성/로고 프로젝션 → 자동 리깅 → Draco/KTX2 최적화), 완료 시 `asset_status`가 `ready` 또는 `failed`로 변경된다. vendor/manager/admin 권한 필요.
+업로드된 상품 이미지 기반으로 3D 에셋을 **동기식**으로 생성한다. 서버는 동일 요청 안에서 T-Pose 정규화 → Image-to-3D → Blender 후처리 → 저장을 순차 수행하고, 완료 시 `model_url`을 즉시 반환한다. vendor/manager/admin 권한 필요.
+
+**기술 전제:**
+- T-Pose 정규화와 TRELLIS.2 3D 생성은 각각 Google Colab Gradio endpoint로 제공한다
+- 백엔드는 두 endpoint를 순차 동기 호출해 동일 요청 안에서 최종 GLB를 생성·저장한다
+- 장애 시에는 Hunyuan3D-2mini-Turbo 경로로 폴백할 수 있다
+
+**입력 해석:**
+- 정면/후면 상품 이미지는 모두 저장하지만, TRELLIS.2 shape 생성 입력은 **단일 RGBA 이미지 1장**으로 통일한다
+- 따라서 MVP에서는 T-Pose 정규화 결과 중 **정면 이미지 1장**을 TRELLIS.2 주 shape 입력으로 사용하고, 후면 이미지는 후처리/텍스처 QA용 참조로 유지한다
 
 **전제조건:** 해당 의류에 `garment_images`로 `front` 1장과 `back` 1장이 모두 존재해야 한다.
 
@@ -792,34 +801,8 @@ Refresh Token으로 Access Token을 재발급한다.
 
 | 필드 | 타입 | 필수 | 설명 |
 |------|------|------|------|
-| include_measurements | boolean | X | true 시 의류 실측 치수를 3D 생성에 반영 |
-| target_fit_types | string[] | X | 생성할 핏 타입 목록 (기본: ["regular"]) |
-
-**응답 (202 Accepted):**
-```json
-{
-  "garment_id": "550e8400-e29b-41d4-a716-446655440001",
-  "asset_status": "generating",
-  "estimated_time_seconds": 120
-}
-```
-
-**에러:**
-- `404 NOT_FOUND`: 해당 ID의 의류 없음
-- `400 VALIDATION_ERROR`: 업로드된 이미지가 없음
-- `409 CONFLICT`: 이미 처리 중인 상태 (`generating`/`rigging`/`optimizing`)
-
----
-
-### GET /api/v1/garments/{garment_id}/asset-status
-
-3D 에셋 생성 상태 조회.
-
-**경로 파라미터:**
-
-| 파라미터 | 타입 | 설명 |
-|----------|------|------|
-| garment_id | UUID | 의류 ID |
+| include_measurements | boolean | X | true 시 의류 실측 치수를 Blender 후처리의 스케일 보정/검수 기준으로 사용 |
+| target_fit_types | string[] | X | 생성할 핏 타입 목록. 현재 MVP는 `["regular"]`만 우선 지원 |
 
 **응답 (200 OK):**
 ```json
@@ -827,25 +810,29 @@ Refresh Token으로 Access Token을 재발급한다.
   "garment_id": "550e8400-e29b-41d4-a716-446655440001",
   "asset_status": "ready",
   "model_url": "/assets/garments/550e8400-e29b-41d4-a716-446655440001/660e8400-e29b-41d4-a716-446655440010.glb",
-  "error_message": null,
-  "updated_at": "2026-03-01T09:05:00Z"
+  "elapsed_seconds": 95.4
 }
 ```
 
+**에러:**
+- `404 NOT_FOUND`: 해당 ID의 의류 없음
+- `400 VALIDATION_ERROR`: 업로드된 이미지가 없음
+- `409 CONFLICT`: 이미 처리 중인 상태 (`processing`)
+- `500 INTERNAL_ERROR`: Colab Gradio 호출 또는 후처리 실패
+
+---
+
+### 상태 확인
+
+MVP에서는 별도 `/asset-status` 또는 SSE 엔드포인트를 두지 않는다.
+
 `asset_status` 값:
 - `pending`: 이미지만 업로드됨, 3D 미생성
-- `generating`: Image-to-3D 메쉬 생성 중
-- `rigging`: 자동 리깅 중
-- `optimizing`: Draco/KTX2 압축 최적화 중
+- `processing`: 동기식 생성 요청 수행 중
 - `ready`: 3D 에셋 준비 완료 (`model_url` 설정됨)
 - `failed`: 생성 실패 (`error_message`에 원인 포함)
 
-### GET /api/v1/events/asset-status (SSE, 확장)
-
-Server-Sent Events 스트림으로 에셋 생성 상태 변경을 실시간 전달한다.
-
-> **MVP**: 폴링 방식 (GET /api/v1/garments/{id}의 asset_status 필드, 10초 간격)으로 대체.
-> SSE는 후속 최적화로 분류한다.
+관리 대시보드는 동일 요청의 로딩 UI를 표시하고, 완료 후 응답 본문 또는 `GET /api/v1/garments/{id}`에서 `asset_status`, `model_url`를 확인한다.
 
 ---
 
@@ -1622,8 +1609,8 @@ curl -s -X POST /api/v1/garments/$GARMENT_ID/images \
 curl -s -X POST /api/v1/garments/$GARMENT_ID/generate-3d \
   -H "Authorization: Bearer $TOKEN"
 
-# 6. 에셋 생성 상태 확인 (폴링)
-curl -s /api/v1/garments/$GARMENT_ID/asset-status \
+# 6. 생성 결과 재조회
+curl -s /api/v1/garments/$GARMENT_ID \
   -H "Authorization: Bearer $TOKEN"
 
 # 7. 사이즈 변형 + 실측 치수 등록
