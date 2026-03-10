@@ -7,7 +7,7 @@ description: >
 
 upstream:
   repo: https://github.com/microsoft/TRELLIS.2
-  ref: main  # TODO: pin to specific commit SHA after verification
+  ref: 5565d240c4a494caaf9ece7a554542b76ffa36d3  # 2026-01-10: Release Training Code
   branch: main
 
 requirements: requirements_opt1.txt
@@ -23,6 +23,6 @@ docs:
 
 runtime:
   gpu: A100 40GB+
-  python: "3.10+"
+  python: "3.11"
   disk_gb: 30
   vram_min_gb: 24

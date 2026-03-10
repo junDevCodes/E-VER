@@ -1,12 +1,20 @@
-# Option 2: Full dependencies (git HEAD installs, all native ext)
+# Option 2: Full deps including native extensions and attention/sparse backends
 # WARNING: Native CUDA extensions require --no-build-isolation
-# and matching CUDA/torch versions. Use notebook staged install instead.
-rembg
-onnxruntime-gpu
-imageio[ffmpeg]
-trimesh
-scipy
+# and matching CUDA/torch versions. Use notebook staged install (Cell E) instead.
+# NOTE: This file is for reference — the notebook manifest is the actual source of truth.
+
+# Core deps (same as opt1)
+-r requirements_opt1.txt
+
+# Attention backend (flash-attn fallback)
 xformers
-spconv-cu120
-git+https://github.com/NVlabs/nvdiffrast.git
-# cumesh, flex_gemm, o_voxel — require source build, see notebook cells
+
+# Sparse conv backend
+spconv-cu124
+
+# Native CUDA extensions (require source build with CUDA toolkit)
+# nvdiffrast v0.4.0 — git+https://github.com/NVlabs/nvdiffrast.git@v0.4.0
+# nvdiffrec — git+https://github.com/JeffreyXiang/nvdiffrec.git@renderutils
+# CuMesh — git+https://github.com/JeffreyXiang/CuMesh.git (recursive submodules)
+# FlexGEMM — git+https://github.com/JeffreyXiang/FlexGEMM.git (recursive submodules)
+# o-voxel — local dir from cloned repo (/content/TRELLIS.2/o-voxel)

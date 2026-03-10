@@ -1,4 +1,6 @@
 title: "TRELLIS.2 — 3D Generation from Single Image (A100 + condacolab)"
+gpu_type: A100
+python_version: "3.11.0"
 
 cells:
   # ================================================================
@@ -265,6 +267,22 @@ cells:
       os.environ["_TRELLIS_PYTHON"] = PYTHON
       print(f"  _TRELLIS_PYTHON = {PYTHON} ({py_ver})")
 
+      # Defensive: If kernel is NOT conda Python (Cases 2/3), in-kernel imports
+      # (Cell H: import torch, trellis2) would search base Python's dist-packages
+      # instead of conda's site-packages where we installed everything.
+      # Fix: inject conda site-packages at front of sys.path.
+      _conda_prefix = os.environ.get("CONDA_PREFIX", "")
+      if _conda_prefix and sys.prefix != _conda_prefix:
+          _csp = os.path.join(
+              _conda_prefix, "lib",
+              f"python{sys.version_info.major}.{sys.version_info.minor}",
+              "site-packages"
+          )
+          if os.path.isdir(_csp) and _csp not in sys.path:
+              sys.path.insert(0, _csp)
+              print(f"  ⚠️  Kernel prefix ({sys.prefix}) ≠ conda ({_conda_prefix})")
+              print(f"      Injected conda site-packages: {_csp}")
+
       # ============================================================
       # STEP 1: Install PyTorch 2.6.0+cu124 (upstream default)
       # ============================================================
@@ -349,9 +367,9 @@ cells:
       # ============================================================
       print(f"\n[3/3] Installing core Python packages...")
       core_pkgs = [
-          "ninja",  # required for spconv JIT compilation
+          "ninja",  # required for CUDA ext JIT compilation
           "numpy", "scipy", "pillow", "scikit-learn",
-          "transformers", "huggingface_hub", "safetensors",
+          "transformers>=4.45.0,<6.0.0", "huggingface_hub>=0.20.0", "safetensors",
           "accelerate", "einops", "easydict", "omegaconf",
           "imageio[ffmpeg]", "trimesh", "plyfile", "PyMCubes",
           "tqdm", "pyyaml",
@@ -389,18 +407,25 @@ cells:
 
       REPO_URL = "https://github.com/microsoft/TRELLIS.2.git"
       CLONE_DIR = "/content/TRELLIS.2"
+      PINNED_SHA = "5565d240c4a494caaf9ece7a554542b76ffa36d3"  # 2026-01-10: Release Training Code
 
-      # --- Clone ---
+      # --- Clone at pinned commit (shallow fetch) ---
       if os.path.isdir(CLONE_DIR):
           print(f"[skip] {CLONE_DIR} already exists")
       else:
-          print(f"Cloning {REPO_URL} ...")
-          subprocess.check_call(["git", "clone", "--depth", "1", REPO_URL, CLONE_DIR])
+          print(f"Cloning {REPO_URL} @ {PINNED_SHA[:12]} ...")
+          os.makedirs(CLONE_DIR, exist_ok=True)
+          subprocess.check_call(["git", "init", CLONE_DIR])
+          subprocess.check_call(["git", "-C", CLONE_DIR, "remote", "add", "origin", REPO_URL])
+          subprocess.check_call(["git", "-C", CLONE_DIR, "fetch", "--depth", "1", "origin", PINNED_SHA])
+          subprocess.check_call(["git", "-C", CLONE_DIR, "checkout", "FETCH_HEAD"])
 
       sha = subprocess.check_output(
           ["git", "-C", CLONE_DIR, "rev-parse", "HEAD"]
       ).decode().strip()
       print(f"  commit: {sha[:12]}")
+      if sha != PINNED_SHA:
+          print(f"  WARNING: expected {PINNED_SHA[:12]}, got {sha[:12]}")
 
       # --- Init submodules (o-voxel needs third_party/eigen) ---
       print("Initializing submodules...")
@@ -475,13 +500,15 @@ cells:
       EXT_DIR = "/tmp/extensions"
       os.makedirs(EXT_DIR, exist_ok=True)
 
-      # Ensure CUDA env
+      # Ensure CUDA env (may be lost after kernel restart)
       if "CUDA_HOME" not in os.environ:
           for p in ["/usr/local/cuda", "/usr/local/cuda-12"]:
               if os.path.exists(os.path.join(p, "bin", "nvcc")):
                   os.environ["CUDA_HOME"] = p
                   os.environ["PATH"] = os.path.join(p, "bin") + ":" + os.environ["PATH"]
                   break
+      if "TORCH_CUDA_ARCH_LIST" not in os.environ:
+          os.environ["TORCH_CUDA_ARCH_LIST"] = "8.0;8.6;8.9;9.0"  # A100 = sm_80
 
       # Add torch + nvidia lib dirs to LD_LIBRARY_PATH — pip build subprocesses
       # need this to find libcusparseLt.so.0 etc. PyTorch cu124 wheel pulls in
@@ -744,6 +771,20 @@ cells:
       ok_count = sum(NATIVE_EXT_STATUS.values())
       print(f"\n  {ok_count}/{len(NATIVE_EXT_STATUS)} available")
 
+      # Guard: verify torch wasn't upgraded by native ext installs
+      _tv = subprocess.check_output(
+          [PYTHON, "-c", "import torch; print(torch.__version__)"], text=True
+      ).strip()
+      print(f"  torch version: {_tv}")
+      if not _tv.startswith("2.6.0"):
+          print(f"  ⚠️  torch changed from 2.6.0 → {_tv} during ext builds!")
+          print(f"  Restoring torch 2.6.0+cu124...")
+          subprocess.check_call([
+              PYTHON, "-m", "pip", "install", "-q", "--no-cache-dir",
+              "torch==2.6.0", "torchvision==0.21.0", "torchaudio==2.6.0",
+              "--index-url", "https://download.pytorch.org/whl/cu124"
+          ])
+
   # ================================================================
   # F) Install spconv + xformers
   # ================================================================
@@ -800,10 +841,14 @@ cells:
           else:
               os.environ["SPARSE_CONV_BACKEND"] = "spconv"
 
-      # --- xformers (must match torch version — use PyTorch wheel index) ---
+      # --- xformers (MUST constrain torch to prevent silent upgrade) ---
+      # pip install xformers (without pin) resolves latest from PyPI which may
+      # require torch 2.10+ and silently upgrade our 2.6.0 → ABI mismatch.
+      # Fix: constrain torch==2.6.0 so pip cannot upgrade it.
       xformers_ok = pip_install(
-          ["xformers", "--extra-index-url", "https://download.pytorch.org/whl/cu124"],
-          "xformers", "xformers (from PyTorch index, matching torch 2.6.0+cu124)"
+          ["xformers", "torch==2.6.0",
+           "--extra-index-url", "https://download.pytorch.org/whl/cu124"],
+          "xformers", "xformers (constrained to torch 2.6.0+cu124)"
       )
       if xformers_ok:
           r = subprocess.run(
@@ -816,9 +861,29 @@ cells:
           else:
               print(f"  {r.stdout.strip()}")
 
+      # --- Post-install guard: verify torch wasn't silently upgraded ---
+      _torch_ver = subprocess.check_output(
+          [PYTHON, "-c", "import torch; print(torch.__version__)"],
+          text=True
+      ).strip()
+      if not _torch_ver.startswith("2.6.0"):
+          print(f"\n⚠️  torch was upgraded to {_torch_ver} by package install!")
+          print("  Reinstalling torch 2.6.0+cu124 stack...")
+          subprocess.check_call([
+              PYTHON, "-m", "pip", "install", "-q", "--no-cache-dir",
+              "torch==2.6.0", "torchvision==0.21.0", "torchaudio==2.6.0",
+              "--index-url", "https://download.pytorch.org/whl/cu124"
+          ])
+          _torch_ver = subprocess.check_output(
+              [PYTHON, "-c", "import torch; print(torch.__version__)"],
+              text=True
+          ).strip()
+          print(f"  torch restored: {_torch_ver}")
+
       print(f"\n{'='*50}")
       print(f"  spconv/torchsparse: {'OK' if spconv_ok else 'FAILED'}")
       print(f"  xformers          : {'OK' if xformers_ok else 'FAILED'}")
+      print(f"  torch version     : {_torch_ver}")
       print(f"  SPARSE_CONV_BACKEND: {os.environ.get('SPARSE_CONV_BACKEND')}")
 
   # ================================================================
@@ -848,10 +913,12 @@ cells:
               print("Token from env var")
 
       if hf_token:
+          env = {**os.environ, "HF_TOKEN": hf_token}
           subprocess.check_call([
               PYTHON, "-c",
-              f"from huggingface_hub import login; login(token='{hf_token}')"
-          ])
+              "import os; from huggingface_hub import login; login(token=os.environ['HF_TOKEN'])"
+          ], env=env)
+          os.environ["HF_TOKEN"] = hf_token
           print("HuggingFace login OK")
       else:
           print("No HF_TOKEN found. Add it in Colab sidebar > Secrets if needed.")
@@ -866,9 +933,112 @@ cells:
   - type: code
     source: |
       #@title H) Load Pipeline { run: "auto" }
-      import sys, os, time, types
-      import torch, torchvision  # must fully init before trellis2 (circular import prevention)
+      import sys, os, time, types, pathlib, importlib, ctypes, subprocess as _sp
+
+      # ====== Fix 0: Ensure conda site-packages first + LD_LIBRARY_PATH ======
+      _cp = os.environ.get("CONDA_PREFIX", "")
+      _pyver = f"python{sys.version_info.major}.{sys.version_info.minor}"
+      if _cp:
+          _csp = os.path.join(_cp, "lib", _pyver, "site-packages")
+          if os.path.isdir(_csp):
+              while _csp in sys.path:
+                  sys.path.remove(_csp)
+              sys.path.insert(0, _csp)
+              # Push dist-packages to end if present (prevent wrong package shadowing)
+              _dsp = os.path.join(_cp, "lib", _pyver, "dist-packages")
+              if _dsp in sys.path:
+                  sys.path.remove(_dsp)
+                  sys.path.append(_dsp)
+              importlib.invalidate_caches()
+
+              # Ensure torch/lib + nvidia libs in LD_LIBRARY_PATH for dlopen
+              _ld = os.environ.get("LD_LIBRARY_PATH", "")
+              _torch_lib = os.path.join(_csp, "torch", "lib")
+              if os.path.isdir(_torch_lib) and _torch_lib not in _ld:
+                  _ld = _torch_lib + ":" + _ld
+              import glob as _gl
+              for _d in sorted(_gl.glob(os.path.join(_csp, "nvidia", "*", "lib"))):
+                  if os.path.isdir(_d) and _d not in _ld:
+                      _ld = _d + ":" + _ld
+              os.environ["LD_LIBRARY_PATH"] = _ld
+
+      # ====== Import torch ======
+      import torch
+      _torch_loc = str(pathlib.Path(torch.__file__).parent)
+      print(f"torch {torch.__version__} @ {_torch_loc}")
+
+      # ====== Pre-flight: diagnose torchvision._C before import suppresses errors ======
+      # torchvision catches _C load failures internally → register_fake then fails with
+      # "operator does not exist". We pre-load _C.so to expose the ACTUAL error.
+      _tv_spec = importlib.util.find_spec("torchvision")
+      _tv_dir = os.path.dirname(_tv_spec.origin) if _tv_spec and _tv_spec.origin else None
+      _c_so = None
+      if _tv_dir:
+          _c_files = [f for f in os.listdir(_tv_dir) if f.startswith("_C") and ".so" in f]
+          if _c_files:
+              _c_so = os.path.join(_tv_dir, _c_files[0])
+
+      if _c_so:
+          print(f"torchvision._C: {_c_so}")
+
+          # Check shared library deps (ldd)
+          _ldd = _sp.run(["ldd", _c_so], capture_output=True, text=True)
+          _missing = [l.strip() for l in _ldd.stdout.split("\n") if "not found" in l]
+          if _missing:
+              print(f"  Missing .so dependencies:")
+              for _m in _missing:
+                  print(f"    {_m}")
+
+          # Pre-load torch libs with RTLD_GLOBAL so torchvision._C can find torch symbols
+          _torch_lib_dir = os.path.join(os.path.dirname(torch.__file__), "lib")
+          for _lib in ["libtorch_python.so", "libc10.so", "libtorch.so",
+                        "libtorch_cpu.so", "libtorch_cuda.so"]:
+              _lp = os.path.join(_torch_lib_dir, _lib)
+              if os.path.exists(_lp):
+                  try:
+                      ctypes.CDLL(_lp, mode=ctypes.RTLD_GLOBAL)
+                  except OSError:
+                      pass
+
+          # Try loading _C.so directly (RTLD_GLOBAL) to register ops BEFORE import
+          try:
+              ctypes.CDLL(_c_so, mode=ctypes.RTLD_GLOBAL)
+              print(f"  Pre-loaded with RTLD_GLOBAL ✓")
+          except OSError as _e:
+              print(f"  ⚠️  ctypes.CDLL failed: {_e}")
+
+      # ====== Import torchvision ======
+      try:
+          import torchvision
+      except RuntimeError as _e:
+          if "does not exist" not in str(_e):
+              raise
+          print(f"\n⚠️  torchvision import failed: {_e}")
+
+          # Last resort: subprocess verification to confirm packages are OK
+          PYTHON = os.environ.get("_TRELLIS_PYTHON", sys.executable)
+          _r = _sp.run([PYTHON, "-c",
+              "import torch, torchvision; torch.ops.torchvision.nms; "
+              "print(f'subprocess OK: torch={torch.__version__} tv={torchvision.__version__}')"],
+              capture_output=True, text=True)
+          if _r.returncode == 0:
+              print(f"   {_r.stdout.strip()}")
+              print(f"   Packages correct but in-kernel load fails.")
+              print(f"   Kernel sys.prefix={sys.prefix}, CONDA_PREFIX={_cp}")
+              print(f"   torch @ {_torch_loc}")
+              if _tv_dir:
+                  print(f"   torchvision @ {_tv_dir}")
+              print(f"   LD_LIBRARY_PATH={os.environ.get('LD_LIBRARY_PATH', '')[:200]}")
+          raise
       import torch.nn.functional as _F
+
+      _tv_loc = str(pathlib.Path(torchvision.__file__).parent)
+      print(f"torchvision {torchvision.__version__} @ {_tv_loc}")
+      try:
+          torch.ops.torchvision.nms
+          print(f"torchvision::nms ✓")
+      except (AttributeError, RuntimeError) as _e:
+          print(f"torchvision::nms ✗ ({_e})")
 
       CLONE_DIR = "/content/TRELLIS.2"
       if CLONE_DIR not in sys.path:
@@ -982,7 +1152,7 @@ cells:
 
       #@markdown ### Test Image
       IMAGE_SOURCE = "url"  #@param ["url", "upload", "generate"]
-      TEST_IMAGE_URL = "https://raw.githubusercontent.com/microsoft/TRELLIS/main/assets/example_image/typical_building.png"  #@param {type:"string"}
+      TEST_IMAGE_URL = "https://raw.githubusercontent.com/microsoft/TRELLIS.2/5565d240c4a494caaf9ece7a554542b76ffa36d3/assets/example_image/T.png"  #@param {type:"string"}
 
       if IMAGE_SOURCE == "url":
           import urllib.request
@@ -1008,7 +1178,24 @@ cells:
       if test_image.mode != "RGBA":
           test_image = test_image.convert("RGBA")
 
+      # Background removal (rembg u2net — BiRefNet bypass 대체)
+      import numpy as np
       print(f"Input: {test_image.size}, mode={test_image.mode}")
+      try:
+          import subprocess, sys
+          subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", "rembg[gpu]"], stdout=subprocess.DEVNULL)
+          from rembg import remove, new_session
+          print("Removing background with rembg (u2net)...")
+          session = new_session("u2net")
+          test_image = remove(test_image, session=session)
+          alpha = np.array(test_image)[:,:,3]
+          print(f"  After rembg: non-transparent={int((alpha > 0).sum())}, transparent={int((alpha == 0).sum())}")
+      except Exception as e:
+          print(f"  rembg failed ({e}), using image as-is")
+          # Check if image already has transparency
+          alpha = np.array(test_image)[:,:,3]
+          has_alpha = int((alpha == 0).sum()) > 0
+          print(f"  Image alpha: transparent_pixels={int((alpha == 0).sum())}, has_cutout={has_alpha}")
 
       torch.cuda.empty_cache()
       t0 = time.time()
@@ -1023,16 +1210,39 @@ cells:
           output = raw_output[0] if isinstance(raw_output, list) and len(raw_output) > 0 else raw_output
           print(f"Result type: {type(output)}")
 
-          if isinstance(output, dict):
+          if hasattr(output, 'vertices'):
+              verts = output.vertices
+              if hasattr(verts, 'cpu'):
+                  verts = verts.cpu().numpy()
+              z_range = float(verts[:,2].max() - verts[:,2].min())
+              xy_range = max(float(verts[:,0].max() - verts[:,0].min()), float(verts[:,1].max() - verts[:,1].min()))
+              print(f"  Mesh: {len(output.vertices)} verts, {len(output.faces)} faces")
+              print(f"  X: [{verts[:,0].min():.3f}, {verts[:,0].max():.3f}]")
+              print(f"  Y: [{verts[:,1].min():.3f}, {verts[:,1].max():.3f}]")
+              print(f"  Z: [{verts[:,2].min():.3f}, {verts[:,2].max():.3f}]")
+              print(f"  Depth ratio: {z_range/xy_range:.1%} {'⚠️ FLAT!' if z_range/xy_range < 0.2 else '✓ 3D'}")
+
+              # Render preview in Colab
+              import matplotlib
+              matplotlib.use('Agg')
+              import matplotlib.pyplot as plt
+              fig, axes = plt.subplots(1, 3, figsize=(15, 5))
+              for ax, (title, i, j) in zip(axes, [('Front XY', 0, 1), ('Side XZ', 0, 2), ('Side YZ', 1, 2)]):
+                  ax.set_title(title)
+                  sample = np.random.choice(len(verts), min(20000, len(verts)), replace=False)
+                  ax.scatter(verts[sample, i], verts[sample, j], s=0.05, alpha=0.3)
+                  ax.set_aspect('equal')
+              plt.tight_layout()
+              plt.savefig('/content/mesh_preview.png', dpi=150)
+              plt.show()
+              print("  Preview saved: /content/mesh_preview.png")
+
+          elif isinstance(output, dict):
               for k, v in output.items():
                   if hasattr(v, 'shape'):
                       print(f"  {k}: shape={v.shape}")
-                  elif hasattr(v, 'vertices'):
-                      print(f"  {k}: {len(v.vertices)} verts, {len(v.faces)} faces")
                   else:
                       print(f"  {k}: {type(v).__name__}")
-          elif hasattr(output, 'vertices'):
-              print(f"  Mesh: {len(output.vertices)} verts")
           else:
               print(f"  Content: {output}")
 
@@ -1055,7 +1265,7 @@ cells:
       import os, time
 
       #@markdown ### Export Settings
-      DECIMATION_TARGET = 500000   #@param {type:"integer"}
+      DECIMATION_TARGET = 100000   #@param {type:"integer"}
       TEXTURE_SIZE = 2048          #@param [1024, 2048, 4096] {type:"raw"}
 
       required = ["nvdiffrast", "cumesh", "o_voxel"]
@@ -1071,12 +1281,8 @@ cells:
           t0 = time.time()
           print(f"Input mesh: {len(output.vertices)} verts, {len(output.faces)} faces")
 
-          # Step 1: Simplify to nvdiffrast triangle limit
-          print("Simplifying mesh...")
-          output.simplify(16777216)
-          print(f"  After simplify: {len(output.vertices)} verts, {len(output.faces)} faces")
-
-          # Step 2: Full GLB export with PBR texture baking
+          # GLB export — matches upstream example.py exactly
+          # NOTE: do NOT call output.simplify() before export (app.py doesn't)
           print(f"Exporting GLB (decimation={DECIMATION_TARGET}, texture={TEXTURE_SIZE})...")
           try:
               glb = o_voxel.postprocess.to_glb(
@@ -1096,9 +1302,9 @@ cells:
               )
 
               out_path = "/content/trellis2_output.glb"
-              glb.export(out_path, extension_webp=True)
+              glb.export(out_path)
               size_mb = os.path.getsize(out_path) / 1e6
-              print(f"\nExported: {out_path} ({size_mb:.1f} MB, {time.time()-t0:.0f}s)")
+              print(f"\nExported: {out_path} ({size_mb:.1f} MB, {len(glb.faces)} faces, {time.time()-t0:.0f}s)")
 
               from google.colab import files
               files.download(out_path)

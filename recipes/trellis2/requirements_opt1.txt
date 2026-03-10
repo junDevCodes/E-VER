@@ -1,8 +1,27 @@
-# Option 1: Minimal dependencies (Colab base already has most)
-# These are packages NOT preinstalled on Colab that TRELLIS.2 needs
-# Native CUDA extensions are installed separately in notebook cells
-rembg
-onnxruntime-gpu
+# Option 1: Core Python deps (installed in conda env by Cell C)
+# Native CUDA extensions are built separately in Cell E
+# NOTE: This file is for reference — the notebook manifest is the actual source of truth.
+#       Colab execution uses condacolab + staged install, NOT plain pip install -r.
+
+# Core deps (from upstream setup.sh, version-bounded for stability)
+ninja
+numpy
+scipy
+pillow
+scikit-learn
+transformers>=4.45.0,<6.0.0
+huggingface_hub>=0.20.0
+safetensors
+accelerate
+einops
+easydict
+omegaconf
 imageio[ffmpeg]
 trimesh
-scipy
+plyfile
+PyMCubes
+tqdm
+pyyaml
+kornia
+timm
+opencv-python-headless

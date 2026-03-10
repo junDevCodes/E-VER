@@ -133,6 +133,11 @@ def generate_notebook(recipe_name: str, out_path: Path | None = None) -> Path:
 
     # GPU type from manifest or default
     gpu_type = manifest.get("gpu_type", "A100")
+    python_version = manifest.get("python_version", "3.11.0")
+
+    # Map gpu_type to Colab gpuClass
+    gpu_class_map = {"A100": "premium", "L4": "premium", "T4": "standard", "V100": "standard"}
+    gpu_class = gpu_class_map.get(gpu_type, "standard")
 
     notebook = {
         "nbformat": 4,
@@ -145,13 +150,14 @@ def generate_notebook(recipe_name: str, out_path: Path | None = None) -> Path:
             },
             "language_info": {
                 "name": "python",
-                "version": "3.10.0",
+                "version": python_version,
             },
             "colab": {
                 "provenance": [],
+                "gpuType": gpu_type,
             },
             "accelerator": "GPU",
-            "gpuClass": "standard",
+            "gpuClass": gpu_class,
         },
         "cells": cells,
     }

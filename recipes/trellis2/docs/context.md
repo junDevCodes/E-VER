@@ -112,6 +112,15 @@ in-process reload 시도하면 ABI mismatch crash 발생.
   해석되어 fake 404 발생. 실제 에러(예: ModuleNotFoundError)가 가려짐.
   Fix: snapshot_download로 전체 repo를 로컬에 받고 로컬 경로로 from_pretrained 호출.
 
+- **Cell F xformers가 torch를 2.10.0으로 업그레이드**: `pip install xformers --extra-index-url`가
+  PyPI 최신 xformers 해석 → torch 2.10.0+cu128 의존성 체인으로 torch 업그레이드 발생.
+  torchvision 0.21.0은 torch 2.6.0용 → `undefined symbol: _ZNK5torch8autograd4Node4nameEv` ABI 불일치.
+  Fix: xformers install에 `torch==2.6.0` constraint 추가 + Cell E/F 끝에 torch 버전 guard 추가.
+- **Cell H torchvision::nms in-kernel 실패 (interpreter 분리)**: Cell C는 subprocess로 nms 검증 →
+  통과하지만 커널에서 import 시 다른 site-packages의 torchvision 로드 가능.
+  Fix: Cell C에서 conda site-packages를 sys.path에 주입 + Cell H에서 RTLD_GLOBAL pre-load +
+  dist-packages를 sys.path 후순위로 이동.
+
 ## Risks
 
 | Risk | Prob | Impact | Mitigation |

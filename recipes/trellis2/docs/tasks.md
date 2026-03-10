@@ -64,6 +64,13 @@
   - Native ext 5/5 OK
 - [ ] Colab: Cell J — GLB export (o_voxel.postprocess.to_glb)
 
+## Robustness Fixes (v6)
+- [x] Cell C: conda site-packages → sys.path 주입 (interpreter 분리 방어)
+- [x] Cell E: torch 버전 guard 추가 (native ext 빌드 후)
+- [x] Cell F: xformers install에 torch==2.6.0 constraint + post-install torch guard
+- [x] Cell H: RTLD_GLOBAL pre-load + ldd 진단 + dist-packages 후순위 이동
+- [ ] Colab 재검증: factory reset → 새 노트북으로 Cell A~I full run
+
 ---
 
 > **Rule**: Check off each task immediately upon completion.
