@@ -658,6 +658,8 @@ Refresh Token으로 Access Token을 재발급한다.
 
 상품 이미지 업로드. 멀티파트 파일 업로드로 다중 파일을 지원한다. vendor/manager/admin 권한 필요.
 
+> 3D 생성의 공식 최소 입력은 `front` 1장 + `back` 1장이다. `detail` 이미지는 선택이며, 사람 착용샷은 허용하지 않는다.
+
 **경로 파라미터:**
 
 | 파라미터 | 타입 | 설명 |
@@ -669,7 +671,7 @@ Refresh Token으로 Access Token을 재발급한다.
 | 필드 | 타입 | 필수 | 설명 |
 |------|------|------|------|
 | files[] | file[] | O | 업로드할 이미지 파일들 (PNG, JPG, WEBP) |
-| image_type | string | O | 이미지 유형 (`front`, `back`, `side_left`, `side_right`, `detail`, `multi_angle`, `flat_lay`) |
+| image_type | string | O | 이미지 유형 (`front`, `back`, `detail`, `side_left`, `side_right`, `multi_angle`, `flat_lay`). 현재 3D 생성 최소 요구사항은 `front` + `back` |
 
 **파일 크기 제한:** 파일당 최대 10MB
 
@@ -770,9 +772,9 @@ Refresh Token으로 Access Token을 재발급한다.
 
 ### POST /api/v1/garments/{garment_id}/generate-3d (vendor|manager|admin)
 
-업로드된 상품 이미지 기반으로 3D 에셋 생성을 요청한다. 비동기 처리되며(T-Pose 정규화 → Image-to-3D 메쉬 생성 → 텍스처 생성 → 자동 리깅 → Draco/KTX2 최적화), 완료 시 `asset_status`가 `ready` 또는 `failed`로 변경된다. vendor/manager/admin 권한 필요.
+업로드된 상품 이미지 기반으로 3D 에셋 생성을 요청한다. 비동기 처리되며(T-Pose 정규화 → Image-to-3D 메쉬 생성 → 필요 시 폴백 텍스처 생성/로고 프로젝션 → 자동 리깅 → Draco/KTX2 최적화), 완료 시 `asset_status`가 `ready` 또는 `failed`로 변경된다. vendor/manager/admin 권한 필요.
 
-**전제조건:** 해당 의류에 `garment_images`가 1장 이상 존재해야 한다.
+**전제조건:** 해당 의류에 `garment_images`로 `front` 1장과 `back` 1장이 모두 존재해야 한다.
 
 **경로 파라미터:**
 
@@ -1605,12 +1607,16 @@ GARMENT_ID=$(curl -s -X POST /api/v1/garments \
   -d "{\"brand_id\":\"$BRAND_ID\",\"name\":\"기본 티셔츠\",\"category\":\"top\"}" \
   | jq -r '.id')
 
-# 4. 상품 이미지 업로드 (다각도)
+# 4. 상품 이미지 업로드 (정면/후면 필수, 디테일 선택)
 curl -s -X POST /api/v1/garments/$GARMENT_ID/images \
   -H "Authorization: Bearer $TOKEN" \
   -F "files[]=@front.jpg" \
-  -F "files[]=@back.jpg" \
   -F "image_type=front"
+
+curl -s -X POST /api/v1/garments/$GARMENT_ID/images \
+  -H "Authorization: Bearer $TOKEN" \
+  -F "files[]=@back.jpg" \
+  -F "image_type=back"
 
 # 5. 3D 에셋 생성 요청
 curl -s -X POST /api/v1/garments/$GARMENT_ID/generate-3d \

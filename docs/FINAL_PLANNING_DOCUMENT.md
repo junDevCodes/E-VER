@@ -198,7 +198,7 @@ v1(매장 미러)은 NVIDIA GPU가 장착된 전용 디바이스를 전제로 �
 | ID | 요구사항 | 수용 기준 |
 |----|---------|----------|
 | FR-004-01 | 업체가 상품 기본 정보를 등록한다 | 이름, 카테고리, 소재, 핏, 브랜드 입력 |
-| FR-004-02 | 업체가 상품 이미지를 다중 업로드한다 | 정면/후면/측면/디테일/다각도 타입 지원, 최대 20장 |
+| FR-004-02 | 업체가 상품 이미지를 다중 업로드한다 | **정면(front)+후면(back) 필수**, 디테일(detail) 선택, 최대 20장. 사람 착용샷은 제외하고 단일 의류 사진만 허용 |
 | FR-004-03 | 업체가 사이즈별 실측 치수를 입력한다 | 어깨너비/가슴둘레/총장/허리/힙/소매/인심/밑위, 카테고리별 필수 항목 구분 |
 | FR-004-04 | 업로드된 이미지 기반으로 3D 모델을 자동 생성한다 | Image-to-3D API 호출, 비동기 처리, 상태 추적 (pending/processing/ready/failed) |
 | FR-004-05 | 생성된 3D 모델을 후처리하여 최적화한다 | Blender 리토폴로지 + gltf-transform Draco 압축 |
@@ -508,7 +508,7 @@ v1(매장 미러)은 NVIDIA GPU가 장착된 전용 디바이스를 전제로 �
 ```
 1. 업체 담당자가 관리 대시보드에 로그인한다
 2. 상품 기본 정보(이름, 카테고리, 소재, 핏)를 입력한다
-3. 상품 이미지를 업로드한다 (정면/후면/측면/디테일)
+3. 상품 이미지를 업로드한다 (정면/후면 필수, 디테일 선택)
 4. 사이즈별 실측 치수를 입력한다
 5. T-Pose 정규화 자동 실행 (FLUX.2 Klein 9B + Qwen2.5-VL) — 프로토타입 검증 완료
 6. 정규화된 이미지 기반 3D 모델 자동 생성을 요청한다 (TRELLIS.2)
@@ -594,7 +594,7 @@ v1(매장 미러)은 NVIDIA GPU가 장착된 전용 디바이스를 전제로 �
 | 데이터베이스 | PostgreSQL 16 + Redis 7 | PostgreSQL License / BSD-3 |
 | 에셋 전처리 | FLUX.2 Klein 9B T-Pose 정규화 + Qwen2.5-VL-3B VLM (프로토타입 검증 완료) | 확인 필요 / Apache 2.0 |
 | 에셋 생성 | TRELLIS.2 4B Image-to-3D (풀 PBR) | MIT |
-| 텍스처 생성 | Fabric Diffusion + xatlas UV + 로고 프로젝션 (프로토타입 검증 완료) | 확인 필요 |
+| 텍스처 생성 | TRELLIS.2 직접 PBR / 폴백: xatlas UV + ambientCG/FashionCLIP 또는 StableMaterials + 로고 프로젝션 | MIT / 확인 필요 |
 | 자동 리깅 | Proxy Body + Blender DATA_TRANSFER / KD-Tree 웨이트 전사 (프로토타입 검증 완료) | - (자체 구현) |
 | 에셋 포맷 | glTF/GLB + Draco 압축 + KTX2 텍스처 | Apache 2.0 |
 | 인증 | JWT (PyJWT + passlib) | MIT |
@@ -977,7 +977,7 @@ SkinnedMesh만              SkinnedMesh만
 
 ```
 업체 상품 등록 (관리 대시보드)
-    │ 상품 사진 업로드 (정면/측면/후면/디테일/다각도)
+    │ 상품 사진 업로드 (정면/후면 필수, 디테일 선택)
     │ 사이즈별 실측 치수 입력
     │ 핏 타입별 변형 정의 (slim/regular/oversize)
     ↓
@@ -992,8 +992,8 @@ Image-to-3D + PBR 생성 (TRELLIS.2 4B, 셀프호스트 GPU)
     │ [폴백] Hunyuan3D-2mini-Turbo — OBJ 형상만 출력 (품질 열위)
     ↓
 후처리 자동화 (Blender 헤드리스 + Python)
-    │ Blender DECIMATE 데시메이션 (20k face 타겟)
-    │ xatlas UV 언랩 + Fabric Diffusion 텍스처 생성
+    │ Blender DECIMATE 데시메이션 (20k face 중간 산출물 → 최종 10k 이하)
+    │ xatlas UV 언랩 + 폴백 PBR 텍스처 생성 + 로고 프로젝션
     │ Proxy Body + DATA_TRANSFER 자동 리깅 (VRM 20개 본)
     │ 사이즈 검증: 메쉬 치수 vs 입력 치수 ±2cm 이내
     │ 핏 타입 변형 생성: slim/regular/oversize 스케일링
@@ -1012,9 +1012,10 @@ gltf-transform (자동화)
 
 | 구분 | 이미지 타입 | 설명 |
 |------|-----------|------|
-| 필수 | 정면(front) | 최소 1장 |
-| 권장 | 정면 + 후면(back) + 측면(side) | 최소 3장 권장 |
-| 선택 | 다각도(multi_angle), 플랫레이(flat_lay), 디테일(detail) | 이미지가 많을수록 3D 생성 품질 향상 |
+| 필수 | 정면(front) + 후면(back) | 각 1장 이상. 사람 착용샷 불가, 단일 의류 사진만 허용 |
+| 선택 | 디테일(detail) | 로고, 버튼, 지퍼, 프린트, 스티치 등 특징 부위 |
+
+> 상의는 소매를 좌우로 최대한 펼친 **T-pose 유사 실루엣**으로 촬영하는 것을 권장한다.
 
 **사이즈별 실측 치수 입력:**
 
@@ -1033,7 +1034,7 @@ gltf-transform (자동화)
 | 목적 | 다양한 촬영 조건의 의류 사진 → 표준 T-Pose 이미지 정규화 |
 | 생성 모델 | FLUX.2 Klein 9B (Black Forest Labs, 9B 증류) |
 | VLM 분석 | Qwen2.5-VL-3B-Instruct (캡셔닝 + 방향 감지 + 로고 감지) |
-| 입력 | 의류 사진 정면 + 후면 |
+| 입력 | 단일 의류 사진 정면 + 후면. 상의는 소매를 최대한 펼친 T-pose 유사 배치 권장 |
 | 출력 | T-Pose 정규화 이미지 2장 (1536×1024 PNG, 흰색 배경) |
 | GPU 요구 | VRAM 35GB+ (A100/Blackwell) |
 | 소요 시간 | 이미지 1장당 약 10~15초 |
@@ -1054,8 +1055,10 @@ gltf-transform (자동화)
 
 #### Step 2: 후처리 자동화 (Blender 헤드리스 + Python)
 
-1. **데시메이션**: Blender DECIMATE modifier (타겟 20,000 face) / trimesh quadric decimation
-2. **UV 언랩 + 텍스처 생성**: xatlas UV 자동 생성 + Fabric Diffusion 텍스처 (SD 기반 타일링 텍스처) + 로고 프로젝션
+1. **데시메이션**: 리깅 중간 산출물은 20,000 face까지 허용하되, **최종 런타임 GLB는 10,000 삼각형 이하**로 재조정
+2. **UV 언랩 + 텍스처 생성**:
+   - 기본 경로: TRELLIS.2가 직접 출력한 PBR 텍스처 유지
+   - 폴백 경로: xatlas UV 자동 생성 + ambientCG/FashionCLIP 또는 StableMaterials 기반 PBR 맵 생성 + 정면 이미지 로고 프로젝션
 3. **자동 리깅**: Proxy Body + Blender DATA_TRANSFER 웨이트 전사
    - 수밀 Proxy Body(실린더/캡슐) 생성 → bone heat (항상 성공) → 의류 메쉬로 웨이트 전사
    - 대안: KD-Tree 최근접점 웨이트 전사 (Blender 없이 Python 단독 실행)
@@ -1074,9 +1077,9 @@ gltf-transform (자동화)
 | 대상 | 삼각형 수 | 텍스처 해상도 | 파일 크기 목표 |
 |------|-----------|---------------|----------------|
 | 상의/아우터 (모바일) | 3,000~8,000 | 1024x1024 | < 2MB |
-| 상의/아우터 (데스크톱) | 8,000~15,000 | 2048x2048 | < 5MB |
+| 상의/아우터 (데스크톱) | 6,000~10,000 | 2048x2048 | < 5MB |
 | 하의/원피스 (모바일) | 3,000~8,000 | 1024x1024 | < 2MB |
-| 하의/원피스 (데스크톱) | 8,000~15,000 | 2048x2048 | < 5MB |
+| 하의/원피스 (데스크톱) | 6,000~10,000 | 2048x2048 | < 5MB |
 | 바디 프리셋 (.vrm) | 5,000~10,000 | 1024x1024 | < 3MB |
 | 액세서리 | 1,000~3,000 | 512x512 | < 1MB |
 
@@ -1092,11 +1095,14 @@ gltf-transform (자동화)
 
 | 항목 | 권장 사항 |
 |------|----------|
+| 촬영 대상 | 사람 없이 단일 의류만 촬영 |
+| 필수 컷 | 정면 1장 + 후면 1장 |
+| 선택 컷 | detail (로고, 버튼, 지퍼, 프린트, 스티치 등) |
+| 팔/소매 배치 | 상의는 소매를 좌우로 최대한 펼쳐 T-pose 유사 실루엣 확보 |
 | 해상도 | 1024×1024 이상 |
 | 배경 | 단색 (흰색/회색 권장) |
 | 조명 | 균일한 조명, 강한 그림자 피하기 |
 | 구도 | 상품이 화면의 70% 이상 차지 |
-| 다각도 | 가능하면 턴테이블 위에서 8~12장 촬영 |
 | 파일 형식 | JPEG / PNG |
 | 파일 크기 | 최대 10MB/장 |
 
@@ -1365,7 +1371,7 @@ brands ──< sdk_configs ──< fitting_sessions (선택)
 | TRELLIS.2 4B | Microsoft의 Image-to-3D 생성 모델 (MIT 라이선스). 풀 PBR (Albedo + Normal + Roughness + Metallic) 포함 GLB 직접 출력. 열린 표면 O-Voxel 네이티브 처리 |
 | Hunyuan3D-2mini-Turbo | Tencent의 Image-to-3D 생성 모델 (폴백용). Shape-only OBJ 출력, 품질 열위 |
 | Proxy Body 리깅 | 웨이터타이트 캡슐/실린더 프록시 바디 생성 → bone heat 성공 → DATA_TRANSFER modifier로 의류 메쉬에 웨이트 전사하는 자동 리깅 기법 |
-| Fabric Diffusion | SD 기반 타일러블 텍스처 생성 모델 (`Yuanhao-Harry-Wang/fabric-diffusion-texture`). xatlas UV 언래핑과 함께 사용 |
+| StableMaterials | 폴백 메쉬 경로에서 사용하는 PBR 맵 생성 모델. Tier 1 ambientCG/FashionCLIP 경로가 부족할 때 보완용으로 사용 |
 | LBS | Linear Blend Skinning. 본 가중치 기반 메쉬 변형. Candy-Wrapper 효과 등 고유 한계 존재 |
 | R3F | react-three-fiber. React 컴포넌트 모델과 Three.js의 선언적 통합 라이브러리 |
 

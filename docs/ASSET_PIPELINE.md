@@ -8,7 +8,7 @@ AutoFit v2의 3D 의류 에셋은 **업체 상품 등록**을 시작으로 다�
 
 ```
 업체 상품 등록 (관리 대시보드)
-    │ 상품 사진 업로드 (정면/측면/후면/디테일/다각도)
+    │ 상품 사진 업로드 (정면/후면 필수, 디테일 선택)
     │ 사이즈별 실측 치수 입력
     │ 핏 타입별 변형 정의 (slim/regular/oversize)
     ↓
@@ -23,8 +23,8 @@ Image-to-3D + PBR 생성 (TRELLIS.2 4B, 셀프호스트 GPU)
     │ [폴백] Hunyuan3D-2mini-Turbo — OBJ 형상만 출력 (품질 열위)
     ↓
 후처리 자동화 (Blender 헤드리스 + Python)
-    │ Blender DECIMATE 데시메이션 (20k face 타겟)
-    │ xatlas UV 언랩 + Fabric Diffusion 텍스처 생성
+    │ Blender DECIMATE 데시메이션 (20k face 중간 산출물 → 최종 10k 이하)
+    │ xatlas UV 언랩 + 폴백 PBR 텍스처 생성 + 로고 프로젝션
     │ Proxy Body + DATA_TRANSFER 자동 리깅 (VRM 20개 본)
     │ 사이즈 검증: 메쉬 치수 vs 입력 치수 ±2cm 이내
     │ 핏 타입 변형 생성: slim/regular/oversize 스케일링
@@ -35,7 +35,7 @@ gltf-transform (자동화)
 최종 GLB → CDN 서빙 → 브라우저 로드
 ```
 
-- **입력**: 업체가 업로드한 실제 상품 사진 (정면/후면/측면/다각도)
+- **입력**: 업체가 업로드한 실제 상품 사진 (정면/후면 필수, 디테일 선택, 단일 의류 사진만 허용)
 - **출력**: Draco 압축된 GLB + KTX2 텍스처
 - **목표**: 모바일 기기에서 60fps 렌더링 가능한 경량 에셋
 
@@ -54,9 +54,13 @@ gltf-transform (자동화)
 
 | 구분 | 이미지 타입 | 설명 |
 |------|-----------|------|
-| 필수 | 정면(front) | 최소 1장 |
-| 권장 | 정면 + 후면(back) + 측면(side) | 최소 3장 권장 |
-| 선택 | 다각도(multi_angle), 플랫레이(flat_lay), 디테일(detail) | 이미지가 많을수록 3D 생성 품질 향상 |
+| 필수 | 정면(front) + 후면(back) | 각 1장 이상. 사람 착용샷 불가, 단일 의류 사진만 허용 |
+| 선택 | 디테일(detail) | 로고, 버튼, 지퍼, 프린트, 스티치 등 특징 부위 클로즈업 |
+
+**촬영 방식 권장:**
+- 상의는 소매를 좌우로 최대한 펼친 **T-pose 유사 실루엣**으로 배치
+- 플랫레이 또는 행거샷 기준, 의류가 프레임의 70% 이상을 차지하도록 촬영
+- 측면/다각도 이미지는 현재 공식 최소 입력 요구사항이 아니며, 품질 보조용 선택 입력으로만 취급
 
 **사이즈별 실측 치수 입력:**
 
@@ -75,10 +79,10 @@ gltf-transform (자동화)
 > **프로토타입 브랜치**: `prototype/flux2-tpose`, `prototype/trellis2`, `prototype/ar-vton-pipeline`
 > **검증 환경**: Google Colab (NVIDIA Blackwell 102GB / A100 80GB)
 
-업체가 업로드한 의류 사진(플랫레이, 행거샷, 착용샷 등)을 **T-Pose 정규화 이미지**로 변환하는 전처리 단계이다.
+업체가 업로드한 단일 의류 사진(플랫레이, 행거샷 등)을 **T-Pose 정규화 이미지**로 변환하는 전처리 단계이다.
 
 **T-Pose 정규화가 필요한 이유:**
-- 착용샷/행거샷은 팔이 접히거나 몸에 붙어 있어, TRELLIS.2가 소매와 몸통을 하나의 덩어리로 인식하여 **소매가 몸통에 붙은 메쉬**를 생성한다
+- 소매가 접히거나 몸통에 붙은 사진은 TRELLIS.2가 소매와 몸통을 하나의 덩어리로 인식하여 **소매가 몸통에 붙은 메쉬**를 생성한다
 - 소매가 몸통에 붙은 메쉬는 리깅 시 **소매 본에 독립적인 웨이트를 할당할 수 없어** 팔 움직임이 몸통과 함께 뭉개진다
 - T-Pose(양팔 수평 펼침)로 정규화하면 소매와 몸통이 분리된 메쉬가 생성되어, VRM Humanoid 본 구조(T-Pose 기준)와 일치하는 **정상적인 리깅이 가능**해진다
 
@@ -87,7 +91,7 @@ gltf-transform (자동화)
 | 목적 | 다양한 촬영 조건의 의류 사진 → 표준 T-Pose 이미지 정규화 |
 | 생성 모델 | FLUX.2 Klein 9B (Black Forest Labs, 증류 모델) |
 | VLM 분석 모델 | Qwen2.5-VL-3B-Instruct (의류 캡셔닝 + 방향 감지 + 로고 감지) |
-| 입력 | 의류 사진 정면(front) + 후면(back), 해상도/배경/포즈 무관 |
+| 입력 | 단일 의류 사진 정면(front) + 후면(back). 상의는 소매를 최대한 펼친 T-pose 유사 배치 권장 |
 | 출력 | T-Pose 정규화 이미지 2장 (정면 + 후면), 1536×1024 PNG, 흰색 배경 |
 | 처리 방식 | In-context conditioned generation (8 스텝, bfloat16) |
 | GPU 요구 | VRAM 35GB+ (FLUX.2 9B: ~29GB + Qwen2.5-VL: ~6GB) |
@@ -220,35 +224,45 @@ Blender 3.6+ 기준으로 Image-to-3D 결과물에 대해 다음 작업을 순�
 
 **방식 A — Blender DECIMATE modifier** (`blender_rig_tpose.py`):
 - `mod.ratio = TARGET_FACES / current_faces`
-- `TARGET_FACES = 20,000` (리깅용)
+- `TARGET_FACES = 20,000` (리깅 중간 산출물 상한)
 - 현재 face 수가 `TARGET_FACES × 1.5` (30,000) 초과 시 적용
 
 **방식 B — trimesh quadric decimation** (`converter.py`, `test_composite_texture.py`):
 - `mesh.simplify_quadric_decimation(face_count=TARGET)`
-- 용도별 타겟: 텍스처 처리용 200,000 / 런타임 GLB 10,000 / 리깅 파이프라인 20,000
+- 용도별 타겟: 텍스처 처리용 200,000 / 리깅 파이프라인 20,000 / **최종 런타임 GLB 10,000 이하**
 
 **후처리**: Open3D Laplacian smoothing (3 iterations, lambda=0.5) — 데시메이션 후 표면 정리
 
-- 목표 삼각형 수: 모바일 3,000~8,000 / 데스크톱 8,000~15,000 (최종 출력 기준)
+- 목표 삼각형 수: 모바일 3,000~8,000 / 데스크톱 6,000~10,000 (최종 출력 기준, 최대 10,000)
 
-#### 2-2. UV 언랩 + 텍스처 생성 — 프로토타입 검증 완료
+#### 2-2. UV 언랩 + 텍스처/PBR 폴백 생성 — 프로토타입 검증 완료
 
-> 기존 계획(고폴리→저폴리 베이킹)에서 변경됨. Hunyuan3D 폴백 시 형상만 출력하므로 텍스처를 별도 생성. TRELLIS.2는 풀 PBR을 직접 출력하므로 이 단계는 선택적이다.
+> 기존 계획(Fabric Diffusion)에서 변경됨. Fabric Diffusion은 원본 로고/프린트를 질감 노이즈로 흡수하여 로고 보존 품질이 떨어져 폐기했다.
+> TRELLIS.2는 풀 PBR을 직접 출력하므로 기본 경로에서는 이 단계를 최소화하고, Hunyuan3D 등 형상 전용 폴백에서만 별도 텍스처 파이프라인을 적용한다.
 
 **UV 언랩**: xatlas (`xa.parametrize(verts, faces)`)
 - 자동 UV 생성 → UV 좌표 [0,1] 정규화
 - **핵심**: xatlas 전에 Open3D Laplacian smoothing 선행 (UV seam 정점 분리 방지)
 - 폴백: 정면 뷰 기준 평면 프로젝션 (XY plane)
 
-**텍스처 생성 (Fabric Diffusion)**:
-- 모델: `Yuanhao-Harry-Wang/fabric-diffusion-texture` (타일링 가능 텍스처)
-- 파이프라인: `StableDiffusionInstructPix2PixPipeline`
-- 원형 패딩(circular padding)으로 UNet + VAE Conv2d 레이어 패치 → 타일링 보장
-- 추론: 20 스텝, image_guidance_scale=1.5, guidance_scale=7.0
-- 입력: 의류 사진 center-crop 512×512
-- 출력: Base Color 텍스처 (기본 1024×1024)
-- Normal map: Sobel gradient 추정 (strength=2.0)
-- Roughness map: local variance 기반 (디테일 많은 영역 = 낮은 roughness)
+**기본 경로 (TRELLIS.2 직접 PBR 사용)**:
+- TRELLIS.2 출력 GLB의 BaseColor / Normal / Roughness / Metallic을 그대로 유지
+- 필요 시 KTX2 변환과 채널 정리만 수행
+
+**폴백 경로 (형상 전용 모델용 별도 텍스처 생성)**:
+- 전처리: `preprocess_garment.py`
+  - `rembg` 배경 제거
+  - LAB 색공간 기반 로고/프린트 마스크 검출
+  - `cv2.inpaint`로 로고 영역을 메워 **형상 생성 입력**을 깨끗하게 정리
+- Tier 1 PBR: `test_tier1_texture.py`
+  - FashionCLIP / `open_clip` 기반 소재 분류
+  - ambientCG 또는 로컬 PBR 텍스처 라이브러리 lookup
+  - 의류 사진의 지배 색상 추출 후 diffuse/basecolor 색상 이동
+- Tier 2 PBR: `test_tier2_texture.py`
+  - StableMaterials 기반 custom PBR map 생성
+  - 소재 프롬프트 생성 후 basecolor/normal/roughness/height/metallic 생성
+  - 지배 색상 기준으로 basecolor 색상 이동
+- 최종 선택: Tier 2 결과가 있으면 우선 사용, 없으면 Tier 1 사용
 
 **로고 프로젝션** (`test_composite_texture.py`):
 - rembg 배경 제거 → LAB 색공간 → 중앙값 대비 색차(threshold 30.0) → 로고 영역 검출
@@ -270,7 +284,7 @@ Blender 3.6+ 기준으로 Image-to-3D 결과물에 대해 다음 작업을 순�
 클린업: 중복 정점 제거 (0.002) + 고립 정점/엣지 삭제 + 법선 재계산
     │
     ▼
-데시메이션 (30,000 face 초과 시 → 20,000 타겟)
+데시메이션 (30,000 face 초과 시 → 20,000 중간 타겟, 최종 export 전 10,000 이하 재조정)
     │
     ▼
 바운딩 박스 기반 VRM T-Pose 스켈레톤 자동 생성 (20개 본)
@@ -397,7 +411,7 @@ def generate_fit_variants(base_obj, output_dir):
 
 주요 자동화 항목:
 - GLB/OBJ 임포트 (TRELLIS.2 GLB / Hunyuan3D 폴백 OBJ) → 스케일/축 보정
-- Blender DECIMATE 데시메이션 (타겟 20,000 face)
+- Blender DECIMATE 데시메이션 (리깅 중간 산출물 20,000 face, 최종 런타임 GLB 10,000 이하)
 - Proxy Body 생성 + bone heat + DATA_TRANSFER 웨이트 전사
 - 머티리얼을 glTF PBR로 변환
 - LOD(Level of Detail) 자동 생성
@@ -450,9 +464,9 @@ npx gltf-transform inspect output.glb
 | 대상 | 삼각형 수 | 텍스처 해상도 | 핏 타입 변형 | 파일 크기 목표 |
 |------|-----------|---------------|------------|----------------|
 | 상의/아우터 (모바일) | 3,000~8,000 | 1024x1024 | MVP: regular만 | < 2MB |
-| 상의/아우터 (데스크톱) | 8,000~15,000 | 2048x2048 | MVP: regular만 | < 5MB |
+| 상의/아우터 (데스크톱) | 6,000~10,000 | 2048x2048 | MVP: regular만 | < 5MB |
 | 하의/원피스 (모바일) | 3,000~8,000 | 1024x1024 | MVP: regular만 | < 2MB |
-| 하의/원피스 (데스크톱) | 8,000~15,000 | 2048x2048 | MVP: regular만 | < 5MB |
+| 하의/원피스 (데스크톱) | 6,000~10,000 | 2048x2048 | MVP: regular만 | < 5MB |
 | 바디 프리셋 (.vrm) | 5,000~10,000 | 1024x1024 | 해당 없음 | < 3MB |
 | 액세서리 | 1,000~3,000 | 512x512 | 해당 없음 | < 1MB |
 
@@ -652,7 +666,9 @@ fi
 
 Image-to-3D 입력 품질을 높이기 위한 상품 이미지 촬영 가이드라인이다.
 
-> 3장 이상의 다각도 촬영이 3D 형태 정확도를 크게 향상시킨다. T-Pose 정규화(Step 0.5) 전 단계이므로 촬영 시 팔 자세는 무관하다.
+> 현재 공식 최소 입력 요구사항은 **정면(front) 1장 + 후면(back) 1장 필수**, `detail` 선택이다.
+> 사람 착용샷은 제외하고, 단일 의류만 촬영한다.
+> 상의는 소매를 좌우로 최대한 펼친 **T-pose 유사 배치**를 권장한다.
 
 | 항목 | 권장 사항 |
 |------|----------|
@@ -660,7 +676,9 @@ Image-to-3D 입력 품질을 높이기 위한 상품 이미지 촬영 가이드�
 | 배경 | 단색 (흰색/회색 권장) |
 | 조명 | 균일한 조명, 강한 그림자 피하기 |
 | 구도 | 상품이 화면의 70% 이상 차지 |
-| 다각도 | 가능하면 턴테이블 위에서 8~12장 촬영 |
+| 필수 컷 | 정면 1장 + 후면 1장 |
+| 선택 컷 | detail (로고, 버튼, 지퍼, 프린트, 스티치 등) |
+| 팔/소매 배치 | 상의는 소매를 좌우로 최대한 펼쳐 T-pose 유사 실루엣 확보 |
 | 파일 형식 | JPEG / PNG |
 | 파일 크기 | 최대 10MB/장 |
 
@@ -668,7 +686,7 @@ Image-to-3D 입력 품질을 높이기 위한 상품 이미지 촬영 가이드�
 - 상품의 형태가 명확히 보이도록 주름을 정리한 상태에서 촬영
 - 배경과 상품의 색상 대비가 충분해야 AI가 형태를 정확히 인식
 - 플랫레이(flat_lay) 촬영 시 상품을 평평하게 펼쳐서 촬영
-- 디테일 사진은 로고, 단추, 지퍼 등 특징적인 부분을 클로즈업
+- 디테일 사진은 로고, 단추, 지퍼, 프린트 등 특징적인 부분을 클로즈업
 
 ---
 

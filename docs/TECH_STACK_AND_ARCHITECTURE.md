@@ -539,10 +539,11 @@ function detectRenderTier(): 'full' | 'skinned-normalmap' | 'skinned-only' {
 | Redis | BSD-3 | O |
 | TRELLIS.2 4B | MIT | O |
 | Hunyuan3D-2mini-Turbo | Tencent 라이선스 | 확인 필요 (폴백용) |
-| Fabric Diffusion | 확인 필요 | 확인 필요 |
+| StableMaterials | 확인 필요 | 확인 필요 (폴백 PBR 생성용) |
 | xatlas | MIT | O |
 | trimesh | MIT | O |
 | rembg | MIT | O |
+| open_clip_torch | MIT | O |
 
 ### A.3 GPU 서버 사이드 (프로토타입 검증)
 
@@ -556,7 +557,7 @@ function detectRenderTier(): 'full' | 'skinned-normalmap' | 'skinned-only' {
 
 > 모델 가중치/데이터셋 라이선스 및 재배포 조건(특히 Depth 모델, FLUX.2, VTON LoRA)은 별도 확인이 필요하다.
 > TRELLIS.2 (MIT)가 기본 Image-to-3D 모델이며, Hunyuan3D-2mini-Turbo (Tencent)는 폴백용이다.
-> Fabric Diffusion 모델의 라이선스 조건은 프로덕션 배포 전 별도 확인이 필요하다.
+> StableMaterials 모델의 라이선스 조건은 프로덕션 배포 전 별도 확인이 필요하다.
 
 > 클라이언트/서버 핵심 의존성은 MIT/Apache 2.0/BSD 계열로 상업적 사용에 제한 없음.
 > GPU 서버 프로토타입 모델(FLUX.2)은 프로덕션 배포 전 라이선스 재검토 필수.
