@@ -76,6 +76,20 @@ export function GarmentModel({ glbUrl, poseResultRef }: GarmentModelProps) {
     while (group.children.length > 0) {
       group.remove(group.children[0]!);
     }
+
+    // Hide skeleton helpers, bones, and proxy geometry — only show garment meshes
+    scene.traverse((child) => {
+      if (
+        child instanceof THREE.Bone ||
+        child instanceof THREE.SkeletonHelper ||
+        child.type === "Bone" ||
+        child.name.toLowerCase().includes("proxy") ||
+        child.name.toLowerCase().includes("armature")
+      ) {
+        child.visible = false;
+      }
+    });
+
     group.add(scene);
 
     return () => {

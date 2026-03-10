@@ -1,0 +1,75 @@
+한 줄로 정리하면, 상용 수준의 자연스러운 VTON은 “옷 이미지를 사람 위에 붙이는 것”이 아니라 사람을 여러 레이어로 분해하고, 옷을 몸에 맞게 변형한 뒤, 다시 조명·경계·가림·시간축까지 맞춰 합성하는 문제입니다. 또 공개 자료 기준으로 보면 ZERO10·Kivisense는 실시간 AR 미러/카메라형에 가깝고, Google Shopping의 “try on yourself”와 Walmart/Zeekit의 “Be Your Own Model”은 업로드한 사진/단일 이미지 기반 생성형 try-on에 더 가깝습니다. ([zero10.ar][1])
+
+아래 정리는 공개 문서와 논문을 연결한 복원본이라, 상용 서비스의 내부 디테일이 비공개인 부분은 “공개 근거 기반 추론”으로 봐야 합니다. 다만 ZERO10이 외부 프로필/보도에서 3D body tracking·real-time multi-class segmentation·cloth simulation을, Kivisense가 real-time body tracking·material replication·3D rendering을, Walmart와 Google이 shadows/fabric draping/clothing fall 또는 fold/stretch/drape 이해를 강조하는 걸 보면, 업계가 현실적으로 수렴한 축은 꽤 비슷합니다. ([thefuturelaboratory.com][2])
+
+## 1. 상용 AR 피팅의 핵심 기술 스택
+
+상용 파이프라인은 보통 `RGB 프레임/사진 → 몸·손·얼굴 추적 → 사람/신체 레이어 분해 → 옷 정렬·변형 → 렌더/생성 → 경계·조명 보정 → 시간 안정화`로 이해하는 게 가장 맞습니다. 실시간 AR 계열은 추적과 segmentation 위에 3D/2.5D garment state와 cloth simulation 또는 렌더링이 올라가고, 사진 기반 계열은 그 자리에 garment-conditioned image generation이 들어갑니다. 공개 근거상 ZERO10은 body tracking/segmentation/cloth simulation, Kivisense는 real-time body tracking과 3D rendering, Walmart는 shadows와 fabric draping, Google은 body와 clothing nuance를 이해하는 custom fashion image generation model을 내세웁니다. ([thefuturelaboratory.com][2])
+
+결국 “붙여놓은 느낌”이 안 나게 만드는 핵심은 옷이 사람 **앞에** 그려지는 게 아니라 사람의 일부 레이어 **사이에** 삽입된다는 점입니다. 즉 머리카락·손·팔·목의 가림 관계를 보존하고, 몸 윤곽에 맞게 옷 실루엣을 바꾸고, 마지막에 경계·조명·그림자를 맞춰야 실제 착용처럼 보입니다. HR-VITON류가 segmentation map을 “무엇을 새로 만들고 무엇을 보존할지”를 결정하는 핵심 조건으로 다루고, compositing 문헌이 boundary, harmonization, shadow, occlusion을 별도 하위 과제로 나누는 이유가 바로 이것입니다. ([ECVA][3])
+
+## 2. 신체 세그멘테이션 기반 합성
+
+실시간 webcam 기준으로 가장 실용적인 출발점은 MediaPipe 계열입니다. Selfie Segmentation은 binary 사람/배경 분리라 빠르고, MediaPipe Image Segmenter는 hair, face-skin, body-skin, clothes, accessories 같은 multi-class 분할을 live video에 적용할 수 있습니다. Pose Landmarker는 33개 body landmarks와 optional pose mask를 주고, Holistic은 얼굴·손까지 합쳐 543개 랜드마크를 실시간으로 출력하므로, “목선/어깨/손목/소매 커프” 같은 경계와 가림 순서를 잡는 기반으로 매우 좋습니다. 다만 neck이나 forearm 같은 **조밀한 body-part semantic mask**를 직접 주는 건 아니라, 실무에서는 skin/hair/clothes segmentation과 landmark geometry를 함께 써서 neck/shoulder occlusion map을 만들어냅니다. ([GitHub][4])
+
+BodyPix는 24 body parts를 분리하고 브라우저에서 다중 인물까지 처리할 수 있어서 torso/upper arm/lower arm/hand를 explicit하게 다루기엔 편합니다. 실제로 Google은 2019년에 기본 설정으로 MacBook Pro에서 25fps, iPhone X에서 21fps를 제시했고, part-level mask를 강조했습니다. 다만 2022년에는 Google/TensorFlow 쪽이 BlazePose GHUM과 Selfie Segmentation을 더 높은 FPS와 fidelity의 대안으로 직접 제시했기 때문에, 오늘 시점의 신규 제품이라면 BodyPix 단독보다 MediaPipe 계열이 기본축이고, BodyPix-style explicit part mask는 보조 선택지에 가깝습니다. ([텐서플로 블로그][5])
+
+SAM2와 DeepLabV3+는 위치가 다릅니다. SAM2는 streaming memory를 쓰는 강한 video segmentation foundation model이지만 “semantic body-part parser”가 아니라 promptable segmenter라서, live webcam AR에 곧바로 넣기보다 데이터셋 부트스트래핑·interactive refinement·특정 frame/ROI 보정에 더 잘 맞습니다; SwiftTry도 SAM2를 garment/arm mask 생성에 썼지만, prompt point 선택과 best frame selection이 필요했습니다. DeepLabV3+는 boundary refinement가 강한 generic segmentation backbone이라 body-part human parser를 fine-tune하면 성능이 좋을 수 있지만, 그것만으로 webcam-rate 인체 파서가 되진 않으므로 별도의 human-parsing 학습과 경량 backbone 설계가 필요합니다. ([arXiv][6])
+
+상용 앱이 segmentation mask를 쓰는 핵심 방식은 “한 장의 사람 마스크”가 아니라 **레이어 순서**를 만드는 것입니다. 대략 `배경 → 목/몸통 바탕 → 가상 의류 → 머리카락/손/전완/액세서리` 순서로 합성해야 하고, 소매 근처에서는 upper arm 일부는 소매 안으로 들어가야 하지만 손과 전완은 다시 소매 위로 올라와야 합니다. HR-VITON이 segmentation map과 warped garment를 함께 맞추고 body-part occlusion을 다루는 쪽으로 발전했고, OF-VTON과 VTON-HandFit이 팔/손 가림을 별도 핵심 문제로 다루는 이유도 이 때문입니다. ([ECVA][3])
+
+## 3. 2D 워핑 기반 가상 피팅 (3D 없이)
+
+정지 이미지 기준으로는 3D 렌더링 없이도 충분히 photorealistic한 VTON이 가능합니다. 전통 계열은 TPS/STN/flow로 옷을 사람 몸에 맞게 변형한 뒤 fuse하는 2-stage 구조였고, VITON-HD는 segmentation-guided synthesis와 rough fit 뒤에 ALIAS normalization/generator로 misalignment와 detail loss를 줄였습니다. HR-VITON은 warped garment와 segmentation map을 동시에 예측해 misalignment-free에 가깝게 만들고, body-part occlusion을 자연스럽게 처리하려고 했습니다. 최근 IDM-VTON은 diffusion의 cross/self-attention에 garment의 high-level/low-level feature를 따로 주입해 fidelity를 높이고, OOTDiffusion은 redundant warping 없이 self-attention 안에서 garment feature alignment를 하려는 방향입니다. ([arXiv][7])
+
+하지만 이 계열을 그대로 live video 10+ fps로 옮기는 건 별개의 문제입니다. SwiftTry의 비교표를 보면 A100에서조차 StableVITON 0.241 fps, StableVITON+AA 1.165 fps, ViViD 1.409 fps, SwiftTry 2.270 fps 수준이었고, 논문도 FPS benchmark가 A100에서 측정됐다고 명시합니다. Mobile-VTON은 fully offline on-device diffusion VTON을 보여주지만 full-resolution 결과 1장을 mobile NPU에서 약 80초 걸린다고 보고합니다. 반대로 DM-VTON은 distilled mobile real-time 방향으로 Tesla T4 단일 GPU에서 40 fps를 제시합니다. 즉 “3D 없이 10+ fps”는 가능하긴 하지만, VITON-HD/HR-VITON/IDM-VTON/OOTDiffusion급 고품질 모델을 그대로 돌리는 방식이 아니라, 강한 distillation·낮은 해상도·2-stage 경량화·혹은 per-garment specialization이 들어가야 합니다. ([arXiv][7])
+
+## 4. 실시간 비디오 가상 피팅의 시간 일관성
+
+비디오에서 핵심 문제는 매 프레임이 조금씩 다르게 추론돼 옷이 “헤엄치듯” 움직이는 현상입니다. 이를 막기 위해 연구는 크게 네 부류를 씁니다. ClothFormer는 anti-occlusion warping 뒤에 ridge regression과 optical flow correction으로 dense flow sequence를 smooth하게 만들었고, FashionMirror는 consecutive frame feature flow와 sequential pose를 이용해 parsing-free로 spatio-temporal smoothness를 노렸습니다. ViViD는 lightweight pose encoder와 hierarchical temporal modules를, DPIDM은 skeleton-based pose adapter·hierarchical attention·temporal regularized attention loss를 씁니다. SwiftTry는 temporal attention과 ShiftCaching으로 redundant computation을 줄이면서 coherence를 유지하려고 했고, RVM은 아예 human matting 자체를 recurrent하게 만들어 temporal coherence를 높입니다. ([CVF Open Access][8])
+
+상용 앱 내부 구현은 비공개지만, 지연 예산을 생각하면 “매 프레임 full re-inference”보다는 “무거운 재추정 + 상태 재사용”이 현실적입니다. MediaPipe Holistic도 ROI tracking에서 이전 프레임 추정치를 재사용하고, 빠른 움직임에서만 detector가 re-localize하도록 설계합니다. VTON 쪽도 같은 논리로, 키프레임에서 pose/mask/garment state를 다시 풀고 그 사이 프레임은 flow, recurrent state, cached feature, mesh state를 propagate한 뒤, 큰 pose 변화·새로운 가림·confidence drop에서만 refresh하는 구조가 가장 타당합니다. ([Google Research][9])
+
+## 5. 가상 의류가 “입혀진 것처럼” 보이게 만드는 핵심 요소
+
+실무적으로 영향도가 큰 순서를 매기면 저는 `1) 올바른 가림/레이어 순서, 2) 몸 윤곽에 맞는 실루엣과 drape, 3) 비디오라면 temporal stability, 4) 경계 alpha/matte 품질, 5) lighting/shadow consistency, 6) 미세 주름과 fold response` 순으로 봅니다. 이건 단일 사용자 실험 논문의 점수라기보다, 문헌이 반복적으로 “어디서 망가지는가”를 보여주는 실패 모드 기반 순위입니다. HR-VITON과 OF-VTON은 occlusion/misalignment를 정면으로 다루고, VTON-HandFit은 손 가림만 따로 문제화하며, Walmart와 Google은 공개 설명에서 draping/clothing fall/fold/stretch/drape를 강조합니다. ([ECVA][3])
+
+왜 이런 순서냐면, 사용자는 조명 오차보다 먼저 “팔이 옷보다 뒤로 가야 하는데 앞에 있다”거나 “목선이 피부를 잘라먹는다” 같은 물리적으로 말이 안 되는 신호를 즉시 감지하기 때문입니다. 반대로 그림자와 미세 주름은 geometry와 occlusion이 맞은 뒤에야 효과가 커집니다. compositing 문헌도 realism을 boundary, harmonization, shadow, geometry, occlusion으로 분리하고, per-garment capture 연구는 wrinkle/pulling/stretching이 중요한데 단일 garment image 기반 방법은 이를 재현하기 어렵다고 지적합니다. 정지 사진 중심 Google/Walmart류에서는 harmonization과 garment detail 비중이 더 커지고, live AR mirror에서는 temporal stability와 occlusion이 더 우선순위가 높습니다. ([arXiv][10])
+
+## 6. 경량 체형 적합 — SMPL 없이
+
+SMPL 없이도 **배치와 대략적 사이징**은 충분히 가능합니다. MediaPipe Pose는 live video에서 33 landmarks와 3D world coordinates를 주고, 약한 calibration 환경에서 landmark-based geometry나 pose-driven regression이 approximate anthropometry에 쓸 수 있다는 연구들도 있습니다. 따라서 shoulder width, torso length, hip span 같은 **선형 치수**나 anchor placement는 2D/2.5D landmark만으로도 꽤 쓸 만합니다. 또 loose garment용 real-time per-garment 연구는 DensePose 대신 joint heatmaps와 3D pose로부터 garment-invariant body semantic map을 만드는 방향을 제시해, full SMPL 없이도 배치/정렬을 할 수 있음을 보여줍니다. ([Google AI for Developers][11])
+
+다만 chest/waist의 **실제 둘레**까지 landmark만으로 안정적으로 맞추는 건 어렵습니다. 스마트폰 체형 측정 연구는 user height를 scale로 쓰고 두 장의 silhouette로 3D reconstruction을 하며, MediaPipe auto-capture 연구도 outline, width, depth, height, weight를 함께 써야 girth를 예측했습니다. 그 연구에선 width가 대략 3–15% 과소추정되는 경우가 있었고, 일부 depth 오차는 더 컸습니다. 그래서 모바일 AR try-on 앱은 재단 수준의 anthropometry보다는 `키/기본 보정 + landmark 비율 + silhouette 폭 + 통계적 회귀 + size bucket` 조합으로 shoulder/chest/waist/torso placement를 근사하는 게 현실적입니다. exact tailoring보다 “옷 위치와 falling line”을 맞추는 데 초점을 둔다고 보는 편이 맞습니다. ([MDPI][12])
+
+## 7. 하이브리드 접근: 3D 렌더 + 2D 후처리 블렌딩
+
+이 하이브리드가 live commercial AR에는 가장 현실적인 방향일 가능성이 큽니다. CloTH-VTON은 3D cloth reconstruction/posing과 2D GAN synthesis를 결합하고, rendered 3D warped clothing을 2D human parts와 fusion해 photorealistic output을 만드는 구조를 명시합니다. “Real-time Virtual-Try-On from a Single Example Image”도 대형 generative model만으로는 모바일 실시간이 어렵기 때문에 computer graphics와 neural rendering의 장점을 합친 hybrid method가 필요하다고 직접 말합니다. 최근 GaussianVTON과 GS-VTON은 2D VTON의 prior를 3D Gaussian Splatting 쪽으로 넘겨 cross-view consistency와 3D editing quality를 개선하려는 흐름입니다. ([CVF Open Access][13])
+
+실무적으로는 “rendered RGBA 하나”만 주는 것보다, depth, normals, visibility, shadow pass, person mask, occluder mask를 함께 뽑아 2D refinement 네트워크에 조건으로 넣는 게 훨씬 낫습니다. image composition 문헌은 boundary blending, illumination harmonization, shadow generation을 별도 문제로 분리하고, illumination harmonization 연구는 naive composite가 illumination과 cast shadow inconsistency 때문에 어색해진다고 명시합니다. 즉 3D는 geometry와 가림을 맞추고, 2D post-process는 조명·색·질감·경계의 **잔차만** 고치게 만드는 것이 synthetic render와 photoreal final composite 사이의 간극을 줄이는 가장 좋은 방식입니다. ([arXiv][10])
+
+## 8. 의류 경계 자연스러운 처리
+
+neckline, sleeve, hem의 “스티커 가장자리”를 없애려면 segmentation만으로는 부족하고 matting이 거의 필수입니다. MODNet은 RGB만으로 real-time trimap-free portrait matting을 하고, Lightweight Portrait Matting은 HD real-time을 목표로 coarse alpha 후 local refinement를 사용합니다. 비디오라면 RVM 쪽이 더 적합한데, recurrent architecture로 temporal guidance를 넣어 HD/4K에서 real-time 처리와 temporal coherence를 동시에 노립니다. 즉 제품에서는 coarse parsing으로 레이어를 정하고, boundary band만 matting/refinement로 고치는 2-stage가 가장 현실적입니다. ([AAAI][14])
+
+구체적으로는 neckline, cuff, hem 주변에 좁은 uncertainty band를 만들고 그 안에서만 alpha refinement를 해야 합니다. 머리카락과 손은 hard binary mask가 아니라 soft alpha occluder로 남겨야 하고, 반대로 진짜 물리적 가림 경계는 feathering으로 흐리면 안 됩니다. virtual try-on용 garment image matting refinement 연구도 따로 존재하고, compositing survey 역시 boundary, occlusion, harmonization, shadow를 함께 풀어야 현실감이 나온다고 정리합니다. 상용 앱이 “cutout sticker” 느낌을 피하는 공식은 결국 `multi-class segmentation + matting + edge-band harmonization + temporal smoothing`에 가깝습니다. ([pure.port.ac.uk][15])
+
+실무 결론만 뽑으면, **live webcam AR**를 만들 때는 `MediaPipe Holistic/Pose + Image Segmenter + 소형 human parser(팔/몸통 보강) + 3D/2.5D garment state + RVM급 matting + flow/recurrent/cached temporal propagation` 조합이 가장 현실적이고, Google/Walmart식 diffusion try-on은 실시간 오버레이보다 “고품질 snapshot mode”나 사진 기반 preview 모드에 더 잘 맞습니다. 상용 자연스러움을 가장 크게 좌우하는 1순위는 fancy diffusion이 아니라 **occlusion correctness와 silhouette/drape**, 2순위는 **temporal stability**, 3순위가 **boundary/lighting polish**입니다. ([Google Research][9])
+
+원하시면 다음 답변에서 이 내용을 바로 구현 단계로 옮겨서 **“단일 GPU 기준 권장 아키텍처 / 모델 조합 / latency budget / 우선순위 실험 플랜”** 형태로 재구성해드리겠습니다.
+
+[1]: https://zero10.ar/?utm_source=chatgpt.com "ZERO10 AR & AI solutions for business | Virtual try-on"
+[2]: https://www.thefuturelaboratory.com/futures-100-innovators-awards "https://www.thefuturelaboratory.com/futures-100-innovators-awards"
+[3]: https://www.ecva.net/papers/eccv_2022/papers_ECCV/papers/136770208.pdf "https://www.ecva.net/papers/eccv_2022/papers_ECCV/papers/136770208.pdf"
+[4]: https://github.com/google/mediapipe/blob/master/docs/solutions/selfie_segmentation.md "https://github.com/google/mediapipe/blob/master/docs/solutions/selfie_segmentation.md"
+[5]: https://blog.tensorflow.org/2019/11/updated-bodypix-2.html "https://blog.tensorflow.org/2019/11/updated-bodypix-2.html"
+[6]: https://arxiv.org/abs/2408.00714 "https://arxiv.org/abs/2408.00714"
+[7]: https://arxiv.org/html/2412.10178v2 "SwiftTry: Fast and Consistent Video Virtual Try-On with Diffusion Models"
+[8]: https://openaccess.thecvf.com/content/CVPR2022/papers/Jiang_ClothFormer_Taming_Video_Virtual_Try-On_in_All_Module_CVPR_2022_paper.pdf "https://openaccess.thecvf.com/content/CVPR2022/papers/Jiang_ClothFormer_Taming_Video_Virtual_Try-On_in_All_Module_CVPR_2022_paper.pdf"
+[9]: https://research.google/blog/mediapipe-holistic-simultaneous-face-hand-and-pose-prediction-on-device/ "MediaPipe Holistic — Simultaneous Face, Hand and Pose Prediction, on Device"
+[10]: https://arxiv.org/html/2106.14490v4 "Making Images Real Again: A Comprehensive Survey on Deep Image Composition"
+[11]: https://ai.google.dev/edge/mediapipe/solutions/vision/pose_landmarker "https://ai.google.dev/edge/mediapipe/solutions/vision/pose_landmarker"
+[12]: https://www.mdpi.com/2079-9292/10/11/1338 "Body Size Measurement Using a Smartphone | MDPI"
+[13]: https://openaccess.thecvf.com/content/ACCV2020/papers/Minar_CloTH-VTON_Clothing_Three-dimensional_reconstruction_for_Hybrid_image-based_Virtual_Try-ON_ACCV_2020_paper.pdf "CloTH-VTON: Clothing Three-dimensional reconstruction for Hybrid image-based Virtual Try-ON"
+[14]: https://cdn.aaai.org/ojs/19999/19999-13-24012-1-2-20220628.pdf "https://cdn.aaai.org/ojs/19999/19999-13-24012-1-2-20220628.pdf"
+[15]: https://pure.port.ac.uk/ws/files/15354550/PID6097537.pdf "https://pure.port.ac.uk/ws/files/15354550/PID6097537.pdf"

@@ -6,7 +6,7 @@ import { useARStore } from "./stores/arStore";
 
 export function App() {
   const [serverMode, setServerMode] = useState(false);
-  const { garment, renderMode, setRenderMode, togglePoseLandmarks, showPoseLandmarks, mockVideo, toggleMockVideo } =
+  const { garment, renderMode, setRenderMode, togglePoseLandmarks, showPoseLandmarks, showSkeleton, toggleSkeleton, mockVideo, toggleMockVideo } =
     useARStore();
   const { convertGarment, isConverting } = useGarmentConverter();
 
@@ -87,6 +87,15 @@ export function App() {
               onChange={toggleMockVideo}
             />
             Mock Video
+          </label>
+
+          <label style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 12, cursor: "pointer" }}>
+            <input
+              type="checkbox"
+              checked={showSkeleton}
+              onChange={toggleSkeleton}
+            />
+            Skeleton
           </label>
 
           <label style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 12, cursor: "pointer" }}>

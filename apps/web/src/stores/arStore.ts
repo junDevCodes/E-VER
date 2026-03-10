@@ -59,7 +59,7 @@ export const useARStore = create<ARState>((set) => ({
       garment: { ...s.garment, conversionStatus: status, error },
     })),
 
-  vrmUrl: "/models/avatar.vrm",
+  vrmUrl: null,
   setVrmUrl: (url) => set({ vrmUrl: url }),
 
   showPoseLandmarks: false,

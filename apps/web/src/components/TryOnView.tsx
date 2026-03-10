@@ -6,7 +6,7 @@ import { DebugOverlay } from "./DebugOverlay";
 import { ARScene } from "./ar/ARScene";
 import { WebcamBackground } from "./ar/WebcamBackground";
 import { PoseDriver } from "./ar/PoseDriver";
-import { VRMAvatar } from "./ar/VRMAvatar";
+import { SkeletonAvatar } from "./ar/SkeletonAvatar";
 import { GarmentMesh3D } from "./ar/GarmentMesh3D";
 import { GarmentModel } from "./ar/GarmentModel";
 import { PoseLandmarkVisualizer } from "./ar/PoseLandmarkVisualizer";
@@ -22,7 +22,6 @@ interface Props {
 export function TryOnView({ garmentUrl, serverMode }: Props) {
   const {
     garment,
-    vrmUrl,
     showPoseLandmarks,
     mockVideo,
     poseMs,
@@ -80,13 +79,10 @@ export function TryOnView({ garmentUrl, serverMode }: Props) {
             renderFpsTick={renderFps.tick}
           />
 
-          {vrmUrl && (
-            <VRMAvatar
-              vrmUrl={vrmUrl}
-              poseResultRef={poseResultRef}
-            />
-          )}
+          {/* Procedural skeleton — always active, drives pose */}
+          <SkeletonAvatar poseResultRef={poseResultRef} />
 
+          {/* Garment overlay */}
           {garment.imageUrl && !garment.glbUrl && (
             <GarmentMesh3D
               garmentImageUrl={garment.imageUrl}

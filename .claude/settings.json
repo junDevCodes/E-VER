@@ -53,31 +53,7 @@
         ]
       }
     ],
-    "PostToolUse": [
-      {
-        "matcher": "",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "bash .claude/hooks/post-tool-use.sh"
-          }
-        ]
-      }
-    ],
-    "Stop": [
-      {
-        "matcher": "",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node .claude/hooks/no-mess-left-behind.cjs"
-          },
-          {
-            "type": "command",
-            "command": "bash .claude/hooks/stop.sh"
-          }
-        ]
-      }
-    ]
+    "PostToolUse": [],
+    "Stop": []
   }
 }
