@@ -1,7 +1,7 @@
 # WebAR 가상 시착 서비스 최종 기획서
 
 > **문서 버전**: 1.1
-> **작성일**: 2026-03-11
+> **작성일**: 2026-03-05 (갱신: 2026-03-11)
 > **프로젝트명**: WebAR 기반 가상 의류 시착 웹 애플리케이션
 > **개발 기간**: 2026.02.19 ~ 2026.04.03 (약 6주)
 > **팀 규모**: 6명
@@ -85,6 +85,19 @@ v1(매장 미러)은 NVIDIA GPU가 장착된 전용 디바이스를 전제로 �
 
 > vendor의 리소스 범위는 `users.brand_id`로 강제하며, 타 브랜드 리소스 접근은 403 처리한다.
 
+### 2.3 비회원/회원 기능 매트릭스
+
+| 기능 | 비회원(게스트) | 회원(user) |
+|------|-------------|-----------|
+| 카탈로그 조회 | O | O |
+| 가상 시착 (1회성) | O (세션 저장 불가) | O |
+| 신체 측정 결과 저장 | X | O (옵트인) |
+| 핏 평가 이력 조회 | X | O |
+| 즐겨찾기 | X | O |
+| 사이즈 추천 이력 | X | O |
+
+> 비회원도 핵심 경험(시착)은 제공하되, 데이터 저장/이력 기능은 로그인 유도.
+
 ---
 
 ## 3. 시스템 범위
@@ -137,8 +150,13 @@ v1(매장 미러)은 NVIDIA GPU가 장착된 전용 디바이스를 전제로 �
 | FR-001-06 | 트래킹 결과에 스무딩 필터를 적용하여 떨림을 제거한다 | 1-Euro Filter 적응형 스무딩 (속도 기반 컷오프 조절, CHI 2012), 시각적 지터 최소화 |
 | FR-001-07 | 키포인트 오클루전 시 visibility 기반으로 처리한다 | visibility < 0.5인 키포인트는 이전 값 유지 또는 보간 |
 | FR-001-08 | Depth Anything V2 Metric Depth(선택)로 사용자-카메라 거리를 추정한다 | ONNX Runtime Web 기반, 저주기(예: 1~5Hz) 추론 + 실패 시 자동 비활성화 |
-| FR-001-09 | depth(가능 시) + 키포인트를 결합하여 7개 신체 치수(cm)를 계산한다 | 결과는 추정치이며 품질 게이트(신뢰도/가림/거리) 통과 시에만 갱신 |
+| FR-001-09 | depth(가능 시) + 세그멘테이션 마스크 + 키포인트를 결합하여 11개 신체 치수(cm)를 계산한다 | 3-Path 측정: Path1(실루엣+depth·premium), Path2(실루엣+BMI·standard), Path3(키포인트·estimate). 추가로 `user_input` fallback을 지원하며, standard 등급은 silhouette 또는 구조화된 user_input 경로로 도달 가능하다. 품질 게이트 통과 시에만 갱신 |
 | FR-001-10 | 사용자 존재를 자동 감지한다 | depth 사용 시 거리(0.5~4m) 기반, 미사용 시 Pose 감지 기반으로 폴백 |
+| FR-001-11 | 다중 인원 환경에서 기준 사용자를 프레임 간 연속 추적한다 | IoU 기반 Person Lock, 프레임 간 대상 일관성 유지 (IoU > 0.5) |
+| FR-001-12 | 기준 사용자 소실 후 재등장 시 체형 특징 기반으로 재식별한다 | 얼굴 인식 미사용. 체형 벡터(어깨/힙 비율, 신장, 팔/다리 비율) + 상반신 ROI 의류 색상 히스토그램 기반 |
+| FR-001-13 | 3명 이상 감지 시 측정을 일시 중단하고 안내 메시지를 표시한다 | "1명만 화면에 서 주세요" 안내, 기준 사용자 소실 시 1.5초 유지 후 안내 |
+| FR-001-14 | 카메라 피드에서 조명 방향을 추정하여 역광 여부를 감지한다 | 얼굴 ROI luma / 배경 luma 비율 < 0.4 → 역광 판정, 1Hz 갱신 |
+| FR-001-15 | 역광 감지 시 사용자에게 조명 조정 안내 메시지를 표시한다 | "조명을 앞에서 비춰 주세요" 안내, 측정 confidence 0.85× 감쇠 |
 
 ---
 
@@ -148,21 +166,23 @@ v1(매장 미러)은 NVIDIA GPU가 장착된 전용 디바이스를 전제로 �
 |------|------|
 | **ID** | FR-002 |
 | **우선순위** | 필수 (P0) |
-| **설명** | 3D 의류 모델을 사용자 바디에 실시간으로 오버레이한다 |
+| **설명** | 3D 의류 모델을 사용자 실시간 영상 위에 실제로 입은 것처럼 보이도록 합성한다 |
 
 **세부 요구사항**:
 
 | ID | 요구사항 | 수용 기준 |
 |----|---------|----------|
-| FR-002-01 | 의류 3D 모델을 바디 본에 리깅하여 오버레이한다 | Kalidokit으로 매핑된 본에 SkinnedMesh 부착 |
+| FR-002-01 | 의류 3D 모델을 바디 본에 리깅하여 오버레이한다 | PoseMapper로 매핑된 본에 SkinnedMesh 부착 |
 | FR-002-02 | 사용자 포즈 변경 시 의류가 실시간으로 추종한다 | 포즈 변경 후 1프레임 이내 반영 |
 | FR-002-03 | 의류 변형은 SkinnedMesh 본 바인딩(P0) + Normal Map Animation(P1)으로 구현한다 | P0은 포즈 추종 기반, P1은 LBS 한계(Candy-Wrapper, 주름 부재) 보완으로 MVP 필수. P2(VAT)는 옵션. 저사양 폴백 시 P0 단독 허용 |
-| FR-002-04 | 카메라 피드 위에 3D 의류를 합성하여 표시한다 | 카메라 배경 + 3D 오버레이 canvas 합성 |
-| FR-002-05 | 바디 프리셋을 기반으로 의류 핏을 조정한다 | 키포인트 기반 체형 추정 → 프리셋 선택 → 스케일 미세 조정 |
+| FR-002-04 | 카메라 피드 위에 3D 의류를 합성하여 표시한다 | 목표는 AR 공간 연출이 아니라 실시간 영상에서 실제 착용처럼 보이는 시각적 사실성 확보 |
+| FR-002-05 | 바디 프리셋을 기반으로 신체 메시와 의류 핏을 함께 조정한다 | Level 2는 `preset 선택 -> body mesh coarse morph -> garment size/fit_type 미세 조정`으로 구현한다. Level 3는 body morph와 garment deformation을 함께 고도화해 신체와 의류 사실성을 동시에 끌어올린다. |
 | FR-002-06 | 상의+하의 동시 시착을 지원한다 | 최대 2개 의류 아이템 동시 렌더링 |
 | FR-002-07 | 핏 타입(슬림핏/레귤러핏/오버핏)을 실시간으로 전환하여 시착한다 | 사용자가 핏 타입 선택 시 해당 핏 메쉬 로드 및 표시 |
-| FR-002-08 | 실시간 핏 평가 결과(적합도%, 정확도%, 핏 타입)를 사이드바에 오버레이한다 | 핏 평가 UI가 3D 씬 위에 오버레이, 1초 간격 갱신 |
+| FR-002-08 | 실시간 핏 평가 결과(적합도%, accuracy_grade, 핏 타입)를 사이드바에 오버레이한다 | 핏 평가 UI가 3D 씬 위에 오버레이, 1초 간격 갱신 |
 | FR-002-09 | 백그라운드에서 주기적으로 신체 재측정하여 품질을 점진적으로 향상시킨다 | 최초 측정 후 5초 간격(품질 좋음일 때만) 재측정, 신뢰도(표시용) 상한 99 |
+| FR-002-10 | 다중 인원 상태(감지 수, 잠금 여부)를 시착 화면에 표시한다 | 기준 사용자 외 감지 시 "다른 사람이 화면에 보입니다" 경고 |
+| FR-002-11 | 추정된 조명 방향에 맞춰 3D 의류 렌더링 조명을 매칭한다 | **P0**: 고정 AmbientLight + DirectionalLight (기본 조명). **P2**: LightEstimator Luma 분석 → AmbientLight 강도 조절 + 방향 추정 → DirectionalLight 매칭. LightEstimator 전체 미구현 상태. |
 
 ---
 
@@ -202,7 +222,7 @@ v1(매장 미러)은 NVIDIA GPU가 장착된 전용 디바이스를 전제로 �
 | FR-004-01 | 업체가 상품 기본 정보를 등록한다 | 이름, 카테고리, 소재, 핏, 브랜드 입력 |
 | FR-004-02 | 업체가 상품 이미지를 다중 업로드한다 | **정면(front)+후면(back) 필수**, 디테일(detail) 선택, 최대 20장. 사람 착용샷은 제외하고 단일 의류 사진만 허용 |
 | FR-004-03 | 업체가 사이즈별 실측 치수를 입력한다 | 어깨너비/가슴둘레/총장/허리/힙/소매/인심/밑위, 카테고리별 필수 항목 구분 |
-| FR-004-04 | 업로드된 이미지 기반으로 3D 모델을 자동 생성한다 | 백엔드가 Colab Gradio 엔드포인트를 동기 호출하고, 동일 요청 안에서 결과 GLB를 저장 또는 반환한다. 상태값은 pending/processing/ready/failed만 기록 |
+| FR-004-04 | 업로드된 이미지 기반으로 3D 모델을 자동 생성한다 | Image-to-3D API 호출, 비동기 처리, 상태 추적 (`pending` → `generating` → `rigging` → `optimizing` → `ready`/`failed`) |
 | FR-004-05 | 생성된 3D 모델을 후처리하여 최적화한다 | Blender 리토폴로지 + gltf-transform Draco 압축 |
 | FR-004-06 | 최종 3D 에셋을 상품에 연결한다 | model_url 설정, 시착 화면에서 로드 가능 |
 | FR-004-07 | 카메라 없이도 3D 모델 뷰어로 상품을 확인한다 | 마네킹 뷰, 360도 회전 |
@@ -265,7 +285,7 @@ v1(매장 미러)은 NVIDIA GPU가 장착된 전용 디바이스를 전제로 �
 
 | ID | 요구사항 | 수용 기준 |
 |----|---------|----------|
-| FR-007-01 | 신체 측정 결과(7개 치수)와 의류 실측 치수를 매칭하여 사이즈를 추천한다 | 어깨/가슴/허리/힙 치수 비교, 가장 적합한 사이즈+핏 타입 조합 추천 |
+| FR-007-01 | 신체 측정 결과(11개 치수)와 의류 실측 치수를 매칭하여 사이즈를 추천한다 | 어깨/가슴/허리/힙 치수 비교, 가장 적합한 사이즈+핏 타입 조합 추천 |
 | FR-007-02 | 핏 타입별(슬림핏/레귤러핏/오버핏) 추천 사이즈를 제공한다 | 각 핏 타입에 대해 최적 사이즈와 적합도(%) 표시 |
 | FR-007-03 | 추천 결과를 시착 화면에 실시간 표시한다 | "M 레귤러핏 추천 (적합도 87%)" 형태로 표시 |
 | FR-007-04 | 사용자가 수동으로 사이즈와 핏 타입을 변경할 수 있다 | 추천과 무관하게 XS/S/M/L/XL/XXL/FREE × 슬림핏/레귤러핏/오버핏 조합 선택 가능 |
@@ -282,7 +302,7 @@ v1(매장 미러)은 NVIDIA GPU가 장착된 전용 디바이스를 전제로 �
 | **설명** | Depth Anything V2 Metric Depth(가능 시)를 사용해 신체 측정 정확도를 보강한다. 미지원/불안정 환경에서는 pose 기반/사용자 입력으로 폴백한다 |
 
 > **우선순위 변경**: P1 → P2. Depth Anything V2 ONNX 웹 통합의 기술적 복잡도(100MB 모델, WebGPU/WebGL 폴백, focal length 미확보)를 고려하여 MVP 이후로 연기한다.
-> 신체 측정은 사용자 입력(user_input) + 포즈 비율 추정(pose_scale)으로 폴백한다.
+> 신체 측정은 사용자 입력(user_input) + 키포인트 비율 추정(keypoint)으로 폴백한다.
 
 **세부 요구사항**:
 
@@ -291,7 +311,7 @@ v1(매장 미러)은 NVIDIA GPU가 장착된 전용 디바이스를 전제로 �
 | FR-008-01 | Depth Anything V2 Metric Depth 모델을 ONNX Runtime Web으로 로드하고 추론한다 | 모델 초기화 < 10초. 추론은 저주기(예: 1~5Hz)로 수행하며 실패 시 자동 비활성화 |
 | FR-008-02 | depth map에서 사용자-카메라 거리(m)를 추출한다 | 키포인트 위치 depth 샘플링 + 중앙값 기반 거리(추정치) 산출 |
 | FR-008-03 | 거리/스케일 팩터 + 키포인트 좌표를 결합하여 신체 치수(cm)를 계산한다 | 핀홀 모델 기반 역투영(가능 시) + 캘리브레이션/폴백 포함 |
-| FR-008-04 | 측정 결과에 정확도(%) 및 신뢰도 점수를 부여한다 | depth 안정성 + 키포인트 visibility 기반, 신뢰도(표시용) 상한 99 |
+| FR-008-04 | 측정 결과에 accuracy_grade(premium·standard·estimate) 및 신뢰도 점수를 부여한다 | 3-Path 측정 경로에 따라 등급 자동 결정, confidence_score 0~1 |
 | FR-008-05 | 측정이 불가능한 환경(거리 초과, 조명 부족)에서 사용자에게 안내한다 | "카메라에 가까이 와주세요" 등 상황별 안내 메시지 |
 
 ---
@@ -302,14 +322,15 @@ v1(매장 미러)은 NVIDIA GPU가 장착된 전용 디바이스를 전제로 �
 |------|------|
 | **ID** | FR-009 |
 | **우선순위** | 필수 (P0) |
-| **설명** | 신체 치수(측정 방식: `depth`/`pose_scale`/`user_input`)와 의류 실측 치수를 실시간으로 비교하여 핏 적합도를 평가한다 |
+| **설명** | 신체 치수(측정 방식: `silhouette_depth`/`silhouette_bmi`/`keypoint`/`user_input`)와 의류 실측 치수를 실시간으로 비교하여 핏 적합도를 평가한다 |
 
-> **폴백 전략**: FR-009는 신체 치수 입력을 3가지 방식으로 지원하므로 FR-008(Depth 기반 측정, P2)이 미구현이어도 독립적으로 동작한다:
+> **폴백 전략**: FR-009는 신체 치수 입력을 4가지 방식으로 지원하므로 FR-008(Depth 기반 측정, P2)이 미구현이어도 독립적으로 동작한다:
 > 1. **user_input** (P0): 사용자가 직접 키/몸무게/체형 입력
-> 2. **pose_scale** (P0): MediaPipe 키포인트 비율 기반 추정
-> 3. **depth** (P2): Depth Anything V2 기반 정밀 측정
+> 2. **keypoint** (P0): MediaPipe 키포인트 비율 기반 추정 (Path3·estimate ±5cm)
+> 3. **silhouette_bmi** (MVP/P1): 세그멘테이션 실루엣 + BMI 보간 (Path2·standard ±2cm)
+> 4. **silhouette_depth** (P2): 실루엣 + Depth Anything V2 (Path1·premium ±1cm)
 >
-> MVP에서는 user_input + pose_scale만으로 핏 평가를 제공한다.
+> MVP에서는 silhouette_bmi를 우선 경로로 사용하고, 실패 시 user_input 또는 keypoint로 폴백한다.
 
 **세부 요구사항**:
 
@@ -317,7 +338,7 @@ v1(매장 미러)은 NVIDIA GPU가 장착된 전용 디바이스를 전제로 �
 |----|---------|----------|
 | FR-009-01 | 신체 치수와 의류 실측 치수의 차이를 기반으로 핏 타입(slim/regular/oversize)을 분류한다 | 여유량 < 3cm → slim, 3~8cm → regular, > 8cm → oversize |
 | FR-009-02 | 항목별(어깨/가슴/허리/힙) 적합도(%)를 산출한다 | 각 항목의 여유량이 해당 핏 타입 적정 범위 내 → 100%, 벗어난 정도에 비례하여 감소 |
-| FR-009-03 | 종합 적합도(%)와 측정 정확도(%)를 시착 화면에 실시간 표시한다 | 사이드바 오버레이, 1초 간격 갱신, 신뢰도(표시용) 상한 99 |
+| FR-009-03 | 종합 적합도(%)와 accuracy_grade(premium·standard·estimate)를 시착 화면에 실시간 표시한다 | 사이드바 오버레이, 1초 간격 갱신 |
 | FR-009-04 | 핏 평가 상세 결과(항목별 차이cm, 핏 타입별 비교)를 확장 패널로 제공한다 | 확장 패널 클릭 시 상세 표 표시 |
 | FR-009-05 | 핏 평가 결과를 서버에 저장하여 이력 조회를 지원한다 | 피팅 세션에 핏 평가 결과 연동 저장 |
 
@@ -365,12 +386,22 @@ v1(매장 미러)은 NVIDIA GPU가 장착된 전용 디바이스를 전제로 �
 | NFR-001-10 | 번들 크기 (gzip) | 카탈로그 진입 < 500KB, 피팅 페이지 추가 < 2.5MB | Vite 빌드 결과(라우트별 청크) |
 | NFR-001-11 | 의류 2벌 동시 렌더링 FPS (모바일) | ≥ 25fps | 1벌 대비 ~80% 성능 목표 |
 | NFR-001-12 | 의류 2벌 동시 렌더링 FPS (데스크톱) | ≥ 45fps | 1벌 대비 ~80% 성능 목표 |
-| NFR-001-13 | Depth 모델 추론 시간 (데스크톱) | < 20ms | ONNX Runtime 프로파일링 |
-| NFR-001-14 | Depth 모델 추론 시간 (모바일) | < 50ms | ONNX Runtime 프로파일링 |
+| NFR-001-13 | Depth 모델 추론 시간 (데스크톱 WebGPU) | < 40ms | ONNX Runtime 프로파일링 |
+| NFR-001-14 | Depth 모델 추론 시간 (모바일/WebGL) | < 200ms | ONNX Runtime 프로파일링 |
 | NFR-001-15 | MediaPipe + Depth 결합 FPS (데스크톱) | ≥ 45fps | 병렬 추론 포함 |
 | NFR-001-16 | MediaPipe + Depth 결합 FPS (모바일) | ≥ 25fps | 병렬 추론 포함 |
 | NFR-001-17 | SDK 번들 크기 (@autofit/core, gzip) | < 200KB | Vite tree-shaking 후 |
 | NFR-001-18 | ONNX 모델 캐시 크기 | < 150MB | IndexedDB + Service Worker |
+
+**번들 분할 전략** (TECH-01):
+
+| 라우트/청크 | 포함 모듈 | 크기 목표 (gzip) | 로드 시점 |
+|------------|----------|-----------------|----------|
+| 카탈로그 (진입점) | React, TanStack Query, Tailwind, UI 셸 | < 500KB | 즉시 |
+| 피팅 페이지 | Three.js, R3F, three-vrm, AR 코어 | < 1.5MB | lazy (시착 진입 시) |
+| MediaPipe SDK | WASM + pose_landmarker_lite.task | ~10MB | lazy + IndexedDB 캐시 |
+| Depth (P2) | ONNX Runtime + DAv2 모델 | ~25MB | lazy + IndexedDB 캐시 |
+| 관리 대시보드 | 통계, 에셋 관리 | < 300KB | lazy |
 
 ---
 
@@ -382,8 +413,10 @@ v1(매장 미러)은 NVIDIA GPU가 장착된 전용 디바이스를 전제로 �
 | NFR-002-02 | 모바일 OS | Android 10+, iOS 15+ | 카메라 API 지원 필수 |
 | NFR-002-03 | 반응형 레이아웃 | 모바일 (360px~) ~ 데스크톱 (1920px) | Tailwind 브레이크포인트 |
 | NFR-002-04 | 카메라 해상도 | 최소 640x480, 권장 1280x720 | getUserMedia constraints |
-| NFR-002-05 | 점진적 강등 | Full(Pose+Depth+P1) → Pose+P1 → Pose+P0 → Catalog-only | 기능 감지 + 성능 지표 기반 자동 전환 |
+| NFR-002-05 | 점진적 강등 | Lite(Pose+P0) → Lite(Depth/P1 비활성) → Catalog-only | 기능 감지 + 성능 지표 기반 자동 전환 |
 | NFR-002-06 | 오프라인 지원 | Service Worker 캐싱 (P3, 스코프 아웃) | 에셋 프리로드 후 오프라인 시착 (FR-010과 동일 스코프) |
+| NFR-002-07 | Thermal Throttling | 4단계 (정상→경고→절전→비상) | FPS 히스토리 기반 레벨 전이. Level 2: Depth 비활성+렌더 75%, Level 3: 3D 비활성→카탈로그 전환 |
+| NFR-002-08 | 카메라 해상도↔품질 등급 | ≥1280×720: standard, <640×480: 측정 불가 | QualityGate.checkResolution() 에서 grade cap 적용 |
 
 ---
 
@@ -515,11 +548,10 @@ v1(매장 미러)은 NVIDIA GPU가 장착된 전용 디바이스를 전제로 �
 2. 상품 기본 정보(이름, 카테고리, 소재, 핏)를 입력한다
 3. 상품 이미지를 업로드한다 (정면/후면 필수, 디테일 선택)
 4. 사이즈별 실측 치수를 입력한다
-5. T-Pose 정규화 자동 실행 (FLUX.2 Klein 9B + Qwen2.5-VL)
-6. 정규화된 이미지 기반 3D 모델 생성을 동기 호출한다 (TRELLIS.2)
-7. 요청 완료 후 결과 GLB를 바로 확인한다
-8. 완료된 3D 에셋을 미리보기로 확인한다
-9. 상품을 게시한다
+5. 3D 모델 자동 생성을 요청한다 (T-Pose 정규화 → TRELLIS.2 Image-to-3D → 후처리)
+6. 생성 상태(`pending → generating → rigging → optimizing → ready/failed`)를 모니터링한다
+7. 완료된 3D 에셋을 미리보기로 확인한다
+8. 상품을 게시한다
 ```
 
 #### 시나리오 3: AR 피팅 세션 (기술 흐름)
@@ -533,6 +565,122 @@ v1(매장 미러)은 NVIDIA GPU가 장착된 전용 디바이스를 전제로 �
 6. 세션 종료 → 소요 시간 기록
 ```
 
+#### 시나리오 3-1: 서비스 흐름 기준 핵심 파이프라인
+
+> **검토 기준**: 서비스 흐름은 아래 4단계로 본다. `PoseMapper`는 신체 측정 단계가 아니라, 측정/프리셋 선택 이후의 렌더링 단계에 속한다.
+
+```text
+1. 사용자 신체 측정
+   - MediaPipe Pose + PersonTracker + QualityGate
+   - BodyMeasurement 산출 (랜드마크 + 정면 실루엣)
+   - P2 확장: 측면 depth/전용 툴 기반 깊이 보강
+
+2. preset 선택 + body morph
+   - 측정치 기반 유사 preset 할당
+   - BodyShapeProfile / morph coefficient로 세부 body 조정
+
+3. 의류 적용 + 포즈 반영
+   - GarmentAdjustment로 size/fit/ease allowance 반영
+   - PoseMapper로 포즈→본 회전 변환
+   - Three.js에서 body/garment를 실시간 영상 위에 합성
+
+4. 핏 평가 + 세션 저장
+   - fit_type / suitability / accuracy_grade 표시
+   - fitting session 및 측정 결과 저장
+```
+
+> **설계 메모**:
+> - 1단계의 목표는 `정확한 신체 데이터 산출`
+> - 2단계의 목표는 `가장 가까운 기준 body 선택 + 연속 보정`
+> - 3단계의 목표는 `실시간 영상에서 실제 착용처럼 보이는 시각적 사실성`
+> - 4단계의 목표는 `사용자 피드백 제공 + 세션 기록`
+
+#### 시나리오 3-2: 3D 의류가 실제 영상에 입혀지는 방식
+
+```text
+카메라 영상 = 배경 레이어
+body preset + body morph = 숨겨진 기준 바디 레이어
+garment mesh = body 스켈레톤에 바인딩된 의류 레이어
+PoseMapper = 사용자 포즈를 바디/의류 본 회전에 반영
+Three.js = 최종 3D 의류를 카메라 배경 위에 합성
+```
+
+> **핵심 메커니즘**:
+> 1. 카메라 영상은 실사 배경으로 유지된다.
+> 2. 사용자의 측정 결과로 가장 가까운 body preset을 고르고 body morph를 적용한다.
+> 3. 의류 GLB는 이 기준 바디와 같은 스켈레톤에 바인딩된다.
+> 4. PoseMapper가 사용자 포즈를 매 프레임 본 회전으로 변환한다.
+> 5. Three.js가 실사 배경 위에 body/garment 결과를 오버레이한다.
+
+> **Level 2에서 기대하는 사실성**:
+> - 정면/3-쿼터 시점의 상의 중심 캐주얼 룩에서는, **고사양 데스크톱 기준 거의 실사급에 근접한 라이브 피팅**을 목표로 한다.
+> - 사실성의 핵심은 `정확한 body scale`, `자연스러운 pose 추종`, `body-first fitting`, `의류 여유량 조정`, `Normal Map 기반 주름 표현`이다.
+> - 모바일은 동일 품질을 보장하기보다 `설득력 있는 실시간 피팅 + 품질 저감 폴백`을 목표로 한다.
+
+> **Level 2에서 아직 보장하지 않는 것**:
+> - 디지털 트윈 수준의 정밀 body 재현
+> - 런타임 cloth physics 기반 드레이프
+> - 카메라 조명과 1:1로 일치하는 그림자/광택
+> - 손/소품/머리카락과 의류 간 완전한 self-occlusion
+
+> **성능 기대치**:
+> - 데스크톱: 50~60fps 목표
+> - 모바일 고성능: 30~40fps 목표
+> - 모바일 중간: 25~35fps 목표
+> - 저사양은 품질 저감/Depth 비활성화 폴백을 허용
+
+> **중요한 해석**:
+> 본 서비스는 "실제 영상 위에서 설득력 있게 입혀 보이는 3D fitting"을 목표로 하며,
+> "실제 사람의 완전한 3D 복제 + 모든 환경에서 구분 불가한 물리 시뮬레이션"을 MVP 품질 기준으로 두지 않는다.
+> 대신 **고사양 데스크톱의 제한된 카테고리(상의 중심 캐주얼 룩)에서 거의 실사급에 근접한 라이브 피팅**을 우선 달성하고, 이후 Level 3에서 범위를 넓힌다.
+
+#### 시나리오 3-3: high-realism 운영 범위 (확정안)
+
+| 구분 | 공식 목표 범위 |
+|------|----------------|
+| 우선 디바이스 | 고사양 데스크톱/노트북 (데스크톱급 GPU 또는 Apple M-series급 포함) |
+| 공식 시점 | 정면 ~ 3-쿼터 (`약 0~35도`) |
+| 공식 동작 | 정지, 팔 벌림, 팔 올림, 가벼운 torso twist, 한 발 전진, 경량 squat |
+| 공식 거리 | `1.5~2.5m` (권장 `1.8~2.2m`) |
+| 공식 조명 | 실내 정면광/약한 측면광, 강한 역광 제외 |
+| 공식 인원 | 단일 사용자 |
+| Stage A 공식 의류 | 반팔 티셔츠, 맨투맨/후드, 캐주얼 셔츠 |
+| Stage B 공식 의류 | 캐주얼 상의 + 스트레이트/조거/와이드 팬츠 |
+
+| 품질 약속 | 범위 |
+|-----------|------|
+| `거의 실사급에 근접한 라이브 피팅` | 고사양 데스크톱 + 공식 시점/동작 + Stage A/Stage B 공식 의류 범위 |
+| `설득력 있는 실시간 피팅` | 모바일 고성능/중간, 또는 공식 범위를 일부 벗어난 일반 환경 |
+| `graceful fallback` | 저사양 모바일, 역광, 복잡 배경, 부분 실패 상황 |
+
+| 초기 비보장 범위 | 이유 |
+|----------------|------|
+| 긴 코트/재킷 레이어링 | cloth deformation/occlusion 난도 높음 |
+| 원피스/스커트 | 하체/치맛단 드레이프 난도 높음 |
+| 강한 광택/반투명/얇은 소재 | shading/material matching 난도 높음 |
+| 완전 측면/후면 뷰 | body/garment 정합과 실루엣 오차 확대 |
+| 점프/달리기/깊은 스쿼트/앉기 | runtime physics/occlusion 부재 |
+| 손/가방/머리카락에 의한 심한 가림 | 완전한 occlusion 비지원 |
+
+> **운영 원칙**:
+> - `거의 실사급` 표현은 공식 목표 범위 안에서만 사용한다.
+> - 공식 범위를 벗어나면 품질 표현은 `설득력 있는 실시간 피팅`으로 낮춘다.
+> - Level 3는 비보장 범위를 순차적으로 줄이는 단계로 정의한다.
+
+#### Level 3 우선순위 (확정안)
+
+| 우선순위 | 항목 | 이유 |
+|---------|------|------|
+| 1 | `occlusion / compositing` | 실제 영상 위 어색함을 가장 크게 만드는 요소. 손/팔/머리카락/소품 가림이 틀리면 near-photoreal 인상이 즉시 무너진다. |
+| 2 | `lighting / contact shadow` | body/garment 정합이 맞아도 조명 방향과 접촉 그림자가 어색하면 합성 티가 크게 난다. |
+| 3 | `body refinement` | depth-derived body parameter와 측면/전용 툴 기반 보정으로 torso/hip silhouette 정확도를 높여 fit realism을 개선한다. |
+| 4 | `garment deformation refinement` | 이미 Level 2에서 P0+P1로 기본 deformation이 존재하므로, 고급 VAT/garment-specific deformation은 앞선 3개 안정화 후 품질 추가 향상 단계로 둔다. |
+
+> **우선순위 해석**:
+> - Level 2에서는 body-first fitting의 기반을 만든다.
+> - Level 3에서는 먼저 `합성 티를 줄이는 항목(occlusion, lighting)`을 해결하고,
+> - 그 다음 `실루엣 정합(body refinement)`과 `의류 세부 거동(garment deformation)`을 높인다.
+
 ---
 
 ## 7. 시스템 아키텍처 개요
@@ -543,22 +691,29 @@ v1(매장 미러)은 NVIDIA GPU가 장착된 전용 디바이스를 전제로 �
 ┌─────────────────────────────────────────────────────────────────────┐
 │                        브라우저 (React + R3F)                        │
 │                                                                     │
+│  ── 렌더링 경로 (30-60Hz rAF) ──────────────────────────────────── │
 │  ┌──────────┐    ┌───────────┐    ┌───────────┐    ┌─────────────┐ │
-│  │ 웹캠     │───▶│ MediaPipe │───▶│ Kalidokit │───▶│ Three.js    │ │
-│  │ (Camera  │    │ Pose      │    │ 포즈→본   │    │ 본 리깅     │ │
-│  │  API)    │    │ Landmarker│    │ 매핑      │    │ + 렌더링    │ │
-│  └────┬─────┘    └───────────┘    └───────────┘    └──────┬──────┘ │
-│       │                                                    │        │
-│       ▼                                                    │        │
-│  ┌──────────────────────┐    ┌──────────────────┐         │        │
-│  │ Depth Anything V2    │───▶│ Body Measurer    │         │        │
-│  │ Metric Depth (ONNX)  │    │ (신체 치수 계산) │         │        │
-│  └──────────────────────┘    └────────┬─────────┘         │        │
-│                               ▼                            │        │
-│  ┌──────────────────────────────────────────────────────┐ │        │
-│  │              Fit Evaluation Engine                    │ │        │
-│  │  핏 타입 분류 + 적합도/정확도 산출 → UI 오버레이      │◀┘        │
-│  └──────────────────────────────────────────────────────┘          │
+│  │ 웹캠     │───▶│ MediaPipe │───▶│ PoseMapper│───▶│ Three.js    │ │
+│  │ (Camera  │    │ Pose      │    │ 포즈→본   │    │ VRM 본 리깅 │ │
+│  │  API)    │    │ Landmarker│    │ 매핑(13본)│    │ + 렌더링    │ │
+│  └────┬─────┘    └─────┬─────┘    └───────────┘    └──────┬──────┘ │
+│       │                │                                   │        │
+│  ── 측정 경로 (1Hz) ──│──────────────────────────────────  │        │
+│       │                ▼                                   │        │
+│       │          ┌────────────────┐                        │        │
+│       │          │ PersonTracker  │ 실루엣 추출 + arm clip │        │
+│       │          │ QualityGate    │ 해상도/visibility 검증 │        │
+│       │          └───────┬────────┘                        │        │
+│       │                  ▼                                  │        │
+│       │    ┌──────────────────────┐                        │        │
+│       └───▶│ Body Measurer        │ 3-Path 측정 (11 치수) │        │
+│       │    │ + Depth (P2, 저주기) │                        │        │
+│       │    └────────┬─────────────┘                        │        │
+│       │             ▼                                       │        │
+│  ┌──────────────────────────────────────────────────────┐  │        │
+│  │              Fit Evaluation Engine                    │  │        │
+│  │  핏 타입 분류 + 적합도/accuracy_grade 산출 → UI 오버레이│◀─┘        │
+│  └──────────────────────────────────────────────────────┘           │
 │                                                                     │
 │  ┌──────────────────────────────────────────────────────┐          │
 │  │              Cloth Simulation Layer                   │          │
@@ -589,9 +744,9 @@ v1(매장 미러)은 NVIDIA GPU가 장착된 전용 디바이스를 전제로 �
 |------|------|---------|
 | 3D 렌더링 | Three.js + react-three-fiber (R3F) | MIT |
 | 아바타 | three-vrm + VRM 포맷 | MIT |
-| Body Tracking | MediaPipe Pose Landmarker (Heavy) | Apache 2.0 |
-| 포즈→본 매핑 | Kalidokit | MIT |
-| 물리 엔진 | Rapier.js (@react-three/rapier) | Apache 2.0 |
+| Body Tracking | MediaPipe Pose Landmarker (MVP: Lite, P1: Lite+Heavy 캡처 전환) | Apache 2.0 |
+| 포즈→본 매핑 | PoseMapper (직접 구현, Tier B 쿼터니언 솔버) | 자체 |
+| 물리 엔진 | ~~Rapier.js~~ → P3 후속, MVP 미포함 | Apache 2.0 |
 | Cloth Simulation | SkinnedMesh 본 바인딩 (P0) + Normal Map Animation (P1) + VAT (P2) | - |
 | Depth Sensing (P2) | Depth Anything V2 Metric Depth + ONNX Runtime Web | Apache 2.0 |
 | 프론트엔드 | React 18 + TypeScript + Vite + Zustand + TanStack Query + Tailwind CSS | MIT |
@@ -607,7 +762,7 @@ v1(매장 미러)은 NVIDIA GPU가 장착된 전용 디바이스를 전제로 �
 | 패키지 관리 | pnpm (FE) / uv (BE) | - |
 | 모니터링 | Prometheus + Grafana | Apache 2.0 |
 | 인프라 | Docker Compose / Nginx | - |
-| UI 컴포넌트 | Shadcn/ui | MIT |
+| UI 컴포넌트 | Shadcn/ui (계획) | MIT |
 
 ### 7.3 v1 → v2 기술 매핑
 
@@ -644,54 +799,65 @@ v1(매장 미러)은 NVIDIA GPU가 장착된 전용 디바이스를 전제로 �
 
 ### 8.1 AR 바디 트래킹 파이프라인
 
-#### 파이프라인 구성 (5단계)
+#### 파이프라인 구성 (병렬 2경로)
+
+> 렌더링 경로(30-60Hz rAF)와 측정 경로(1Hz)가 병렬 동작한다.
+> PersonTracker(실루엣 추출)와 QualityGate(품질 검증)는 측정 경로에 위치한다.
 
 ```
 웹캠 (Camera API)
   │
-  ├─────────────────────────────┐
-  ▼                             ▼
-MediaPipe Pose Landmarker     Depth Anything V2 (P2)
-  │  33 키포인트 + 3D 좌표       │  Metric Depth (미터 단위)
-  │  + 월드 좌표                 │  ONNX Runtime Web
-  │                             │
-  ▼                             ▼
-1-Euro Filter 적응형 스무딩    Depth Map 처리
-  │  속도 적응형 지터 제거       │  사용자 영역 depth 추출
-  │                             │
-  └──────────────┬──────────────┘
-                 │
-                 ▼
-  Body Measurer (신체 치수 계산)
-    │  depth + keypoints → 7개 신체 치수 (cm)
-    │
-    ▼
-  Fit Evaluation Engine
-    │  신체 치수 vs 의류 실측 치수 → 핏 타입 분류
-    │  적합도(%) + 정확도(%) 산출
-    │
-    ▼
-  Kalidokit 포즈→본 매핑
-    │  각 본의 쿼터니언/오일러 회전값
-    │
-    ▼
-  Three.js VRM 아바타 본 업데이트 + 의류 리깅
-    │
-    ▼
-  R3F 렌더 (카메라 배경 + 3D 오버레이 + 핏 UI)
+  ├═══════════════════════════════════════════════════════════╗
+  │  ◀── 렌더링 경로 (30-60Hz rAF) ──▶                       ║
+  ▼                                                          ║
+MediaPipe Pose Landmarker (MVP: Lite)                        ║
+  │  33 키포인트 + 3D 좌표 + 월드 좌표                         ║
+  │  + segmentationMask (실루엣용)                            ║
+  ▼                                                          ║
+1-Euro Filter 적응형 스무딩                                   ║
+  │  속도 적응형 지터 제거                                     ║
+  ▼                                                          ║
+PoseMapper 포즈→본 매핑                                       ║
+  │  13개 VRM 본 쿼터니언 회전값                                ║
+  ▼                                                          ║
+Three.js VRM 아바타 본 업데이트 + 의류 리깅                     ║
+  ▼                                                          ║
+R3F 렌더 (카메라 배경 + 3D 오버레이 + 핏 UI)                   ║
+                                                             ║
+  ◀── 측정 경로 (1Hz, 별도 타이머) ──▶                        ║
+  ┌──────────────────────────────────────────────────────┐   ║
+  │ PersonTracker: segmentationMask → 실루엣 너비 추출     │   ║
+  │ QualityGate: 해상도·visibility·마스크 커버리지 검증     │   ║
+  └────────────────────────┬─────────────────────────────┘   ║
+                           ▼                                  ║
+  Body Measurer (신체 치수 계산)                               ║
+    │  3-Path 측정 → 11개 신체 치수 (cm)                      ║
+    │  Path1: 실루엣+depth (premium ±1cm, P2)                ║
+    │  Path2: 실루엣+BMI (standard ±2cm, MVP)                ║
+    │  Path3: 키포인트 (estimate ±5cm, MVP)                  ║
+    ▼                                                        ║
+  Fit Evaluation Engine                                      ║
+    │  신체 치수 vs 의류 실측 치수 → 핏 타입 분류              ║
+    │  적합도(%) + accuracy_grade 산출                        ║
+    └─────────────→ Zustand store ──→ 렌더링 경로에 반영 ═══╝
+  ┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄
+  [P2] Depth Anything V2 (1-5Hz, 저주기)
+    │  ONNX Runtime Web → depth map
+    └──→ Body Measurer에 depth 입력 (P2 활성화 시)
 ```
 
 #### MediaPipe Pose Landmarker 모델 선택
 
-| 모델 | 키포인트 | 정확도 | 속도 (모바일) | 용도 |
-|------|---------|--------|-------------|------|
-| **Heavy** | 33 | 최고 | 30-40fps | 데스크톱 기본 |
-| Full | 33 | 높음 | 40-50fps | 데스크톱/모바일 기본 |
-| Lite | 33 | 보통 | 50-60fps | 모바일 폴백 |
+| 모델 | 키포인트 | 정확도 | 속도 (모바일) | 용도 | 단계 |
+|------|---------|--------|-------------|------|------|
+| **Lite** | 33 | 보통 | 50-60fps | **MVP 기본 (데스크톱+모바일)** | MVP ✅ |
+| Full | 33 | 높음 | 40-50fps | 벤치마크/대체 후보 | 후보 |
+| Heavy | 33 | 최고 | 30-40fps | 정밀 측정 캡처 전용 (고사양) | P1 |
 
-- 데스크톱: Heavy (정확도 우선)
-- 모바일: Full (성능/배터리 균형)
-- 폴백 조건: FPS < 25 지속 3초 → 한 단계 다운그레이드(Heavy→Full→Lite)
+- **MVP**: Lite 단일 모델로 하드코딩 (런타임 전환 미구현)
+- **P1 운영 전략**: 상시 추적은 Lite 유지, 측정 캡처 2~3초 구간에서만 Heavy를 선택적으로 사용
+- Full 모델은 운영 기본 경로가 아니라 성능 벤치마크/대체 후보로 유지
+- 폴백 조건: FPS < 25 지속 3초 → Depth 비활성화 → 렌더 해상도 축소 (모델 다운그레이드가 아닌 품질 저감)
 
 #### 33개 키포인트 정의
 
@@ -729,48 +895,66 @@ MediaPipe Pose Landmarker     Depth Anything V2 (P2)
 
 #### 프레임 버짓 분배
 
+**렌더링 경로 (매 rAF 프레임, 30-60Hz)**:
+
 | 단계 | 타겟 시간 | 비고 |
 |------|----------|------|
 | 카메라 프레임 캡처 | < 1ms | drawImage로 canvas에 복사 |
 | MediaPipe 추론 | < 12ms | GPU delegate 사용 시 |
-| Depth 추론 (저주기) | 15~50ms | 1~5Hz, rAF 프레임과 분리 |
 | 스무딩 필터 | < 0.5ms | 1-Euro Filter |
-| 신체 측정 계산 | < 1ms | depth + 키포인트 연산 |
-| 핏 평가 계산 | < 0.5ms | 치수 비교 + 핏 분류 |
-| Kalidokit 매핑 | < 0.5ms | 벡터/쿼터니언 연산 |
+| PoseMapper 매핑 | < 0.5ms | 13개 VRM 본 쿼터니언 연산 |
 | 본 업데이트 + 렌더 | < 3ms | Three.js 씬 그래프 갱신 |
-| **총계 (포즈 루프)** | **< 20ms** | **목표: 50~60fps** |
+| **렌더링 경로 합계** | **< 17ms** | **데스크톱 60fps 기준** |
+
+**측정 경로 (1Hz, 별도 타이머)**:
+
+| 단계 | 타겟 시간 | 비고 |
+|------|----------|------|
+| PersonTracker 실루엣 | < 0.5ms | segmentationMask 기반 |
+| QualityGate 검증 | < 0.1ms | 해상도 + visibility 체크 |
+| 신체 측정 계산 | < 1ms | 3-Path 측정 (11 치수) |
+| 핏 평가 계산 | < 0.5ms | 치수 비교 + 핏 분류 |
+| **측정 경로 합계** | **< 2.1ms** | **1Hz → 프레임 영향 미미** |
+
+**Depth 경로 (P2, 1-5Hz, 별도 스케줄)**:
+
+| 단계 | 타겟 시간 | 비고 |
+|------|----------|------|
+| Depth 추론 | < 40ms (WebGPU) / < 100ms (WebGL) | rAF와 분리, idle 타임 활용 |
+
+> **디바이스별 FPS 목표**: 데스크톱 50-60fps / 모바일 고성능 30-40fps / 모바일 중간 25-35fps
 
 ---
 
-### 8.2 Kalidokit 포즈→본 매핑
+### 8.2 PoseMapper 포즈→본 매핑 (Kalidokit 대체)
 
-Kalidokit은 MediaPipe의 33개 키포인트를 Three.js 본 시스템의 회전값으로 변환한다.
+PoseMapper는 MediaPipe Pose Landmarker v2의 33개 키포인트를 VRM 본 회전값(쿼터니언)으로 직접 변환하는 자체 구현 모듈이다.
 
-#### 상반신 본 매핑
+> **Kalidokit 폐기 경위**: Kalidokit은 구버전 `@mediapipe/pose` (v1 API) 기준 설계로, 본 프로젝트의 `@mediapipe/tasks-vision` (v2 API)와 호환 불가. PoC 결과 Tier A(어댑터) 탈락, **Tier B(직접 쿼터니언 솔버) 채택**.
 
-| 본 이름 | 입력 키포인트 | 출력 | 설명 |
-|---------|-------------|------|------|
-| Spine | 11, 12, 23, 24 | pitch, roll | 몸통 전후/좌우 기울기 |
-| Chest | 11, 12 | pitch, roll, yaw | 가슴 회전 |
-| Neck | 0, 11, 12 | pitch, yaw, roll | 목 회전 |
-| Head | 0, 1~10 | pitch, yaw, roll | 머리 회전 |
-| LeftUpperArm | 11, 13 | pitch, roll, yaw | 왼쪽 상완 |
-| LeftLowerArm | 13, 15 | pitch | 왼쪽 전완 |
-| RightUpperArm | 12, 14 | pitch, roll, yaw | 오른쪽 상완 |
-| RightLowerArm | 14, 16 | pitch | 오른쪽 전완 |
+#### MVP 13개 VRM Humanoid 본 매핑
 
-#### 하반신 본 매핑
+> **MVP 13본** + P1 확장 3본(UpperChest, LeftHand, RightHand) + P2 확장 2본(LeftFoot, RightFoot) = 총 18본.
+> 아래는 MVP 구현 완료 13본.
 
 | 본 이름 | 입력 키포인트 | 출력 | 설명 |
 |---------|-------------|------|------|
-| Hips | 23, 24 | position, rotation | 루트 본 |
-| LeftUpperLeg | 23, 25 | pitch, roll | 왼쪽 허벅지 |
-| LeftLowerLeg | 25, 27 | pitch | 왼쪽 종아리 |
-| RightUpperLeg | 24, 26 | pitch, roll | 오른쪽 허벅지 |
-| RightLowerLeg | 26, 28 | pitch | 오른쪽 종아리 |
+| hips | 23, 24 | position, quaternion | 루트 본 |
+| spine | 11, 12, 23, 24 | quaternion | 몸통 전후/좌우 기울기 |
+| chest | 11, 12 | quaternion | 가슴 회전 |
+| neck | 0, 11, 12 | quaternion | 목 회전 |
+| head | 0, 1~10 | quaternion | 머리 회전 |
+| leftUpperArm | 11, 13 | quaternion | 왼쪽 상완 |
+| leftLowerArm | 13, 15 | quaternion | 왼쪽 전완 |
+| rightUpperArm | 12, 14 | quaternion | 오른쪽 상완 |
+| rightLowerArm | 14, 16 | quaternion | 오른쪽 전완 |
+| leftUpperLeg | 23, 25 | quaternion | 왼쪽 허벅지 |
+| leftLowerLeg | 25, 27 | quaternion | 왼쪽 종아리 |
+| rightUpperLeg | 24, 26 | quaternion | 오른쪽 허벅지 |
+| rightLowerLeg | 26, 28 | quaternion | 오른쪽 종아리 |
 
-> **호환성 주의**: Kalidokit은 구버전 `@mediapipe/pose` (v1 API) 기준으로 설계되었다. 본 프로젝트의 `@mediapipe/tasks-vision` (v2 API)와 호환을 위해 어댑터 레이어가 필요하다. Kalidokit은 350줄 미만, 의존성 제로이므로 포크하여 v2 포맷에 맞게 수정 가능하다.
+- 본별 1-Euro 필터 적용 (속도 적응형 스무딩)
+- 파일: `frontend/src/ar/PoseMapper.ts`
 
 ---
 
@@ -778,7 +962,7 @@ Kalidokit은 MediaPipe의 33개 키포인트를 Three.js 본 시스템의 회전
 
 #### VRM 포맷 채택 근거
 
-- Kalidokit과 네이티브 호환 — VRM 본 구조(VRMHumanoid)가 Kalidokit 출력과 직접 매핑
+- PoseMapper와 네이티브 호환 — VRM 본 구조(VRMHumanoid)가 PoseMapper 출력과 직접 매핑
 - 풀바디 리깅 + 표정(BlendShape) + 시선(LookAt) 내장
 - three-vrm은 Three.js 공식 생태계, R3F에서 바로 사용 가능
 
@@ -813,23 +997,279 @@ Kalidokit은 MediaPipe의 33개 키포인트를 Three.js 본 시스템의 회전
 | `regular` | 레귤러핏(적정핏) | 여유량 3~8cm |
 | `oversize` | 오버핏 | 여유량 > 8cm |
 
-#### 측정 항목 (7개)
+#### 측정 항목 (11개)
 
 - `shoulder_width_cm`: 어깨너비
 - `chest_circumference_cm`: 가슴둘레
 - `waist_circumference_cm`: 허리둘레
 - `hip_circumference_cm`: 힙둘레
 - `height_cm`: 키
-- `arm_length_cm`: 팔길이
-- `inseam_cm`: 인심
+- `arm_length_left_cm`: 좌측 팔길이
+- `arm_length_right_cm`: 우측 팔길이
+- `inseam_left_cm`: 좌측 인심
+- `inseam_right_cm`: 우측 인심
+- `torso_length_cm`: 몸통길이
+- `neck_to_hip_cm`: 목-엉덩이 길이
 
-#### 신체 치수 입력 방식 (3가지 폴백)
+#### 신체 치수 입력 방식 (3-Path + user_input)
 
-| 방식 | 우선순위 | 설명 |
-|------|---------|------|
-| user_input | P0 (MVP) | 사용자가 직접 키/몸무게/체형 입력 |
-| pose_scale | P0 (MVP) | MediaPipe 키포인트 비율 기반 추정 |
-| depth | P2 (선택) | Depth Anything V2 + 키포인트 결합 정밀 측정 |
+| 방식 | 우선순위 | accuracy_grade | 설명 |
+|------|---------|---------------|------|
+| user_input | P0 (MVP) | — | 사용자가 직접 키/몸무게/체형 입력 |
+| keypoint | P0 (MVP) | estimate (±5cm) | MediaPipe 키포인트 비율 + 고정 depth ratio (Path 3) |
+| silhouette_bmi | P0 (MVP) | standard (±2cm) | 세그멘테이션 실루엣 + BMI 연속 보간 depth ratio (Path 2). silhouette 기반 성공률이 충분히 안정화되기 전까지는 user_input과 병행 운영 |
+| silhouette_depth | P2 | premium (±1cm) | 실루엣 + Depth Anything V2 → Ramanujan II 타원 둘레 (Path 1) |
+
+#### 바디 가상화 로드맵 (Level 2 → Level 3)
+
+- **Level 2 (1차 목표)**: 11개 신체 치수 + 바디 프리셋 + coarse body parameters로 3D 피팅의 시각적 설득력을 확보한다.
+- **Level 2 fitting 원칙**: 의류 메시만 단독 변형하지 않고, `body preset 선택 -> body mesh coarse morph -> garment adjustment` 순서로 처리한다.
+- **Level 2 파라미터 후보**: `shoulder_slope`, `torso_profile`, `pelvis_profile`, `posture_class`
+- **Level 3 (후속 확장)**: depth 기반 전후 두께(`chest_depth`, `waist_depth`, `hip_depth`)와 단면 형상 파라미터를 추가해 개인화된 3D 바디 보정을 강화하고, garment deformation도 함께 고도화하여 신체 사실성과 의류 사실성을 동시에 높인다.
+- **확장 전략**: Level 2의 B안(신체는 큰 실루엣, 의류는 여유량/길이감 중심)을 먼저 안정화한 뒤, Level 3에서 C안(신체/의류 동시 고도화)으로 확장한다.
+- **taxonomy 원칙**: body preset taxonomy는 Level 2와 초기 Level 3에서 초기 바디 선택을 위한 근사 구조로 사용한다. **Level 2 taxonomy는 기본적으로 `base_gender(2: female/male)` x 최소 3축(`size_band`, `upper_body_silhouette`, `torso_or_pelvis_profile`) 조합으로 구성**하고, posture와 extreme 체형은 residual morph로 우선 처리한다. 향후 실측 기반의 상세 body morph가 가능해지면 taxonomy의 역할은 초기화값 제공으로 축소하고, 최종 바디 형상은 연속적인 body parameter와 morph coefficient가 직접 결정한다.
+- **preset rollout 원칙**: 초기 제작은 전체 조합 완성이 아니라 대표 preset 우선 전략으로 진행한다. `female/male` 각각에서 대표 `size_band`와 대표 silhouette/profile 조합을 먼저 제작하고, 나머지 조합은 residual morph와 후속 preset 확장으로 보완한다.
+- **설계 원칙**: 측정치 계층(11개 치수)과 바디 파라미터 계층(coarse/depth-derived)을 분리해, 추천 시스템과 3D 피팅 파이프라인이 같은 입력을 공유하되 독립적으로 확장되도록 한다.
+- **협업 원칙**: 바디 추정 안정화와 의류 적용 개발은 순차가 아니라 병렬로 진행한다. `BodyMeasurement`, `BodyShapeProfile`, `preset_id`, `GarmentScaler` 입력 계약을 먼저 고정하고, 초기에는 mock 데이터와 대표 preset으로 의류 적용 파이프라인을 개발한다.
+
+#### 역할 분담 원칙 (임베디드 비전 / 백엔드 / 데이터)
+
+| 영역 | 1차 책임 | 핵심 산출물 | 비고 |
+|------|---------|-----------|------|
+| 카메라 입력, Pose, Person Lock, QualityGate | 임베디드 비전 | `BodyMeasurement`, `BodyShapeProfile`, `accuracy_grade`, `confidence` | 측정 성공률/지연/FPS 책임 |
+| 측정 결과 계약, 세션 저장, preset/garment 메타데이터 API | 백엔드 | REST API, preset 조회 API, fitting session 저장, asset 메타데이터 | AR 시각화 알고리즘 자체보다 인터페이스/오케스트레이션 책임 |
+| preset taxonomy, body morph 규칙, garment adjustment 규칙, extreme preset 설계 | 데이터 | preset 정의표, morph coefficient 테이블, fit/ease allowance 룰셋 | taxonomy는 과도기 구조이며 장기적으로는 morph coefficient 중심으로 축소 가능 |
+| body mesh coarse morph, garment adjustment 런타임 적용 | 백엔드+데이터 협업 | `preset_id -> body morph params -> garment adjustment params` | 프론트 런타임 적용 기준 계약 우선 고정 |
+
+> **업무 경계**: 임베디드 비전은 "카메라 입력 → 신체 데이터 산출"까지를 1차 책임으로 하고, 백엔드/데이터는 "신체 데이터 → body preset/body morph/garment adjustment → 시각화 규칙"을 1차 책임으로 한다. 단, 인터페이스 정의(`BodyMeasurement`, `BodyShapeProfile`, `preset_id`, `BodyMorphResult`, `GarmentAdjustmentInput`)는 공동으로 고정한다.
+
+#### 인터페이스 고정안 (Level 2 기준)
+
+```typescript
+interface BodyMeasurement {
+  shoulder_width_cm: number;
+  chest_circumference_cm: number;
+  waist_circumference_cm: number;
+  hip_circumference_cm: number;
+  height_cm: number;
+  arm_length_left_cm: number;
+  arm_length_right_cm: number;
+  inseam_left_cm: number;
+  inseam_right_cm: number;
+  torso_length_cm: number;
+  neck_to_hip_cm: number;
+  accuracy_grade: 'premium' | 'standard' | 'estimate';
+  confidence: number;
+}
+
+interface BodyShapeProfile {
+  shoulder_slope: 'flat' | 'normal' | 'steep';
+  torso_profile: 'shallow' | 'balanced' | 'deep';
+  pelvis_profile: 'flat' | 'balanced' | 'prominent';
+  posture_class: 'neutral' | 'rounded_shoulder' | 'sway_back';
+}
+
+interface PresetSelectorOutput {
+  preset_id: string;
+  preset_score: number;
+  size_band: 'XS' | 'S' | 'M' | 'L' | 'XL' | 'XXL' | 'FREE';
+}
+
+// note: preset_id는 Level 2/초기 Level 3의 초기 바디 선택용 키이며,
+// 장기적으로는 continuous body parameter space의 초기화값 역할로 축소된다.
+// Level 2 최소 taxonomy 구조: base_gender(2) x size_band x upper_body_silhouette x torso_or_pelvis_profile
+// 초기 제작 전략: female/male 각각 대표 preset부터 우선 제작 후 점진 확장
+
+interface BodyMorphResult {
+  torso_scale: number;
+  chest_scale: number;
+  waist_scale: number;
+  hip_scale: number;
+  shoulder_adjust: number;
+  posture_adjust: 'neutral' | 'rounded_shoulder' | 'sway_back';
+}
+
+interface GarmentAdjustmentInput {
+  garment_id: string;
+  size: 'XS' | 'S' | 'M' | 'L' | 'XL' | 'XXL' | 'FREE';
+  fit_type: 'slim' | 'regular' | 'oversize';
+  preset_id: string;
+  morph: BodyMorphResult;
+}
+```
+
+| 계약 | 1차 생산자 | 1차 소비자 | 용도 |
+|------|-----------|-----------|------|
+| `BodyMeasurement` | 임베디드 비전 | 데이터, 백엔드 | 측정 원천 데이터 |
+| `BodyShapeProfile` | 임베디드 비전 | 데이터 | body preset/body morph 입력 |
+| `PresetSelectorOutput` | 데이터 | 백엔드, 렌더링 파이프라인 | 기준 바디 선택 |
+| `BodyMorphResult` | 데이터 | 백엔드, 렌더링 파이프라인 | 신체 메시 coarse morph |
+| `GarmentAdjustmentInput` | 백엔드+데이터 | 렌더링 파이프라인 | 의류 미세 조정 입력 |
+
+#### 초기 대표 preset 세트 제안 (논의 초안)
+
+> **목표**: 전체 조합 완성이 아니라, Level 2를 빠르게 시작할 수 있는 대표 body anchor를 우선 제작한다.
+> **권장 초기 수량**: `female 6 + male 6 = 총 12개`
+> **preset_id 규칙**: `{base_gender}_{size_band}_{upper_body_silhouette}_{torso_or_pelvis_profile}`
+
+| preset_id | base_gender | size_band | upper_body_silhouette | torso_or_pelvis_profile | 용도 |
+|-----------|-------------|-----------|------------------------|--------------------------|------|
+| `female_s_narrow_tapered` | female | S | narrow | tapered | 슬림 상체 기본형 |
+| `female_m_balanced_balanced` | female | M | balanced | balanced | 여성 기본 기준형 |
+| `female_l_broad_full` | female | L | broad | full | 상체/몸통 볼륨형 |
+| `female_m_broad_balanced` | female | M | broad | balanced | 어깨 넓은 균형형 |
+| `female_m_balanced_full` | female | M | balanced | full | 복부/골반 볼륨형 |
+| `female_l_balanced_balanced` | female | L | balanced | balanced | 중대형 기준형 |
+| `male_s_narrow_tapered` | male | S | narrow | tapered | 슬림 남성 기본형 |
+| `male_m_balanced_balanced` | male | M | balanced | balanced | 남성 기본 기준형 |
+| `male_l_broad_full` | male | L | broad | full | 상체 볼륨형 |
+| `male_m_broad_tapered` | male | M | broad | tapered | V-shape 기준형 |
+| `male_l_balanced_full` | male | L | balanced | full | 복부 볼륨형 |
+| `male_m_balanced_tapered` | male | M | balanced | tapered | 균형형-슬림 토르소 |
+
+> **선정 원칙**:
+> - 각 성별에서 `M balanced balanced`를 기준 anchor로 둔다.
+> - `S narrow tapered`, `L broad/full`로 양 끝단 실루엣을 먼저 커버한다.
+> - 나머지 3개는 서비스에서 자주 등장할 중간형(V-shape, broad upper, full torso/hip)을 보강한다.
+> - `posture_class`, extreme 체형, 세부 pelvis 차이는 초기 preset 증가보다 residual morph에서 우선 흡수한다.
+
+| 대표 preset 유형 | 포함 이유 | 예시 |
+|------------------|----------|------|
+| 기준 anchor | 각 성별의 중앙 기준 body. 다른 preset/morph의 비교 기준점 | `female_m_balanced_balanced`, `male_m_balanced_balanced` |
+| 소형 슬림형 | 작은 체격 + taper 체형 커버 | `female_s_narrow_tapered`, `male_s_narrow_tapered` |
+| 대형 볼륨형 | large body + broad/full 볼륨 extreme anchor | `female_l_broad_full`, `male_l_broad_full` |
+| 상체 확장형 | broad shoulder/V-shape 계열 상의 핏 보정 | `female_m_broad_balanced`, `male_m_broad_tapered` |
+| torso/full형 | 복부/골반/몸통 볼륨 차이 보강 | `female_m_balanced_full`, `male_l_balanced_full` |
+| 대형 표준/중간형 | large standard 또는 중간 메움 anchor | `female_l_balanced_balanced`, `male_m_balanced_tapered` |
+
+> **요약 기준**:
+> - 각 성별 6개는 `기준형 1 + 소형/대형 extreme 2 + 상체형/몸통형 차이 2 + 중간 메움 1` 구조로 구성한다.
+> - 목적은 전체 체형 완성이 아니라, Level 2에서 residual morph가 안정적으로 붙을 수 있는 대표 body anchor를 먼저 확보하는 것이다.
+> - **서비스 원칙**: 의류 범위가 아직 고정되지 않았으므로 초기 preset 구성은 여성/남성 비율을 대칭으로 유지하고, 특정 상품군에 치우치지 않는 범용형 구조를 우선한다.
+> - **테스트 원칙**: 내부 검증은 남성 캐주얼 의류를 우선 사용하되, 여성도 스커트/원피스보다 캐주얼 룩 기준으로 먼저 검증한다. 단, preset 설계 자체는 장기 서비스 범위를 고려해 범용성을 유지한다.
+> - **검증 단계 원칙**: 1차는 상의 단독 피팅(A안)으로 시작하고, body morph/preset/garment adjustment가 안정화되면 2차에서 상의+하의 동시 피팅(B안)으로 확장한다.
+
+> **확장 순서**:
+> 1. `XL`, `XS` 밴드 추가
+> 2. `prominent pelvis` 전용 preset 보강
+> 3. extreme preset group(`athletic_v`, `curvy_a`, `plus_round`) 추가
+> 4. 후속 단계에서 preset 의존도를 낮추고 continuous morph coefficient 비중 확대
+
+#### Stage A 검증 범위: 상의 단독 피팅
+
+> **목표**: body morph / preset / garment adjustment / PoseMapper의 핵심 정합 문제를 상의 단독에서 먼저 검증한다.
+> **검증 순서**: `A안(상의 단독)` 안정화 후 `B안(상의+하의 동시)`로 확장한다.
+
+| 우선순위 | 카테고리 | 이유 | 검증 포인트 |
+|---------|----------|------|------------|
+| P0 | 남성 반팔 티셔츠 | 가장 단순한 상의 기준형, body scale 오차 확인에 적합 | 어깨선, 가슴 여유량, 밑단 위치 |
+| P0 | 남성 맨투맨/후드 | 캐주얼 검증 중심축, torso volume/소매 여유량 검증 | 소매 길이, torso fullness, 주름 반응 |
+| P0 | 남성 캐주얼 셔츠 | collar/전면 플래킷/어깨 정합 검증 | 목둘레, 버튼 라인, 어깨 seam |
+| P1 | 여성 캐주얼 티셔츠 | 여성 base body anchor 검증 | chest/waist 실루엣, 밑단 위치 |
+| P1 | 여성 맨투맨/캐주얼 셔츠 | broad/full torso형 검증 보완 | 소매/어깨/상체 볼륨 반영 |
+
+> **운영 원칙**:
+> - 내부 테스트는 남성 캐주얼 상의를 우선한다.
+> - 여성 검증도 캐주얼 상의부터 진행한다.
+> - 재킷/아우터, 하의, 원피스/스커트는 Stage A 통과 후 순차 확장한다.
+
+#### Stage A 실패 판정 기준
+
+| 항목 | 실패 조건 (권장) | 의미 |
+|------|------------------|------|
+| 어깨선 정합 | 어깨 seam이 실제 어깨 기준선에서 눈에 띄게 이탈 | preset/body morph 오차 |
+| 목/카라 정합 | 목둘레가 뜨거나 목을 과도하게 침범 | neck/chest scale 또는 rig 문제 |
+| torso 실루엣 | 가슴/허리 여유량이 fit_type 의도와 다르게 보임 | garment adjustment 실패 |
+| 소매 길이/회전 | 소매 끝단이 손목 기준에서 지속적으로 어긋남, 팔 회전 시 twist 과다 | arm scale 또는 PoseMapper/weight 문제 |
+| 밑단 위치 | 밑단이 torso/hip 기준에서 과도하게 뜨거나 내려감 | torso_length/neck_to_hip 반영 실패 |
+| 관통/클리핑 | 빠른 포즈 변경 시 body 관통이 빈번하게 보임 | collision margin/body morph 문제 |
+| 시간 안정성 | 정지 자세에서도 지터 또는 fit_type 시각 변화가 눈에 띔 | smoothing/measurement stability 문제 |
+| 성능 | 데스크톱 목표 FPS 미달이 지속되거나, 모바일 폴백 없이 프레임 급락 | 실시간 운영 불가 |
+
+#### Stage A 합격 기준 (수치화 권장안)
+
+| 항목 | 데스크톱 기준 | 모바일 기준 | 비고 |
+|------|--------------|------------|------|
+| 렌더링 성능 | 평균 `>= 50fps`, P95 `>= 45fps` | 평균 `>= 30fps` (고성능), `>= 25fps` (중간) | 30초 기준 테스트 클립 |
+| 정지 자세 지터 | 3초 정지 자세에서 주요 기준선(어깨선/밑단) 화면 드리프트 `<= 5px @ 720p` | `<= 8px @ 720p` | 1-Euro Filter 적용 기준 |
+| 어깨/목/밑단 정합 | 어깨선/카라/밑단의 지속 오차가 `2cm equivalent` 이내 | `3cm equivalent` 이내 | 시각 기준선 + 내부 리뷰 병행 |
+| 소매 정합 | 손목 기준 소매 끝단 오차 `<= 3cm equivalent` | `<= 4cm equivalent` | 정지/팔 들기 동작 포함 |
+| 관통/클리핑 | 눈에 띄는 관통 프레임 비율 `< 2%`, 연속 관통 `> 10프레임` 금지 | `< 5%` | 빠른 포즈 전환 구간 포함 |
+| fit 안정성 | 동일 garment/preset/pose에서 10초 내 fit_type/preset 재선택 `<= 1회` | `<= 1회` | 측정 재갱신 포함 |
+| 내부 사실성 평가 | P0 카테고리 평균 `>= 4.0/5`, 최저 카테고리 `>= 3.5/5` | 평균 `>= 3.5/5` | 5점 척도 내부 리뷰 |
+
+> **A → B 전환 기준 (권장)**:
+> - 남성 캐주얼 상의 3종과 여성 캐주얼 상의 2종에서 주요 실패 항목이 반복적으로 재현되지 않을 것
+> - 상기 Stage A 합격 기준을 핵심 카테고리에서 만족할 것
+> - 고사양 데스크톱 기준 시각적 품질이 "거의 실사급에 근접"한다는 내부 합의가 있을 것
+> - 모바일 폴백 경로가 깨지지 않을 것
+
+#### Stage A 테스트 장면 범위 (권장 기본안)
+
+| 항목 | 기본 범위 | 목적 |
+|------|----------|------|
+| 우선 디바이스 | 고사양 데스크톱 1순위, 모바일 고성능 smoke test 2순위 | high-realism 기준선 확보 |
+| 카메라 해상도 | 최소 1280×720 | 상의 seam/밑단/카라 관찰 가능 수준 확보 |
+| 카메라 거리 | 기본 `1.5~2.5m`, 권장 중심 `1.8~2.2m` | 전신 측정 안정성 + 상의 시각 품질 균형 |
+| 프레이밍 | 초기 측정 시 전신, 검증 시 상체 중심(머리~골반) 유지 가능 | 측정과 상의 시착 검증을 분리 |
+| 조명 조건 | 정면 또는 측면 전면광, 강한 역광 금지 (`FR-001-15` 통과 조건) | 광량/실루엣 안정성 확보 |
+| 배경 조건 | 단색 또는 저복잡 배경 권장 | 실루엣/시각 평가 편차 감소 |
+| 의류 조건 | regular fit 우선, 이후 slim/oversize 비교 | baseline 정합 확보 후 난도 상승 |
+
+| 포즈 세트 | 기준 | 확인 항목 |
+|---------|------|----------|
+| 정면 중립 자세 | 팔 자연 하강 | 어깨선, 목, 밑단 기준선 |
+| 정면 팔 벌림 30~45도 | torso silhouette 노출 | 가슴/허리 여유량, 소매 연결부 |
+| 정면 팔 올림 90도 | 관절 변형 확인 | 소매 twist, 밑단 상승, 관통 |
+| 좌/우 3-쿼터 20~35도 | 측면 실루엣 일부 노출 | 어깨/가슴 정합, 옆선 자연스러움 |
+| 좌/우 torso twist 15~25도 | 상체 회전 | 주름 반응, 카라/플래킷 정합 |
+
+> **제외 조건**:
+> - 강한 역광, 과도한 오클루전, 복잡한 다중 인원 환경, 과한 상체 숙임/점프 동작은 Stage A 기본 검증 범위에서 제외한다.
+> - 이러한 조건은 A 통과 후 robustness test 또는 Stage B 이후 확장 검증으로 이동한다.
+
+#### Stage B 검증 범위: 상의+하의 동시 피팅
+
+> **목표**: 상의와 하의가 동시에 존재할 때 waist/hip 정합, 상하의 경계, 루트 본/하체 포즈 추종, 2벌 동시 렌더 성능을 검증한다.
+> **전제**: Stage A 합격 기준 충족 후 진입한다.
+
+| 우선순위 | 조합 | 이유 | 핵심 검증 포인트 |
+|---------|------|------|------------------|
+| P0 | 남성 티셔츠 + 스트레이트 팬츠 | 가장 기본적인 상하의 조합 | 허리선 연결, 상의 밑단/팬츠 상단 간섭 |
+| P0 | 남성 맨투맨/후드 + 조거/와이드 캐주얼 팬츠 | torso fullness + 하체 볼륨 동시 확인 | 밑단 뜸, 힙/골반 실루엣, 무릎 추종 |
+| P0 | 남성 셔츠 + 슬랙스/데님 | 상체 정합 + 하의 길이감 확인 | 카라/허리선/인심 정합 |
+| P1 | 여성 티셔츠 + 스트레이트 팬츠 | 여성 base body + 하의 baseline | 허리/골반 연결부, 밑단 위치 |
+| P1 | 여성 맨투맨/셔츠 + 와이드/캐주얼 팬츠 | broad/full torso와 lower volume 동시 확인 | 골반 실루엣, 밑단/팬츠 겹침 |
+
+| Stage B 추가 실패 항목 | 실패 의미 |
+|----------------------|----------|
+| 상의 밑단과 하의 허리선이 지속 충돌/이격 | torso_length, waist/hip morph, garment margin 문제 |
+| 걷기/무릎 들기 시 팬츠 관통이 빈번 | lower body rig/margin 문제 |
+| 상하의 동시 렌더 시 FPS 급락 | 2벌 동시 운영 불가 |
+| 골반/힙 볼륨이 preset 의도와 다르게 보임 | lower body morph 부족 |
+
+> **Stage B 기본 포즈 세트**:
+> - 정면 중립 자세
+> - 제자리 한 발 전진
+> - 무릎 약간 굽힘(경량 squat)
+> - 좌/우 3-쿼터 20~35도
+> - 팔 올림 90도 + torso twist
+
+#### Stage B 합격 기준 (수치화 권장안)
+
+| 항목 | 데스크톱 기준 | 모바일 기준 | 비고 |
+|------|--------------|------------|------|
+| 2벌 동시 렌더 성능 | 평균 `>= 45fps`, P95 `>= 40fps` | 평균 `>= 25fps` | `NFR-001-11/12` 정렬 |
+| 허리선/밑단 정합 | 상의 밑단-하의 허리선의 지속 오차 `<= 3cm equivalent` | `<= 4cm equivalent` | 정면/3-쿼터 기준 |
+| 하의 길이/인심 정합 | 팬츠 길이/무릎 추종 오차 `<= 4cm equivalent` | `<= 5cm equivalent` | 한 발 전진 + 경량 squat 포함 |
+| 상하의 간섭/관통 | 눈에 띄는 상하의 간섭 또는 body clipping `< 3% frames` | `< 7% frames` | 연속 실패 `> 15프레임` 금지 |
+| lower-body 안정성 | 10초 동작 구간에서 preset/fit_type 재선택 `<= 1회` | `<= 1회` | 걷기/회전 포함 |
+| 내부 사실성 평가 | P0 조합 평균 `>= 3.8/5`, 최저 조합 `>= 3.3/5` | 평균 `>= 3.3/5` | 5점 척도 내부 리뷰 |
+
+> **Stage B 통과 기준 (권장)**:
+> - 남성 P0 조합 3종, 여성 P1 조합 2종에서 상기 기준을 만족할 것
+> - 2벌 동시 렌더링 시 허리선/골반/인심 정합이 반복적으로 무너지지 않을 것
+> - Stage B 통과 후 재킷/아우터, 원피스/스커트, robustness test로 확장한다.
 
 #### 핏 평가 UI 오버레이
 
@@ -840,7 +1280,7 @@ Kalidokit은 MediaPipe의 33개 키포인트를 Three.js 본 시스템의 회전
 │  │                 │                                     │
 │  │ 핏 타입: 레귤러핏│                                     │
 │  │ 적합도: 87%     │                                     │
-│  │ 정확도: 92%     │                                     │
+│  │ 등급: Premium   │                                     │
 │  │                 │                                     │
 │  │ ▼ 상세 보기     │                                     │
 │  │ ┌─────────────┐ │                                     │
@@ -858,7 +1298,7 @@ Kalidokit은 MediaPipe의 33개 키포인트를 Three.js 본 시스템의 회전
 | 사이드바 배경 | 반투명 (rgba(0,0,0,0.7)) | 3D 씬 위 오버레이 |
 | 핏 타입 뱃지 | 슬림핏=파란, 레귤러핏=초록, 오버핏=주황 | 색상으로 핏 구분 |
 | 적합도 게이지 | 0~100% 프로그레스 바 | 직관적 적합도 표시 |
-| 정확도 표시 | 소수점 1자리, 상한 99% | 표시용 신뢰도 캡 |
+| 등급 표시 | Premium(±1cm) / Standard(±2cm) / Estimate(±5cm) | accuracy_grade 뱃지 |
 | 치수 차이 | 양수=초록(여유), 음수=빨강(타이트) | 색상으로 구분 |
 
 ---
@@ -872,15 +1312,16 @@ Kalidokit은 MediaPipe의 33개 키포인트를 Three.js 본 시스템의 회전
 │                  우선순위 기반 Cloth Simulation                │
 │                                                             │
 │  P0 (MVP): SkinnedMesh 본 바인딩                             │
-│    → Kalidokit 본 회전으로 의류 SkinnedMesh 변형              │
+│    → PoseMapper 본 회전으로 의류 SkinnedMesh 변형              │
 │    → VRM 아바타 본 구조에 의류 바인딩                          │
 │    → 핏 타입(slim/regular/oversize)별 메쉬 자동 선택           │
 │                                                             │
-│  P1 (MVP 필수): Normal Map Animation                        │
+│  P1 (MVP 강력 권장, P0 단독 폴백 허용): Normal Map Animation   │
 │    → 관절 각도 기반 주름 노멀맵 블렌딩                         │
 │    → 물리 연산 없이 시각적 디테일 보완                         │
 │    → P0만으로는 Candy-Wrapper/주름 부재 등 품질 부족           │
 │    → GPU 비용 < 0.5ms, 정면 뷰에서 사실감 대폭 향상           │
+│    → 저사양 GPU에서 P0 단독 폴백 (점진적 강등 전략)           │
 │                                                             │
 │  P2: VAT 프리베이크                                          │
 │    → Blender cloth sim → 텍스처 인코딩                       │
@@ -1036,14 +1477,17 @@ gltf-transform (자동화)
 
 | 항목 | 설명 |
 |------|------|
-| 목적 | 다양한 촬영 조건의 의류 사진 → 표준 T-Pose 이미지 정규화 |
-| 생성 모델 | FLUX.2 Klein 9B (Black Forest Labs, 9B 증류) |
-| VLM 분석 | Qwen2.5-VL-3B-Instruct (캡셔닝 + 방향 감지 + 로고 감지) |
-| 입력 | 단일 의류 사진 정면 + 후면. 상의는 소매를 최대한 펼친 T-pose 유사 배치 권장 |
-| 출력 | T-Pose 정규화 이미지 2장 (1536×1024 PNG, 흰색 배경) |
-| GPU 요구 | VRAM 35GB+ (A100/Blackwell) |
-| 소요 시간 | 이미지 1장당 약 10~15초 |
+| 목적 | 다양한 촬영 조건의 의류 사진 → 표준 T-Pose 이미지 정규화 → Image-to-3D 생성 |
+| T-Pose 정규화 모델 | FLUX.2 Klein 9B + Qwen2.5-VL-3B-Instruct (캡셔닝 + 방향 감지 + 로고 감지) |
+| T-Pose 입력 | 단일 의류 사진 정면 + 후면. 상의는 소매를 최대한 펼친 T-pose 유사 배치 권장 |
+| T-Pose 출력 | 정규화 이미지 2장 (1536×1024 PNG, 흰색 배경) |
+| 3D 생성 방식 | Image-to-3D + 풀 PBR (TRELLIS.2 셀프호스트) |
+| 3D 출력 포맷 | GLB (Albedo + Normal + Roughness + Metallic PBR 맵 포함) |
+| GPU 요구 | T-Pose: VRAM 35GB+ / TRELLIS.2: VRAM 24GB+ |
+| 소요 시간 | T-Pose: 이미지 1장당 약 10~15초 / TRELLIS.2: 3초(512³) ~ 60초(1536³) |
+| 상태 추적 | `pending` → `generating` → `rigging` → `optimizing` → `ready` / `failed` |
 | 서빙 구조 | T-Pose / TRELLIS.2 각각 Google Colab Gradio endpoint로 제공 |
+| 라이선스 | TRELLIS.2: MIT (상업 이용 가능) |
 
 > 상세: `docs/ASSET_PIPELINE.md` Step 0.5, `docs/AI_VTON_PROTOTYPE.md` §2
 
@@ -1056,21 +1500,19 @@ gltf-transform (자동화)
 | 입력 | cutout/RGBA 단일 이미지 1장. MVP에서는 **정면 T-Pose 이미지**를 주 shape 입력으로 사용하고, 후면 이미지는 후처리/QA 참조로 유지 |
 | 출력 포맷 | GLB with PBR (Albedo + Normal + Roughness + Metallic) / OBJ 메쉬 형상만 (Hunyuan3D 폴백 시) |
 | GPU 요구 | 24GB+ VRAM (TRELLIS.2) / ~5GB (Hunyuan3D 폴백) |
-| 처리 방식 | 백엔드가 Colab Gradio endpoint를 동기 호출하는 구조 |
+| 처리 방식 | 비동기 처리. Colab Gradio endpoint 호출 |
 
 #### Step 2: 후처리 자동화 (Blender 헤드리스 + Python)
 
-1. **데시메이션**: 리깅 중간 산출물은 20,000 face까지 허용하되, **최종 런타임 GLB는 10,000 삼각형 이하**로 재조정
-2. **UV 언랩 + 텍스처 생성**:
-   - 기본 경로: TRELLIS.2가 직접 출력한 PBR 텍스처 유지
-   - 폴백 경로: xatlas UV 자동 생성 + ambientCG/FashionCLIP 또는 StableMaterials 기반 PBR 맵 생성 + 정면 이미지 로고 프로젝션
-3. **자동 리깅**: Proxy Body + Blender DATA_TRANSFER 웨이트 전사
-   - 수밀 Proxy Body(실린더/캡슐) 생성 → bone heat (항상 성공) → 의류 메쉬로 웨이트 전사
-   - 대안: KD-Tree 최근접점 웨이트 전사 (Blender 없이 Python 단독 실행)
-   - 후속 검토 후보: **UniRig (VAST-AI Research, MIT)**. 자동 리깅 오픈소스 후보이며, 의류 단독 메쉬의 VRM Humanoid 본 정합성 검증 후 도입 여부 결정
-   - VRM Humanoid 20개 본 자동 생성 (바운딩 박스 비례)
-4. **사이즈 검증**: 메쉬 바운딩 박스 치수 vs 입력 치수 ±2cm 이내
-5. **핏 타입 변형**: MVP에서는 regular만 제작, slim/oversize는 런타임 스케일링
+1. **리토폴로지**: QuadriFlow (목표 삼각형: 모바일 3,000~8,000 / 데스크톱 8,000~15,000)
+2. **UV 언랩 + 텍스처 베이킹**: 고폴리 → 저폴리 노멀맵 베이킹. 기본 경로: TRELLIS.2가 직접 출력한 PBR 텍스처 유지. 폴백 경로: xatlas UV 자동 생성 + ambientCG/FashionCLIP 또는 StableMaterials 기반 PBR 맵 생성 + 정면 이미지 로고 프로젝션
+3. **자동 리깅**: Robust Weight Transfer (SIGGRAPH Asia 2023)
+   - VRM 바디 프리셋 → 의류 본 웨이트 자동 전사
+   - 2단계: 고신뢰 전사 → 라플라시안 인페인팅
+   - 폴백: Blender Auto Weights → UniRig
+4. **관절 노멀맵 베이킹**: 팔꿈치·무릎·허리 관절별 주름 노멀맵 2-4장 사전 베이킹 (P1 Normal Map Animation용)
+5. **사이즈 검증**: 메쉬 바운딩 박스 치수 vs 입력 치수 ±2cm 이내
+6. **핏 타입 변형**: MVP에서는 regular만 제작, slim/oversize는 런타임 스케일링
 
 #### Step 3: 에셋 최적화
 
@@ -1142,19 +1584,22 @@ assets/
 
 ### 8.7 Depth 기반 신체 측정 (P2)
 
-> **스코프 조정**: MVP에서는 P2로 하향하고, 신체 측정은 사용자 직접 입력 또는 포즈 기반 비율 추정(pose_scale)으로 폴백한다.
+> **스코프 조정**: MVP에서는 P2로 하향하고, 신체 측정은 사용자 직접 입력(user_input) 또는 키포인트 비율 추정(keypoint·estimate)으로 폴백한다.
 
 #### Depth Anything V2 모델 스펙
 
 | 항목 | 값 |
 |------|-----|
 | 모델 | Depth Anything V2 Metric Depth (Small) |
-| 입력 해상도 | 518×518 |
+| 입력 해상도 | 384×384 FP16 |
 | 출력 | depth map (float32, 미터 단위) |
-| 모델 크기 (ONNX) | ~100MB |
-| 추론 시간 (데스크톱) | ~15ms (WebGPU) / ~25ms (WebGL) |
-| 추론 시간 (모바일) | ~40ms (WebGL) |
+| 모델 크기 (ONNX FP16) | ~25MB |
+| 추론 시간 (데스크톱 WebGPU) | < 40ms |
+| 추론 시간 (데스크톱 WebGL) | < 100ms |
+| 추론 시간 (모바일) | < 200ms |
 | 유효 거리 범위 | 0.5 ~ 4.0m |
+
+> **SRS NFR-002 기준 보수적 수치 적용**. 낙관적 수치(15ms/25ms)는 이상적 조건 벤치마크이며, 실운영에서는 GPU 경합·열관리로 상기 수치가 현실적이다.
 
 #### 운영 정책
 
@@ -1167,15 +1612,16 @@ assets/
 
 1. 카메라-사용자 절대 거리 추출 (핵심 키포인트 depth 샘플링 + 중앙값)
 2. 핀홀 카메라 모델 역투영으로 픽셀 거리 → 실세계 거리 변환
-3. 키포인트 간 거리 기반 7개 신체 치수 산출
-4. 둘레 치수는 타원 근사 (정면 영상 한계로 추정치)
+3. 세그멘테이션 실루엣 + depth 기반 11개 신체 치수 산출 (Path 1·premium)
+4. 둘레 치수는 Ramanujan II 타원 둘레를 사용한다: `C ≈ π(a+b)(1 + 3h/(10+√(4-3h)))`, `h=((a-b)/(a+b))^2`
 
 #### Focal Length 획득 순서
 
-1. `MediaStreamTrack.getCapabilities()` (지원 시)
-2. 기본값 폴백 (스마트폰 전면: ~3.5mm, 노트북: ~3.6mm)
-3. 사용자 캘리브레이션 (A4 용지 등 기준 물체)
-4. MVP 전략: 기본값 폴백 + 사용자 키 입력 시 스케일 보정
+1. ~~`MediaStreamTrack.getCapabilities()`~~ — **브라우저 미지원** (2026-03 기준, `focalLength`를 반환하는 브라우저 없음)
+2. **기본값 폴백** (스마트폰 전면: ~3.5mm, 노트북: ~3.6mm) → **MVP 기본 경로**
+3. 화각(FOV) 역산: `f = (imageWidth / 2) / tan(FOV / 2)`
+4. 사용자 캘리브레이션 (A4 용지 등 기준 물체, 선택적)
+5. MVP 전략: **기본값 폴백(옵션 2) + 사용자 키 입력 시 스케일 보정**
 
 ---
 
@@ -1189,10 +1635,11 @@ assets/
 | brands | 업체/브랜드 |
 | garments | 의류 기본 정보 (카테고리, 에셋 상태) |
 | garment_images | 상품 이미지 (다각도: front/back/side 등) |
-| garment_variants | 의류 변형 (색상, 사이즈, 핏 타입, 실측 치수) |
+| garment_sizes | 의류 사이즈별 실측 치수 (어깨, 가슴, 허리, 힙 등) |
+| garment_variants | 의류 변형 (색상, 핏 타입, garment_sizes 참조) |
 | body_presets | 바디 프리셋 (성별+사이즈별 VRM 모델) |
 | fitting_sessions | 피팅 세션 로그 |
-| body_measurements | 신체 측정 결과 (7개 치수, 측정 방식) |
+| body_measurements | 신체 측정 결과 (11개 치수, 측정 방식, accuracy_grade) |
 | fit_evaluations | 핏 평가 결과 (핏 타입, 적합도, 항목별 차이) |
 | favorites | 의류 즐겨찾기 (users ↔ garments N:M) |
 | sdk_configs | SDK 설정 (API 키, 도메인 제한) |
@@ -1203,7 +1650,8 @@ assets/
 ```
 brands ──< garments ──< garment_images
                │
-               ├──< garment_variants ──< fit_evaluations
+               ├──< garment_sizes ──< garment_variants
+               │                          └──< fit_evaluations
                │
 users ──< favorites >── garments
 
@@ -1242,15 +1690,35 @@ brands ──< sdk_configs ──< fitting_sessions (선택)
 - **MVP**: 별도 polling/SSE 없이 동일 요청의 로딩 UI로 처리
 - **확장**: 장기적으로 job queue 도입 시 polling 또는 SSE 재도입 가능
 
-### 10.4 에러 핸들링 전략
+### 10.4 에러 핸들링 및 복구 전략 (Graceful Degradation)
 
-| 상황 | 복구 전략 |
-|------|----------|
-| 카메라 권한 거부 | 마네킹 뷰 폴백 + 권한 안내 |
-| MediaPipe 모델 로드 실패 | CDN 재시도 (최대 3회) → 에러 메시지 |
-| 포즈 감지 실패 (사람 없음) | 마지막 유효 포즈 유지, 3초 후 초기 포즈 |
-| FPS 급락 (< 15fps) | 모델 다운그레이드 → 해상도 축소 |
-| WebGL 컨텍스트 손실 | 씬 재초기화 |
+| 상황 | 트리거 | 복구 전략 | 사용자 메시지 |
+|------|--------|----------|-------------|
+| 카메라 권한 거부 | getUserMedia reject | 마네킹 뷰 폴백 + 권한 안내 | "카메라 접근 권한이 필요합니다" |
+| 카메라 해상도 부족 | < 640×480 | 수동 입력 모드 전환 | "카메라 해상도가 낮아 수동 입력으로 전환합니다" |
+| MediaPipe 모델 로드 실패 | WASM/모델 fetch 실패 | CDN 재시도 (최대 3회) → 카탈로그 only | "AI 모델 로딩 중 오류가 발생했습니다" |
+| 포즈 감지 실패 (사람 없음) | visibility < 0.3, 3초 | 마지막 유효 포즈 유지 → 초기 포즈 | "전신이 카메라에 보이도록 해주세요" |
+| FPS 급락 | Thermal Level 1-3 진입 | Depth 비활성 → 렌더 축소 → 카탈로그 전환 | "성능 최적화 중..." |
+| WebGL 컨텍스트 손실 | GPU 리소스 해제 | 씬 재초기화 | "화면을 다시 로딩합니다" |
+| Depth 추론 실패 | ONNX 세션 오류 | Depth 비활성화 + standard/estimate 폴백 | (무음 — 등급만 변경) |
+| 네트워크 오프라인 | navigator.onLine=false | 캐시된 에셋으로 계속, 저장은 로컬 큐잉 | "오프라인 상태입니다" |
+
+### 10.5 초기 로딩 시퀀스 (OPT-01)
+
+```
+1. HTML + 최소 CSS/JS (카탈로그 셸)     ← FCP < 1초
+2. 카탈로그 데이터 fetch                  ← LCP < 2초
+3. [사용자가 "시착하기" 클릭]
+4. 카메라 권한 요청 + getUserMedia
+5. MediaPipe WASM + Lite 모델 로드       ← ~10MB, IndexedDB 캐시
+6. Three.js + R3F 씬 초기화
+7. VRM 바디 프리셋 로드                   ← ~3MB
+8. 의류 GLB 로드 (선택된 아이템)          ← 1-2MB
+9. [피팅 화면 인터랙티브]                 ← TTI < 5초 (2회차 캐시 히트 시 < 3초)
+```
+
+> **프로그레스 UX**: 각 단계별 진행률을 Skeleton UI + 프로그레스 바로 표시.
+> SDK 번들은 피팅 진입 시 lazy import (카탈로그 진입에 불필요).
 
 ---
 
@@ -1271,13 +1739,13 @@ brands ──< sdk_configs ──< fitting_sessions (선택)
 
 ### 11.2 성능 벤치마크 타겟
 
-| 디바이스 분류 | 예시 | 트래킹 모델 | 타겟 FPS |
-|-------------|------|-----------|---------|
-| 데스크톱 고사양 | RTX 3060+ | Heavy | 60fps |
-| 데스크톱 저사양 | Intel UHD | Full | 45fps |
-| 모바일 고사양 | Galaxy S24, iPhone 15 | Full | 45fps |
-| 모바일 중사양 | Galaxy A54, iPhone 13 | Lite | 30fps |
-| 모바일 저사양 | 3년+ 구형 | Lite + 해상도 축소 | 25fps |
+| 디바이스 분류 | 예시 | 트래킹 모델 | 타겟 FPS | 비고 |
+|-------------|------|-----------|---------|------|
+| 데스크톱 고사양 | RTX 3060+ | Lite (MVP) / Heavy (P1) | 50-60fps | Depth 저주기 병행 가능 |
+| 데스크톱 저사양 | Intel UHD | Lite | 40-50fps | Depth WebGL 폴백 |
+| 모바일 고사양 | Galaxy S24, iPhone 15 | Lite | 30-40fps | Depth 비활성화 권장 |
+| 모바일 중사양 | Galaxy A54, iPhone 13 | Lite | 25-35fps | P0+P1만 |
+| 모바일 저사양 | 3년+ 구형 | Lite + 해상도 축소 | 15-25fps | P0 only 폴백 |
 
 ### 11.3 점진적 강등 전략
 
@@ -1302,7 +1770,7 @@ brands ──< sdk_configs ──< fitting_sessions (선택)
 | WebGPU 지원 | Chrome/Edge만 안정 지원 (2026.02 기준) | 폴백 전략 필수 |
 | iOS Safari | WebGPU 제한적, 성능/메모리 제약 | Depth 비활성화 + P0 중심 폴백 + UI 가이드 |
 | 정면 영상 한계 | 단안 카메라로 전후 깊이 측정 불가 | 둘레 치수(가슴/허리/힙)는 타원 근사 추정치 |
-| Kalidokit 호환성 | v1 API 기준 설계, v2와 비호환 | 어댑터 레이어 또는 포크 필요 |
+| MediaPipe v2 API | Kalidokit(v1 API) 비호환으로 폐기 | PoseMapper(Tier B 직접 솔버)로 대체 완료 |
 
 ### 12.2 비즈니스 제약
 
@@ -1368,11 +1836,11 @@ brands ──< sdk_configs ──< fitting_sessions (선택)
 | 1-Euro Filter | 입력 신호의 속도에 따라 컷오프 주파수를 적응적으로 조절하는 저역통과 필터. 저속 시 강한 스무딩(지터 제거), 고속 시 약한 스무딩(지연 최소화). Casiez et al., CHI 2012 |
 | SkinnedMesh | 본 리깅이 적용된 3D 메쉬. 본 변환에 따라 변형 |
 | VRM | pixiv에서 유지보수하는 3D 아바타 표준 포맷 (glTF 확장). VRMHumanoid 본 구조 표준화 |
-| Kalidokit | MediaPipe 키포인트 → 휴머노이드 본 회전값 변환 라이브러리 |
+| PoseMapper | MediaPipe Pose Landmarker v2 키포인트 → VRM 본 쿼터니언 직접 변환 모듈 (Kalidokit 대체, Tier B 솔버) |
 | Depth Anything V2 | 단안 카메라 영상으로부터 depth map을 추정하는 모델. Metric Depth는 절대 스케일(미터)을 목표로 함 |
 | Fit Type (핏 타입) | 의류와 신체 간 여유량에 따른 핏 분류. slim(슬림핏), regular(레귤러핏), oversize(오버핏) |
 | 적합도 (Suitability) | 신체 치수와 의류 치수 간 핏 적합 정도를 백분율(%)로 표현한 값 |
-| 정확도 (Accuracy) | 신체 측정 결과의 신뢰도(표시용)를 백분율(%)로 표현한 값. 상한 99 |
+| accuracy_grade | 신체 측정 정확도 등급. premium(±1cm, 실루엣+depth), standard(±2cm, 실루엣 또는 구조화된 user_input), estimate(±5cm, 키포인트) |
 | PBR | Physically Based Rendering. 물리 기반 렌더링 (Albedo + Normal + Roughness + Metallic) |
 | TRELLIS.2 4B | Microsoft의 Image-to-3D 생성 모델 (MIT 라이선스). 풀 PBR GLB 직접 출력을 기본 경로로 사용하며, Google Colab Gradio endpoint로 서빙한다 |
 | Hunyuan3D-2mini-Turbo | Tencent의 Image-to-3D 생성 모델 (폴백용). Shape-only OBJ 출력, 품질 열위 |

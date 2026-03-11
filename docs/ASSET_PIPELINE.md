@@ -1,6 +1,7 @@
 # 에셋 파이프라인 설계 문서
 
 > AutoFit v2 WebAR — 3D 의류 에셋 생성부터 런타임 배포까지
+> **문서 버전**: 1.1 | **최종 갱신**: 2026-03-11
 
 ## 1. 개요
 
@@ -23,9 +24,8 @@ Image-to-3D 생성 (TRELLIS.2 4B, Google Colab + Gradio)
     │ [폴백] Hunyuan3D-2mini-Turbo — OBJ 형상만 출력 (품질 열위)
     ↓
 후처리 자동화 (Blender 헤드리스 + Python)
-    │ Blender DECIMATE 데시메이션 (20k face 중간 산출물 → 최종 10k 이하)
-    │ xatlas UV 언랩 + 폴백 PBR 텍스처 생성 + 로고 프로젝션
-    │ Proxy Body + DATA_TRANSFER 자동 리깅 (VRM 20개 본)
+    │ Quad Remesher / Instant Meshes 리메쉬 (모바일 3k~8k / 데스크톱 8k~15k tri)
+    │ Robust Weight Transfer (VRM 바디 프리셋 → 의류 본 웨이트 전사)
     │ 사이즈 검증: 메쉬 치수 vs 입력 치수 ±2cm 이내
     │ 핏 타입 변형 생성: slim/regular/oversize 스케일링
     ↓
@@ -95,6 +95,7 @@ gltf-transform (자동화)
 | 처리 방식 | In-context conditioned generation (8 스텝, bfloat16) |
 | GPU 요구 | VRAM 35GB+ (FLUX.2 9B: ~29GB + Qwen2.5-VL: ~6GB) |
 | 소요 시간 | 이미지 1장당 약 10~15초 (Blackwell 기준) |
+| 상태 추적 | `pending` → `generating` → `rigging` → `optimizing` → `ready` / `failed` |
 
 **파이프라인 흐름:**
 
@@ -218,18 +219,9 @@ Blender 3.6+ 기준으로 Image-to-3D 결과물에 대해 다음 작업을 순�
 
 > 본 설계에서는 데시메이션 안정성과 파이프라인 일관성을 기준으로 아래 방식을 채택한다.
 
-**방식 A — Blender DECIMATE modifier** (`blender_rig_tpose.py`):
-- `mod.ratio = TARGET_FACES / current_faces`
-- `TARGET_FACES = 20,000` (리깅 중간 산출물 상한)
-- 현재 face 수가 `TARGET_FACES × 1.5` (30,000) 초과 시 적용
-
-**방식 B — trimesh quadric decimation** (`converter.py`, `test_composite_texture.py`):
-- `mesh.simplify_quadric_decimation(face_count=TARGET)`
-- 용도별 타겟: 텍스처 처리용 200,000 / 리깅 파이프라인 20,000 / **최종 런타임 GLB 10,000 이하**
+- 목표 삼각형 수: 모바일 3,000~8,000 / 데스크톱 8,000~15,000
 
 **후처리**: Open3D Laplacian smoothing (3 iterations, lambda=0.5) — 데시메이션 후 표면 정리
-
-- 목표 삼각형 수: 모바일 3,000~8,000 / 데스크톱 6,000~10,000 (최종 출력 기준, 최대 10,000)
 
 #### 2-2. UV 언랩 + 텍스처/PBR 폴백 생성
 
@@ -268,70 +260,95 @@ Blender 3.6+ 기준으로 Image-to-3D 결과물에 대해 다음 작업을 순�
 
 **PBR 머티리얼**: `metallicFactor=0.0`, `roughnessFactor=0.85`, 노멀맵은 UV 아일랜드 경계 아티팩트 방지를 위해 선택적 적용
 
-#### 2-3. 자동 리깅
+#### 2-2b. 관절 주름 노멀맵 베이킹 (P1 Normal Map Animation용)
 
-> 기존 계획(Robust Weight Transfer)에서 변경됨. 의류 메쉬는 비수밀(non-watertight)이라 Blender bone heat가 직접 실패하므로, Proxy Body 방식을 채택.
+> CLOTH_SIMULATION.md P1과 연동. 의류 타입별 관절 각도 구간에 따른 주름 노멀맵 프리셋을 사전 베이킹한다.
 
-**방식 A — Proxy Body + Blender DATA_TRANSFER** (`blender_rig_tpose.py`, 주 방식):
+| 관절 | 각도 구간 | 노멀맵 | 설명 |
+|------|----------|--------|------|
+| 팔꿈치 | 0°~30° | A | 주름 없음 (펴진 소매) |
+| 팔꿈치 | 30°~90° | B | 약한 주름 |
+| 팔꿈치 | 90°~150° | C | 강한 주름 |
+| 무릎 | 0°~20° | A | 펴진 바지 |
+| 무릎 | 20°~70° | B | 약한 주름 |
+| 무릎 | 70°~120° | C | 강한 주름 |
+| 허리 | 0°~30° | A | 펴진 상태 |
+| 허리 | 30°~90° | B | 최대 주름 |
+
+- **생성 방법**: Blender Cloth Sim으로 각 관절 포즈를 설정 → 안정화 → 노멀맵 베이킹
+- **출력 경로**: `assets/optimized/wrinkle-maps/{garment_type}/`
+- **포맷**: KTX2 (UASTC), 1024×1024 (모바일) / 2048×2048 (데스크톱)
+- **의류 타입별 수량**: T셔츠 3장, 셔츠 4장, 바지 3장, 치마 2장, 재킷 4장
+
+#### 2-3. 자동 리깅 (Robust Weight Transfer)
+
+> **[블로커]** 리깅 실패는 VRM 런타임 본 바인딩 전체를 무효화한다. 아래 4-단계 프로세스와 검증 체크리스트를 반드시 준수한다.
+
+- **Robust Weight Transfer** (SIGGRAPH Asia 2023, GPL-3.0) 알고리즘으로 VRM 바디 프리셋의 본 웨이트를 의류 메쉬에 자동 전사한다
+- 2단계 알고리즘:
+  1. **고신뢰 전사**: VRM 바디 메쉬와 의류 메쉬 간 최근접점 대응으로 신뢰도 높은 영역의 웨이트를 직접 복사
+  2. **라플라시안 인페인팅**: 나머지 영역(겨드랑이, 사타구니 등 전사 실패 구간)을 라플라시안 스무딩으로 자동 보간
+- GitHub: `https://github.com/sentfromspacevr/robust-weight-transfer`
+- 의존성: numpy, scipy, libigl
+- Blender 헤드리스에서 Python 스크립트로 완전 자동 실행
+
+##### 4-단계 리깅 프로세스
+
+| 단계 | 작업 | 자동화 수준 | 확인 기준 |
+|-----|------|-----------|---------|
+| **Step 1** | Robust Weight Transfer 실행 | 완전 자동 (CLI) | 종료 코드 0 + 경고 없음 |
+| **Step 2** | 5-포즈 시각 검증 (아래 참조) | 반자동 (Blender 렌더) | 각 포즈 클리핑 없음 |
+| **Step 3** | 폴백 트리거 판정 (Step 2 실패 시) | 자동 판정 + 수동 확인 | 폴백 적용 후 Step 2 재수행 |
+| **Step 4** | VRM 익스포트 + 런타임 검증 | 반자동 | three-vrm T-포즈 로딩 확인 |
+
+##### 5-포즈 검증 체크리스트
+
+- [ ] **T-pose**: 팔 수평 — 겨드랑이 클리핑 없음
+- [ ] **A-pose**: 팔 약 45° 하향 — 어깨 봉합선 유지
+- [ ] **팔 굽힘 90°**: 팔꿈치 주름 자연스러움 — 역전 없음
+- [ ] **앉기 포즈**: 엉덩이/무릎 굽힘 — 하의 클리핑 없음
+- [ ] **걷기 스트라이드**: 다리 30° 벌림 — 허벅지 내측 클리핑 없음
+
+##### 폴백 결정 트리
 
 ```
-의류 메쉬 임포트
-    │
-    ▼
-클린업: 중복 정점 제거 (0.002) + 고립 정점/엣지 삭제 + 법선 재계산
-    │
-    ▼
-데시메이션 (30,000 face 초과 시 → 20,000 중간 타겟, 최종 export 전 10,000 이하 재조정)
-    │
-    ▼
-바운딩 박스 기반 VRM T-Pose 스켈레톤 자동 생성 (20개 본)
-    │ hips, spine, chest, upperChest, neck, head,
-    │ left/rightShoulder, left/rightUpperArm, left/rightLowerArm, left/rightHand,
-    │ left/rightUpperLeg, left/rightLowerLeg, left/rightFoot
-    │
-    ▼
-Proxy Body 생성 (실린더/캡슐로 수밀 바디 구성)
-    │ 토르소: 실린더 (hips→shoulders, radius = mesh_width × 0.15)
-    │ 팔: 4개 실린더 (상완 + 하완 × 좌우, radius = mesh_depth × 0.35)
-    │ 12 vertices/cylinder, NGON 엔드캡, 수밀 보장
-    │
-    ▼
-Proxy Body에 bone heat 리깅 (수밀이므로 항상 성공)
-    │
-    ▼
-DATA_TRANSFER modifier로 Proxy → 의류 메쉬 웨이트 전사
-    │ vert_mapping = POLYINTERP_NEAREST (최근접 표면 투영)
-    │
-    ▼
-웨이트 스무딩 (10 iterations, factor 0.5, 5회마다 정규화)
-    │
-    ▼
-Proxy Body 삭제 → GLB 내보내기
+Robust Weight Transfer 실행
+      │
+      ├─ 성공 → 5-포즈 검증
+      │           ├─ 전체 통과 → VRM 익스포트 ✓
+      │           └─ 1개 이상 실패
+      │                   ├─ 폴백 1: Armature Deform with Automatic Weights
+      │                   │          → 5-포즈 재검증 → 통과 → VRM 익스포트 ✓
+      │                   ├─ 폴백 2: UniRig (MIT, SIGGRAPH 2025) + VRM 본 리매핑
+      │                   │          → 5-포즈 재검증 → 통과 → VRM 익스포트 ✓
+      │                   └─ 폴백 3: CLO3D/Marvelous Designer 소스 파일 존재 시
+      │                              → CLO3D FBX 익스포트 → Blender 재임포트
+      │                              → Robust Weight Transfer 재시도
+      └─ 실패 (의존성 오류) → 폴백 1 즉시 적용
 ```
 
-> **폴백**: Proxy body bone heat 실패 시 `ARMATURE_ENVELOPE` 직접 적용 (20회 스무딩)
+> **CLO3D/MD 폴백 조건**: 의류 원본 소스 파일(.zprj/.zpac)이 존재하고, CLO3D FBX 익스포트 시 UV/솔기 정보가 보존되는 경우에만 적용. 소스 파일 없으면 폴백 1/2로만 처리.
 
-**방식 B — KD-Tree 웨이트 전사** (`auto_rigger.py`, Blender 없이 Python 단독 실행):
-- VRM 바디 메쉬 정점으로 `scipy.spatial.KDTree` 구축
-- 의류 정점마다 최근접 바디 정점 K=4개 검색 (최대 거리 0.1m)
-- 역거리 가중치: `w = 1/(dist + 1e-6)`
-- 정점당 상위 4개 본 유지, 정규화
-- VRM 바디 메쉬 없을 시 **토폴로지 기반 BFS 세그멘테이션**: 좌소매/우소매/토르소 자동 분류 → Gaussian 거리 가중치 (sigma=0.12) → Laplacian smoothing (3 iterations, alpha=0.4)
+**폴백별 라이선스 정보**:
 
-**후속 검토 후보 — UniRig (VAST-AI Research, MIT)**:
-- 자동 리깅 오픈소스 프레임워크
-- 현재 MVP 기본 경로는 아님. **Proxy Body + DATA_TRANSFER**를 유지한다
-- 본 프로젝트는 `의류 단독 메쉬 → VRM Humanoid 본 구조` 정합성이 핵심이므로, UniRig 도입 전 아래 PoC가 필요하다
-  - 상의/하의/원피스 메쉬에서 소매/하의 본 구조가 안정적으로 분리되는지
-  - 자동 리깅 결과를 VRM Humanoid 20개 본 체계로 안정적으로 매핑 가능한지
-  - Blender 헤드리스 파이프라인과 처리 시간/성공률이 기존 방식보다 나은지
-  - 공개 릴리스 범위와 체크포인트 성숙도가 실제 운영 수준에 충분한지
+| 폴백 | 도구 | 라이선스 | 비용 | 비고 |
+|------|------|---------|------|------|
+| 기본 | Robust Weight Transfer | GPL-3.0 | 무료 | 서버 측 헤드리스 실행, 배포 이슈 없음 |
+| 폴백 1 | Blender Auto Weights | GPL-2+ | 무료 | Blender 내장 |
+| 폴백 2 | UniRig | MIT | 무료 | SIGGRAPH 2025, 범용 리깅 |
+| 폴백 3 | CLO3D/Marvelous Designer | 상업용 | 유료 (구독) | 소스 파일 필수, 선택적 |
 
-**본 구성** (VRM Humanoid, 20개):
-- 상의: spine, chest, upperChest, leftShoulder/rightShoulder, leftUpperArm/rightUpperArm, leftLowerArm/rightLowerArm, leftHand/rightHand
-- 하의: hips, leftUpperLeg/rightUpperLeg, leftLowerLeg/rightLowerLeg, leftFoot/rightFoot
-- 원피스: 상의 + 하의 전체
-- 아우터: 상의와 동일
+- 의류 타입별 필수 본 구성 (VRM Humanoid 본 이름 기준, **PoseMapper MVP 13본 기준**):
+
+| 의류 타입 | MVP 필수 본 | P1 확장 본 | P2 확장 본 |
+|----------|-----------|----------|----------|
+| **상의 (반소매)** | spine, chest, **neck**, leftUpperArm, rightUpperArm | upperChest | — |
+| **상의 (긴소매)** | 위 + leftLowerArm, rightLowerArm | upperChest, leftHand, rightHand | — |
+| **하의** | hips, leftUpperLeg, rightUpperLeg, leftLowerLeg, rightLowerLeg | — | leftFoot, rightFoot |
+| **원피스** | 상의(긴소매) + 하의 전체 | 상의 + 하의 P1 | 하의 P2 |
+| **아우터** | 상의(긴소매)와 동일 | upperChest (레이어링) | — |
+
+> **주의**: `neck` 본은 상의/원피스/아우터의 네크라인 고정점으로 **MVP 필수**이다. 누락 시 카라/넥라인이 본 추종하지 않음.
 
 #### 2-4. 물리 시뮬레이션 설정 (VAT 베이킹용)
 - Cloth 시뮬레이션으로 자연스러운 주름 생성
@@ -386,14 +403,14 @@ def validate_against_spec(measured, spec, tolerance_cm=2.0):
 > 증가하므로, MVP에서는 **regular만 제작**한다. slim/oversize는 런타임 스케일링으로 근사하며,
 > 후속 작업에서 별도 메쉬로 교체한다.
 
-하나의 기본 메쉬(regular)에서 slim/oversize 변형을 생성한다.
+하나의 기본 메쉬(regular)에서 slim/oversize 변형을 생성하되, 런타임에서는 의류 메시 단독 스케일링으로 끝내지 않는다. 최종 피팅은 `body preset 선택 -> body mesh coarse morph -> garment fit variant 적용` 순서로 진행한다.
 
 ```python
 # 핏 타입별 스케일 팩터
 FIT_SCALE_FACTORS = {
-    'slim': {'x': 0.95, 'y': 0.95, 'z': 1.0},     # 폭/깊이 5% 축소
-    'regular': {'x': 1.0, 'y': 1.0, 'z': 1.0},     # 기준
-    'oversize': {'x': 1.08, 'y': 1.08, 'z': 1.02},  # 폭/깊이 8% 확대, 길이 2% 확대
+    'slim': {'x': 0.95, 'y': 0.95, 'z': 1.0},     # body morph 이후 의류 여유량 축소
+    'regular': {'x': 1.0, 'y': 1.0, 'z': 1.0},    # 기준
+    'oversize': {'x': 1.08, 'y': 1.08, 'z': 1.02},  # body morph 이후 의류 여유량 확대
 }
 
 def generate_fit_variants(base_obj, output_dir):
@@ -417,11 +434,14 @@ def generate_fit_variants(base_obj, output_dir):
 
 주요 자동화 항목:
 - GLB/OBJ 임포트 (TRELLIS.2 GLB / Hunyuan3D 폴백 OBJ) → 스케일/축 보정
-- Blender DECIMATE 데시메이션 (리깅 중간 산출물 20,000 face, 최종 런타임 GLB 10,000 이하)
-- Proxy Body 생성 + bone heat + DATA_TRANSFER 웨이트 전사
+- Quad Remesher / Instant Meshes 리메쉬 (모바일 3k~8k / 데스크톱 8k~15k tri)
+- VRM 바디 프리셋 로드 + Robust Weight Transfer 실행
+- 바디 preset별 기준 의류 적합도 검증 (extreme preset 포함)
 - 머티리얼을 glTF PBR로 변환
 - LOD(Level of Detail) 자동 생성
 - GLB 내보내기 (Draco 미적용 — 다음 단계에서 처리)
+
+> **자산 설계 원칙**: extreme 체형 대응을 위해 preset coverage를 확장하되, preset 개수 증가만으로 해결하지 않는다. 런타임에서 body mesh coarse morph를 수행할 수 있도록 의류는 기준 바디 대비 residual adjustment가 가능한 구조를 유지한다.
 
 ### Step 3: 에셋 최적화
 
@@ -462,6 +482,22 @@ npx gltf-transform inspect output.glb
 - 삼각형 수가 대상 범위 내인지
 - 텍스처 해상도가 규격에 맞는지
 - 최종 파일 크기가 목표 이내인지
+
+### 에셋 생성 실패 복구 전략
+
+각 단계별 실패 시 `asset_status` 필드를 갱신하고 복구/재시도 전략을 적용한다.
+
+| 단계 | 실패 유형 | asset_status | 복구 전략 | 재시도 |
+|------|----------|-------------|----------|--------|
+| Step 1 (TRELLIS.2) | GPU OOM / 추론 실패 | `failed` | 해상도 512³로 다운그레이드 재시도 → 재실패 시 수동 검토 | 최대 2회 |
+| Step 1 (TRELLIS.2) | 입력 이미지 품질 부족 | `failed` | 업체에 재업로드 요청 (구체적 가이드라인 안내) | — |
+| Step 2 (리토폴로지) | 메쉬 방향 오류 | `rigging` | `Recalculate Outside` 자동 적용 후 재시도 | 자동 1회 |
+| Step 2 (리깅) | RWT 실패 | `rigging` | 폴백 결정 트리 자동 진행 (폴백 1→2→3) | 자동 3단계 |
+| Step 2 (사이즈 검증) | ±2cm 초과 | `rigging` | Blender 스케일 자동 보정 후 동일 단계에서 재검증 | 자동 1회 |
+| Step 3 (압축) | gltf-transform 오류 | `optimizing` | 압축 없이 원본 GLB 서빙 (임시) + 수동 재처리 큐 | — |
+| 전체 | 30분 타임아웃 | `failed` | 운영자 알림 + 수동 재시도 버튼 | 수동 |
+
+> **상태 전이**: `pending` → `generating` → `rigging` → `optimizing` → `ready` | `failed`
 
 ---
 
@@ -731,7 +767,13 @@ assets/
 │   ├── garments/               # 의류 GLB ({garment_id}/{variant_id}.glb)
 │   ├── body-presets/           # 바디 프리셋 VRM (body_{gender}_{size}.vrm)
 │   ├── textures/               # 공유 텍스처 (KTX2)
-│   └── vat/                    # VAT 베이킹 데이터
+│   ├── wrinkle-maps/           # P1 관절 주름 노멀맵 프리셋 (KTX2)
+│   │   ├── {garment_type}/     #   e.g., tshirt/, jacket/, pants/
+│   │   │   ├── elbow_A.ktx2    #   팔꿈치 0°~30° (주름 없음)
+│   │   │   ├── elbow_B.ktx2    #   팔꿈치 30°~90° (약한 주름)
+│   │   │   └── elbow_C.ktx2    #   팔꿈치 90°~150° (강한 주름)
+│   │   └── ...
+│   └── vat/                    # VAT 베이킹 데이터 (P2)
 └── scripts/                    # 변환/검증 자동화 스크립트
     ├── blender_rig_tpose.py       # Proxy Body 자동 리깅 (Blender 헤드리스)
     ├── auto_rigger.py             # KD-Tree 웨이트 전사 (Python 단독)

@@ -1,6 +1,7 @@
 # WebAR v2 아키텍처 설계 문서
 
 > AutoFit v2 — 브라우저 기반 가상 피팅 시스템 아키텍처
+> **문서 버전**: 1.1 | **최종 갱신**: 2026-03-11
 > **문서 역할**: 엔지니어링 설계 문서. Launch 범위/계약 판단은 `FINAL_PLANNING_DOCUMENT.md`, `REQUIREMENTS_SPECIFICATION.md`, `API_SPECIFICATION.md`, `ERD.md`를 우선한다.
 
 ## 1. 개요
@@ -31,19 +32,25 @@ AutoFit v2는 기존 PySide6 네이티브 파이프라인을 **WebAR 기반 브�
 ┌─────────────────────────────────────────────────────────────────┐
 │                        클라이언트 (브라우저)                       │
 │                                                                 │
-│  ┌──────────┐  ┌───────────────────┐  ┌──────────────┐          │
-│  │ MediaPipe│  │  Depth Anything V2│  │  React UI    │          │
-│  │ Pose     │  │ Metric Depth(ONNX)│  │  컴포넌트     │          │
-│  │ (WASM)   │  └───────┬───────────┘  └──────┬───────┘          │
-│  └─────┬────┘          │                     │                  │
-│        │               │                    │                   │
-│        └───── AR 세션 ──┤                   │                    │
-│               │         │                  │                    │
-│               ▼         ▼                 │                     │
-│  ┌──────────────────────────┐            │                      │
-│  │  Body Measurer           │            │                      │
-│  │  (신체 치수 계산)          │            │                      │
-│  └────────────┬─────────────┘            │                      │
+│  ── 렌더링 경로 (30-60Hz) ─────────────────────────────────── │
+│  ┌──────────┐  ┌──────────────────┐  ┌──────────────┐         │
+│  │ MediaPipe │  │ Depth Anything V2 │  │  React UI    │         │
+│  │ Pose Lite │  │ (ONNX, P2 계획)  │  │  컴포넌트     │         │
+│  │ (WASM)    │  └──────┬───────────┘  └──────┬───────┘         │
+│  └─────┬────┘         │                   │                   │
+│        │               │                │                      │
+│  ── 측정 경로 (1Hz) ──│─────────────────│                      │
+│        │               │                │                      │
+│        ▼               │                │                      │
+│  ┌─────────────────┐   │                │                      │
+│  │ PersonTracker    │   │  (실루엣 추출)│                      │
+│  │ QualityGate      │   │  (품질 검증)  │                      │
+│  └────────┬────────┘   │                │                      │
+│           ▼            ▼                │                      │
+│  ┌──────────────────────────┐           │                      │
+│  │  Body Measurer           │           │                      │
+│  │  (3-Path 신체 치수 계산)  │           │                      │
+│  └────────────┬─────────────┘           │                      │
 │               ▼                          │                      │
 │  ┌──────────────────────────┐            │                      │
 │  │  Fit Evaluation Engine   │            │                      │
@@ -54,12 +61,12 @@ AutoFit v2는 기존 PySide6 네이티브 파이프라인을 **WebAR 기반 브�
 │  │  Three.js 렌더러 (WebGL 2.0) + 핏 평가 오버레이                 │
 │  └──────────────────────────────────────────────┘               │
 │                                                                 │
-│  ┌──────────────────────────────────────────────┐               │
-│  │  SDK Layer (@autofit/*)                      │               │
-│  │  코어 / 바디트래커 / 핏평가 / 렌더러 / UI        │               │
-│  └──────────────────────────────────────────────┘               │
-│               │                         │                       │
-│         카메라 피드                  사용자 인터랙션                │
+│  ┌──────────────────────────────────────────────┐              │
+│  │  SDK Layer (@autofit/*, 계획)                 │              │
+│  │  코어 / 바디트래커 / 핏평가 / 렌더러 / UI     │              │
+│  └──────────────────────────────────────────────┘              │
+│               │                         │                      │
+│         카메라 피드                  사용자 인터랙션             │
 └─────────────────┬─────────────────────────┬─────────────────────┘
                   │                         │
                   │      HTTPS / REST       │
@@ -91,12 +98,12 @@ AutoFit v2는 기존 PySide6 네이티브 파이프라인을 **WebAR 기반 브�
 |-----------|------|------|
 | React | 18.x | SPA UI 프레임워크 |
 | TypeScript | 5.x | 타입 안전성 |
-| Vite | 5.x | 빌드 도구 |
-| Three.js | r160+ | 3D 렌더링 (WebGL 2.0) |
+| Vite | 6.x | 빌드 도구 |
+| Three.js | 0.172+ | 3D 렌더링 (WebGL 2.0) |
 | @react-three/fiber | 8.x | React Three.js 바인딩 |
 | @react-three/drei | 9.x | Three.js 유틸리티 |
-| MediaPipe Pose Landmarker | @mediapipe/tasks-vision | 실시간 포즈 추정 (WASM) |
-| Zustand | 4.x | 상태 관리 |
+| MediaPipe Pose Landmarker | @mediapipe/tasks-vision (Lite) | 실시간 포즈 추정 (WASM) |
+| Zustand | 5.x | 상태 관리 |
 | TanStack Query | 5.x | 서버 상태 관리 |
 | Tailwind CSS | 3.x | 스타일링 |
 
@@ -113,6 +120,8 @@ frontend/
 │   │   └── AdminPage.tsx
 │   ├── ar/                     # AR 코어 모듈
 │   │   ├── BodyTracker.ts
+│   │   ├── PersonTracker.ts
+│   │   ├── LightEstimator.ts
 │   │   ├── PoseMapper.ts
 │   │   ├── BodyMeshManager.ts
 │   │   ├── ClothSimulator.ts
@@ -152,6 +161,8 @@ frontend/
 
 ### 3-3. AR 렌더링 파이프라인
 
+> **포즈→본 매핑 결정**: 기존 Kalidokit 검토안은 MediaPipe v2 API 비호환으로 폐기하고, PoseMapper(Tier B 직접 쿼터니언 솔버)를 표준 경로로 사용한다.
+
 ```
 카메라 프레임
     │
@@ -160,36 +171,87 @@ frontend/
 MediaPipe Pose (WASM)   Depth Anything V2 (ONNX)
     │                      │
     ├── 33개 랜드마크 좌표   ├── depth map (미터 단위)
+    │   (기본 1명, numPoses  │
+    │    설정에 따라 확장     │
+    │    가능—선형 비용 증가) │
+    ├── segmentation mask   │
+    │   (실루엣)             │
     │                      │
     └──────────┬───────────┘
                │
                ▼
-    Body Measurer (신체 치수 계산)
+    PersonTracker (기준 사용자 선택)
                │
-               ├── 7개 신체 치수 (cm)
-               │
-               ▼
-    Fit Evaluation Engine
-               │
-               ├── 핏 타입 / 적합도% / 정확도%
+               ├── primary person landmarks
+               ├── silhouette widths (실루엣 너비)
+               ├── persons_detected, person_locked
                │
                ▼
-    포즈 변환 (랜드마크 → 바디 본 회전)
+    1-Euro Filter 적응형 스무딩
                │
-               ▼
-    Three.js 씬 업데이트
-               │
-               ├── 바디 메쉬: 본 회전 적용
-               ├── 의류 메쉬: 스키닝 + 핏 타입별 메쉬 선택
-               ├── 카메라 피드: 배경 텍스처
-               └── 핏 평가 오버레이: 사이드바 UI
-               │
-               ▼
+    ┌──────────┤
+    │          │
+    ▼          ▼
+LightEstimator  Body Measurer (신체 치수 계산)
+(1Hz)           │
+    │           ├── 11개 신체 치수 (cm)
+    │           │
+    │           ▼
+    │   Fit Evaluation Engine
+    │           │
+    │           ├── 핏 타입 / 적합도% / accuracy_grade (premium·standard·estimate)
+    │           │
+    ▼           ▼
+DirectionalLight  포즈 변환 (랜드마크 → 바디 본 회전)
+AmbientLight       │
+(Tier 2: LightProbe)  │
+    │              ▼
+    └────────▶ Three.js 씬 업데이트
+                   │
+                   ├── 바디 메쉬: 본 회전 적용
+                   ├── 의류 메쉬: 스키닝 + 핏 타입별 메쉬 선택
+                   ├── 카메라 피드: 배경 텍스처
+                   ├── 조명: LightEstimator 출력 반영
+                   └── 핏 평가 오버레이: 사이드바 UI
+                   │
+                   ▼
     WebGL 2.0 렌더링 (30fps+)
-               │
-               ▼
+                    │
+                    ▼
     Canvas 출력
 ```
+
+> **서비스 흐름 보정**:
+> - 신체 측정 단계: `MediaPipe Pose -> PersonTracker -> QualityGate -> BodyMeasurement`
+> - body 선택 단계: `PresetSelector -> BodyMorphController`
+> - 렌더링 단계: `GarmentAdjustment -> PoseMapper -> Three.js`
+> - 즉 `PoseMapper`는 측정기라기보다 포즈를 body/garment 본 회전에 반영하는 렌더링 직전 단계다.
+
+> **실제 영상 합성 메커니즘**:
+> - 카메라 영상은 배경 레이어로 유지한다.
+> - morphed body는 의류 배치의 기준 바디로 사용한다.
+> - 의류는 VRM 스켈레톤에 바인딩된 SkinnedMesh로 렌더링한다.
+> - 최종 화면은 `실사 배경 + body 기준 위 garment 3D 오버레이 + 핏 UI`의 합성 결과다.
+> - 따라서 현재 설계의 사실성은 `배경 위 3D 의류 정합도`에 의해 결정되며, 디지털 트윈 수준 body 복제를 전제로 하지 않는다.
+
+> **품질 기대치**:
+> - Level 2: 고사양 데스크톱의 상의 중심 캐주얼 룩에서 거의 실사급에 근접한 라이브 피팅
+> - Level 3: body/garment 동시 고도화로 사실성 추가 향상
+> - 모바일은 설득력 있는 실시간 피팅을 목표로 하며, 데스크톱과 동일한 품질을 강제하지 않는다
+> - MVP/P1에서 런타임 cloth physics와 완전한 occlusion은 보장 범위 밖
+
+> **공식 운영 범위**:
+> - near-photoreal claim: 고사양 데스크톱, 단일 사용자, 정면~3-쿼터, `1.5~2.5m`, 실내 정면광/약한 측면광, 캐주얼 상의/상하의 범위
+> - mobile claim: 설득력 있는 실시간 피팅 + 품질 저감 폴백
+> - coat/dress/skirt/layered outer/강한 소재 특성/완전 측면/심한 occlusion은 초기 high-realism 보장 범위 밖
+
+> **Level 3 우선순위**:
+> 1. `occlusion / compositing`
+> 2. `lighting / contact shadow`
+> 3. `body refinement`
+> 4. `garment deformation refinement`
+>
+> 이유: near-photoreal 인상은 먼저 "합성 티 제거"에서 결정되고, garment deformation의 추가 고도화는 그 다음 이득이 크다.
 
 ### 3-4. 포즈 추정 (MediaPipe Pose)
 
@@ -209,6 +271,50 @@ MediaPipe Pose는 브라우저에서 WASM으로 실행되며, 33개 신체 랜�
 - Pose Landmarker는 `@mediapipe/tasks-vision` 기반으로 로드한다.
 - 입력 해상도는 기기 성능에 따라 640x480 등으로 다운스케일한다.
 - 떨림은 모델 옵션이 아니라 **1-Euro Filter 적응형 스무딩** 으로 제어한다 (속도 기반 적응형 컷오프, CHI 2012).
+
+---
+
+### 3-5. 협업 경계 및 소유권
+
+현재 팀 구성상 AR 피팅 구현은 `임베디드 비전`, `백엔드`, `데이터` 3축으로 나누어 진행한다. 역할 이름보다 **입출력 경계**를 먼저 고정해야 병렬 개발이 가능하다.
+
+#### 3-5a. 파이프라인 소유권
+
+```text
+카메라 입력
+  -> Pose / Person Lock / QualityGate
+  -> BodyMeasurement / BodyShapeProfile
+  -> PresetSelector
+  -> BodyMorphController
+  -> GarmentAdjustment
+  -> Three.js 합성 렌더링
+```
+
+| 단계 | 1차 소유 | 입력 | 출력 |
+|------|---------|------|------|
+| Pose / Person Lock / QualityGate | 임베디드 비전 | 카메라 프레임 | 정제된 landmark, silhouette, 품질 상태 |
+| BodyMeasurement / BodyShapeProfile | 임베디드 비전 | landmark, silhouette, optional depth | `BodyMeasurement`, `BodyShapeProfile` |
+| PresetSelector | 데이터 | 측정치, shape profile, preset DB | `preset_id`, `preset_score`, `size_band` |
+| BodyMorphController | 데이터 | preset + 측정치 + shape profile | `BodyMorphResult` |
+| GarmentAdjustment | 백엔드+데이터 | garment metadata + morph result + fit_type | `GarmentAdjustmentInput` / adjustment params |
+| 세션/API/메타데이터 서빙 | 백엔드 | fitting result, preset data, garment data | API 응답, 저장 데이터 |
+
+#### 3-5b. 고정 계약
+
+병렬 개발을 위해 아래 계약은 우선 고정한다.
+
+- `BodyMeasurement`: 11개 치수 + `accuracy_grade` + `confidence`
+- `BodyShapeProfile`: `shoulder_slope`, `torso_profile`, `pelvis_profile`, `posture_class`
+- `PresetSelectorOutput`: `preset_id`, `preset_score`, `size_band`
+- `BodyMorphResult`: torso/chest/waist/hip/shoulder/posture 보정값
+- `GarmentAdjustmentInput`: `garment_id`, `size`, `fit_type`, `preset_id`, `BodyMorphResult`
+
+> **실무 원칙**: 임베디드 비전은 `BodyMeasurement`와 `BodyShapeProfile` 계약이 안정적이면 계속 개선 가능하고, 백엔드/데이터는 mock 입력만으로도 preset/morph/garment adjustment 파이프라인을 병렬 개발할 수 있다.
+> **장기 원칙**: `preset_id`는 Level 2와 초기 Level 3에서 초기 body 선택을 위한 과도기 키로 사용한다. 이후 실측 기반 body morph가 충분히 정교해지면, preset taxonomy 의존도는 낮추고 `BodyMorphResult`와 연속 파라미터 계층이 중심이 된다.
+> **Level 2 taxonomy 원칙**: preset taxonomy는 `base_gender(2: female/male)`를 기본 분기축으로 두고, 여기에 최소 3축(`size_band`, `upper_body_silhouette`, `torso_or_pelvis_profile`)을 곱한 구조로 운영한다. posture와 extreme 체형은 taxonomy 확장보다 residual morph로 우선 처리한다.
+> **초기 제작 원칙**: preset asset은 `female/male` 각각의 대표 조합부터 우선 제작하고, 전체 조합은 데이터 축적과 morph 안정화 이후 단계적으로 확장한다.
+> **초기 권장 수량**: `female 6 + male 6 = 총 12개`를 기준 시작점으로 사용한다.
+> **검증 우선순위**: 서비스 범위는 범용형으로 유지하되, 내부 테스트는 남성 캐주얼 의류를 우선하고 여성은 캐주얼 룩 중심으로 검증한다.
 
 ---
 
@@ -367,13 +473,15 @@ React UI ← 의류 목록 렌더링
 
 ```
 1. 카메라 프레임 → MediaPipe Pose + Depth Anything V2 (병렬 추론)
-2. 키포인트 33개 + depth map → Body Measurer
-   │  카메라-사용자 절대 거리(m) 추출
-   │  핀홀 카메라 모델 역투영으로 키포인트 간 실제 거리(cm) 계산
-   │  7개 신체 치수 산출 (어깨/가슴/허리/힙/키/팔길이/인심)
+2. 키포인트 33개 + segmentation mask + depth map → Body Measurer
+   │  3-Path 측정:
+   │    Path 1 (Premium ±1cm): 실루엣 너비 + depth → Ramanujan II 타원 둘레
+   │    Path 2 (Standard ±2cm): 실루엣 너비 + BMI 연속 보간 depth ratio
+   │    Path 3 (Estimate ±5cm): 키포인트 간 거리 + 고정 depth ratio
+   │  11개 신체 치수 산출 (어깨너비/가슴둘레/허리둘레/힙둘레/키/좌·우 팔길이/좌·우 인심/몸통길이/목-엉덩이)
 3. 신체 치수 + 의류 실측 치수 → Fit Evaluation Engine
    │  항목별 여유량 계산 → 핏 타입 분류 (slim/regular/oversize)
-   │  적합도(%) + 정확도(%) 산출
+   │  적합도(%) + accuracy_grade (premium·standard·estimate) 산출
 4. 평가 결과 → evaluationStore (Zustand) → UI 오버레이 갱신
 5. 주기적 저장 → POST /api/v1/body-measurements + POST /api/v1/fit-evaluations
 ```
@@ -453,11 +561,9 @@ React UI ← 의류 목록 렌더링
 **API 에러 응답 형식**:
 ```json
 {
-  "error": {
-    "code": "GARMENT_NOT_FOUND",
-    "message": "요청한 의류를 찾을 수 없습니다.",
-    "details": {}
-  }
+  "detail": "요청한 의류를 찾을 수 없습니다.",
+  "code": "NOT_FOUND",
+  "trace_id": "01J3Z9H8Q6K7V8W9X0Y1Z2A3B4"
 }
 ```
 
@@ -482,7 +588,7 @@ React UI ← 의류 목록 렌더링
 │   └── events.ts          # 이벤트 시스템
 ├── body-tracker/      # MediaPipe + Depth Anything V2 통합
 │   ├── BodyTracker.ts     # 통합 트래킹 매니저
-│   ├── DepthSensor.ts     # Depth 모델 래퍼
+│   ├── DepthSensor.ts     # Depth 모델 래퍼 (P2 계획, 현재 미구현)
 │   └── PoseEstimator.ts   # MediaPipe 래퍼
 ├── fit-evaluator/     # 신체 측정 + 핏 평가
 │   ├── BodyMeasurer.ts    # depth+키포인트 → 신체 치수
@@ -522,19 +628,93 @@ sdk.startTryOn();
 sdk.on('fitEvaluation', (result) => {
   console.log(result.fitType);       // 'regular'
   console.log(result.suitabilityPct); // 87.5
-  console.log(result.accuracyPct);    // 92.3
+  console.log(result.accuracyGrade);   // 'premium' | 'standard' | 'estimate'
 });
 
 > SDK 내부 타입은 camelCase를 사용하고, API 저장 시 snake_case로 매핑한다.
 > - `suitabilityPct` → `suitability_pct`
-> - `accuracyPct` → `accuracy_pct`
+> - `accuracyGrade` → `accuracy_grade`
 ```
 
 ### 9-3. 오프라인 지원 (Post-MVP)
 
 | 캐시 대상 | 저장소 | 크기 | 갱신 주기 |
 |-----------|--------|------|----------|
-| ONNX 모델 (Depth Anything V2) | IndexedDB | ~100MB | 모델 버전 변경 시 |
+| ONNX 모델 (Depth Anything V2) | IndexedDB | ~25MB (FP16 Small) | 모델 버전 변경 시 |
 | MediaPipe WASM + 모델 | Service Worker Cache | ~10MB | 라이브러리 업데이트 시 |
 | GLB 의류 에셋 | IndexedDB | 에셋당 1~5MB | 에셋 업데이트 시 |
 | 의류 카탈로그 JSON | IndexedDB | ~1MB | 1시간 TTL |
+
+---
+
+## 10. Baseline 마이그레이션 가이드
+
+### 10.1 재활용 자산 목록
+
+기존 webcam-baseline (Vanilla JS + Python) 구현에서 아래 자산을 React+TypeScript 아키텍처로 포팅한다.
+
+| 자산 | 원본 위치 | 포팅 대상 | 입력 타입 | 출력 타입 | 검증 기준 |
+|------|----------|----------|---------|---------|----------|
+| BMI 보정 팩터 (`_lerp_bmi_factor`) | `contract_api/service.py` | `src/ar/BodyMeasurer.ts` | `bmi: number` | `factor: number` | Python↔TS 수치 ±0.01cm |
+| 타원 둘레 근사 (Ramanujan II) | `contract_api/service.py` | `src/ar/BodyMeasurer.ts` | `a: number, b: number` (반축, cm) | `circumference: number` (cm) | Python↔TS 수치 ±0.01cm |
+| Depth ratio 상수 | `contract_api/service.py` | `src/ar/BodyMeasurer.ts` | — (상수) | `Record<BodyPart, number>` | 상수 동일성 |
+| 3-Path 스케일 캘리브레이션 | `contract_api/service.py` | `src/ar/BodyMeasurer.ts` | `BodyMeasureInput` (silhouettePx?, depthM?, keypointPx, bmi) | `BodyMeasureResult` (cm, grade) | Python↔TS 수치 ±0.01cm |
+| 품질 게이트 임계값 | `contract_api/contracts.py` | `src/ar/QualityGate.ts` | `BodyMeasureResult` | `QualityGateResult` (pass/fail, grade) | 임계값 동일성 |
+| IoU ROI 추적 | `webcam-baseline/app.js:1032-1050` | `src/ar/PersonTracker.ts` | `BoundingBox[]` (현재 프레임) | `lockedBox: BoundingBox` | IoU 결과 동일성 — **❌ 미포팅** (PersonLock 기능 미구현, 실루엣 추출만 완료) |
+| Luma/Blur 측정 | `webcam-baseline/app.js:901-965` | `src/ar/LightEstimator.ts` | `ImageData` (ROI) | `{ luma: number, blur: number, isBacklit: boolean }` | 값 동일성 — **❌ 미포팅** (현재 `throw Error` 셸, 전체 미구현) |
+
+### 10.2 아키텍처 전환 경로
+
+```
+Vanilla JS (webcam-baseline/app.js)     React + TypeScript (frontend/src/)
+──────────────────────────────          ──────────────────────────────────
+단일 파일, 글로벌 상태               →  모듈별 분리, Zustand 상태관리
+직접 DOM 조작                       →  React 컴포넌트 + R3F 씬 그래프
+Python 측정 로직 (service.py)       →  TypeScript 포팅 (BodyMeasurer.ts)
+YOLO ROI 추적 (app.js)             →  PersonTracker.ts (IoU 로직 재활용)
+Luma/Blur 측정 (app.js)            →  LightEstimator.ts (방향 추정 확장)
+```
+
+### 10.3 측정 로직 포팅 검증 기준
+
+- Python 서비스와 TypeScript 구현 간 동일 입력에 대해 **±0.01cm 이내** 수치 동일성 보장
+- 단위 테스트: 6명 GT 데이터셋 기준 MAE 비교
+- 상수 값(depth ratio, BMI factor 등) 동일성 자동 검증 스크립트 제공
+
+### 10.4 교차 검증 방법론
+
+Python baseline과 TypeScript 포팅 간 동일성을 보장하기 위해 아래 3-레이어 검증을 적용한다.
+
+#### 레이어 1: 상수 동일성 검증
+
+```typescript
+// scripts/verify_constants.ts
+import { DEPTH_RATIOS_SILHOUETTE, DEFAULT_BMI_FACTOR } from '../src/ar/BodyMeasurer';
+import pythonConstants from './python_constants.json'; // Python service.py에서 추출
+
+assert(DEPTH_RATIOS_SILHOUETTE.shoulder === pythonConstants.shoulder, 'shoulder ratio mismatch');
+assert(DEPTH_RATIOS_SILHOUETTE.waist   === pythonConstants.waist,    'waist ratio mismatch');
+assert(DEFAULT_BMI_FACTOR              === pythonConstants.bmi_factor,'BMI factor mismatch');
+```
+
+#### 레이어 2: 수치 동일성 검증 (입력 고정)
+
+동일 입력 벡터에 대해 Python `service.py`와 TypeScript `BodyMeasurer.ts` 출력이 ±0.01cm 이내인지 확인한다.
+
+| 검증 대상 | 입력 픽스처 | 허용 오차 |
+|---------|-----------|---------|
+| `_lerp_bmi_factor` | BMI 18.0 / 22.0 / 27.0 / 32.0 | ±1e-6 |
+| 타원 둘레 Ramanujan II | a=20, b=13 / a=25, b=16 | ±0.01cm |
+| 3-Path 캘리브레이션 (Path 1) | silhouettePx=320, depthM=0.18 | ±0.01cm |
+| 3-Path 캘리브레이션 (Path 2) | silhouettePx=280, bmi=22.5 | ±0.01cm |
+| 3-Path 캘리브레이션 (Path 3) | keypointPx=260 | ±0.01cm |
+
+#### 레이어 3: GT 데이터셋 회귀 검증
+
+6명 GT 데이터셋(`docs/benchmark/gt-reports/`)을 기준으로 TypeScript 포팅 전후 MAE가 동일 범위 내인지 확인한다.
+
+```bash
+# 검증 스크립트 (포팅 완료 후 실행)
+python scripts/gt_benchmark.py --mode ts-ported --grade premium
+# 기대: MAE ≤ Python baseline MAE + 0.1cm
+```
