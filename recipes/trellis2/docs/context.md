@@ -121,6 +121,29 @@ in-process reload 시도하면 ABI mismatch crash 발생.
   Fix: Cell C에서 conda site-packages를 sys.path에 주입 + Cell H에서 RTLD_GLOBAL pre-load +
   dist-packages를 sys.path 후순위로 이동.
 
+### GLB Export "Dust" 문제 (미해결, 디버깅 중)
+
+**증상**: Cell J에서 to_glb() export한 GLB를 로컬에서 열면 "알록달록한 먼지"로 보임.
+모든 decimation target (20K, 100K, 500K)에서 동일 증상. 배경 제거된 RGBA 이미지에서도 동일.
+
+**검증 완료 (문제 아님)**:
+- xformers SDPA shim: upstream 4개 call site와 완벽 호환 확인
+- to_glb() 파라미터: upstream example.py와 동일 (voxel_size ≡ grid_size, layout ≡ pbr_attr_layout)
+- output.simplify(16M): 제거 (upstream에 없는 호출이었음)
+- GLB 파일 자체: 84K faces, 155K verts, UV/normal/PBR texture 포함, vertex 위치 coherent
+
+**미확인 가설**:
+1. 뷰어 호환성 — 로컬 뷰어가 WebP texture 또는 PBR material을 렌더링 못 할 수 있음
+2. inference 품질 — Z range 0.12 (전체 0.96), depth ratio 12.5%로 매우 납작한 메시
+   → 배경이 3D 평면으로 생성됐을 가능성 (rembg 실패 시) 또는 inference 자체 문제
+3. Colab matplotlib 프리뷰 추가함 — 아직 결과 미확인
+
+**HF Space UI 참고** (스크린샷 확보):
+- Resolution: 512/1024/1536 (기본 1024)
+- Decimation Target: 100K~500K (기본 300K)
+- Texture Size: 1024~4096 (기본 2048)
+- 3-stage advanced settings: Guidance/Rescale/Steps/RescaleT per stage
+
 ## Risks
 
 | Risk | Prob | Impact | Mitigation |

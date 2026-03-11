@@ -62,14 +62,26 @@
   - Sparse structure 12/12, Shape SLat 12/12×2, Texture SLat 12/12
   - Output: MeshWithVoxel (375568 verts)
   - Native ext 5/5 OK
-- [ ] Colab: Cell J — GLB export (o_voxel.postprocess.to_glb)
+- [x] Colab: Cell J — GLB export (o_voxel.postprocess.to_glb) — 파이프라인 동작, 파일 생성 OK
+- [ ] Colab: Cell J — GLB "먼지" 렌더링 문제 해결
 
 ## Robustness Fixes (v6)
 - [x] Cell C: conda site-packages → sys.path 주입 (interpreter 분리 방어)
 - [x] Cell E: torch 버전 guard 추가 (native ext 빌드 후)
 - [x] Cell F: xformers install에 torch==2.6.0 constraint + post-install torch guard
 - [x] Cell H: RTLD_GLOBAL pre-load + ldd 진단 + dist-packages 후순위 이동
-- [ ] Colab 재검증: factory reset → 새 노트북으로 Cell A~I full run
+- [x] Colab 재검증: factory reset → Cell A~J full run 완료 (export까지 동작)
+
+## GLB Export 디버깅 (현재 진행 중)
+- [x] upstream 코드 분석 (app.py, example.py, postprocess.py, base.py)
+- [x] to_glb 파라미터 검증: voxel_size ≡ grid_size, layout ≡ pbr_attr_layout
+- [x] xformers SDPA shim 검증: 4개 call site 모두 호환
+- [x] output.simplify(16M) 제거 (upstream에 없는 호출)
+- [x] Cell I: rembg u2net 배경 제거 추가 + np import fix
+- [x] Cell I: mesh 3D 진단 추가 (XYZ range, depth ratio, matplotlib preview)
+- [ ] Colab에서 matplotlib 프리뷰 결과 확인 → 메시 자체가 flat인지 뷰어 문제인지 판별
+- [ ] flat이면: inference 문제 디버깅 (ATTN_BACKEND=sdpa 시도, DINOv3 확인 등)
+- [ ] 뷰어 문제면: WebP 제거 확인, 온라인 뷰어로 테스트
 
 ---
 
