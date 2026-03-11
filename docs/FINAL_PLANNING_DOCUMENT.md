@@ -397,7 +397,7 @@ v1(매장 미러)은 NVIDIA GPU가 장착된 전용 디바이스를 전제로 �
 
 | 라우트/청크 | 포함 모듈 | 크기 목표 (gzip) | 로드 시점 |
 |------------|----------|-----------------|----------|
-| 카탈로그 (진입점) | React, TanStack Query, Tailwind, UI 셸 | < 500KB | 즉시 |
+| 카탈로그 (진입점) | Next.js, TanStack Query, Tailwind, UI 셸 | < 500KB | 즉시 |
 | 피팅 페이지 | Three.js, R3F, three-vrm, AR 코어 | < 1.5MB | lazy (시착 진입 시) |
 | MediaPipe SDK | WASM + pose_landmarker_lite.task | ~10MB | lazy + IndexedDB 캐시 |
 | Depth (P2) | ONNX Runtime + DAv2 모델 | ~25MB | lazy + IndexedDB 캐시 |
@@ -425,9 +425,9 @@ v1(매장 미러)은 NVIDIA GPU가 장착된 전용 디바이스를 전제로 �
 | ID | 요구사항 | 목표 | 구현 방법 |
 |----|---------|------|----------|
 | NFR-003-01 | 인증 | JWT 기반 무상태 인증 | Access Token + Refresh Token |
-| NFR-003-02 | 전송 암호화 | HTTPS 필수 | TLS 1.3, HSTS 헤더 |
+| NFR-003-02 | 전송 암호화 | HTTPS 필수 | TLS 1.3 |
 | NFR-003-03 | CORS 정책 | 허용된 오리진만 API 접근 | FastAPI CORSMiddleware |
-| NFR-003-04 | XSS 방어 | 사용자 입력 이스케이핑 | React 자동 이스케이핑 + CSP 헤더 |
+| NFR-003-04 | XSS 방어 | 사용자 입력 이스케이핑 | Next.js(React) 자동 이스케이핑 + CSP 헤더 |
 | NFR-003-05 | CSRF 방어 | Refresh Token 쿠키 사용 시 적용 | SameSite+CSRF 토큰(또는 Origin 검증) |
 | NFR-003-06 | 카메라 권한 | 명시적 사용자 동의 필수 | Permissions API, UI 안내 |
 | NFR-003-07 | 카메라 데이터 프라이버시 | 카메라 피드 서버 전송 금지 | 클라이언트 사이드 처리만 허용 |
@@ -689,7 +689,7 @@ Three.js = 최종 3D 의류를 카메라 배경 위에 합성
 
 ```
 ┌─────────────────────────────────────────────────────────────────────┐
-│                        브라우저 (React + R3F)                        │
+│                        브라우저 (Next.js + R3F)                        │
 │                                                                     │
 │  ── 렌더링 경로 (30-60Hz rAF) ──────────────────────────────────── │
 │  ┌──────────┐    ┌───────────┐    ┌───────────┐    ┌─────────────┐ │
@@ -749,7 +749,7 @@ Three.js = 최종 3D 의류를 카메라 배경 위에 합성
 | 물리 엔진 | ~~Rapier.js~~ → P3 후속, MVP 미포함 | Apache 2.0 |
 | Cloth Simulation | SkinnedMesh 본 바인딩 (P0) + Normal Map Animation (P1) + VAT (P2) | - |
 | Depth Sensing (P2) | Depth Anything V2 Metric Depth + ONNX Runtime Web | Apache 2.0 |
-| 프론트엔드 | React 18 + TypeScript + Vite + Zustand + TanStack Query + Tailwind CSS | MIT |
+| 프론트엔드 | Next.js 15 + TypeScript + Zustand + TanStack Query + Tailwind CSS | MIT |
 | 백엔드 | Python 3.11+ / FastAPI / SQLAlchemy 2.0 + Alembic | MIT |
 | 데이터베이스 | PostgreSQL 16 + Redis 7 | PostgreSQL License / BSD-3 |
 | 에셋 전처리 | FLUX.2 Klein 9B T-Pose 정규화 + Qwen2.5-VL-3B VLM | 확인 필요 / Apache 2.0 |
@@ -771,8 +771,8 @@ Three.js = 최종 3D 의류를 카메라 배경 위에 합성
 | RTMPose + TensorRT | MediaPipe Pose Landmarker | 브라우저 네이티브, GPU 불필요 |
 | CUDA-GL interop | WebGL/WebGPU | 브라우저 표준 그래픽 API |
 | Warp XPBD (NVIDIA) | SkinnedMesh + NormalMap + VAT | 본 바인딩 MVP, 런타임 물리 스코프 아웃 |
-| OpenGL + moderngl | Three.js + R3F | React 통합, 선언적 씬 그래프 |
-| PySide6 + QML | React + Tailwind | 웹 UI, 모바일 반응형 |
+| OpenGL + moderngl | Three.js + R3F | Next.js(React) 통합, 선언적 씬 그래프 |
+| PySide6 + QML | Next.js + Tailwind | 웹 UI, 모바일 반응형 |
 | CUDA 스트림 파이프라이닝 | requestAnimationFrame 루프 | 브라우저 이벤트 루프 기반 |
 | systemd 서비스 | Nginx 정적 서빙 | 서버 배포 1회, CDN 가능 |
 
@@ -787,7 +787,7 @@ Three.js = 최종 3D 의류를 카메라 배경 위에 합성
 ### 7.5 Nginx 라우팅
 
 ```
-/                → 프론트엔드 SPA (정적 파일)
+/                → Next.js 프론트엔드
 /api/v1/*        → FastAPI 백엔드 (리버스 프록시)
 /assets/*        → 에셋 정적 서빙 (GLB, 이미지)
 /admin/*         → 관리 대시보드 SPA
