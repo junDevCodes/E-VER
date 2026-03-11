@@ -111,16 +111,12 @@ Table garments {
   created_at TIMESTAMPTZ [default: `NOW()`, note: '생성 일시']
   updated_at TIMESTAMPTZ [default: `NOW()`, note: '수정 일시']
 
-<<<<<<< Updated upstream
-  Note: 'CHECK: category IN (...), asset_status IN (pending/processing/ready/failed), price >= 0'
-=======
   Note: '''
   CHECK: category IN ('top','bottom','dress','outer','accessory')
   CHECK: asset_status IN ('pending','generating','rigging','optimizing','ready','failed')
   CHECK: price IS NULL OR price >= 0
   CHECK: asset_status <> 'failed' OR asset_error_message IS NOT NULL (failed면 에러 사유 필수)
   '''
->>>>>>> Stashed changes
 }
 
 Table garment_images {

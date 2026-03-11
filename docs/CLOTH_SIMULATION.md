@@ -1,7 +1,7 @@
 # Cloth Simulation 설계 문서 (우선순위 기반 계층화)
 
-> **문서 버전**: 2.0
-> **최종 갱신**: 2026-02-28
+> **문서 버전**: 2.1
+> **최종 갱신**: 2026-03-11
 > **범위**: 웹 브라우저 의류 시뮬레이션 설계 (SkinnedMesh 본 바인딩 MVP + 확장 계층)
 
 ---
@@ -20,7 +20,7 @@
 │                  우선순위 기반 Cloth Simulation                │
 │                                                             │
 │  P0 (MVP): SkinnedMesh 본 바인딩                             │
-│    → Kalidokit 본 회전으로 의류 SkinnedMesh 변형              │
+│    → PoseMapper 본 회전으로 의류 SkinnedMesh 변형              │
 │    → VRM 아바타 본 구조에 의류 바인딩                          │
 │    → 핏 타입(slim/regular/oversize)별 메쉬 자동 선택           │
 │                                                             │
@@ -59,6 +59,12 @@ P0만으로는 LBS의 Candy-Wrapper 효과, 주름/접힘 부재, 드레이프 �
 MVP 필수로 포함한다. VAT(P2)는 특정 모션 시퀀스에 대한 고품질 표현이 필요할 때 확장한다.
 런타임 물리(P3)는 도전 과제로 분류한다.
 
+> **피팅 원칙**: 본 문서의 의류 변형은 body-first fitting 구조를 전제로 한다. 즉, 먼저 body preset 선택과 body mesh coarse morph를 수행하고, 그 결과 바디 위에 garment mesh를 size/fit_type 기준으로 미세 조정한다. 목표는 가상 공간 연출이 아니라 실시간 영상에서 실제로 입은 것처럼 보이는 시각적 사실성이다.
+> **로드맵**: Level 2에서는 body morph + garment adjustment의 책임을 분리해 안정화를 우선한다. 이후 Level 3에서는 garment deformation 품질도 함께 끌어올려 신체 사실성과 의류 사실성을 동시에 높인다.
+> **품질 목표**: 고사양 데스크톱의 상의 중심 캐주얼 룩에서는 P0+P1(+선택적 P2 VAT) 조합으로 거의 실사급에 근접한 라이브 피팅을 지향한다. 모바일은 같은 구조를 유지하되 품질 저감 폴백을 허용한다.
+> **적용 범위**: 초기 high-realism 보장 범위는 캐주얼 상의/상하의, 정면~3-쿼터 시점, 단일 사용자, 실내 조명 조건으로 한정한다.
+> **Level 3 우선순위 해석**: 의류 변형 고도화는 중요하지만, high-realism 인상에 더 큰 영향을 주는 `occlusion`과 `lighting`을 먼저 해결한 뒤 고급 deformation(VAT/garment-specific sim)을 강화한다.
+
 ---
 
 ## 2. P0: SkinnedMesh 본 바인딩 (MVP)
@@ -77,17 +83,23 @@ VRM 아바타의 본 구조에 의류 glTF 메쉬를 바인딩하여,
 런타임에는 스켈레톤 참조만 교체하면 된다.
 
 ```typescript
-// VRM 아바타 본에 의류 SkinnedMesh 바인딩
+// 초기 바인딩 (GLB 최초 로드 시 1회)
 function bindGarmentToAvatar(
   garmentMesh: THREE.SkinnedMesh,
   avatarSkeleton: THREE.Skeleton
 ): void {
-  // 의류 메쉬의 본을 아바타 스켈레톤의 본으로 교체
-  // ⚠️ bind()는 bindMatrix를 리셋하므로, 이미 바인딩된 메쉬에는
-  // garmentMesh.skeleton = avatarSkeleton 으로 스켈레톤만 교체하는 것이 안전하다.
-  // bind()를 다시 호출하면 의도치 않은 변환이 발생할 수 있다.
-  garmentMesh.skeleton = avatarSkeleton;
+  // 의류 GLB 최초 로드 시 아바타 스켈레톤에 바인딩
   garmentMesh.bind(avatarSkeleton);
+}
+
+// 의류 교체 (이미 바인딩된 메쉬의 스켈레톤만 교체)
+function rebindGarmentSkeleton(
+  garmentMesh: THREE.SkinnedMesh,
+  newAvatarSkeleton: THREE.Skeleton
+): void {
+  // ⚠️ bind()는 bindMatrix를 리셋하므로, 이미 바인딩된 메쉬에는
+  // skeleton 프로퍼티만 교체하는 것이 안전하다.
+  garmentMesh.skeleton = newAvatarSkeleton;
 }
 ```
 
@@ -95,15 +107,19 @@ function bindGarmentToAvatar(
 
 의류 glTF의 본 이름은 VRM Humanoid 본 이름과 일치해야 한다:
 
-| VRM Humanoid 본 | Blender 리깅 시 본 이름 | 용도 |
-|----------------|----------------------|------|
-| hips | hips | 전체 위치/회전 루트 |
-| spine | spine | 상체 기울기 |
-| chest | chest | 상의 상단 |
-| upperArm_L/R | upper_arm.L/R | 소매 상단 |
-| lowerArm_L/R | lower_arm.L/R | 소매 하단 |
-| upperLeg_L/R | upper_leg.L/R | 하의 상단 |
-| lowerLeg_L/R | lower_leg.L/R | 하의 하단 |
+| VRM Humanoid 본 | Blender 리깅 시 본 이름 | 용도 | 단계 |
+|----------------|----------------------|------|------|
+| hips | hips | 전체 위치/회전 루트 | MVP ✅ |
+| spine | spine | 상체 기울기 | MVP ✅ |
+| chest | chest | 상의 상단 | MVP ✅ |
+| neck | neck | 목, 상의 고정점 | MVP ✅ |
+| upperArm_L/R | upper_arm.L/R | 소매 상단 | MVP ✅ |
+| lowerArm_L/R | lower_arm.L/R | 소매 하단 | MVP ✅ |
+| upperLeg_L/R | upper_leg.L/R | 하의 상단 | MVP ✅ |
+| lowerLeg_L/R | lower_leg.L/R | 하의 하단 | MVP ✅ |
+| upperChest | upper_chest | chest↔neck 사이, 재킷/코트 레이어링 | **P1** |
+| hand_L/R | hand.L/R | 소매단 자연스러움 | **P1** |
+| foot_L/R | foot.L/R | 바지 끝단/신발 시착 | **P2** |
 
 Blender에서 의류를 리깅할 때, VRM 아바타의 아마처를 직접 임포트하여
 동일한 본 이름/계층 구조를 공유하도록 한다.
@@ -170,8 +186,64 @@ async function loadAndBindGarment(
 - **Candy-Wrapper 효과**: LBS(Linear Blend Skinning)가 관절 회전 시 중간 메쉬를 과도 수축 (팔꿈치/무릎 굽힘 시 소매가 비정상적으로 납작해짐) → P1 Normal Map으로 시각적 보완
 - **주름/접힘 부재**: 정적 토폴로지만 변환하므로 새 주름 생성 불가 → P1 Normal Map 필수
 - **드레이프 미표현**: 중력에 의한 처짐/흔들림 표현 불가 → P1 Normal Map으로 시각적 보완
-- **관통 문제**: 빠른 포즈 변경 시 의류가 바디를 관통할 수 있음 → Rapier.js 충돌 감지로 보완
+- **관통 문제**: 빠른 포즈 변경 시 의류가 바디를 관통할 수 있음 → **MVP에서는 미해결** (P3에서 Rapier.js 충돌 감지로 보완 예정. MVP에서는 본 스케일링 마진으로 최소화)
 - **소재별 차이 없음**: 면/실크/데님 등 재질 차이 표현 불가 → P1 Normal Map + 텍스처로 보완
+
+### 2.5b Stage A 검증 기준 (상의 단독)
+
+초기 검증은 상의 단독 피팅으로 제한한다. 목적은 cloth simulation 자체보다 `body morph + garment adjustment + PoseMapper` 정합 문제를 먼저 제거하는 것이다.
+
+| 카테고리 | 우선순위 | 주요 확인 항목 |
+|---------|---------|----------------|
+| 남성 반팔 티셔츠 | P0 | 어깨선, 가슴 여유량, 밑단 위치 |
+| 남성 맨투맨/후드 | P0 | torso fullness, 소매 길이, 관절 주름 |
+| 남성 캐주얼 셔츠 | P0 | 카라/플래킷 정합, 어깨 seam |
+| 여성 캐주얼 티셔츠 | P1 | chest/waist 실루엣, 밑단 위치 |
+| 여성 캐주얼 셔츠/맨투맨 | P1 | 상체 볼륨 반영, 소매/어깨 정합 |
+
+> 상의 단독 검증이 안정화되면 `상의+하의 동시 피팅`으로 확장한다.
+
+| 합격 게이트 | 권장 기준 |
+|------------|----------|
+| 데스크톱 FPS | 평균 `>= 50fps`, P95 `>= 45fps` |
+| 정합 품질 | 어깨/목/밑단/소매의 지속 오차 `2~3cm equivalent` 이내 |
+| 관통 억제 | 눈에 띄는 body clipping `< 2% frames` |
+| 사실성 평가 | 내부 리뷰 평균 `>= 4.0/5` |
+
+> 위 게이트를 통과하면 Stage B(`상의+하의 동시 피팅`)로 확장한다.
+
+| Stage A 장면 조건 | 권장 범위 |
+|-------------------|----------|
+| 카메라 거리 | `1.5~2.5m` |
+| 해상도 | `>= 1280×720` |
+| 조명 | 정면광/약한 측면광, 강한 역광 제외 |
+| 기본 포즈 | 정면 중립, 팔 벌림 30~45도, 팔 올림 90도, 3-쿼터 20~35도 |
+
+> Stage A는 상의 단독 정합 문제를 보기 위한 테스트다. 복잡한 동작, 강한 가림, 하의 동시 검증은 Stage B 이후로 넘긴다.
+
+### 2.5c Stage B 검증 기준 (상의+하의 동시)
+
+Stage B는 상의+하의 동시 피팅에서 waist/hip 연결부와 2벌 동시 렌더 성능을 확인하는 단계다.
+
+| 조합 | 우선순위 | 주요 확인 항목 |
+|------|---------|----------------|
+| 남성 티셔츠 + 스트레이트 팬츠 | P0 | 허리선 연결, 밑단/팬츠 상단 간섭 |
+| 남성 맨투맨/후드 + 조거/와이드 팬츠 | P0 | torso fullness, 골반 볼륨, 무릎 추종 |
+| 남성 셔츠 + 슬랙스/데님 | P0 | 카라/허리선/인심 정합 |
+| 여성 티셔츠 + 스트레이트 팬츠 | P1 | waist/hip 연결, 밑단 위치 |
+| 여성 맨투맨/셔츠 + 캐주얼 팬츠 | P1 | 골반 실루엣, 상하의 겹침 |
+
+> Stage B는 Stage A 통과 후 진행하며, 원피스/스커트/아우터는 그 다음 확장 범위로 둔다.
+
+| 합격 게이트 | 권장 기준 |
+|------------|----------|
+| 2벌 동시 FPS | 데스크톱 평균 `>= 45fps`, 모바일 평균 `>= 25fps` |
+| 허리선/밑단 정합 | 지속 오차 `<= 3~4cm equivalent` |
+| 하의 추종 품질 | 무릎/인심/밑단 정합이 동작 중 유지 |
+| 간섭 억제 | 상하의 간섭 및 body clipping `< 3% frames` (모바일 `< 7%`) |
+| 내부 사실성 평가 | 데스크톱 평균 `>= 3.8/5` |
+
+> 위 게이트를 통과하면 재킷/아우터, 원피스/스커트, robustness test로 확장한다.
 
 ### 2.6 핏 타입별 메쉬 선택 및 시뮬레이션 파라미터
 
@@ -719,6 +791,11 @@ function selectVATFrame(
 프리셋 노멀맵을 블렌딩하는 방식이다.
 물리 연산 비용 제로로 시각적 품질을 향상시킨다.
 
+> **에셋 파이프라인 연동**: 관절 주름 노멀맵은 ASSET_PIPELINE.md Section 2-2b에 정의된
+> Blender 자동 베이킹 파이프라인에서 생성된다.
+> 저장 경로: `assets/optimized/wrinkle-maps/{garment_type}/`
+> 포맷: KTX2 (UASTC), 의류 타입별 2-4장 프리셋.
+
 ### 5.2 관절 각도→주름 매핑
 
 ```
@@ -984,6 +1061,7 @@ const qualityOptions: ClothQualityOption[] = [
 | 적합도 게이지 | 0~100% 프로그레스 바 | 직관적 적합도 표시 |
 | 정확도 표시 | 소수점 1자리 | 상한 99% 명시 |
 | 치수 차이 | 양수=초록(여유), 음수=빨강(타이트) | 색상으로 여유/타이트 구분 |
+| 조명 상태 인디케이터 | 좋음=초록, 보통=노랑, 역광=빨강 | LightEstimator 출력 기반, 역광 시 "조명 조정" 안내 |
 
 ### 6b.3 업데이트 주기
 
@@ -1015,6 +1093,30 @@ const FIT_TYPE_COLORS: Record<FitType, string> = {
   regular: '#10B981',  // 초록색
   oversize: '#F59E0B', // 주황색
 };
+```
+
+### 6b.4 환경 조명 연동
+
+LightEstimator의 조명 추정 결과는 의류 렌더링에 직접 반영된다.
+
+- **DirectionalLight 방향**: 추정된 dominant direction에 맞춰 의류 그림자 방향이 카메라 환경과 일치
+- **AmbientLight 강도**: luma 정규화값으로 전체 밝기 매칭
+- **조명 상태 인디케이터**: 핏 평가 오버레이에 조명 품질(좋음/보통/역광) 표시
+- **역광 경고**: `backlit=true` 시 측정 신뢰도 감쇠(0.85×) + 사용자 안내
+
+```typescript
+// 조명 상태 색상
+const LIGHT_STATUS_COLORS = {
+  good: '#10B981',     // 초록 — 조명 양호
+  moderate: '#F59E0B', // 노랑 — 조명 보통
+  backlit: '#EF4444',  // 빨강 — 역광 감지
+};
+
+function getLightStatus(estimation: LightEstimation): keyof typeof LIGHT_STATUS_COLORS {
+  if (estimation.backlit) return 'backlit';
+  if (estimation.lumaMean < 80 || estimation.lumaMean > 200) return 'moderate';
+  return 'good';
+}
 ```
 
 ---
@@ -1086,8 +1188,8 @@ class PhysicsScheduler {
 | 의류 메쉬 (GLB) | 1~5MB | Draco 압축, 온디맨드 로드 |
 | VAT 텍스처 | 2~10MB/모션 | KTX2 압축, 필요 모션만 로드 |
 | 노멀맵 프리셋 | 0.5~1MB/장 | KTX2 압축, 의류 로드 시 함께 |
-| Rapier.js WASM | ~2MB | 초기 1회 로드 |
-| Depth Anything V2 ONNX | ~100MB (초기 로드) | IndexedDB 캐시, 세션간 재사용 |
+| Rapier.js WASM | ~2MB | 초기 1회 로드 — **P3 예정, MVP 미포함** |
+| Depth Anything V2 ONNX (P2) | ~25MB (FP16 Small) | IndexedDB 캐시, 세션간 재사용 |
 
 ---
 
