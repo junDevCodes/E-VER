@@ -444,10 +444,13 @@ cells:
           print(f"  submodule init failed (non-fatal): {r.stderr.strip()[:100]}")
 
       # --- Set env vars ---
+      # CRITICAL: FlexGEMM must be the sparse conv backend, NOT spconv.
+      # spconv produces corrupted intersected flags in shape decoder → dust mesh.
+      # Diagnosis: with spconv, only 8.7% voxels get intersected edges (normal >50%).
       os.environ["ATTN_BACKEND"] = "xformers"
-      os.environ["SPARSE_CONV_BACKEND"] = "spconv"
+      os.environ["SPARSE_CONV_BACKEND"] = "flex_gemm"
       print(f"\nATTN_BACKEND        = xformers")
-      print(f"SPARSE_CONV_BACKEND = spconv")
+      print(f"SPARSE_CONV_BACKEND = flex_gemm (spconv produces dust — Issue #99)")
 
       # --- Add to sys.path (TRELLIS.2 has no setup.py/pyproject.toml) ---
       if CLONE_DIR not in sys.path:
@@ -461,7 +464,7 @@ cells:
            f"import sys; sys.path.insert(0,'{CLONE_DIR}'); "
            "import trellis2; print(f'OK: {trellis2.__file__}')"],
           capture_output=True, text=True,
-          env={**os.environ, "ATTN_BACKEND": "xformers", "SPARSE_CONV_BACKEND": "spconv"}
+          env={**os.environ, "ATTN_BACKEND": "xformers", "SPARSE_CONV_BACKEND": "flex_gemm"}
       )
       print(f"  {r.stdout.strip() or r.stderr.strip().split(chr(10))[-1]}")
 
@@ -785,6 +788,42 @@ cells:
               "--index-url", "https://download.pytorch.org/whl/cu124"
           ])
 
+      # --- FlexGEMM autotune cache (HF Space ships 927KB for A100) ---
+      # Without this, FlexGEMM does runtime autotuning (slower, possibly suboptimal).
+      # Try to download from HF Space repo.
+      if NATIVE_EXT_STATUS.get("flex_gemm"):
+          _cache_dir = "/content/flex_gemm_cache"
+          _cache_path = os.path.join(_cache_dir, "autotune_cache.json")
+          if not os.path.exists(_cache_path):
+              print(f"\n--- FlexGEMM autotune cache ---")
+              _cache_urls = [
+                  "https://huggingface.co/spaces/microsoft/TRELLIS.2/resolve/main/autotune_cache.json",
+                  "https://huggingface.co/spaces/microsoft/TRELLIS.2/resolve/main/.cache/autotune_cache.json",
+              ]
+              os.makedirs(_cache_dir, exist_ok=True)
+              _got_cache = False
+              for _url in _cache_urls:
+                  try:
+                      import urllib.request
+                      urllib.request.urlretrieve(_url, _cache_path)
+                      _sz = os.path.getsize(_cache_path)
+                      if _sz > 100:
+                          print(f"  Downloaded: {_cache_path} ({_sz} bytes)")
+                          _got_cache = True
+                          break
+                      else:
+                          os.remove(_cache_path)
+                  except Exception:
+                      pass
+              if not _got_cache:
+                  print(f"  Cache not found at HF Space (will autotune at runtime)")
+                  # Create empty dir so path exists
+                  with open(_cache_path, 'w') as f:
+                      f.write('{}')
+                  print(f"  Created empty cache: {_cache_path}")
+          os.environ["FLEX_GEMM_AUTOTUNE_CACHE_PATH"] = _cache_path
+          print(f"  FLEX_GEMM_AUTOTUNE_CACHE_PATH = {_cache_path}")
+
   # ================================================================
   # F) Install spconv + xformers
   # ================================================================
@@ -834,12 +873,13 @@ cells:
               break
 
       if not spconv_ok:
-          print("\nspconv failed. Trying torchsparse...")
-          os.environ["SPARSE_CONV_BACKEND"] = "torchsparse"
+          print("\nspconv failed. Trying torchsparse as fallback...")
           if pip_install(["torchsparse"], "torchsparse", "torchsparse"):
               spconv_ok = True
-          else:
-              os.environ["SPARSE_CONV_BACKEND"] = "spconv"
+          # Keep SPARSE_CONV_BACKEND=flex_gemm regardless (spconv/torchsparse
+          # are only installed as a fallback dependency, not as the active backend).
+          # spconv as active backend produces corrupted intersected flags → dust mesh.
+          print(f"  SPARSE_CONV_BACKEND stays: {os.environ.get('SPARSE_CONV_BACKEND')}")
 
       # --- xformers (MUST constrain torch to prevent silent upgrade) ---
       # pip install xformers (without pin) resolves latest from PyPI which may
@@ -1046,57 +1086,86 @@ cells:
 
       t0 = time.time()
 
-      # ====== Fix 1: xformers shim (BEFORE any trellis2 import) ======
-      # PyPI xformers is built for wrong torch version (2.10 vs our 2.6).
-      # Must be installed before trellis2 modules register attention backends.
-      _xf_ok = False
-      try:
-          import xformers.ops
-          _xf_ok = True
-          print("xformers: OK")
-      except (ImportError, Exception) as e:
-          print(f"xformers unavailable ({type(e).__name__})")
+      # ====== Fix 1: xformers SDPA shim (ALWAYS active) ======
+      # CRITICAL: Always use our shim, never the real xformers binary.
+      # Our shim uses PyTorch native SDPA — guaranteed correct.
+      # Key: .contiguous() after transpose to ensure Flash/MemEff kernel selection.
+      for _k in list(sys.modules.keys()):
+          if 'xformers' in _k:
+              del sys.modules[_k]
 
-      if not _xf_ok:
-          for _k in list(sys.modules.keys()):
-              if 'xformers' in _k:
-                  del sys.modules[_k]
+      # Ensure ATTN_BACKEND is set before any trellis2 import
+      os.environ["ATTN_BACKEND"] = "xformers"
+      os.environ["SPARSE_ATTN_BACKEND"] = "xformers"
 
-          class _BlockDiagonalMask:
-              def __init__(self, q_seqlen, kv_seqlen):
-                  self.q_seqlen = list(q_seqlen)
-                  self.kv_seqlen = list(kv_seqlen)
-              @classmethod
-              def from_seqlens(cls, q_seqlen, kv_seqlen=None):
-                  return cls(q_seqlen, kv_seqlen if kv_seqlen is not None else q_seqlen)
+      class _BlockDiagonalMask:
+          def __init__(self, q_seqlen, kv_seqlen):
+              self.q_seqlen = list(q_seqlen)
+              self.kv_seqlen = list(kv_seqlen)
+          @classmethod
+          def from_seqlens(cls, q_seqlen, kv_seqlen=None):
+              return cls(q_seqlen, kv_seqlen if kv_seqlen is not None else q_seqlen)
 
-          def _mem_eff_attn(q, k, v, attn_bias=None, p=0.0, scale=None, **kw):
-              if isinstance(attn_bias, _BlockDiagonalMask):
-                  parts = []
-                  q_off, kv_off = 0, 0
-                  for ql, kvl in zip(attn_bias.q_seqlen, attn_bias.kv_seqlen):
-                      qb = q[:, q_off:q_off+ql].transpose(1, 2)
-                      kb = k[:, kv_off:kv_off+kvl].transpose(1, 2)
-                      vb = v[:, kv_off:kv_off+kvl].transpose(1, 2)
-                      parts.append(_F.scaled_dot_product_attention(qb, kb, vb, dropout_p=p, scale=scale).transpose(1, 2))
-                      q_off += ql; kv_off += kvl
-                  return torch.cat(parts, dim=1)
-              if q.dim() == 4:
-                  q, k, v = q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2)
-                  return _F.scaled_dot_product_attention(q, k, v, dropout_p=p, scale=scale).transpose(1, 2)
-              return _F.scaled_dot_product_attention(q, k, v, dropout_p=p, scale=scale)
+      # Debug counters
+      _shim_stats = {"calls": 0, "block_diag": 0, "dense_4d": 0, "dense_3d": 0, "nan_in": 0, "nan_out": 0}
+      _shim_shapes_logged = set()
 
-          _ops = types.ModuleType('xformers.ops')
-          _ops.memory_efficient_attention = _mem_eff_attn
-          _fmha = types.ModuleType('xformers.ops.fmha')
-          _fmha.BlockDiagonalMask = _BlockDiagonalMask
-          _ops.fmha = _fmha
-          _xf = types.ModuleType('xformers')
-          _xf.ops = _ops
-          sys.modules['xformers'] = _xf
-          sys.modules['xformers.ops'] = _ops
-          sys.modules['xformers.ops.fmha'] = _fmha
-          print("xformers shim installed (PyTorch SDPA + BlockDiagonalMask)")
+      def _mem_eff_attn(q, k, v, attn_bias=None, p=0.0, scale=None, **kw):
+          _shim_stats["calls"] += 1
+
+          # NaN input check (first 5 occurrences)
+          if _shim_stats["nan_in"] < 5 and (torch.isnan(q).any() or torch.isnan(k).any() or torch.isnan(v).any()):
+              _shim_stats["nan_in"] += 1
+              print(f"  ⚠️ SHIM NaN INPUT at call #{_shim_stats['calls']}: q={torch.isnan(q).sum()}, k={torch.isnan(k).sum()}, v={torch.isnan(v).sum()}")
+
+          # Log unique shape patterns (first 20)
+          shape_key = (q.shape, k.shape, v.shape, type(attn_bias).__name__)
+          if len(_shim_shapes_logged) < 20 and shape_key not in _shim_shapes_logged:
+              _shim_shapes_logged.add(shape_key)
+              print(f"  SHIM #{_shim_stats['calls']}: q={list(q.shape)} k={list(k.shape)} v={list(v.shape)} bias={type(attn_bias).__name__} dtype={q.dtype}")
+
+          if isinstance(attn_bias, _BlockDiagonalMask):
+              _shim_stats["block_diag"] += 1
+              parts = []
+              q_off, kv_off = 0, 0
+              for ql, kvl in zip(attn_bias.q_seqlen, attn_bias.kv_seqlen):
+                  qb = q[:, q_off:q_off+ql].transpose(1, 2).contiguous()
+                  kb = k[:, kv_off:kv_off+kvl].transpose(1, 2).contiguous()
+                  vb = v[:, kv_off:kv_off+kvl].transpose(1, 2).contiguous()
+                  out = _F.scaled_dot_product_attention(qb, kb, vb, dropout_p=p, scale=scale)
+                  parts.append(out.transpose(1, 2).contiguous())
+                  q_off += ql; kv_off += kvl
+              result = torch.cat(parts, dim=1)
+          elif q.dim() == 4:
+              _shim_stats["dense_4d"] += 1
+              q2 = q.transpose(1, 2).contiguous()
+              k2 = k.transpose(1, 2).contiguous()
+              v2 = v.transpose(1, 2).contiguous()
+              result = _F.scaled_dot_product_attention(q2, k2, v2, dropout_p=p, scale=scale).transpose(1, 2).contiguous()
+          else:
+              _shim_stats["dense_3d"] += 1
+              result = _F.scaled_dot_product_attention(q, k, v, dropout_p=p, scale=scale)
+
+          # NaN output check
+          if _shim_stats["nan_out"] < 5 and torch.isnan(result).any():
+              _shim_stats["nan_out"] += 1
+              print(f"  ⚠️ SHIM NaN OUTPUT at call #{_shim_stats['calls']}: {torch.isnan(result).sum()} NaN values")
+
+          return result
+
+      _ops = types.ModuleType('xformers.ops')
+      _ops.memory_efficient_attention = _mem_eff_attn
+      _fmha = types.ModuleType('xformers.ops.fmha')
+      _fmha.BlockDiagonalMask = _BlockDiagonalMask
+      _ops.fmha = _fmha
+      _xf = types.ModuleType('xformers')
+      _xf.ops = _ops
+      sys.modules['xformers'] = _xf
+      sys.modules['xformers.ops'] = _ops
+      sys.modules['xformers.ops.fmha'] = _fmha
+      print("xformers shim FORCED (PyTorch SDPA + .contiguous() + NaN checks)")
+      print(f"  ATTN_BACKEND={os.environ.get('ATTN_BACKEND')}")
+      print(f"  SPARSE_ATTN_BACKEND={os.environ.get('SPARSE_ATTN_BACKEND')}")
 
       # ====== Fix 2: BiRefNet monkey-patch (BEFORE pipeline import) ======
       # transformers v5 + accelerate use meta tensors → BiRefNet .item() crash.
@@ -1151,7 +1220,7 @@ cells:
       from PIL import Image
 
       #@markdown ### Test Image
-      IMAGE_SOURCE = "url"  #@param ["url", "upload", "generate"]
+      IMAGE_SOURCE = "upload"  #@param ["upload", "url", "generate"]
       TEST_IMAGE_URL = "https://raw.githubusercontent.com/microsoft/TRELLIS.2/5565d240c4a494caaf9ece7a554542b76ffa36d3/assets/example_image/T.png"  #@param {type:"string"}
 
       if IMAGE_SOURCE == "url":
@@ -1198,12 +1267,172 @@ cells:
           print(f"  Image alpha: transparent_pixels={int((alpha == 0).sum())}, has_cutout={has_alpha}")
 
       torch.cuda.empty_cache()
+
+      # ================================================================
+      # STEP 0: Backend & Mesh Extraction Diagnostic
+      # ================================================================
+      print("=" * 60)
+      print("STEP 0: Backend & Mesh Extraction Diagnostic")
+      print("=" * 60)
+
+      # --- Env vars ---
+      for _k in ['ATTN_BACKEND', 'SPARSE_ATTN_BACKEND', 'SPARSE_CONV_BACKEND',
+                  'FLEX_GEMM_AUTOTUNE_CACHE_PATH']:
+          print(f"  {_k}: {os.environ.get(_k, '(not set)')}")
+
+      # --- FlexGEMM check ---
+      _flex_ok = False
+      try:
+          import flex_gemm
+          _flex_ok = True
+          print(f"  flex_gemm: LOADED")
+          _atp = os.environ.get('FLEX_GEMM_AUTOTUNE_CACHE_PATH', '')
+          if _atp and os.path.exists(_atp):
+              print(f"    autotune cache: {os.path.getsize(_atp)} bytes")
+          else:
+              print(f"    autotune cache: MISSING (HF Space ships 927KB)")
+      except ImportError as _e:
+          print(f"  flex_gemm: IMPORT FAILED ({_e})")
+
+      # --- spconv check ---
+      try:
+          import spconv as _spconv_diag
+          print(f"  spconv: v{getattr(_spconv_diag, '__version__', '?')}")
+          if not _flex_ok:
+              print(f"  >>> WARNING: FlexGEMM unavailable, spconv is sole backend")
+              print(f"  >>> Issue #99: spconv may produce dust/point-cloud output!")
+      except ImportError:
+          print(f"  spconv: not installed")
+
+      # --- Actual sparse backend in trellis2 ---
+      try:
+          from trellis2.modules.sparse import conv as _sp_conv_mod
+          for _attr in ['_BACKEND', 'BACKEND', 'backend', '__backend__']:
+              if hasattr(_sp_conv_mod, _attr):
+                  print(f"  trellis2 sparse conv backend: {getattr(_sp_conv_mod, _attr)}")
+                  break
+      except Exception:
+          pass
+
+      # --- Clean up previous FDG monkey-patches (from earlier Cell I runs) ---
+      # Diagnosis done: 87.2% intersected with flex_gemm = shape decoder OK.
+      # No wrapper needed — just ensure clean function references everywhere.
+      _fdg_data = {}
+      try:
+          import importlib, sys as _sys_diag
+          # Reload entire o_voxel package tree to wipe all patches
+          _ovm = [n for n in sorted(_sys_diag.modules) if n.startswith('o_voxel')]
+          for _n in reversed(_ovm):
+              try: importlib.reload(_sys_diag.modules[_n])
+              except Exception: pass
+          import o_voxel.convert
+          _clean_fdg = o_voxel.convert.flexible_dual_grid_to_mesh
+          # Reset all other modules (fdg_vae etc) to use the clean function
+          for _mn, _m in list(_sys_diag.modules.items()):
+              if _m and not _mn.startswith('o_voxel') and hasattr(_m, 'flexible_dual_grid_to_mesh'):
+                  setattr(_m, 'flexible_dual_grid_to_mesh', _clean_fdg)
+          print(f"  flexible_dual_grid_to_mesh: CLEAN (previous patches removed)")
+      except Exception as _e:
+          print(f"  FDG cleanup failed: {_e}")
+
+      print()
       t0 = time.time()
 
+      #@markdown ### Sampling Parameters (HF Space defaults)
+      SEED = 0  #@param {type:"integer"}
+      RANDOMIZE_SEED = True  #@param {type:"boolean"}
+
       try:
-          raw_output = pipeline.run(test_image, preprocess_image=False)
+          import random
+          if RANDOMIZE_SEED:
+              SEED = random.randint(0, 2147483647)
+          print(f"Seed: {SEED}")
+
+          # Monkey-patch to capture Stage 1 sparse structure
+          # ALWAYS reset first to prevent recursive wrapping from Cell I re-runs
+          for _a in ['sample_sparse_structure', '_orig_sample_ss']:
+              try: delattr(pipeline, _a)
+              except AttributeError: pass
+          # Now pipeline.sample_sparse_structure resolves to the CLASS method (unpatched)
+          pipeline._orig_sample_ss = pipeline.sample_sparse_structure
+          _captured_ss_coords = [None]
+          def _patched_sample_ss(*args, **kwargs):
+              coords = pipeline._orig_sample_ss(*args, **kwargs)
+              _captured_ss_coords[0] = coords.cpu().clone() if hasattr(coords, 'cpu') else coords
+              n = len(coords)
+              print(f"\n  [Stage 1] Sparse structure: {n} active voxels")
+              return coords
+          pipeline.sample_sparse_structure = _patched_sample_ss
+
+          # Match HF Space app.py defaults exactly
+          raw_output = pipeline.run(
+              test_image,
+              seed=SEED,
+              preprocess_image=False,
+              sparse_structure_sampler_params={
+                  "steps": 12,
+                  "guidance_strength": 7.5,
+                  "guidance_rescale": 0.7,
+                  "rescale_t": 5,
+              },
+              shape_slat_sampler_params={
+                  "steps": 12,
+                  "guidance_strength": 7.5,
+                  "guidance_rescale": 0.5,
+                  "rescale_t": 3,
+              },
+              tex_slat_sampler_params={
+                  "steps": 12,
+                  "guidance_strength": 1,
+                  "guidance_rescale": 0,
+                  "rescale_t": 3,
+              },
+              pipeline_type="1024_cascade",
+          )
           elapsed = time.time() - t0
           print(f"\nDone in {elapsed:.1f}s")
+
+          # Print shim usage stats
+          print(f"\n--- xformers shim stats ---")
+          print(f"  Total calls: {_shim_stats['calls']}")
+          print(f"  BlockDiagonal: {_shim_stats['block_diag']}")
+          print(f"  Dense 4D: {_shim_stats['dense_4d']}")
+          print(f"  Dense 3D: {_shim_stats['dense_3d']}")
+          print(f"  NaN inputs: {_shim_stats['nan_in']}")
+          print(f"  NaN outputs: {_shim_stats['nan_out']}")
+          if _shim_stats['calls'] == 0:
+              print(f"  ⚠️ SHIM NEVER CALLED — attention is using a different backend!")
+          print(f"---")
+
+          # Analyze Stage 1 sparse structure
+          if _captured_ss_coords[0] is not None:
+              ss = _captured_ss_coords[0].numpy() if hasattr(_captured_ss_coords[0], 'numpy') else np.asarray(_captured_ss_coords[0])
+              # ss shape: [N, 4] where col 0=batch, cols 1-3=xyz
+              ss_xyz = ss[:, 1:] if ss.shape[1] == 4 else ss
+              print(f"\n  [Stage 1 Analysis]")
+              print(f"    Voxels: {len(ss_xyz)}")
+              print(f"    Range: X=[{ss_xyz[:,0].min()},{ss_xyz[:,0].max()}], Y=[{ss_xyz[:,1].min()},{ss_xyz[:,1].max()}], Z=[{ss_xyz[:,2].min()},{ss_xyz[:,2].max()}]")
+              ss_span = ss_xyz.max(axis=0) - ss_xyz.min(axis=0) + 1
+              ss_fill = len(ss_xyz) / max(1, ss_span[0]*ss_span[1]*ss_span[2])
+              print(f"    Span: {ss_span}, fill={ss_fill:.4f}")
+              # Check connectivity of Stage 1
+              ss_set = set(map(tuple, ss_xyz))
+              ss_sample = min(5000, len(ss_xyz))
+              ss_idx = np.random.choice(len(ss_xyz), ss_sample, replace=False)
+              ss_nbrs = []
+              for idx in ss_idx:
+                  c = tuple(ss_xyz[idx])
+                  n = sum(1 for dx,dy,dz in [(1,0,0),(-1,0,0),(0,1,0),(0,-1,0),(0,0,1),(0,0,-1)] if (c[0]+dx,c[1]+dy,c[2]+dz) in ss_set)
+                  ss_nbrs.append(n)
+              ss_nbrs = np.array(ss_nbrs)
+              ss_iso = (ss_nbrs == 0).sum()
+              print(f"    Isolated: {ss_iso}/{ss_sample} ({ss_iso/ss_sample*100:.1f}%)")
+              print(f"    Mean neighbors: {ss_nbrs.mean():.2f}")
+              if ss_iso / ss_sample > 0.3:
+                  print(f"    ⚠️ Stage 1 ALREADY fragmented — diffusion/decoder issue!")
+              else:
+                  print(f"    ✓ Stage 1 structure looks connected")
+
           print(f"Raw output type: {type(raw_output)}")
 
           # pipeline.run() returns a list (one result per image)
@@ -1221,6 +1450,46 @@ cells:
               print(f"  Y: [{verts[:,1].min():.3f}, {verts[:,1].max():.3f}]")
               print(f"  Z: [{verts[:,2].min():.3f}, {verts[:,2].max():.3f}]")
               print(f"  Depth ratio: {z_range/xy_range:.1%} {'⚠️ FLAT!' if z_range/xy_range < 0.2 else '✓ 3D'}")
+              print(f"  Face/Vert ratio: {len(output.faces)/len(output.vertices):.3f} (normal ~2.0, fragmented <0.5)")
+
+              # ====== Voxel adjacency diagnostic ======
+              # Check if voxels are continuous (neighbors exist) or scattered
+              coords = output.coords
+              if hasattr(coords, 'cpu'):
+                  coords_np = coords.cpu().numpy()
+              else:
+                  coords_np = np.asarray(coords)
+              print(f"\n  --- Voxel Grid Diagnostic ---")
+              print(f"  Active voxels: {len(coords_np)}")
+              print(f"  Coord range: X=[{coords_np[:,0].min()},{coords_np[:,0].max()}], Y=[{coords_np[:,1].min()},{coords_np[:,1].max()}], Z=[{coords_np[:,2].min()},{coords_np[:,2].max()}]")
+              grid_span = coords_np.max(axis=0) - coords_np.min(axis=0) + 1
+              print(f"  Grid span: {grid_span} (volume={grid_span[0]*grid_span[1]*grid_span[2]:,})")
+              fill_ratio = len(coords_np) / max(1, grid_span[0]*grid_span[1]*grid_span[2])
+              print(f"  Fill ratio: {fill_ratio:.4f} ({fill_ratio*100:.2f}%)")
+
+              # Check neighbor connectivity (6-connected)
+              coord_set = set(map(tuple, coords_np))
+              offsets = [(1,0,0),(-1,0,0),(0,1,0),(0,-1,0),(0,0,1),(0,0,-1)]
+              sample_size = min(10000, len(coords_np))
+              sample_idx = np.random.choice(len(coords_np), sample_size, replace=False)
+              neighbor_counts = []
+              for idx in sample_idx:
+                  c = tuple(coords_np[idx])
+                  n = sum(1 for dx,dy,dz in offsets if (c[0]+dx,c[1]+dy,c[2]+dz) in coord_set)
+                  neighbor_counts.append(n)
+              neighbor_counts = np.array(neighbor_counts)
+              isolated = (neighbor_counts == 0).sum()
+              print(f"  Neighbor connectivity (sampled {sample_size}):")
+              print(f"    Isolated (0 neighbors): {isolated} ({isolated/sample_size*100:.1f}%)")
+              print(f"    1 neighbor: {(neighbor_counts==1).sum()} ({(neighbor_counts==1).sum()/sample_size*100:.1f}%)")
+              print(f"    2+ neighbors: {(neighbor_counts>=2).sum()} ({(neighbor_counts>=2).sum()/sample_size*100:.1f}%)")
+              print(f"    Mean neighbors: {neighbor_counts.mean():.2f}")
+              if isolated / sample_size > 0.5:
+                  print(f"    ⚠️ >50% ISOLATED — shape decoder (spconv) producing scattered voxels!")
+              elif isolated / sample_size > 0.1:
+                  print(f"    ⚠️ >10% isolated — some decoder issues")
+              else:
+                  print(f"    ✓ Voxels are well-connected — mesh extraction issue")
 
               # Render preview in Colab
               import matplotlib
@@ -1246,6 +1515,17 @@ cells:
           else:
               print(f"  Content: {output}")
 
+          # ====== Mesh Quality Check (replaces FDG intercept) ======
+          if hasattr(output, 'vertices') and hasattr(output, 'faces'):
+              nv, nf = len(output.vertices), len(output.faces)
+              r = nf / max(1, nv)
+              print(f"\n--- Mesh Quality ---")
+              print(f"  {nv} verts, {nf} faces, ratio={r:.3f}")
+              if r < 0.5:
+                  print(f"  DUST detected! Face/Vert ratio should be ~2.0")
+              else:
+                  print(f"  Mesh looks healthy (ratio ~2.0)")
+
           print("\nSUCCESS")
       except Exception as e:
           print(f"\nFAILED ({time.time()-t0:.1f}s): {e}")
@@ -1261,11 +1541,188 @@ cells:
 
   - type: code
     source: |
-      #@title J) Mesh Export to GLB { run: "auto" }
-      import os, time
+      #@title J) Mesh Export — Python Marching Cubes (bypass CUDA) { run: "auto" }
+      import os, time, torch
+      import numpy as np
+
+      if 'output' not in dir():
+          raise RuntimeError("Run Cell I first.")
+
+      # ================================================================
+      # Step 1: Python Marching Cubes on voxel grid (NO CUDA extensions)
+      # ================================================================
+      print("=" * 60)
+      print("STEP 1: Python Marching Cubes (scikit-image, bypasses o_voxel/CuMesh)")
+      print("=" * 60)
+
+      coords = output.coords
+      if hasattr(coords, 'cpu'):
+          coords_np = coords.cpu().numpy()
+      else:
+          coords_np = np.asarray(coords)
+
+      print(f"Voxels: {len(coords_np)}")
+      cmin = coords_np.min(axis=0)
+      cmax = coords_np.max(axis=0)
+      span = cmax - cmin + 1
+      print(f"Coord range: {cmin} to {cmax}, span={span}")
+
+      # Build dense binary volume (padded by 1 for marching cubes boundary)
+      pad = 2
+      grid = np.zeros(span + 2 * pad, dtype=np.float32)
+      shifted = coords_np - cmin + pad
+      grid[shifted[:, 0], shifted[:, 1], shifted[:, 2]] = 1.0
+      print(f"Dense grid shape: {grid.shape}, occupied={grid.sum():.0f}/{grid.size} ({grid.sum()/grid.size*100:.3f}%)")
+
+      # Thicken the thin voxel shell so marching cubes can form a solid surface
+      from scipy import ndimage
+      from scipy.ndimage import gaussian_filter
+
+      # Step A: Dilate to thicken 1-voxel shell → 3-voxel thick
+      grid_dilated = ndimage.binary_dilation(grid, iterations=2).astype(np.float32)
+      print(f"After dilation(2): occupied={grid_dilated.sum():.0f} (was {grid.sum():.0f}, x{grid_dilated.sum()/max(1,grid.sum()):.1f})")
+
+      # Step B: Close small holes
+      grid_closed = ndimage.binary_closing(grid_dilated, iterations=1).astype(np.float32)
+      print(f"After closing: occupied={grid_closed.sum():.0f}")
+
+      # Step C: Gaussian smooth for clean isosurface
+      grid_smooth = gaussian_filter(grid_closed, sigma=1.5)
+      print(f"Smoothed grid range: [{grid_smooth.min():.4f}, {grid_smooth.max():.4f}]")
+
+      # Marching cubes with lower threshold for solid surface
+      from skimage.measure import marching_cubes
+      t0 = time.time()
+      mc_verts, mc_faces, mc_normals, mc_values = marching_cubes(
+          grid_smooth, level=0.15, spacing=(1, 1, 1)
+      )
+      print(f"Marching cubes: {len(mc_verts)} verts, {len(mc_faces)} faces ({time.time()-t0:.1f}s)")
+      print(f"  Face/Vert ratio: {len(mc_faces)/max(1,len(mc_verts)):.2f} (should be ~2.0)")
+
+      # Transform back to world coordinates
+      voxel_size = output.voxel_size  # 1/1024 for 1024 resolution
+      origin = np.array([-0.5, -0.5, -0.5])
+      mc_verts_world = (mc_verts - pad + cmin) * voxel_size + origin
+
+      print(f"  World X: [{mc_verts_world[:,0].min():.3f}, {mc_verts_world[:,0].max():.3f}]")
+      print(f"  World Y: [{mc_verts_world[:,1].min():.3f}, {mc_verts_world[:,1].max():.3f}]")
+      print(f"  World Z: [{mc_verts_world[:,2].min():.3f}, {mc_verts_world[:,2].max():.3f}]")
+
+      # Check connectivity
+      from collections import defaultdict
+      adj = defaultdict(set)
+      for f in mc_faces[:50000]:
+          adj[f[0]].add(f[1]); adj[f[0]].add(f[2])
+          adj[f[1]].add(f[0]); adj[f[1]].add(f[2])
+          adj[f[2]].add(f[0]); adj[f[2]].add(f[1])
+      visited = set()
+      components = 0
+      for start in adj:
+          if start not in visited:
+              components += 1
+              stack = [start]
+              while stack:
+                  n = stack.pop()
+                  if n not in visited:
+                      visited.add(n)
+                      stack.extend(adj[n] - visited)
+      print(f"  Connected components: {components}")
+
+      # ================================================================
+      # Step 2: Export marching cubes mesh as GLB (via trimesh)
+      # ================================================================
+      print(f"\n{'=' * 60}")
+      print("STEP 2: Export Python MC mesh as GLB")
+      print("=" * 60)
+
+      import trimesh
+
+      # Sample vertex colors from voxel attributes
+      attrs = output.attrs
+      if hasattr(attrs, 'cpu'):
+          attrs_np = attrs.cpu().numpy()
+      else:
+          attrs_np = np.asarray(attrs)
+      layout = output.layout
+      print(f"Attribute layout: {layout}")
+      print(f"Attrs shape: {attrs_np.shape}")
+
+      # Try to get base_color from layout
+      vertex_colors = None
+      try:
+          # Query vertex attributes by nearest voxel
+          vert_grid = (mc_verts_world - origin) / voxel_size  # back to grid coords
+          # Find nearest voxel for each vertex
+          from scipy.spatial import cKDTree
+          tree = cKDTree(coords_np.astype(np.float32))
+          _, nearest_idx = tree.query(vert_grid, k=1)
+
+          # Extract base_color (first 3 channels typically)
+          if 'base_color' in layout:
+              bc_slice = layout['base_color']
+              base_color = attrs_np[nearest_idx, bc_slice]
+              # Clamp to [0,1] and convert to uint8
+              base_color = np.clip(base_color, 0, 1)
+              alpha = np.ones((len(base_color), 1), dtype=np.float32)
+              rgba = np.concatenate([base_color, alpha], axis=1)
+              vertex_colors = (rgba * 255).astype(np.uint8)
+              print(f"Vertex colors: base_color range [{base_color.min():.3f}, {base_color.max():.3f}]")
+          else:
+              print(f"No 'base_color' in layout, trying first 3 channels")
+              base_color = attrs_np[nearest_idx, :3]
+              base_color = np.clip(base_color, 0, 1)
+              alpha = np.ones((len(base_color), 1), dtype=np.float32)
+              rgba = np.concatenate([base_color, alpha], axis=1)
+              vertex_colors = (rgba * 255).astype(np.uint8)
+      except Exception as e:
+          print(f"Vertex color extraction failed: {e}")
+
+      mc_mesh = trimesh.Trimesh(
+          vertices=mc_verts_world,
+          faces=mc_faces,
+          vertex_normals=mc_normals,
+          vertex_colors=vertex_colors,
+          process=False,
+      )
+      print(f"Trimesh: {len(mc_mesh.vertices)} verts, {len(mc_mesh.faces)} faces, watertight={mc_mesh.is_watertight}")
+
+      # Simplify if too many faces
+      target_faces = 300000
+      if len(mc_mesh.faces) > target_faces:
+          print(f"Simplifying from {len(mc_mesh.faces)} to {target_faces} faces...")
+          try:
+              import subprocess, sys
+              subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", "fast_simplification"], stdout=subprocess.DEVNULL)
+              mc_mesh = mc_mesh.simplify_quadric_decimation(target_faces)
+              print(f"  After: {len(mc_mesh.vertices)} verts, {len(mc_mesh.faces)} faces")
+          except Exception as _e:
+              print(f"  Decimation failed ({_e}), exporting full mesh (may be large)")
+
+      mc_path = "/content/trellis2_python_mc.glb"
+      mc_mesh.export(mc_path)
+      print(f"Exported: {mc_path} ({os.path.getsize(mc_path)/1e6:.1f} MB)")
+
+      # ================================================================
+      # Step 3: Also export OBJ (pure geometry, no deps)
+      # ================================================================
+      obj_path = "/content/trellis2_python_mc.obj"
+      with open(obj_path, 'w') as f:
+          f.write(f"# Python marching cubes: {len(mc_verts_world)} verts, {len(mc_faces)} faces\n")
+          for v in mc_verts_world:
+              f.write(f"v {v[0]:.6f} {v[1]:.6f} {v[2]:.6f}\n")
+          for face in mc_faces:
+              f.write(f"f {face[0]+1} {face[1]+1} {face[2]+1}\n")
+      print(f"Exported: {obj_path} ({os.path.getsize(obj_path)/1e6:.1f} MB)")
+
+      # ================================================================
+      # Step 4: o_voxel to_glb (for comparison)
+      # ================================================================
+      print(f"\n{'=' * 60}")
+      print("STEP 4: o_voxel.postprocess.to_glb (for comparison)")
+      print("=" * 60)
 
       #@markdown ### Export Settings
-      DECIMATION_TARGET = 100000   #@param {type:"integer"}
+      DECIMATION_TARGET = 300000   #@param {type:"integer"}
       TEXTURE_SIZE = 2048          #@param [1024, 2048, 4096] {type:"raw"}
 
       required = ["nvdiffrast", "cumesh", "o_voxel"]
@@ -1273,17 +1730,9 @@ cells:
 
       if missing:
           print(f"SKIP: missing native extensions {missing}")
-      elif 'output' not in dir():
-          print("Run Cell I first.")
       else:
           import o_voxel
-
           t0 = time.time()
-          print(f"Input mesh: {len(output.vertices)} verts, {len(output.faces)} faces")
-
-          # GLB export — matches upstream example.py exactly
-          # NOTE: do NOT call output.simplify() before export (app.py doesn't)
-          print(f"Exporting GLB (decimation={DECIMATION_TARGET}, texture={TEXTURE_SIZE})...")
           try:
               glb = o_voxel.postprocess.to_glb(
                   vertices          = output.vertices,
@@ -1300,19 +1749,22 @@ cells:
                   remesh_project    = 0,
                   verbose           = True,
               )
-
               out_path = "/content/trellis2_output.glb"
               glb.export(out_path)
-              size_mb = os.path.getsize(out_path) / 1e6
-              print(f"\nExported: {out_path} ({size_mb:.1f} MB, {len(glb.faces)} faces, {time.time()-t0:.0f}s)")
-
-              from google.colab import files
-              files.download(out_path)
+              print(f"Exported: {out_path} ({os.path.getsize(out_path)/1e6:.1f} MB, {time.time()-t0:.0f}s)")
           except Exception as e:
               import traceback
-              print(f"\nExport failed: {e}")
+              print(f"Export failed: {e}")
               traceback.print_exc()
 
-      print(f"\nFinal extension status:")
-      for name, ok in NATIVE_EXT_STATUS.items():
-          print(f"  {name:20s}: {'OK' if ok else 'SKIP'}")
+      # ================================================================
+      # Download
+      # ================================================================
+      print(f"\n{'=' * 60}")
+      print("DOWNLOADS — check trellis2_python_mc.glb FIRST!")
+      print("=" * 60)
+      from google.colab import files
+      for p in ["/content/trellis2_python_mc.glb", "/content/trellis2_python_mc.obj", "/content/trellis2_output.glb"]:
+          if os.path.exists(p):
+              print(f"Downloading: {p}")
+              files.download(p)
