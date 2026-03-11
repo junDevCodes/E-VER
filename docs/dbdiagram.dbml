@@ -1,7 +1,8 @@
 // ============================================================
 // AutoFit v2 WebAR — PostgreSQL 16 Database Schema (DBML)
-// 문서 버전: 3.1 | 최종 갱신: 2026-03-10
-// 기반: v3.0 구조 + 선별 보강 (Composite FK, CI Unique, 핵심 CHECK)
+// 문서 버전: 3.2 | 최종 갱신: 2026-03-11
+// 기반: v3.1 최종 확정 (merge conflict 제거, ERD.md와 동기화)
+// 역할: Launch MVP 기준 DB 계약의 DBML 표현
 // ============================================================
 
 Table brands {
@@ -111,16 +112,12 @@ Table garments {
   created_at TIMESTAMPTZ [default: `NOW()`, note: '생성 일시']
   updated_at TIMESTAMPTZ [default: `NOW()`, note: '수정 일시']
 
-<<<<<<< Updated upstream
-  Note: 'CHECK: category IN (...), asset_status IN (pending/processing/ready/failed), price >= 0'
-=======
   Note: '''
   CHECK: category IN ('top','bottom','dress','outer','accessory')
-  CHECK: asset_status IN ('pending','generating','rigging','optimizing','ready','failed')
+  CHECK: asset_status IN ('pending','processing','ready','failed')
   CHECK: price IS NULL OR price >= 0
   CHECK: asset_status <> 'failed' OR asset_error_message IS NOT NULL (failed면 에러 사유 필수)
   '''
->>>>>>> Stashed changes
 }
 
 Table garment_images {

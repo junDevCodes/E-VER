@@ -1,13 +1,21 @@
 # 데이터베이스 스키마 설계 (ERD)
 
 > AutoFit v2 WebAR — PostgreSQL 16 데이터베이스 스키마
-> **문서 버전**: 3.1
-> **최종 갱신**: 2026-03-10
-> **변경 사유**: v3.0 구조 + 선별 보강 (Composite FK, CI Unique, 핵심 CHECK)
+> **문서 버전**: 3.2
+> **최종 갱신**: 2026-03-11
+> **변경 사유**: v3.1 최종 확정 (merge conflict 제거, 마이그레이션 순서 및 권위 문구 정리)
+> **스키마 권위 문서**: Launch MVP 기준 DB 단일 진실원본
 
 ---
 
 ## 0. 변경 이력
+
+### v3.1 → v3.2 변경 이력
+
+| 항목 | v3.1 (이전) | v3.2 (현재) | 사유 |
+|------|------------|------------|------|
+| 문서 상태 | 마이그레이션 순서 섹션에 merge conflict 흔적 존재 | 충돌 제거 및 최종 순서 확정 | 구현 계약 문서 신뢰성 회복 |
+| 문서 운영 | 암묵적 권위 문서 | Launch MVP DB 단일 진실원본 명시 | API/설계 문서와의 역할 구분 명확화 |
 
 ### v3.0 → v3.1 변경 이력
 
@@ -1401,21 +1409,12 @@ Alembic 마이그레이션 실행 순서:
 3. `003_create_users` — users 테이블 생성 + CI 유니크 인덱스 (uq_users_email_ci)
 4. `004_create_user_credentials` — user_credentials 테이블 생성 (이메일/비밀번호 인증)
 5. `005_create_user_oauth_accounts` — user_oauth_accounts 테이블 생성 (Google OAuth 등)
-<<<<<<< Updated upstream
-6. `006_create_refresh_tokens` — refresh_tokens 테이블 생성
-7. `007_create_garments` — garments 테이블 생성 (material, price, external_url, 4개 asset_status)
-8. `008_create_garment_images` — garment_images 테이블 생성
-9. `009_create_garment_sizes` — garment_sizes 테이블 생성 (**정규화 핵심**)
-10. `010_create_garment_variants` — garment_variants 테이블 생성 (garment_size_id FK)
-11. `011_create_tags` — tags 테이블 생성
-=======
 6. `006_create_refresh_tokens` — refresh_tokens 테이블 생성 (CHECK 보강)
 7. `007_create_garments` — garments 테이블 생성 (CHECK 보강: failed→error 필수)
 8. `008_create_garment_images` — garment_images 테이블 생성 (CHECK: sort_order >= 0)
 9. `009_create_garment_sizes` — garment_sizes 테이블 생성 (**정규화 핵심**, 복합 유니크 포함)
 10. `010_create_garment_variants` — garment_variants 테이블 생성 (복합 유니크 + Composite FK: 같은 garment 소속 강제)
 11. `011_create_tags` — tags 테이블 생성 + CI 유니크 인덱스 (uq_tags_name_ci)
->>>>>>> Stashed changes
 12. `012_create_garment_tags` — garment_tags 테이블 생성
 13. `013_create_favorites` — favorites 테이블 생성
 14. `014_create_body_presets` — body_presets 테이블 생성 (XS~XXL 12종)
