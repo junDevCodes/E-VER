@@ -709,6 +709,9 @@ function calculateConfidence(landmarks: NormalizedLandmark[]): number {
 
 신체 측정 결과와 의류 실측 치수를 비교하여 핏 타입을 자동 분류한다.
 
+> 저장 기준은 `variant_id`가 아니라 `garment_size_id`다. 색상/패턴은 시각적 맥락이며,
+> 핏 평가는 치수 정보를 가진 `garment_sizes`를 기준으로 계산·저장한다.
+
 ```typescript
 type FitType = 'slim' | 'regular' | 'oversize';
 
@@ -724,16 +727,23 @@ interface FitEvaluation {
   };
 }
 
+interface GarmentSizeProfile {
+  shoulder_width_cm?: number;
+  chest_cm?: number;
+  waist_cm?: number;
+  hip_cm?: number;
+}
+
 function evaluateFit(
   body: BodyMeasurement,
-  garmentVariant: GarmentVariant
+  garmentSize: GarmentSizeProfile
 ): FitEvaluation {
   // 항목별 여유량 (의류 치수 - 신체 치수)
   const diffs = {
-    shoulder: (garmentVariant.shoulder_width_cm ?? 0) - body.shoulder_width_cm,
-    chest: (garmentVariant.chest_cm ?? 0) - body.chest_circumference_cm,
-    waist: (garmentVariant.waist_cm ?? 0) - body.waist_circumference_cm,
-    hip: (garmentVariant.hip_cm ?? 0) - body.hip_circumference_cm,
+    shoulder: (garmentSize.shoulder_width_cm ?? 0) - body.shoulder_width_cm,
+    chest: (garmentSize.chest_cm ?? 0) - body.chest_circumference_cm,
+    waist: (garmentSize.waist_cm ?? 0) - body.waist_circumference_cm,
+    hip: (garmentSize.hip_cm ?? 0) - body.hip_circumference_cm,
   };
 
   // 항목별 핏 타입 분류
@@ -744,10 +754,10 @@ function evaluateFit(
   };
 
   const details = {
-    shoulder: { bodyCm: body.shoulder_width_cm, garmentCm: garmentVariant.shoulder_width_cm ?? 0, diffCm: diffs.shoulder, fit: classifyFit(diffs.shoulder) },
-    chest: { bodyCm: body.chest_circumference_cm, garmentCm: garmentVariant.chest_cm ?? 0, diffCm: diffs.chest, fit: classifyFit(diffs.chest) },
-    waist: { bodyCm: body.waist_circumference_cm, garmentCm: garmentVariant.waist_cm ?? 0, diffCm: diffs.waist, fit: classifyFit(diffs.waist) },
-    hip: { bodyCm: body.hip_circumference_cm, garmentCm: garmentVariant.hip_cm ?? 0, diffCm: diffs.hip, fit: classifyFit(diffs.hip) },
+    shoulder: { bodyCm: body.shoulder_width_cm, garmentCm: garmentSize.shoulder_width_cm ?? 0, diffCm: diffs.shoulder, fit: classifyFit(diffs.shoulder) },
+    chest: { bodyCm: body.chest_circumference_cm, garmentCm: garmentSize.chest_cm ?? 0, diffCm: diffs.chest, fit: classifyFit(diffs.chest) },
+    waist: { bodyCm: body.waist_circumference_cm, garmentCm: garmentSize.waist_cm ?? 0, diffCm: diffs.waist, fit: classifyFit(diffs.waist) },
+    hip: { bodyCm: body.hip_circumference_cm, garmentCm: garmentSize.hip_cm ?? 0, diffCm: diffs.hip, fit: classifyFit(diffs.hip) },
   };
 
   // 종합 핏 타입 (다수결)
