@@ -1,6 +1,7 @@
 // ============================================================
 // AutoFit v2 WebAR — PostgreSQL 16 Database Schema (DBML)
-// 문서 버전: 3.0 | 최종 갱신: 2026-03-09
+// 문서 버전: 3.1 | 최종 갱신: 2026-03-10
+// 기반: v3.0 구조 + 선별 보강 (Composite FK, CI Unique, 핵심 CHECK)
 // ============================================================
 
 Table brands {
@@ -13,7 +14,12 @@ Table brands {
   created_at TIMESTAMPTZ [default: `NOW()`, note: '생성 일시']
   updated_at TIMESTAMPTZ [default: `NOW()`, note: '수정 일시']
 
-  Note: '업체/브랜드. 활성 브랜드 이름 중복 방지: UNIQUE INDEX ON name WHERE is_active'
+  Note: '''
+  업체/브랜드.
+  CHECK: contact_email IS NULL OR position('@' in contact_email) > 1
+  대소문자 무시 활성 브랜드 이름 중복 방지 (PostgreSQL DDL):
+    CREATE UNIQUE INDEX uq_brands_name_active_ci ON brands (lower(name)) WHERE is_active;
+  '''
 }
 
 Table users {
@@ -27,7 +33,14 @@ Table users {
   created_at TIMESTAMPTZ [default: `NOW()`, note: '생성 일시']
   updated_at TIMESTAMPTZ [default: `NOW()`, note: '수정 일시']
 
-  Note: '인증 정보(password_hash)는 user_credentials로 분리. CHECK: email_format, chk_users_vendor_brand'
+  Note: '''
+  인증 정보(password_hash)는 user_credentials로 분리.
+  CHECK: role IN ('user','vendor','manager','admin')
+  CHECK: (role = 'vendor' AND brand_id IS NOT NULL) OR (role <> 'vendor' AND brand_id IS NULL)
+  대소문자 무시 이메일 중복 방지 (PostgreSQL DDL):
+    CREATE UNIQUE INDEX uq_users_email_ci ON users (lower(email));
+  (실제 DDL 적용 시 컬럼 레벨 UNIQUE는 CI 인덱스로 대체)
+  '''
 }
 
 Table user_credentials {
@@ -58,7 +71,10 @@ Table user_oauth_accounts {
     (user_id, provider) [unique, name: 'uq_oauth_user_provider']
   }
 
-  Note: 'OAuth 계정 연동. 현재 Google 지원, 향후 카카오/네이버 등 provider CHECK 확장'
+  Note: '''
+  OAuth 계정 연동. 현재 Google 지원, 향후 카카오/네이버 등 확장.
+  CHECK: provider IN ('google')
+  '''
 }
 
 Table refresh_tokens {
@@ -70,7 +86,12 @@ Table refresh_tokens {
   replaced_by UUID [note: '회전(rotate)으로 교체된 다음 토큰 ID']
   created_at TIMESTAMPTZ [default: `NOW()`, note: '생성 일시']
 
-  Note: 'Refresh Token 회전/폐기. 원문을 DB에 저장하지 않고 단방향 해시만 저장'
+  Note: '''
+  Refresh Token 회전/폐기. 원문을 DB에 저장하지 않고 단방향 해시만 저장.
+  CHECK: expires_at > created_at
+  CHECK: revoked_at IS NULL OR revoked_at >= created_at
+  CHECK: replaced_by IS NULL OR replaced_by <> id
+  '''
 }
 
 Table garments {
@@ -84,13 +105,22 @@ Table garments {
   external_url VARCHAR(500) [note: '외부 쇼핑몰 상품 페이지 URL (딥링크)']
   thumbnail_url VARCHAR(500) [note: '썸네일 이미지 URL']
   model_url VARCHAR(500) [note: '기본 3D 모델 URL (glTF/GLB)']
-  asset_status VARCHAR(20) [not null, default: 'pending', note: 'pending/generating/rigging/optimizing/ready/failed']
+  asset_status VARCHAR(20) [not null, default: 'pending', note: 'pending/processing/ready/failed']
   asset_error_message TEXT [note: '3D 에셋 생성 실패 사유']
   is_active BOOLEAN [not null, default: true, note: '활성화 여부 (소프트 삭제용)']
   created_at TIMESTAMPTZ [default: `NOW()`, note: '생성 일시']
   updated_at TIMESTAMPTZ [default: `NOW()`, note: '수정 일시']
 
-  Note: 'CHECK: category IN (...), asset_status IN (...), price >= 0'
+<<<<<<< Updated upstream
+  Note: 'CHECK: category IN (...), asset_status IN (pending/processing/ready/failed), price >= 0'
+=======
+  Note: '''
+  CHECK: category IN ('top','bottom','dress','outer','accessory')
+  CHECK: asset_status IN ('pending','generating','rigging','optimizing','ready','failed')
+  CHECK: price IS NULL OR price >= 0
+  CHECK: asset_status <> 'failed' OR asset_error_message IS NOT NULL (failed면 에러 사유 필수)
+  '''
+>>>>>>> Stashed changes
 }
 
 Table garment_images {
@@ -103,7 +133,13 @@ Table garment_images {
   created_at TIMESTAMPTZ [default: `NOW()`, note: '생성 일시']
   updated_at TIMESTAMPTZ [default: `NOW()`, note: '수정 일시']
 
-  Note: '상품 이미지 (다각도). 부분 유니크 인덱스: 의류당 대표 이미지 1장 강제'
+  Note: '''
+  상품 이미지 (다각도).
+  CHECK: image_type IN ('front','back','side_left','side_right','detail','multi_angle','flat_lay')
+  CHECK: sort_order >= 0
+  의류당 대표 이미지 1장 강제 (PostgreSQL DDL):
+    CREATE UNIQUE INDEX uq_garment_primary_image ON garment_images (garment_id) WHERE is_primary;
+  '''
 }
 
 Table garment_sizes {
@@ -124,9 +160,15 @@ Table garment_sizes {
 
   indexes {
     (garment_id, size, fit_type) [unique, name: 'uq_garment_size']
+    (garment_id, id) [unique, name: 'uq_garment_sizes_garment_id_id']
   }
 
-  Note: '의류 사이즈별 치수 (2NF 정규화 핵심). 모든 치수 컬럼 NULL 허용 — 카테고리별 필요 항목 상이'
+  Note: '''
+  의류 사이즈별 치수 (2NF 정규화 핵심). 모든 치수 컬럼 NULL 허용 — 카테고리별 필요 항목 상이.
+  CHECK: size IN ('XS','S','M','L','XL','XXL','FREE')
+  CHECK: fit_type IN ('slim','regular','oversize')
+  (garment_id, id) 복합 유니크: garment_variants Composite FK 참조 대상
+  '''
 }
 
 Table garment_variants {
@@ -142,9 +184,15 @@ Table garment_variants {
 
   indexes {
     (garment_size_id, color, pattern) [unique, name: 'uq_variant']
+    (garment_id, id) [unique, name: 'uq_garment_variants_garment_id_id']
   }
 
-  Note: '의류 변형 (색상·패턴·3D 모델). 부분 유니크 인덱스: 의류당 기본 변형 1개 강제'
+  Note: '''
+  의류 변형 (색상·패턴·3D 모델).
+  (garment_id, id) 복합 유니크: fitting_sessions Composite FK 참조 대상
+  의류당 기본 변형 1개 강제 (PostgreSQL DDL):
+    CREATE UNIQUE INDEX uq_garment_default_variant ON garment_variants (garment_id) WHERE is_default;
+  '''
 }
 
 Table tags {
@@ -152,7 +200,12 @@ Table tags {
   name VARCHAR(50) [unique, not null, note: '태그명']
   created_at TIMESTAMPTZ [default: `NOW()`, note: '생성 일시']
 
-  Note: '태그 마스터 (FR-003-05)'
+  Note: '''
+  태그 마스터 (FR-003-05).
+  대소문자 무시 태그명 중복 방지 (PostgreSQL DDL):
+    CREATE UNIQUE INDEX uq_tags_name_ci ON tags (lower(name));
+  (실제 DDL 적용 시 컬럼 레벨 UNIQUE는 CI 인덱스로 대체)
+  '''
 }
 
 Table garment_tags {
@@ -197,7 +250,11 @@ Table body_presets {
     (gender, size) [unique, name: 'uq_body_preset']
   }
 
-  Note: '바디 프리셋 (12종 — 남녀 각 XS/S/M/L/XL/XXL)'
+  Note: '''
+  바디 프리셋 (12종 — 남녀 각 XS/S/M/L/XL/XXL).
+  CHECK: gender IN ('male','female')
+  CHECK: size IN ('XS','S','M','L','XL','XXL')
+  '''
 }
 
 Table user_body_profiles {
@@ -223,9 +280,16 @@ Table user_body_profiles {
 
   indexes {
     (user_id, profile_name) [unique, name: 'uq_user_body_profile_name']
+    (user_id, id) [unique, name: 'uq_user_body_profiles_user_id_id']
   }
 
-  Note: '사용자 신체 프로필. 다중 프로필 지원, 사용자당 기본 프로필 1개 (부분 유니크 인덱스). 단위: cm(길이), kg(체중). CHECK: weight_kg > 0'
+  Note: '''
+  사용자 신체 프로필. 다중 프로필 지원. 단위: cm(길이), kg(체중).
+  CHECK: weight_kg IS NULL OR weight_kg > 0
+  (user_id, id) 복합 유니크: fitting_sessions Composite FK 참조 대상
+  사용자당 기본 프로필 1개 강제 (PostgreSQL DDL):
+    CREATE UNIQUE INDEX uq_user_default_body_profile ON user_body_profiles (user_id) WHERE is_default;
+  '''
 }
 
 Table sdk_configs {
@@ -241,7 +305,12 @@ Table sdk_configs {
   created_at TIMESTAMPTZ [default: `NOW()`, note: '생성 일시']
   updated_at TIMESTAMPTZ [default: `NOW()`, note: '수정 일시']
 
-  Note: 'SDK 설정. CHECK: rate_limit > 0'
+  Note: '''
+  SDK 설정.
+  CHECK: rate_limit > 0
+  CHECK: jsonb_typeof(permissions) = 'array'
+  CHECK: jsonb_typeof(allowed_origins) = 'array'
+  '''
 }
 
 Table fitting_sessions {
@@ -259,7 +328,14 @@ Table fitting_sessions {
   created_at TIMESTAMPTZ [default: `NOW()`, note: '세션 생성 일시']
   updated_at TIMESTAMPTZ [default: `NOW()`, note: '수정 일시']
 
-  Note: '피팅 세션. 게스트=user_id NULL. CHECK: depth_distance_m > 0, duration_seconds >= 0. measurement_id는 순환 참조 (의도적 역정규화)'
+  Note: '''
+  피팅 세션. 게스트=user_id NULL.
+  CHECK: depth_distance_m IS NULL OR depth_distance_m > 0
+  CHECK: duration_seconds IS NULL OR duration_seconds >= 0
+  CHECK: variant_id IS NULL OR garment_id IS NOT NULL (변형 선택 시 의류 필수)
+  CHECK: body_profile_id IS NULL OR user_id IS NOT NULL (프로필 사용 시 로그인 필수)
+  measurement_id는 순환 참조 (의도적 역정규화). DEFERRABLE INITIALLY DEFERRED 권장.
+  '''
 }
 
 Table body_measurements {
@@ -279,7 +355,18 @@ Table body_measurements {
   depth_model_version VARCHAR(50) [default: 'v2-metric-small', note: 'Depth 모델 버전']
   created_at TIMESTAMPTZ [default: `NOW()`, note: '생성 일시']
 
-  Note: 'CHECK: camera_distance_m > 0, measurement_accuracy 0~99, confidence_score 0~1'
+  indexes {
+    (session_id, id) [unique, name: 'uq_body_measurements_session_id_id']
+  }
+
+  Note: '''
+  CHECK: measurement_method IN ('depth','pose_scale','user_input')
+  CHECK: camera_distance_m IS NULL OR camera_distance_m > 0
+  CHECK: measurement_method <> 'depth' OR camera_distance_m IS NOT NULL (depth 방식이면 거리 필수)
+  CHECK: measurement_accuracy IS NULL OR (measurement_accuracy >= 0 AND measurement_accuracy <= 99)
+  CHECK: confidence_score IS NULL OR (confidence_score >= 0 AND confidence_score <= 1)
+  (session_id, id) 복합 유니크: fitting_sessions Composite FK 참조 대상
+  '''
 }
 
 Table fit_evaluations {
@@ -299,7 +386,11 @@ Table fit_evaluations {
     (measurement_id, garment_size_id) [unique, name: 'uq_fit_evaluation']
   }
 
-  Note: '핏 평가. variant가 아닌 garment_size를 참조 — 핏 평가는 치수 비교이므로 색상과 무관'
+  Note: '''
+  핏 평가. variant가 아닌 garment_size를 참조 — 핏 평가는 치수 비교이므로 색상과 무관.
+  CHECK: suitability_pct >= 0 AND suitability_pct <= 100
+  CHECK: accuracy_pct >= 0 AND accuracy_pct <= 99
+  '''
 }
 
 // ============================================================
@@ -307,45 +398,53 @@ Table fit_evaluations {
 // ============================================================
 
 // brands 관계
-Ref: users.brand_id > brands.id [delete: set null]
-Ref: garments.brand_id > brands.id [delete: restrict]
-Ref: sdk_configs.brand_id > brands.id [delete: cascade]
+Ref fk_users_brand: users.brand_id > brands.id [delete: set null]
+Ref fk_garments_brand: garments.brand_id > brands.id [delete: restrict]
+Ref fk_sdk_configs_brand: sdk_configs.brand_id > brands.id [delete: cascade]
 
 // users — 인증 관계
-Ref: user_credentials.user_id > users.id [delete: cascade]
-Ref: user_oauth_accounts.user_id > users.id [delete: cascade]
-Ref: refresh_tokens.user_id > users.id [delete: cascade]
-Ref: refresh_tokens.replaced_by > refresh_tokens.id [delete: set null]
+Ref fk_user_credentials_user: user_credentials.user_id > users.id [delete: cascade]
+Ref fk_user_oauth_accounts_user: user_oauth_accounts.user_id > users.id [delete: cascade]
+Ref fk_refresh_tokens_user: refresh_tokens.user_id > users.id [delete: cascade]
+Ref fk_refresh_tokens_replaced_by: refresh_tokens.replaced_by > refresh_tokens.id [delete: set null]
 
 // users — 신체 프로필
-Ref: user_body_profiles.user_id > users.id [delete: cascade]
+Ref fk_user_body_profiles_user: user_body_profiles.user_id > users.id [delete: cascade]
 
 // garments 관계
-Ref: garment_images.garment_id > garments.id [delete: cascade]
-Ref: garment_sizes.garment_id > garments.id [delete: cascade]
-Ref: garment_variants.garment_id > garments.id [delete: cascade]
-Ref: garment_variants.garment_size_id > garment_sizes.id [delete: cascade]
+Ref fk_garment_images_garment: garment_images.garment_id > garments.id [delete: cascade]
+Ref fk_garment_sizes_garment: garment_sizes.garment_id > garments.id [delete: cascade]
+Ref fk_garment_variants_garment: garment_variants.garment_id > garments.id [delete: cascade]
+Ref fk_garment_variants_size: garment_variants.garment_size_id > garment_sizes.id [delete: cascade]
+
+// ── 교차 무결성 보강: 같은 garment 소속 강제
+Ref fk_garment_variants_size_same_garment: garment_variants.(garment_id, garment_size_id) > garment_sizes.(garment_id, id) [delete: no action]
 
 // tags 관계
-Ref: garment_tags.garment_id > garments.id [delete: cascade]
-Ref: garment_tags.tag_id > tags.id [delete: cascade]
+Ref fk_garment_tags_garment: garment_tags.garment_id > garments.id [delete: cascade]
+Ref fk_garment_tags_tag: garment_tags.tag_id > tags.id [delete: cascade]
 
 // favorites 관계
-Ref: favorites.user_id > users.id [delete: cascade]
-Ref: favorites.garment_id > garments.id [delete: cascade]
+Ref fk_favorites_user: favorites.user_id > users.id [delete: cascade]
+Ref fk_favorites_garment: favorites.garment_id > garments.id [delete: cascade]
 
 // fitting_sessions 관계
-Ref: fitting_sessions.user_id > users.id [delete: set null]
-Ref: fitting_sessions.sdk_config_id > sdk_configs.id [delete: set null]
-Ref: fitting_sessions.garment_id > garments.id [delete: set null]
-Ref: fitting_sessions.variant_id > garment_variants.id [delete: set null]
-Ref: fitting_sessions.body_preset_id > body_presets.id [delete: set null]
-Ref: fitting_sessions.body_profile_id > user_body_profiles.id [delete: set null]
-Ref: fitting_sessions.measurement_id > body_measurements.id [delete: set null]
+Ref fk_fitting_sessions_user: fitting_sessions.user_id > users.id [delete: set null]
+Ref fk_fitting_sessions_sdk_config: fitting_sessions.sdk_config_id > sdk_configs.id [delete: set null]
+Ref fk_fitting_sessions_garment: fitting_sessions.garment_id > garments.id [delete: set null]
+Ref fk_fitting_sessions_variant: fitting_sessions.variant_id > garment_variants.id [delete: set null]
+Ref fk_fitting_sessions_body_preset: fitting_sessions.body_preset_id > body_presets.id [delete: set null]
+Ref fk_fitting_sessions_body_profile: fitting_sessions.body_profile_id > user_body_profiles.id [delete: set null]
+Ref fk_fitting_sessions_measurement: fitting_sessions.measurement_id > body_measurements.id [delete: set null]
+
+// ── 교차 무결성 보강: 같은 garment/user/session 소속 강제
+Ref fk_fitting_sessions_variant_same_garment: fitting_sessions.(garment_id, variant_id) > garment_variants.(garment_id, id) [delete: no action]
+Ref fk_fitting_sessions_profile_same_user: fitting_sessions.(user_id, body_profile_id) > user_body_profiles.(user_id, id) [delete: no action]
+Ref fk_fitting_sessions_measurement_same_session: fitting_sessions.(id, measurement_id) > body_measurements.(session_id, id) [delete: no action]
 
 // body_measurements 관계 (순환 참조: fitting_sessions ↔ body_measurements)
-Ref: body_measurements.session_id > fitting_sessions.id [delete: cascade]
+Ref fk_body_measurements_session: body_measurements.session_id > fitting_sessions.id [delete: cascade]
 
 // fit_evaluations 관계
-Ref: fit_evaluations.measurement_id > body_measurements.id [delete: cascade]
-Ref: fit_evaluations.garment_size_id > garment_sizes.id [delete: cascade]
+Ref fk_fit_evaluations_measurement: fit_evaluations.measurement_id > body_measurements.id [delete: cascade]
+Ref fk_fit_evaluations_garment_size: fit_evaluations.garment_size_id > garment_sizes.id [delete: cascade]

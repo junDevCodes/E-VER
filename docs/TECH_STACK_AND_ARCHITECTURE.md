@@ -244,10 +244,10 @@ TensorRT, CUDA-GL interop, Warp XPBD 등 네이티브 GPU 스택에 의존하여
 
 | 항목 | 선택 | 근거 |
 |------|------|------|
-| 프레임워크 | React 18 | 팀 전원 경험 보유, R3F 통합 |
+| 프레임워크 | Next.js 15 | 팀 전원 React 사용 경험 보유, R3F 통합 |
 | 언어 | TypeScript (strict) | 타입 안전성, 3D 좌표/본 타입 필수 |
 | 빌드 | Vite | HMR 속도, ESM 네이티브 |
-| 상태 관리 | Zustand | 경량, 3D 씬 상태 연동 용이 |
+| 상태 관리 | Zustand | 세밀한 상태 제어, 리렌더링 최적화 |
 | 서버 상태 관리 | TanStack Query 5.x | API 캐싱, 자동 리페치, 옵티미스틱 업데이트 |
 | 스타일 | Tailwind CSS | 유틸리티 퍼스트, 반응형 |
 | 3D | Three.js + R3F + drei | 씬 그래프 선언적 관리 |
@@ -350,7 +350,7 @@ TensorRT, CUDA-GL interop, Warp XPBD 등 네이티브 GPU 스택에 의존하여
 │  └──────────────────────────────────────────────────────┘          │
 │                                                                     │
 │  ┌──────────────────────┐    ┌──────────────────────┐              │
-│  │ UI (카탈로그/사이즈) │    │ 상태관리 (Zustand)   │              │
+│  │ UI (카탈로그/사이즈) │    │ 상태관리 (Jotai)   │              │
 │  └──────────────────────┘    └──────────────────────┘              │
 │                                                                     │
 │  ┌──────────────────────────────────────────────────────┐          │
@@ -446,18 +446,65 @@ function detectRenderTier(): 'full' | 'skinned-normalmap' | 'skinned-only' {
   }
 
   // 3단계: 중간 성능 → NormalMap만 (Depth 비활성화)
-  if (gpuTier >= 2) {
-    return 'skinned-normalmap';  // SkinnedMesh + Normal Map
-  }
-
-  // 4단계: 최소 모드 (NormalMap + Depth 모두 생략)
-  return 'skinned-only';
+  return 'skinned-normalmap';  // SkinnedMesh + Normal Map
 }
 ```
 
 ---
 
-## 5. v1 → v2 기술 매핑
+## 5. 에셋 생성 기술 스택 (GPU 서버 사이드)
+
+> **런타임 환경**: Google Colab (NVIDIA Blackwell 102GB / A100 80GB)
+> **서빙 구조**: T-Pose / TRELLIS.2 각각 Gradio endpoint 제공
+> **호출 방식**: 백엔드 동기식 proxy orchestration
+
+에셋 생성 파이프라인에 적용하는 외부 GPU 런타임용 AI 모델 및 라이브러리이다.
+이들은 클라이언트(브라우저)가 아닌 **Colab / 외부 GPU 런타임**에서 실행되며,
+현재 MVP 문서 기준으로는 백엔드가 이들을 **동기식 Gradio 호출**로 오케스트레이션한다.
+
+### 5.1 T-Pose 정규화 모델
+
+| 항목 | 선택 | 근거 |
+|------|------|------|
+| 이미지 생성 | FLUX.2 Klein 9B (Black Forest Labs) | 9B 증류 모델, 4~8 스텝 생성, in-context conditioning으로 참조 이미지 기반 변환 |
+| VLM 분석 | Qwen2.5-VL-3B-Instruct (Alibaba) | 의류 캡셔닝 + 방향 감지 + 로고 감지 3종 작업, bfloat16, SDPA attention |
+| 파이프라인 | diffusers (git HEAD) | `Flux2KleinPipeline` — 최신 FLUX.2 지원 |
+| 텍스트 인코더 | Qwen3-8B (FLUX.2 내장) | CLIP이 아닌 151K 어휘, 512 토큰, 119개 언어 지원 |
+
+**대안 비교 (VLM):**
+
+| 모델 | 파라미터 | 장점 | 탈락 사유 |
+|------|---------|------|----------|
+| **Qwen2.5-VL-3B** | 3B | SDPA 네이티브, bfloat16, 안정적 캡션 | **채택** |
+| Florence-2 (Microsoft) | 0.7B | 경량, 빠른 추론 | transformers 5.x `lm_head` 가중치 연결 버그로 캡션 품질 저하 |
+| LLaVA-1.5 | 7B/13B | 범용 VLM | VRAM 과다, 의류 특화 프롬프트 튜닝 필요 |
+
+### 5.2 AI 인프라
+
+| 항목 | 선택 | 근거 |
+|------|------|------|
+| 런타임 | Google Colab (Blackwell 102GB / A100 80GB) | GPU VRAM 충분, 빠른 실험 반복 |
+| 코드 관리 | Notebook/Recipe 기반 관리 | Colab 환경에서 반복 배포·수정 용이 |
+| API 서빙 | Gradio | 공개 URL 즉시 생성, AI endpoint와 데모를 동일 구조로 운영 가능 |
+| 호출 방식 | 백엔드 동기식 endpoint 호출 | 동일 요청 안에서 결과 파일을 직접 수신 |
+| 운영 방식 | 외부 GPU 런타임 오케스트레이션 | 초기 MVP에서 셀프호스트 GPU 운영 부담 축소 |
+| 의존성 | diffusers (git HEAD), transformers ≥5.0, accelerate ≥1.12 | 최신 모델 파이프라인 호환 |
+
+> MVP에서는 T-Pose와 TRELLIS.2를 모두 Google Colab Gradio endpoint로 서빙한다.
+> 백엔드는 두 endpoint를 순차 호출하여 이미지 전처리부터 GLB 생성까지 하나의 요청 흐름으로 묶는다.
+
+### 5.3 TRELLIS.2 포팅 상태
+
+| 항목 | 상태 |
+|------|------|
+| 입력 스키마 | 단일 RGBA 이미지 1장 |
+| 서빙 방식 | Google Colab A100 + Gradio endpoint |
+| 출력 | GLB with PBR (Albedo + Normal + Roughness + Metallic) |
+| 통합 해석 | 정면 T-Pose 이미지를 주 shape 입력으로 사용하고, 후면 이미지는 texture/QA 참조로 분리 |
+
+---
+
+## 6. v1 → v2 기술 매핑
 
 | v1 (매장 미러) | v2 (WebAR) | 전환 근거 |
 |---------------|-----------|----------|
@@ -473,6 +520,8 @@ function detectRenderTier(): 'full' | 'skinned-normalmap' | 'skinned-only' {
 
 ## 부록 A: 의존성 라이선스 요약
 
+### A.1 클라이언트 사이드 (브라우저)
+
 | 패키지 | 라이선스 | 상업 이용 |
 |--------|---------|----------|
 | Three.js | MIT | O |
@@ -484,22 +533,46 @@ function detectRenderTier(): 'full' | 'skinned-normalmap' | 'skinned-only' {
 | three-vrm | MIT | O |
 | Draco | Apache 2.0 | O |
 | Basis Universal (KTX2 트랜스코더) | Apache 2.0 | O |
+| Next.js | MIT | O |
 | React | MIT | O |
 | Vite | MIT | O |
 | Tailwind CSS | MIT | O |
-| Zustand | MIT | O |
+| Jotai | MIT | O |
 | TanStack Query | MIT | O |
+| Depth Anything V2 | Apache 2.0 (코드 기준) | O |
+| ONNX Runtime Web | MIT | O |
+
+### A.2 서버 사이드 (백엔드 API)
+
+| 패키지 | 라이선스 | 상업 이용 |
+|--------|---------|----------|
 | FastAPI | MIT | O |
 | SQLAlchemy | MIT | O |
 | PostgreSQL | PostgreSQL License | O |
 | Redis | BSD-3 | O |
-| Depth Anything V2 | Apache 2.0 (코드 기준) | O |
-| ONNX Runtime Web | MIT | O |
-| TRELLIS.2 | MIT | O |
-| Material Anything | MIT | O |
-| Robust Weight Transfer | GPL-3.0 | O (서버 측 처리) |
+| TRELLIS.2 4B | MIT | O |
+| Hunyuan3D-2mini-Turbo | Tencent 라이선스 | 확인 필요 (폴백용) |
+| StableMaterials | 확인 필요 | 확인 필요 (폴백 PBR 생성용) |
+| UniRig | MIT | O (후속 검토용) |
+| xatlas | MIT | O |
+| trimesh | MIT | O |
+| rembg | MIT | O |
+| open_clip_torch | MIT | O |
 
-> 모델 가중치/데이터셋 라이선스 및 재배포 조건(특히 Depth 모델)은 별도 확인이 필요하다.
-> TRELLIS.2 (MIT), Material Anything (오픈소스), Robust Weight Transfer (GPL-3.0)는 각각의 라이선스 조건을 준수해야 한다. GPL-3.0인 Robust Weight Transfer는 백엔드 서버 측 처리에만 사용하며, 프론트엔드 코드에 포함하지 않는다.
+### A.3 GPU 서버 사이드 (외부 GPU 런타임)
 
-> 모든 핵심 의존성이 MIT/Apache 2.0/BSD 계열로, 상업적 사용에 제한 없음.
+| 패키지 | 라이선스 | 상업 이용 | 비고 |
+|--------|---------|----------|------|
+| FLUX.2 Klein 9B | 확인 필요 | 확인 필요 | Black Forest Labs 모델, 라이선스 조건 별도 확인 |
+| Qwen2.5-VL-3B-Instruct | Apache 2.0 | O | Alibaba Qwen |
+| diffusers | Apache 2.0 | O | HuggingFace |
+| transformers | Apache 2.0 | O | HuggingFace |
+| Gradio | Apache 2.0 | O | API 서빙 |
+
+> 모델 가중치/데이터셋 라이선스 및 재배포 조건(특히 Depth 모델, FLUX.2, VTON LoRA)은 별도 확인이 필요하다.
+> TRELLIS.2 (MIT)가 기본 Image-to-3D 모델이며, Hunyuan3D-2mini-Turbo (Tencent)는 폴백용이다.
+> StableMaterials 모델의 라이선스 조건은 프로덕션 배포 전 별도 확인이 필요하다.
+> UniRig는 자동 리깅 R&D 후보로 검토 가능하나, 현재 MVP 기본 경로는 Proxy Body + Blender DATA_TRANSFER이다.
+
+> 클라이언트/서버 핵심 의존성은 MIT/Apache 2.0/BSD 계열로 상업적 사용에 제한 없음.
+> GPU 서버 런타임 모델(FLUX.2)은 프로덕션 배포 전 라이선스 재검토 필수.

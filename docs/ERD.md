@@ -1,13 +1,22 @@
 # 데이터베이스 스키마 설계 (ERD)
 
 > AutoFit v2 WebAR — PostgreSQL 16 데이터베이스 스키마
-> **문서 버전**: 3.0
-> **최종 갱신**: 2026-03-09
-> **변경 사유**: 인증 체계 분리 (이메일/OAuth) + 사용자 신체 프로필 테이블 추가
+> **문서 버전**: 3.1
+> **최종 갱신**: 2026-03-10
+> **변경 사유**: v3.0 구조 + 선별 보강 (Composite FK, CI Unique, 핵심 CHECK)
 
 ---
 
 ## 0. 변경 이력
+
+### v3.0 → v3.1 변경 이력
+
+| 항목 | v3.0 (이전) | v3.1 (현재) | 사유 |
+|------|----------|----------|------|
+| Composite FK | 미지원 | garment_variants, fitting_sessions에 교차 무결성 Composite FK 추가 | 같은 부모(garment/user/session) 소속 강제 |
+| CI Unique Index | 컬럼 레벨 UNIQUE | brands.name, users.email, tags.name에 `lower()` CI 유니크 인덱스 적용 | 대소문자 무시 중복 방지 |
+| 핵심 CHECK | 일부만 적용 | refresh_tokens, garments, garment_images, sdk_configs, fitting_sessions, body_measurements에 비즈니스 CHECK 보강 | 데이터 무결성 강화 |
+| Composite Unique | 미지원 | garment_sizes, garment_variants, user_body_profiles, body_measurements에 (parent_id, id) 복합 유니크 추가 | Composite FK 참조 대상 |
 
 ### v2 → v3 변경 이력
 
@@ -24,7 +33,7 @@
 | 항목 | v1 (이전) | v2 (현재) | 사유 |
 |------|----------|----------|------|
 | garment_variants 치수 | 치수 8개 컬럼 직접 포함 | `garment_sizes` 테이블 분리 (2NF 정규화) | 같은 사이즈·핏이면 색상과 무관하게 치수 동일 — 중복 제거 |
-| asset_status 상태값 | 4개 (pending/processing/ready/failed) | 6개 (pending/generating/rigging/optimizing/ready/failed) | API 명세와 일치 |
+| asset_status 상태값 | 6개 (pending/generating/rigging/optimizing/ready/failed) | 4개 (pending/processing/ready/failed) | 동기식 MVP 플로우에 맞춰 세부 phase 저장을 단순화 |
 | body_presets 사이즈 | S/M/L/XL (8종) | XS/S/M/L/XL/XXL (12종) | 최종 기획서 바디 프리셋 12종 반영 |
 | garments 필드 | 기본 필드만 | `material`, `price`, `external_url` 추가 | FR-003-04 가격·소재, 쇼핑몰 딥링크 반영 |
 | 태그 검색 | 미지원 | `tags`, `garment_tags` 테이블 추가 | FR-003-05 태그 기반 검색 반영 |
@@ -70,7 +79,7 @@ brands ──< sdk_configs ──< fitting_sessions (선택)
 - `brands` → `garments` (1:N) — 브랜드가 의류를 등록
 - `garments` → `garment_images` (1:N) — 의류 다각도 이미지
 - `garments` → `garment_sizes` (1:N) — 의류별 사이즈·핏 치수 (**정규화 핵심**)
-- `garment_sizes` → `garment_variants` (1:N) — 같은 사이즈에 색상·패턴 변형
+- `garment_sizes` → `garment_variants` (1:N) — 같은 사이즈에 색상·패턴 변형 (**Composite FK**: 같은 garment 소속 강제)
 - `garments` → `garment_tags` → `tags` (N:M) — 의류 태그
 - `users` → `user_credentials` (1:0..1) — 이메일/비밀번호 인증 정보 (이메일 로그인 사용자만)
 - `users` → `user_oauth_accounts` (1:N) — OAuth 공급자별 계정 연동 (Google 등)
@@ -81,6 +90,12 @@ brands ──< sdk_configs ──< fitting_sessions (선택)
 - `body_measurements` + `garment_sizes` → `fit_evaluations` — 핏 평가
 - `users` → `refresh_tokens` (1:N) — JWT 토큰 관리
 - `brands` → `sdk_configs` (1:N) — SDK 클라이언트 설정
+
+> **교차 무결성 (Composite FK)**: v3.1에서 추가. 같은 부모 소속을 강제한다.
+> - `garment_variants.(garment_id, garment_size_id)` → `garment_sizes.(garment_id, id)` — 같은 garment 소속 강제
+> - `fitting_sessions.(garment_id, variant_id)` → `garment_variants.(garment_id, id)` — 같은 garment 소속 강제
+> - `fitting_sessions.(user_id, body_profile_id)` → `user_body_profiles.(user_id, id)` — 같은 user 소속 강제
+> - `fitting_sessions.(id, measurement_id)` → `body_measurements.(session_id, id)` — 같은 session 소속 강제
 
 > **게스트(비로그인) 사용자**: DB에 user 레코드를 생성하지 않는다.
 > `fitting_sessions.user_id = NULL`로 세션을 생성하며, 피팅/측정은 가능하지만
@@ -112,11 +127,12 @@ CREATE TABLE brands (
     contact_email VARCHAR(255),
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
     created_at TIMESTAMPTZ DEFAULT NOW(),
-    updated_at TIMESTAMPTZ DEFAULT NOW()
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
+    CONSTRAINT chk_brands_contact_email CHECK (contact_email IS NULL OR position('@' in contact_email) > 1)
 );
 
--- 활성 브랜드 이름 중복 방지
-CREATE UNIQUE INDEX uq_brands_name_active ON brands(name) WHERE is_active;
+-- 대소문자 무시 활성 브랜드 이름 중복 방지
+CREATE UNIQUE INDEX uq_brands_name_active_ci ON brands (lower(name)) WHERE is_active;
 ```
 
 ---
@@ -130,7 +146,7 @@ CREATE UNIQUE INDEX uq_brands_name_active ON brands(name) WHERE is_active;
 | 컬럼 | 타입 | 제약조건 | 설명 |
 |------|------|----------|------|
 | id | UUID | PK, DEFAULT gen_random_uuid() | 사용자 고유 ID |
-| email | VARCHAR(255) | UNIQUE, NOT NULL | 대표 이메일 (이메일 또는 OAuth 제공) |
+| email | VARCHAR(255) | NOT NULL | 대표 이메일 (이메일 또는 OAuth 제공, CI 유니크 인덱스로 중복 방지) |
 | name | VARCHAR(100) | NOT NULL | 사용자 이름 |
 | role | VARCHAR(20) | NOT NULL, DEFAULT 'user', CHECK | 권한 역할 (user/vendor/manager/admin) |
 | brand_id | UUID | FK → brands(id) ON DELETE SET NULL | 소속 브랜드 ID (vendor만 사용) |
@@ -142,7 +158,7 @@ CREATE UNIQUE INDEX uq_brands_name_active ON brands(name) WHERE is_active;
 ```sql
 CREATE TABLE users (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    email VARCHAR(255) UNIQUE NOT NULL,
+    email VARCHAR(255) NOT NULL,
     name VARCHAR(100) NOT NULL,
     role VARCHAR(20) NOT NULL DEFAULT 'user' CHECK (
         role IN ('user', 'vendor', 'manager', 'admin')
@@ -152,14 +168,14 @@ CREATE TABLE users (
     last_login_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ DEFAULT NOW(),
     updated_at TIMESTAMPTZ DEFAULT NOW(),
-    CONSTRAINT email_format CHECK (
-        email ~* '^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$'
-    ),
     CONSTRAINT chk_users_vendor_brand CHECK (
         (role <> 'vendor' AND brand_id IS NULL) OR
         (role = 'vendor' AND brand_id IS NOT NULL)
     )
 );
+
+-- 대소문자 무시 이메일 중복 방지 (컬럼 레벨 UNIQUE 대체)
+CREATE UNIQUE INDEX uq_users_email_ci ON users (lower(email));
 ```
 
 ---
@@ -252,7 +268,10 @@ CREATE TABLE refresh_tokens (
     expires_at TIMESTAMPTZ NOT NULL,
     revoked_at TIMESTAMPTZ,
     replaced_by UUID REFERENCES refresh_tokens(id) ON DELETE SET NULL,
-    created_at TIMESTAMPTZ DEFAULT NOW()
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    CONSTRAINT chk_refresh_tokens_expires CHECK (expires_at > created_at),
+    CONSTRAINT chk_refresh_tokens_revoked CHECK (revoked_at IS NULL OR revoked_at >= created_at),
+    CONSTRAINT chk_refresh_tokens_replaced CHECK (replaced_by IS NULL OR replaced_by <> id)
 );
 ```
 
@@ -280,9 +299,7 @@ CREATE TABLE refresh_tokens (
 
 `asset_status` 상태 (API 명세 일치):
 - `pending`: 이미지만 업로드됨, 3D 미생성
-- `generating`: TRELLIS.2 메쉬 생성 중
-- `rigging`: Robust Weight Transfer 자동 리깅 중
-- `optimizing`: Draco/KTX2 압축 최적화 중
+- `processing`: 동기식 생성 요청 수행 중
 - `ready`: 3D 에셋 준비 완료
 - `failed`: 생성 실패 (asset_error_message에 원인 저장)
 
@@ -301,12 +318,13 @@ CREATE TABLE garments (
     thumbnail_url VARCHAR(500),
     model_url VARCHAR(500),
     asset_status VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (
-        asset_status IN ('pending', 'generating', 'rigging', 'optimizing', 'ready', 'failed')
+        asset_status IN ('pending', 'processing', 'ready', 'failed')
     ),
     asset_error_message TEXT,
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
     created_at TIMESTAMPTZ DEFAULT NOW(),
-    updated_at TIMESTAMPTZ DEFAULT NOW()
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
+    CONSTRAINT chk_garments_failed_error CHECK (asset_status <> 'failed' OR asset_error_message IS NOT NULL)
 );
 ```
 
@@ -333,7 +351,7 @@ CREATE TABLE garment_images (
     image_type VARCHAR(30) NOT NULL CHECK (
         image_type IN ('front', 'back', 'side_left', 'side_right', 'detail', 'multi_angle', 'flat_lay')
     ),
-    sort_order INTEGER NOT NULL DEFAULT 0,
+    sort_order INTEGER NOT NULL DEFAULT 0 CHECK (sort_order >= 0),
     is_primary BOOLEAN NOT NULL DEFAULT FALSE,
     created_at TIMESTAMPTZ DEFAULT NOW(),
     updated_at TIMESTAMPTZ DEFAULT NOW()
@@ -391,9 +409,12 @@ CREATE TABLE garment_sizes (
     rise_cm NUMERIC(5,1),
     created_at TIMESTAMPTZ DEFAULT NOW(),
     updated_at TIMESTAMPTZ DEFAULT NOW(),
-    CONSTRAINT uq_garment_size UNIQUE (garment_id, size, fit_type)
+    CONSTRAINT uq_garment_size UNIQUE (garment_id, size, fit_type),
+    CONSTRAINT uq_garment_sizes_garment_id_id UNIQUE (garment_id, id)
 );
 ```
+
+> (garment_id, id) 복합 유니크: garment_variants Composite FK 참조 대상
 
 ---
 
@@ -425,9 +446,17 @@ CREATE TABLE garment_variants (
     is_default BOOLEAN NOT NULL DEFAULT FALSE,
     created_at TIMESTAMPTZ DEFAULT NOW(),
     updated_at TIMESTAMPTZ DEFAULT NOW(),
-    CONSTRAINT uq_variant UNIQUE (garment_size_id, color, pattern)
+    CONSTRAINT uq_variant UNIQUE (garment_size_id, color, pattern),
+    CONSTRAINT uq_garment_variants_garment_id_id UNIQUE (garment_id, id)
 );
+
+-- 교차 무결성: 같은 garment 소속 강제
+ALTER TABLE garment_variants
+    ADD CONSTRAINT fk_garment_variants_size_same_garment
+    FOREIGN KEY (garment_id, garment_size_id) REFERENCES garment_sizes(garment_id, id);
 ```
+
+> (garment_id, id) 복합 유니크: fitting_sessions Composite FK 참조 대상
 
 ---
 
@@ -436,15 +465,18 @@ CREATE TABLE garment_variants (
 | 컬럼 | 타입 | 제약조건 | 설명 |
 |------|------|----------|------|
 | id | UUID | PK, DEFAULT gen_random_uuid() | 태그 고유 ID |
-| name | VARCHAR(50) | UNIQUE, NOT NULL | 태그명 |
+| name | VARCHAR(50) | NOT NULL | 태그명 (CI 유니크 인덱스로 중복 방지) |
 | created_at | TIMESTAMPTZ | DEFAULT NOW() | 생성 일시 |
 
 ```sql
 CREATE TABLE tags (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    name VARCHAR(50) UNIQUE NOT NULL,
+    name VARCHAR(50) NOT NULL,
     created_at TIMESTAMPTZ DEFAULT NOW()
 );
+
+-- 대소문자 무시 태그명 중복 방지 (컬럼 레벨 UNIQUE 대체)
+CREATE UNIQUE INDEX uq_tags_name_ci ON tags (lower(name));
 ```
 
 ---
@@ -577,13 +609,16 @@ CREATE TABLE user_body_profiles (
     is_default BOOLEAN NOT NULL DEFAULT FALSE,
     created_at TIMESTAMPTZ DEFAULT NOW(),
     updated_at TIMESTAMPTZ DEFAULT NOW(),
-    CONSTRAINT uq_user_body_profile_name UNIQUE (user_id, profile_name)
+    CONSTRAINT uq_user_body_profile_name UNIQUE (user_id, profile_name),
+    CONSTRAINT uq_user_body_profiles_user_id_id UNIQUE (user_id, id)
 );
 
 -- 사용자당 기본 프로필 1개 강제
 CREATE UNIQUE INDEX uq_user_body_profiles_default ON user_body_profiles(user_id)
     WHERE is_default;
 ```
+
+> (user_id, id) 복합 유니크: fitting_sessions Composite FK 참조 대상
 
 ---
 
@@ -615,7 +650,9 @@ CREATE TABLE sdk_configs (
     allowed_origins JSONB NOT NULL DEFAULT '["*"]',
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
     created_at TIMESTAMPTZ DEFAULT NOW(),
-    updated_at TIMESTAMPTZ DEFAULT NOW()
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
+    CONSTRAINT chk_sdk_permissions_array CHECK (jsonb_typeof(permissions) = 'array'),
+    CONSTRAINT chk_sdk_origins_array CHECK (jsonb_typeof(allowed_origins) = 'array')
 );
 ```
 
@@ -641,7 +678,7 @@ CREATE TABLE sdk_configs (
 
 > `measurement_id`는 순환 참조(fitting_sessions ↔ body_measurements)를 형성하나,
 > "해당 세션에서 사용된 최종 측정"을 O(1)로 조회하기 위한 의도적 역정규화이다.
-> 마이그레이션에서 FK를 후순위로 추가하여 순환을 해결한다.
+> 마이그레이션에서 FK를 후순위로 추가하여 순환을 해결한다. DEFERRABLE INITIALLY DEFERRED 권장.
 
 ```sql
 CREATE TABLE fitting_sessions (
@@ -658,7 +695,9 @@ CREATE TABLE fitting_sessions (
     duration_seconds INTEGER CHECK (duration_seconds IS NULL OR duration_seconds >= 0),
     screenshot_url VARCHAR(500),
     created_at TIMESTAMPTZ DEFAULT NOW(),
-    updated_at TIMESTAMPTZ DEFAULT NOW()
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
+    CONSTRAINT chk_fitting_variant_garment CHECK (variant_id IS NULL OR garment_id IS NOT NULL),
+    CONSTRAINT chk_fitting_profile_user CHECK (body_profile_id IS NULL OR user_id IS NOT NULL)
 );
 ```
 
@@ -706,14 +745,33 @@ CREATE TABLE body_measurements (
         confidence_score IS NULL OR (confidence_score >= 0 AND confidence_score <= 1)
     ),
     depth_model_version VARCHAR(50) DEFAULT 'v2-metric-small',
-    created_at TIMESTAMPTZ DEFAULT NOW()
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    CONSTRAINT uq_body_measurements_session_id_id UNIQUE (session_id, id),
+    CONSTRAINT chk_depth_camera_required CHECK (measurement_method <> 'depth' OR camera_distance_m IS NOT NULL)
 );
 
 -- 순환 참조 해결: body_measurements 생성 후 fitting_sessions에 FK 추가
 ALTER TABLE fitting_sessions
     ADD CONSTRAINT fk_fitting_sessions_measurement
     FOREIGN KEY (measurement_id) REFERENCES body_measurements(id) ON DELETE SET NULL;
+
+-- 교차 무결성: 같은 garment 소속 강제
+ALTER TABLE fitting_sessions
+    ADD CONSTRAINT fk_fitting_sessions_variant_same_garment
+    FOREIGN KEY (garment_id, variant_id) REFERENCES garment_variants(garment_id, id);
+
+-- 교차 무결성: 같은 user 소속 강제
+ALTER TABLE fitting_sessions
+    ADD CONSTRAINT fk_fitting_sessions_profile_same_user
+    FOREIGN KEY (user_id, body_profile_id) REFERENCES user_body_profiles(user_id, id);
+
+-- 교차 무결성: 같은 session 소속 강제
+ALTER TABLE fitting_sessions
+    ADD CONSTRAINT fk_fitting_sessions_measurement_same_session
+    FOREIGN KEY (id, measurement_id) REFERENCES body_measurements(session_id, id);
 ```
+
+> (session_id, id) 복합 유니크: fitting_sessions Composite FK 참조 대상
 
 ---
 
@@ -903,10 +961,40 @@ CREATE INDEX idx_user_oauth_accounts_provider ON user_oauth_accounts(provider);
 
 -- 사용자별 프로필 조회
 CREATE INDEX idx_user_body_profiles_user_id ON user_body_profiles(user_id);
+
+-- ============================================================
+-- CI Unique 인덱스 (대소문자 무시 중복 방지)
+-- ============================================================
+
+-- 대소문자 무시 활성 브랜드 이름 중복 방지
+-- (brands CREATE TABLE 직후 생성 — uq_brands_name_active_ci)
+
+-- 대소문자 무시 이메일 중복 방지 (컬럼 레벨 UNIQUE 대체)
+-- (users CREATE TABLE 직후 생성 — uq_users_email_ci)
+
+-- 대소문자 무시 태그명 중복 방지 (컬럼 레벨 UNIQUE 대체)
+-- (tags CREATE TABLE 직후 생성 — uq_tags_name_ci)
+
+-- ============================================================
+-- Composite Unique 인덱스 (Composite FK 참조 대상)
+-- ============================================================
+
+-- garment_sizes: (garment_id, id) — garment_variants Composite FK 참조 대상
+-- (garment_sizes CREATE TABLE 내 CONSTRAINT — uq_garment_sizes_garment_id_id)
+
+-- garment_variants: (garment_id, id) — fitting_sessions Composite FK 참조 대상
+-- (garment_variants CREATE TABLE 내 CONSTRAINT — uq_garment_variants_garment_id_id)
+
+-- user_body_profiles: (user_id, id) — fitting_sessions Composite FK 참조 대상
+-- (user_body_profiles CREATE TABLE 내 CONSTRAINT — uq_user_body_profiles_user_id_id)
+
+-- body_measurements: (session_id, id) — fitting_sessions Composite FK 참조 대상
+-- (body_measurements CREATE TABLE 내 CONSTRAINT — uq_body_measurements_session_id_id)
 ```
 
-> **참고**: `users.email`, `refresh_tokens.token_hash`, `sdk_configs.api_key_hash`, `tags.name` 등
+> **참고**: `refresh_tokens.token_hash`, `sdk_configs.api_key_hash` 등
 > UNIQUE 제약이 걸린 컬럼은 PostgreSQL이 자동으로 B-tree 인덱스를 생성하므로 별도 인덱스를 추가하지 않는다.
+> `users.email`, `tags.name`은 컬럼 레벨 UNIQUE 대신 `lower()` CI 유니크 인덱스로 대체하였다.
 
 > **참고**: `idx_garments_name_trgm` 인덱스는 `pg_trgm` 확장이 필요하다.
 > `CREATE EXTENSION IF NOT EXISTS pg_trgm;` 를 마이그레이션 초기에 실행한다.
@@ -1023,7 +1111,7 @@ erDiagram
 
     users {
         UUID id PK
-        VARCHAR email UK "UNIQUE NOT NULL"
+        VARCHAR email "NOT NULL (CI Unique)"
         VARCHAR name "NOT NULL"
         VARCHAR role "NOT NULL DEFAULT 'user'"
         UUID brand_id FK
@@ -1125,7 +1213,7 @@ erDiagram
 
     tags {
         UUID id PK
-        VARCHAR name UK "UNIQUE NOT NULL"
+        VARCHAR name "NOT NULL (CI Unique)"
         TIMESTAMPTZ created_at
     }
 
@@ -1309,25 +1397,34 @@ erDiagram
 Alembic 마이그레이션 실행 순서:
 
 1. `001_extensions` — pg_trgm 확장 생성
-2. `002_create_brands` — brands 테이블 생성
-3. `003_create_users` — users 테이블 생성 (password_hash 분리, role, brand_id, is_active, last_login_at)
+2. `002_create_brands` — brands 테이블 생성 + CI 유니크 인덱스 (uq_brands_name_active_ci)
+3. `003_create_users` — users 테이블 생성 + CI 유니크 인덱스 (uq_users_email_ci)
 4. `004_create_user_credentials` — user_credentials 테이블 생성 (이메일/비밀번호 인증)
 5. `005_create_user_oauth_accounts` — user_oauth_accounts 테이블 생성 (Google OAuth 등)
+<<<<<<< Updated upstream
 6. `006_create_refresh_tokens` — refresh_tokens 테이블 생성
-7. `007_create_garments` — garments 테이블 생성 (material, price, external_url, 6개 asset_status)
+7. `007_create_garments` — garments 테이블 생성 (material, price, external_url, 4개 asset_status)
 8. `008_create_garment_images` — garment_images 테이블 생성
 9. `009_create_garment_sizes` — garment_sizes 테이블 생성 (**정규화 핵심**)
 10. `010_create_garment_variants` — garment_variants 테이블 생성 (garment_size_id FK)
 11. `011_create_tags` — tags 테이블 생성
+=======
+6. `006_create_refresh_tokens` — refresh_tokens 테이블 생성 (CHECK 보강)
+7. `007_create_garments` — garments 테이블 생성 (CHECK 보강: failed→error 필수)
+8. `008_create_garment_images` — garment_images 테이블 생성 (CHECK: sort_order >= 0)
+9. `009_create_garment_sizes` — garment_sizes 테이블 생성 (**정규화 핵심**, 복합 유니크 포함)
+10. `010_create_garment_variants` — garment_variants 테이블 생성 (복합 유니크 + Composite FK: 같은 garment 소속 강제)
+11. `011_create_tags` — tags 테이블 생성 + CI 유니크 인덱스 (uq_tags_name_ci)
+>>>>>>> Stashed changes
 12. `012_create_garment_tags` — garment_tags 테이블 생성
 13. `013_create_favorites` — favorites 테이블 생성
 14. `014_create_body_presets` — body_presets 테이블 생성 (XS~XXL 12종)
-15. `015_create_user_body_profiles` — user_body_profiles 테이블 생성 (사용자 신체 프로필)
-16. `016_create_sdk_configs` — sdk_configs 테이블 생성
-17. `017_create_fitting_sessions` — fitting_sessions 테이블 생성 (body_profile_id FK 포함, measurement_id FK 제외)
-18. `018_create_body_measurements` — body_measurements 테이블 생성
+15. `015_create_user_body_profiles` — user_body_profiles 테이블 생성 (복합 유니크 포함)
+16. `016_create_sdk_configs` — sdk_configs 테이블 생성 (CHECK 보강: JSONB 배열 검증)
+17. `017_create_fitting_sessions` — fitting_sessions 테이블 생성 (CHECK 보강, measurement_id FK 제외)
+18. `018_create_body_measurements` — body_measurements 테이블 생성 (복합 유니크 + CHECK 보강)
 19. `019_create_fit_evaluations` — fit_evaluations 테이블 생성 (garment_size_id FK)
-20. `020_add_measurement_to_fitting_sessions` — fitting_sessions에 measurement_id FK 추가 (순환 참조 해결)
+20. `020_add_measurement_fk_and_composite_fks` — fitting_sessions에 measurement_id FK + Composite FK 3종 추가 (순환 참조 해결, 교차 무결성)
 21. `021_create_indexes` — 인덱스/부분 유니크 인덱스 생성
 22. `022_create_triggers` — updated_at 트리거 생성
 23. `023_seed_brands` — 브랜드 시드 데이터

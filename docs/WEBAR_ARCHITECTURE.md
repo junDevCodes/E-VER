@@ -16,7 +16,7 @@ AutoFit v2는 기존 PySide6 네이티브 파이프라인을 **WebAR 기반 브�
 | 영역 | v1 (네이티브) | v2 (WebAR) |
 |------|---------------|------------|
 | 렌더링 | OpenGL + CUDA interop | Three.js (WebGL 2.0) |
-| UI | PySide6 + QML | React 18 + TypeScript |
+| UI | PySide6 + QML | Next.js 15 + TypeScript |
 | 포즈 추정 | RTMPose (TensorRT) | MediaPipe Pose (WASM) |
 | 물리/의류 변형 | NVIDIA Warp (GPU XPBD) | SkinnedMesh 본 바인딩(P0) + Normal Map(P1) / VAT(P2, 선택) |
 | 에셋 포맷 | OBJ/FBX | glTF 2.0 / GLB (Draco + KTX2) |
@@ -30,35 +30,35 @@ AutoFit v2는 기존 PySide6 네이티브 파이프라인을 **WebAR 기반 브�
 ┌─────────────────────────────────────────────────────────────────┐
 │                        클라이언트 (브라우저)                       │
 │                                                                 │
-│  ┌──────────┐  ┌──────────────────┐  ┌──────────────┐         │
-│  │ MediaPipe │  │ Depth Anything V2 │  │  React UI    │         │
-│  │ Pose      │  │ Metric Depth(ONNX)│  │  컴포넌트     │         │
-│  │ (WASM)    │  └──────┬───────────┘  └──────┬───────┘         │
-│  └─────┬────┘         │                   │                   │
-│        │               │                │                      │
-│        └───── AR 세션 ──┤                │                      │
-│               │         │                │                      │
-│               ▼         ▼                │                      │
+│  ┌──────────┐  ┌───────────────────┐  ┌──────────────┐          │
+│  │ MediaPipe│  │  Depth Anything V2│  │  React UI    │          │
+│  │ Pose     │  │ Metric Depth(ONNX)│  │  컴포넌트     │          │
+│  │ (WASM)   │  └───────┬───────────┘  └──────┬───────┘          │
+│  └─────┬────┘          │                     │                  │
+│        │               │                    │                   │
+│        └───── AR 세션 ──┤                   │                    │
+│               │         │                  │                    │
+│               ▼         ▼                 │                     │
 │  ┌──────────────────────────┐            │                      │
 │  │  Body Measurer           │            │                      │
-│  │  (신체 치수 계산)         │            │                      │
+│  │  (신체 치수 계산)          │            │                      │
 │  └────────────┬─────────────┘            │                      │
 │               ▼                          │                      │
 │  ┌──────────────────────────┐            │                      │
 │  │  Fit Evaluation Engine   │            │                      │
-│  │  (핏 타입/적합도/정확도)  │            │                      │
+│  │  (핏 타입/적합도/정확도)    │            │                      │
 │  └──────────────────────────┘            │                      │
 │               │                          │                      │
 │  ┌────────────┴──────────────────────────┘                      │
-│  │  Three.js 렌더러 (WebGL 2.0) + 핏 평가 오버레이              │
-│  └──────────────────────────────────────────────┘              │
+│  │  Three.js 렌더러 (WebGL 2.0) + 핏 평가 오버레이                 │
+│  └──────────────────────────────────────────────┘               │
 │                                                                 │
-│  ┌──────────────────────────────────────────────┐              │
-│  │  SDK Layer (@autofit/*)                       │              │
-│  │  코어 / 바디트래커 / 핏평가 / 렌더러 / UI     │              │
-│  └──────────────────────────────────────────────┘              │
-│               │                         │                      │
-│         카메라 피드                  사용자 인터랙션             │
+│  ┌──────────────────────────────────────────────┐               │
+│  │  SDK Layer (@autofit/*)                      │               │
+│  │  코어 / 바디트래커 / 핏평가 / 렌더러 / UI        │               │
+│  └──────────────────────────────────────────────┘               │
+│               │                         │                       │
+│         카메라 피드                  사용자 인터랙션                │
 └─────────────────┬─────────────────────────┬─────────────────────┘
                   │                         │
                   │      HTTPS / REST       │
@@ -88,7 +88,7 @@ AutoFit v2는 기존 PySide6 네이티브 파이프라인을 **WebAR 기반 브�
 
 | 라이브러리 | 버전 | 용도 |
 |-----------|------|------|
-| React | 18.x | UI 프레임워크 |
+| Next.js | 15.x | React 프레임워크 |
 | TypeScript | 5.x | 타입 안전성 |
 | Vite | 5.x | 빌드 도구 |
 | Three.js | r160+ | 3D 렌더링 (WebGL 2.0) |
@@ -104,8 +104,9 @@ AutoFit v2는 기존 PySide6 네이티브 파이프라인을 **WebAR 기반 브�
 ```
 frontend/
 ├── src/
-│   ├── App.tsx
-│   ├── main.tsx
+│   ├── app/
+│   │   ├── page.tsx
+│   │   └── layout.tsx
 │   ├── ar/                     # AR 코어 모듈
 │   │   ├── BodyTracker.ts
 │   │   ├── PoseMapper.ts
@@ -127,11 +128,15 @@ frontend/
 │   │   ├── useBodyTracking.ts
 │   │   ├── useGarment.ts
 │   │   └── useClothSim.ts
+│   ├── services/
+│   │   ├── apis/
+│   │   ├── queries/
+│   │   └── mutations/
 │   ├── stores/
 │   │   ├── tryOnStore.ts
 │   │   └── catalogStore.ts
-│   ├── api/
-│   └── lib/
+│   ├── utils/
+│   └── assets/
 ├── public/
 │   └── models/                 # 정적 3D 모델 (개발용)
 ├── package.json
@@ -345,11 +350,13 @@ React UI ← 의류 목록 렌더링
 관리자 → POST /api/v1/garments (model_url = asset_url)
 ```
 
-### 6-4. 에셋 생성 상태 알림
+### 6-4. 에셋 생성 호출
 
-3D 에셋 비동기 생성의 진행 상태를 관리 대시보드에 전달하기 위해:
-- **MVP**: REST 폴링 (GET /api/v1/garments/{id} → asset_status 필드, 10초 간격)
-- **확장**: Server-Sent Events (SSE) `/api/v1/events/asset-status` 엔드포인트로 실시간 알림
+3D 에셋 생성은 별도 job queue가 아니라 **동기식 요청/응답**으로 처리한다.
+- 관리 대시보드가 생성 요청을 보내면 백엔드가 Colab Gradio 엔드포인트를 순차 호출한다
+- T-Pose 정규화는 Colab Gradio 엔드포인트로 수행한다
+- TRELLIS.2 3D 생성도 Colab Gradio 엔드포인트로 수행한다
+- UI는 동일 요청 동안 로딩 상태만 표시하고, 완료 시 `model_url` 또는 오류를 즉시 반영한다
 
 ### 6-5. 신체 측정 + 핏 평가
 

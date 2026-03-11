@@ -8,18 +8,24 @@ AutoFit v2의 3D 의류 에셋은 **업체 상품 등록**을 시작으로 다�
 
 ```
 업체 상품 등록 (관리 대시보드)
-    │ 상품 사진 업로드 (정면/측면/후면/디테일/다각도)
+    │ 상품 사진 업로드 (정면/후면 필수, 디테일 선택)
     │ 사이즈별 실측 치수 입력
     │ 핏 타입별 변형 정의 (slim/regular/oversize)
     ↓
-Image-to-3D + PBR 추출 (TRELLIS.2, 셀프호스트 GPU)
-    │ 상품 사진 → 참조 3D 모델 + 풀 PBR 맵 자동 생성
-    │ 출력: GLB (Albedo + Normal + Roughness + Metallic)
-    │ [선택] Material Anything으로 PBR 보정
+T-Pose 정규화 (FLUX.2 Klein 9B + Qwen2.5-VL, Google Colab + Gradio)
+    │ VLM 자동 분석 (캡셔닝 + 방향 감지 + 로고 감지)
+    │ In-context conditioned generation으로 T-Pose 변환
+    │ 출력: 정면/후면 T-Pose 이미지 (1536×1024 PNG, 흰색 배경)
     ↓
-Blender 헤드리스 자동화
-    │ QuadriFlow 리메쉬 (50k 폴리곤 이하)
-    │ Robust Weight Transfer (VRM 바디 프리셋 → 의류 본 웨이트 전사)
+Image-to-3D 생성 (TRELLIS.2 4B, Google Colab + Gradio)
+    │ 입력: 정면 T-Pose 이미지 1장(주 shape 입력) + 후면 이미지 참조
+    │ 출력: GLB with PBR (Albedo + Normal + Roughness + Metallic)
+    │ [폴백] Hunyuan3D-2mini-Turbo — OBJ 형상만 출력 (품질 열위)
+    ↓
+후처리 자동화 (Blender 헤드리스 + Python)
+    │ Blender DECIMATE 데시메이션 (20k face 중간 산출물 → 최종 10k 이하)
+    │ xatlas UV 언랩 + 폴백 PBR 텍스처 생성 + 로고 프로젝션
+    │ Proxy Body + DATA_TRANSFER 자동 리깅 (VRM 20개 본)
     │ 사이즈 검증: 메쉬 치수 vs 입력 치수 ±2cm 이내
     │ 핏 타입 변형 생성: slim/regular/oversize 스케일링
     ↓
@@ -29,7 +35,7 @@ gltf-transform (자동화)
 최종 GLB → CDN 서빙 → 브라우저 로드
 ```
 
-- **입력**: 업체가 업로드한 실제 상품 사진 (정면/후면/측면/다각도)
+- **입력**: 업체가 업로드한 실제 상품 사진 (정면/후면 필수, 디테일 선택, 단일 의류 사진만 허용)
 - **출력**: Draco 압축된 GLB + KTX2 텍스처
 - **목표**: 모바일 기기에서 60fps 렌더링 가능한 경량 에셋
 
@@ -48,9 +54,13 @@ gltf-transform (자동화)
 
 | 구분 | 이미지 타입 | 설명 |
 |------|-----------|------|
-| 필수 | 정면(front) | 최소 1장 |
-| 권장 | 정면 + 후면(back) + 측면(side) | 최소 3장 권장 |
-| 선택 | 다각도(multi_angle), 플랫레이(flat_lay), 디테일(detail) | 이미지가 많을수록 3D 생성 품질 향상 |
+| 필수 | 정면(front) + 후면(back) | 각 1장 이상. 사람 착용샷 불가, 단일 의류 사진만 허용 |
+| 선택 | 디테일(detail) | 로고, 버튼, 지퍼, 프린트, 스티치 등 특징 부위 클로즈업 |
+
+**촬영 방식 권장:**
+- 상의는 소매를 좌우로 최대한 펼친 **T-pose 유사 실루엣**으로 배치
+- 플랫레이 또는 행거샷 기준, 의류가 프레임의 70% 이상을 차지하도록 촬영
+- 측면/다각도 이미지는 현재 공식 최소 입력 요구사항이 아니며, 품질 보조용 선택 입력으로만 취급
 
 **사이즈별 실측 치수 입력:**
 
@@ -64,73 +74,264 @@ gltf-transform (자동화)
 
 **사이즈**: XS, S, M, L, XL, XXL, FREE
 
-### Step 1: Image-to-3D + PBR 생성 (TRELLIS.2)
+### Step 0.5: T-Pose 정규화 (FLUX.2 Klein 9B)
+
+> **런타임**: Google Colab (NVIDIA Blackwell 102GB / A100 80GB)
+
+업체가 업로드한 단일 의류 사진(플랫레이, 행거샷 등)을 **T-Pose 정규화 이미지**로 변환하는 전처리 단계이다.
+
+**T-Pose 정규화가 필요한 이유:**
+- 소매가 접히거나 몸통에 붙은 사진은 TRELLIS.2가 소매와 몸통을 하나의 덩어리로 인식하여 **소매가 몸통에 붙은 메쉬**를 생성한다
+- 소매가 몸통에 붙은 메쉬는 리깅 시 **소매 본에 독립적인 웨이트를 할당할 수 없어** 팔 움직임이 몸통과 함께 뭉개진다
+- T-Pose(양팔 수평 펼침)로 정규화하면 소매와 몸통이 분리된 메쉬가 생성되어, VRM Humanoid 본 구조(T-Pose 기준)와 일치하는 **정상적인 리깅이 가능**해진다
 
 | 항목 | 설명 |
 |------|------|
-| 생성 방식 | Image-to-3D + 풀 PBR (TRELLIS.2 셀프호스트) |
-| 입력 | 업체가 업로드한 실제 상품 사진 (앞/뒤/옆) |
-| 출력 포맷 | GLB (Albedo + Normal + Roughness + Metallic PBR 맵 포함) |
-| 처리 방식 | TRELLIS.2 셀프호스트 GPU 서버 추론 |
-| 상태 추적 | pending → processing → ready / failed |
+| 목적 | 다양한 촬영 조건의 의류 사진 → 표준 T-Pose 이미지 정규화 |
+| 생성 모델 | FLUX.2 Klein 9B (Black Forest Labs, 증류 모델) |
+| VLM 분석 모델 | Qwen2.5-VL-3B-Instruct (의류 캡셔닝 + 방향 감지 + 로고 감지) |
+| 입력 | 단일 의류 사진 정면(front) + 후면(back). 상의는 소매를 최대한 펼친 T-pose 유사 배치 권장 |
+| 출력 | T-Pose 정규화 이미지 2장 (정면 + 후면), 1536×1024 PNG, 흰색 배경 |
+| 처리 방식 | In-context conditioned generation (8 스텝, bfloat16) |
+| GPU 요구 | VRAM 35GB+ (FLUX.2 9B: ~29GB + Qwen2.5-VL: ~6GB) |
+| 소요 시간 | 이미지 1장당 약 10~15초 (Blackwell 기준) |
 
-> **TRELLIS.2 참고** (Microsoft, MIT 라이선스):
-> - GitHub: `https://github.com/microsoft/TRELLIS.2`
-> - 모델: HuggingFace `microsoft/TRELLIS.2-4B`
-> - 라이선스: MIT (상업 이용 가능)
-> - GPU 요구: VRAM 24GB+ (A5000/A6000/H100)
-> - 입력: 단일 이미지 또는 다중 이미지 (앞/뒤/옆)
-> - 출력: GLB with 풀 PBR (Albedo, Normal, Roughness, Metallic + 투명도)
-> - O-Voxel 표현: 의류처럼 열린 표면(open surface)을 네이티브 처리
-> - 소요 시간: 3초(512³) ~ 60초(1536³), H100 기준
-> - 텍스처 해상도: 최대 4K
+**파이프라인 흐름:**
+
+```
+의류 원본 사진 (정면/후면)
+    │
+    ▼
+[Phase 1] VLM 분석 (Qwen2.5-VL-3B-Instruct)
+    │ ├── caption_garment() → "a black long-sleeve hooded jacket"
+    │ ├── detect_orientation() → "front" / "back"
+    │ └── detect_logo() → true / false
+    │
+    ▼
+[Phase 2] 전처리
+    │ └── 1536×1024 흰색 캔버스에 70% 채움 비율로 중앙 배치
+    │
+    ▼
+[Phase 3] 조건부 프롬프트 생성 (Anchor-Delta 패턴)
+    │ ├── 4분기: (정면/후면) × (로고 유/무)
+    │ ├── 반소매 → T-Pose 변환 스킵 (패스스루)
+    │ └── 후드 정규화: "laid flat behind neckline"
+    │
+    ▼
+[Phase 4] In-Context Conditioned Generation (FLUX.2 Klein 9B)
+    │ └── pipe(prompt=..., image=[preprocessed], steps=8, guidance=2.5)
+    │
+    ▼
+T-Pose 정규화 이미지 (정면 + 후면, 1536×1024 PNG)
+    │
+    ▼
+[다음 단계] → Step 1: Image-to-3D + PBR 생성 (TRELLIS.2)
+```
+
+**핵심 기술 결정사항:**
+
+1. **In-context conditioning**: 기존 img2img (strength 파라미터)가 아닌, 입력 이미지를 시각적 토큰으로 전달하는 방식. `image=[preprocessed_img]`로 참조 이미지를 전달하고 텍스트 프롬프트로 변환 지시
+2. **Anchor-Delta 프롬프트 패턴**: BFL 권장 패턴 — 변경하지 않을 속성(직물, 색상, 넥라인, 비율)을 앵커링한 후, 변경할 속성(양팔 수평 펼침)을 지시
+3. **조건부 로고 프롬프트**: 로고 없는 의류에 "keep same logos" 프롬프트 사용 시 모델이 로고를 환각(hallucinate)하므로, 로고 감지 결과에 따라 프롬프트 분기
+4. **독립 정면/후면 생성**: 정면 T-Pose를 후면 생성의 형태 템플릿으로 사용하는 2단계 방식 시도 후, 색상/소재 손실로 인해 독립 생성으로 확정
+5. **반소매 패스스루**: 반소매 의류는 소매 수평 확장이 불필요하므로 T-Pose 변환을 건너뜀
+
+> **VLM 교체 이력**: Florence-2 → Qwen2.5-VL-3B 교체. transformers 5.x에서 Florence-2의 `lm_head` 가중치 연결 버그로 캡션 품질 저하 발생.
+
+> **알려진 제한사항**: 후드 상태를 프롬프트로 제어 불가 (in-context 시각 조건이 텍스트 지시를 오버라이드). 정면/후면 후드 불일치가 하류 3D 메쉬 생성에 영향을 줄 수 있음.
+
+**서빙 인터페이스 (Gradio):**
+
+| 항목 | 설계 |
+|------|------|
+| 서빙 방식 | Google Colab Gradio endpoint |
+| 입력 | 정면 이미지 1장 + 후면 이미지 1장 |
+| 반환 | 정면 T-Pose 이미지 + 후면 T-Pose 이미지 + 처리 로그 |
+| 호출 구조 | 백엔드가 동기식으로 호출 후 결과 파일 저장 |
+
+**모델 상세:**
+
+| 항목 | FLUX.2 Klein 9B | Qwen2.5-VL-3B-Instruct |
+|------|----------------|------------------------|
+| 제공처 | Black Forest Labs | Alibaba Qwen |
+| 파라미터 | 9B (증류) | 3B |
+| HuggingFace | `black-forest-labs/FLUX.2-klein-9B` | `Qwen/Qwen2.5-VL-3B-Instruct` |
+| 파이프라인 | `Flux2KleinPipeline` (diffusers git HEAD) | `Qwen2_5_VLForConditionalGeneration` |
+| 정밀도 | bfloat16 | bfloat16 |
+| VRAM | ~29GB | ~6GB |
+| 라이선스 | 확인 필요 | Apache 2.0 |
+
+---
+
+### Step 1: Image-to-3D 메쉬 생성
+
+| 항목 | 설명 |
+|------|------|
+| 생성 방식 | Google Colab A100 Gradio endpoint 기반 TRELLIS.2 Image-to-3D |
+| 입력 | cutout/RGBA 단일 이미지 1장. MVP에서는 **Step 0.5의 정면 T-Pose 이미지**를 주 shape 입력으로 사용하고, 후면 이미지는 texture/QA 참조로 유지 |
+| 출력 포맷 | GLB with PBR (Albedo + Normal + Roughness + Metallic). 폴백 경로에서는 OBJ 메쉬 형상만 허용 |
+| 처리 방식 | 백엔드가 T-Pose endpoint와 TRELLIS.2 endpoint를 순차 동기 호출하는 구조 |
+| 상태 추적 | 별도 job queue 없음. 동일 요청 안에서 processing → ready / failed 처리 |
+
+> **기본 모델**: TRELLIS.2 4B (Microsoft, MIT)
 >
-> **[선택] Material Anything (CVPR 2025)**: PBR 품질 보정
-> - GitHub: `https://github.com/3DTopia/MaterialAnything`
-> - 라이선스: 오픈소스
-> - 기존 3D 모델의 PBR 머티리얼을 향상
-> - TRELLIS.2 출력의 Normal/Roughness가 부족할 때 후처리로 사용
+> | 항목 | 값 |
+> |------|-----|
+> | 모델 | HuggingFace `microsoft/TRELLIS.2-4B` |
+> | 파이프라인 | `Trellis2ImageTo3DPipeline` |
+> | VRAM | 24GB+ (A100 권장) |
+> | CUDA 확장 | nvdiffrast, CuMesh, FlexGEMM, o-voxel, spconv 필수 빌드 |
+> | 서빙 형태 | Google Colab A100 + Gradio endpoint |
+> | 기본 출력 | GLB with PBR (Albedo + Normal + Roughness + Metallic) |
+> | 추론 속도 | 요청당 수십 초 단위 (A100급 기준) |
+>
+> TRELLIS.2는 풀 PBR(Albedo + Normal + Roughness + Metallic)을 포함한 GLB를 직접 생성하며,
+> 열린 표면(open surface)을 O-Voxel로 네이티브 처리하여 의류 메쉬에 유리하다.
+> MVP에서는 이를 Google Colab Gradio endpoint로 서빙하고, 백엔드가 동일 요청 안에서 결과 GLB를 수신·저장한다.
+>
+> **폴백 모델**: Hunyuan3D-2mini-Turbo (Tencent) — 품질 열위, TRELLIS.2 장애 시 대안
+>
+> | 항목 | 값 |
+> |------|-----|
+> | 모델 | HuggingFace `tencent/Hunyuan3D-2mini` (서브폴더: `hunyuan3d-dit-v2-mini-turbo`) |
+> | 파이프라인 | `hy3dgen.shapegen.Hunyuan3DDiTFlowMatchingPipeline` |
+> | 정밀도 | float16 |
+> | 추론 스텝 | 5 (turbo 모드) |
+> | VRAM | ~5GB (형상 전용) |
+> | 출력 | OBJ 메쉬 (형상만, 텍스처 미포함) |
 
 **주의사항:**
-- AI 생성 모델은 폴리곤이 불규칙하므로 반드시 리토폴로지 수행
-- UV가 자동 생성되므로 Blender에서 재작업 필요
-- 메쉬 방향(법선)이 뒤집힌 경우 Blender에서 `Recalculate Outside` 적용
+- AI 생성 모델은 폴리곤이 불규칙하므로 반드시 리토폴로지(데시메이션) 수행
+- Hunyuan3D 폴백 시 형상만 출력되므로 텍스처는 별도 파이프라인(Step 2-2)에서 처리
+- 메쉬 방향(법선)이 뒤집힌 경우 `Recalculate Outside` 적용
 
 **실측 치수 연동:**
-- API 호출 시 의류 실측 치수(어깨너비, 가슴둘레, 총장 등)를 메타데이터로 전달
-- TRELLIS.2는 텍스트 프롬프트를 사용하지 않으므로, 핏 타입별 변형(slim/regular/oversize)은 regular 기본 메쉬에서 런타임 스케일링으로 생성한다
-- 실측 치수는 Blender 후처리 단계에서 메쉬 스케일 보정에 사용된다
+- 의류 실측 치수(어깨너비, 가슴둘레, 총장 등)는 **TRELLIS.2 직접 입력값이 아니다**
+- 실측 치수는 Step 2의 Blender 후처리에서 메쉬 스케일 보정과 QA 리포트 기준으로 사용된다
+- 핏 타입별 변형(slim/regular/oversize)은 후처리 또는 런타임 스케일링에서 파생하며, MVP는 `regular` 기본 메쉬 1종을 우선 생성한다
 
 ### Step 2: Blender 후처리 (Image-to-3D 결과물 가공)
 
 Blender 3.6+ 기준으로 Image-to-3D 결과물에 대해 다음 작업을 순차 수행한다.
 
-#### 2-1. 리토폴로지 (고폴리 → 저폴리)
-- Quad Remesher 또는 Instant Meshes 활용
-- 목표 삼각형 수: 모바일 3,000~8,000 / 데스크톱 8,000~15,000
-- 에지 루프가 의류 솔기(seam)를 따르도록 조정
+#### 2-1. 데시메이션 (고폴리 → 저폴리)
 
-#### 2-2. UV 언랩 + 텍스처 베이킹
-- 고폴리 → 저폴리로 노멀맵 베이킹
-- UV 아일랜드 패딩: 최소 4px (밉맵 블리딩 방지)
-- 텍스처 베이킹 대상: Base Color, Normal, ORM (팩킹)
+> 본 설계에서는 데시메이션 안정성과 파이프라인 일관성을 기준으로 아래 방식을 채택한다.
 
-#### 2-3. 자동 리깅 (Robust Weight Transfer)
-- **Robust Weight Transfer** (SIGGRAPH Asia 2023, GPL-3.0) 알고리즘으로 VRM 바디 프리셋의 본 웨이트를 의류 메쉬에 자동 전사한다
-- 2단계 알고리즘:
-  1. **고신뢰 전사**: VRM 바디 메쉬와 의류 메쉬 간 최근접점 대응으로 신뢰도 높은 영역의 웨이트를 직접 복사
-  2. **라플라시안 인페인팅**: 나머지 영역(겨드랑이, 사타구니 등 전사 실패 구간)을 라플라시안 스무딩으로 자동 보간
-- GitHub: `https://github.com/sentfromspacevr/robust-weight-transfer`
-- 의존성: numpy, scipy, libigl
-- Blender 헤드리스에서 Python 스크립트로 완전 자동 실행
-- 의류 타입별 필수 본 구성은 기존과 동일 (VRM Humanoid 본 이름 기준):
-  - 상의: spine, chest, leftShoulder/rightShoulder, leftUpperArm/rightUpperArm
-  - 하의: hips, leftUpperLeg/rightUpperLeg, leftLowerLeg/rightLowerLeg
-  - 원피스: 상의 + 하의 전체
-  - 아우터: 상의와 동일 (소매/밑단 자유 영역 추가)
+**방식 A — Blender DECIMATE modifier** (`blender_rig_tpose.py`):
+- `mod.ratio = TARGET_FACES / current_faces`
+- `TARGET_FACES = 20,000` (리깅 중간 산출물 상한)
+- 현재 face 수가 `TARGET_FACES × 1.5` (30,000) 초과 시 적용
 
-> **폴백**: Robust Weight Transfer 실패 시 Blender 기본 `Armature Deform with Automatic Weights` 사용
-> **폴백2**: UniRig (MIT, SIGGRAPH 2025) — AI 기반 자동 스켈레톤 + 스키닝 생성. VRM 본 이름 리매핑 필요.
+**방식 B — trimesh quadric decimation** (`converter.py`, `test_composite_texture.py`):
+- `mesh.simplify_quadric_decimation(face_count=TARGET)`
+- 용도별 타겟: 텍스처 처리용 200,000 / 리깅 파이프라인 20,000 / **최종 런타임 GLB 10,000 이하**
+
+**후처리**: Open3D Laplacian smoothing (3 iterations, lambda=0.5) — 데시메이션 후 표면 정리
+
+- 목표 삼각형 수: 모바일 3,000~8,000 / 데스크톱 6,000~10,000 (최종 출력 기준, 최대 10,000)
+
+#### 2-2. UV 언랩 + 텍스처/PBR 폴백 생성
+
+> 기존 계획(Fabric Diffusion)에서 변경됨. Fabric Diffusion은 원본 로고/프린트를 질감 노이즈로 흡수하여 로고 보존 품질이 떨어져 폐기했다.
+> TRELLIS.2는 direct PBR 경로를 가지므로 기본 경로에서는 이 단계를 최소화하고,
+> Hunyuan3D 등 형상 전용 폴백에서만 별도 텍스처 파이프라인을 적용한다.
+
+**UV 언랩**: xatlas (`xa.parametrize(verts, faces)`)
+- 자동 UV 생성 → UV 좌표 [0,1] 정규화
+- **핵심**: xatlas 전에 Open3D Laplacian smoothing 선행 (UV seam 정점 분리 방지)
+- 폴백: 정면 뷰 기준 평면 프로젝션 (XY plane)
+
+**기본 경로 (TRELLIS.2 direct PBR 사용)**:
+- TRELLIS.2 출력 GLB의 BaseColor / Normal / Roughness / Metallic을 그대로 유지
+- 필요 시 KTX2 변환과 채널 정리만 수행
+
+**폴백 경로 (형상 전용 모델용 별도 텍스처 생성)**:
+- 전처리: `preprocess_garment.py`
+  - `rembg` 배경 제거
+  - LAB 색공간 기반 로고/프린트 마스크 검출
+  - `cv2.inpaint`로 로고 영역을 메워 **형상 생성 입력**을 깨끗하게 정리
+- Tier 1 PBR: `test_tier1_texture.py`
+  - FashionCLIP / `open_clip` 기반 소재 분류
+  - ambientCG 또는 로컬 PBR 텍스처 라이브러리 lookup
+  - 의류 사진의 지배 색상 추출 후 diffuse/basecolor 색상 이동
+- Tier 2 PBR: `test_tier2_texture.py`
+  - StableMaterials 기반 custom PBR map 생성
+  - 소재 프롬프트 생성 후 basecolor/normal/roughness/height/metallic 생성
+  - 지배 색상 기준으로 basecolor 색상 이동
+- 최종 선택: Tier 2 결과가 있으면 우선 사용, 없으면 Tier 1 사용
+
+**로고 프로젝션** (`test_composite_texture.py`):
+- rembg 배경 제거 → LAB 색공간 → 중앙값 대비 색차(threshold 30.0) → 로고 영역 검출
+- 정면 3D → 2D 매핑으로 UV 공간에 로고를 투영하여 베이스 텍스처에 합성
+- 최종 텍스처: 4096×4096
+
+**PBR 머티리얼**: `metallicFactor=0.0`, `roughnessFactor=0.85`, 노멀맵은 UV 아일랜드 경계 아티팩트 방지를 위해 선택적 적용
+
+#### 2-3. 자동 리깅
+
+> 기존 계획(Robust Weight Transfer)에서 변경됨. 의류 메쉬는 비수밀(non-watertight)이라 Blender bone heat가 직접 실패하므로, Proxy Body 방식을 채택.
+
+**방식 A — Proxy Body + Blender DATA_TRANSFER** (`blender_rig_tpose.py`, 주 방식):
+
+```
+의류 메쉬 임포트
+    │
+    ▼
+클린업: 중복 정점 제거 (0.002) + 고립 정점/엣지 삭제 + 법선 재계산
+    │
+    ▼
+데시메이션 (30,000 face 초과 시 → 20,000 중간 타겟, 최종 export 전 10,000 이하 재조정)
+    │
+    ▼
+바운딩 박스 기반 VRM T-Pose 스켈레톤 자동 생성 (20개 본)
+    │ hips, spine, chest, upperChest, neck, head,
+    │ left/rightShoulder, left/rightUpperArm, left/rightLowerArm, left/rightHand,
+    │ left/rightUpperLeg, left/rightLowerLeg, left/rightFoot
+    │
+    ▼
+Proxy Body 생성 (실린더/캡슐로 수밀 바디 구성)
+    │ 토르소: 실린더 (hips→shoulders, radius = mesh_width × 0.15)
+    │ 팔: 4개 실린더 (상완 + 하완 × 좌우, radius = mesh_depth × 0.35)
+    │ 12 vertices/cylinder, NGON 엔드캡, 수밀 보장
+    │
+    ▼
+Proxy Body에 bone heat 리깅 (수밀이므로 항상 성공)
+    │
+    ▼
+DATA_TRANSFER modifier로 Proxy → 의류 메쉬 웨이트 전사
+    │ vert_mapping = POLYINTERP_NEAREST (최근접 표면 투영)
+    │
+    ▼
+웨이트 스무딩 (10 iterations, factor 0.5, 5회마다 정규화)
+    │
+    ▼
+Proxy Body 삭제 → GLB 내보내기
+```
+
+> **폴백**: Proxy body bone heat 실패 시 `ARMATURE_ENVELOPE` 직접 적용 (20회 스무딩)
+
+**방식 B — KD-Tree 웨이트 전사** (`auto_rigger.py`, Blender 없이 Python 단독 실행):
+- VRM 바디 메쉬 정점으로 `scipy.spatial.KDTree` 구축
+- 의류 정점마다 최근접 바디 정점 K=4개 검색 (최대 거리 0.1m)
+- 역거리 가중치: `w = 1/(dist + 1e-6)`
+- 정점당 상위 4개 본 유지, 정규화
+- VRM 바디 메쉬 없을 시 **토폴로지 기반 BFS 세그멘테이션**: 좌소매/우소매/토르소 자동 분류 → Gaussian 거리 가중치 (sigma=0.12) → Laplacian smoothing (3 iterations, alpha=0.4)
+
+**후속 검토 후보 — UniRig (VAST-AI Research, MIT)**:
+- 자동 리깅 오픈소스 프레임워크
+- 현재 MVP 기본 경로는 아님. **Proxy Body + DATA_TRANSFER**를 유지한다
+- 본 프로젝트는 `의류 단독 메쉬 → VRM Humanoid 본 구조` 정합성이 핵심이므로, UniRig 도입 전 아래 PoC가 필요하다
+  - 상의/하의/원피스 메쉬에서 소매/하의 본 구조가 안정적으로 분리되는지
+  - 자동 리깅 결과를 VRM Humanoid 20개 본 체계로 안정적으로 매핑 가능한지
+  - Blender 헤드리스 파이프라인과 처리 시간/성공률이 기존 방식보다 나은지
+  - 공개 릴리스 범위와 체크포인트 성숙도가 실제 운영 수준에 충분한지
+
+**본 구성** (VRM Humanoid, 20개):
+- 상의: spine, chest, upperChest, leftShoulder/rightShoulder, leftUpperArm/rightUpperArm, leftLowerArm/rightLowerArm, leftHand/rightHand
+- 하의: hips, leftUpperLeg/rightUpperLeg, leftLowerLeg/rightLowerLeg, leftFoot/rightFoot
+- 원피스: 상의 + 하의 전체
+- 아우터: 상의와 동일
 
 #### 2-4. 물리 시뮬레이션 설정 (VAT 베이킹용)
 - Cloth 시뮬레이션으로 자연스러운 주름 생성
@@ -215,9 +416,9 @@ def generate_fit_variants(base_obj, output_dir):
 ```
 
 주요 자동화 항목:
-- GLB 임포트 (TRELLIS.2 출력) → 스케일/축 보정
-- QuadriFlow 리메쉬 (목표 50k 폴리곤)
-- VRM 바디 프리셋 로드 + Robust Weight Transfer 실행
+- GLB/OBJ 임포트 (TRELLIS.2 GLB / Hunyuan3D 폴백 OBJ) → 스케일/축 보정
+- Blender DECIMATE 데시메이션 (리깅 중간 산출물 20,000 face, 최종 런타임 GLB 10,000 이하)
+- Proxy Body 생성 + bone heat + DATA_TRANSFER 웨이트 전사
 - 머티리얼을 glTF PBR로 변환
 - LOD(Level of Detail) 자동 생성
 - GLB 내보내기 (Draco 미적용 — 다음 단계에서 처리)
@@ -269,9 +470,9 @@ npx gltf-transform inspect output.glb
 | 대상 | 삼각형 수 | 텍스처 해상도 | 핏 타입 변형 | 파일 크기 목표 |
 |------|-----------|---------------|------------|----------------|
 | 상의/아우터 (모바일) | 3,000~8,000 | 1024x1024 | MVP: regular만 | < 2MB |
-| 상의/아우터 (데스크톱) | 8,000~15,000 | 2048x2048 | MVP: regular만 | < 5MB |
+| 상의/아우터 (데스크톱) | 6,000~10,000 | 2048x2048 | MVP: regular만 | < 5MB |
 | 하의/원피스 (모바일) | 3,000~8,000 | 1024x1024 | MVP: regular만 | < 2MB |
-| 하의/원피스 (데스크톱) | 8,000~15,000 | 2048x2048 | MVP: regular만 | < 5MB |
+| 하의/원피스 (데스크톱) | 6,000~10,000 | 2048x2048 | MVP: regular만 | < 5MB |
 | 바디 프리셋 (.vrm) | 5,000~10,000 | 1024x1024 | 해당 없음 | < 3MB |
 | 액세서리 | 1,000~3,000 | 512x512 | 해당 없음 | < 1MB |
 
@@ -469,9 +670,11 @@ fi
 
 ## 8. 상품 이미지 촬영 가이드
 
-TRELLIS.2 Image-to-3D 입력 품질을 높이기 위한 상품 이미지 촬영 가이드라인이다.
+Image-to-3D 입력 품질을 높이기 위한 상품 이미지 촬영 가이드라인이다.
 
-> TRELLIS.2는 다중 이미지(앞/뒤/옆) 입력을 지원한다. 3장 이상의 다각도 촬영이 PBR 품질과 형태 정확도를 크게 향상시킨다.
+> 현재 공식 최소 입력 요구사항은 **정면(front) 1장 + 후면(back) 1장 필수**, `detail` 선택이다.
+> 사람 착용샷은 제외하고, 단일 의류만 촬영한다.
+> 상의는 소매를 좌우로 최대한 펼친 **T-pose 유사 배치**를 권장한다.
 
 | 항목 | 권장 사항 |
 |------|----------|
@@ -479,7 +682,9 @@ TRELLIS.2 Image-to-3D 입력 품질을 높이기 위한 상품 이미지 촬영 
 | 배경 | 단색 (흰색/회색 권장) |
 | 조명 | 균일한 조명, 강한 그림자 피하기 |
 | 구도 | 상품이 화면의 70% 이상 차지 |
-| 다각도 | 가능하면 턴테이블 위에서 8~12장 촬영 |
+| 필수 컷 | 정면 1장 + 후면 1장 |
+| 선택 컷 | detail (로고, 버튼, 지퍼, 프린트, 스티치 등) |
+| 팔/소매 배치 | 상의는 소매를 좌우로 최대한 펼쳐 T-pose 유사 실루엣 확보 |
 | 파일 형식 | JPEG / PNG |
 | 파일 크기 | 최대 10MB/장 |
 
@@ -487,7 +692,7 @@ TRELLIS.2 Image-to-3D 입력 품질을 높이기 위한 상품 이미지 촬영 
 - 상품의 형태가 명확히 보이도록 주름을 정리한 상태에서 촬영
 - 배경과 상품의 색상 대비가 충분해야 AI가 형태를 정확히 인식
 - 플랫레이(flat_lay) 촬영 시 상품을 평평하게 펼쳐서 촬영
-- 디테일 사진은 로고, 단추, 지퍼 등 특징적인 부분을 클로즈업
+- 디테일 사진은 로고, 단추, 지퍼, 프린트 등 특징적인 부분을 클로즈업
 
 ---
 
@@ -520,7 +725,7 @@ TRELLIS.2 Image-to-3D 입력 품질을 높이기 위한 상품 이미지 촬영 
 
 ```
 assets/
-├── raw/                        # TRELLIS.2 원본 출력 (GLB + PBR) — Git 미추적
+├── raw/                        # Image-to-3D 원본 출력 (OBJ/GLB) — Git 미추적
 ├── blender/                    # Blender 프로젝트/템플릿/스크립트
 ├── optimized/                  # 최종 런타임 에셋 (압축 GLB — Git 추적)
 │   ├── garments/               # 의류 GLB ({garment_id}/{variant_id}.glb)
@@ -528,7 +733,8 @@ assets/
 │   ├── textures/               # 공유 텍스처 (KTX2)
 │   └── vat/                    # VAT 베이킹 데이터
 └── scripts/                    # 변환/검증 자동화 스크립트
-    ├── robust_weight_transfer.py  # Robust Weight Transfer 자동 리깅
+    ├── blender_rig_tpose.py       # Proxy Body 자동 리깅 (Blender 헤드리스)
+    ├── auto_rigger.py             # KD-Tree 웨이트 전사 (Python 단독)
 ```
 
 > 런타임에서는 정적 서빙 경로를 `/assets/*`로 통일하고,
