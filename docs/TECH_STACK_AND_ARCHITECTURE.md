@@ -1,8 +1,9 @@
 # 기술 스택 및 아키텍처 결정 근거 문서 (v2.2 — WebAR)
 
 > **문서 버전**: 2.2
-> **최종 갱신**: 2026-03-09
+> **최종 갱신**: 2026-03-11
 > **작성 기준**: 순수 엔지니어링 관점 — 라이선스, 성능, 생태계, 팀 역량
+> **문서 역할**: 구현 근거 문서. Launch 범위/계약 판단은 `FINAL_PLANNING_DOCUMENT.md`, `REQUIREMENTS_SPECIFICATION.md`, `API_SPECIFICATION.md`, `ERD.md`를 우선한다.
 
 ---
 
@@ -320,10 +321,10 @@ TensorRT, CUDA-GL interop, Warp XPBD 등 네이티브 GPU 스택에 의존하여
 
 ### 2.6c SDK Architecture
 
-> **⚠️ 스코프 조정**: SDK 모듈화(@autofit/* 패키지 분리)는 6주 일정 내 구현이 비현실적이다.
-> MVP에서는 `frontend/` 일체형 앱으로 구현하고, SDK 분리는 후속 작업으로 분류한다.
+> **⚠️ Post-MVP 참고 설계**: SDK 모듈화(@autofit/* 패키지 분리)는 Launch MVP 구현 범위에 포함되지 않는다.
+> 현재 런칭 경로는 `frontend/` 단일 React + Vite SPA이며, 본 절은 후속 임베드 제품화를 위한 참고 설계다.
 
-**개요**: AutoFit 가상 시착 기능을 외부 쇼핑몰에 통합할 수 있도록 모듈러 ES module SDK로 설계한다. 온라인/오프라인 모두 지원하며, 개발자 친화적 API를 제공한다.
+**개요**: AutoFit 가상 시착 기능을 외부 쇼핑몰에 통합할 수 있도록 모듈러 ES module SDK로 확장하는 경우의 설계 방향이다.
 
 **SDK 코어 모듈 구성**:
 
@@ -335,7 +336,7 @@ TensorRT, CUDA-GL interop, Warp XPBD 등 네이티브 GPU 스택에 의존하여
 | `@autofit/renderer` | Three.js + R3F 기반 3D 렌더링 |
 | `@autofit/ui` | 시착 UI 컴포넌트 (선택적) |
 
-**오프라인 지원**: Service Worker + IndexedDB로 ONNX 모델과 GLB 에셋을 로컬 캐시, 네트워크 없이 시착 가능
+**오프라인 지원 방향**: Service Worker + IndexedDB로 ONNX 모델과 GLB 에셋을 로컬 캐시하는 방식을 검토하되, Launch MVP에서는 미구현으로 둔다.
 
 ---
 
@@ -343,7 +344,7 @@ TensorRT, CUDA-GL interop, Warp XPBD 등 네이티브 GPU 스택에 의존하여
 
 | 항목 | 선택 | 근거 |
 |------|------|------|
-| 프레임워크 | Next.js 15 | 팀 전원 React 사용 경험 보유, R3F 통합 |
+| 프레임워크 | React 18 SPA | SSR 필수 요구가 없고, 카메라/WebGL 제어 및 정적 배포 구성이 단순 |
 | 언어 | TypeScript (strict) | 타입 안전성, 3D 좌표/본 타입 필수 |
 | 빌드 | Vite | HMR 속도, ESM 네이티브 |
 | 상태 관리 | Zustand | 세밀한 상태 제어, 리렌더링 최적화 |
@@ -451,7 +452,7 @@ NFR-001-10 "카탈로그 < 500KB, 피팅 추가 < 2.5MB" 요구사항 달성을 
 | 컨테이너 | Docker Compose | BE + DB + Redis 통합 |
 | 정적 서빙 | Nginx | FE 빌드 결과물 + 리버스 프록시 |
 | 모니터링 | Prometheus + Grafana | API 레이턴시, 에셋 로드 시간 |
-| CI/CD | GitHub Actions | PR 자동 테스트, 빌드, 배포 |
+| CI/CD | Jenkins | GitLab Webhook 연동, 모노레포 변경 감지, Docker 빌드/배포 |
 
 ---
 
@@ -498,11 +499,11 @@ NFR-001-10 "카탈로그 < 500KB, 피팅 추가 < 2.5MB" 요구사항 달성을 
 │  └──────────────────────────────┘                                   │
 │                                                                     │
 │  ┌──────────────────────┐    ┌──────────────────────┐              │
-│  │ UI (카탈로그/사이즈) │    │ 상태관리 (Jotai)   │              │
+│  │ UI (카탈로그/사이즈) │    │ 상태관리 (Zustand) │              │
 │  └──────────────────────┘    └──────────────────────┘              │
 │                                                                     │
 │  ┌ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ┐              │
-│  │ SDK Layer (@autofit/*) — 계획, MVP 이후 분리      │              │
+│  │ Post-MVP SDK Layer (@autofit/*, 참고)             │              │
 │  └ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ┘              │
 └────────────────────────────────────┬────────────────────────────────┘
                                      │ REST API (HTTPS)
@@ -706,12 +707,12 @@ function detectRenderTier(): 'full' | 'skinned-normalmap' | 'skinned-only' {
 | three-vrm | MIT | O |
 | Draco | Apache 2.0 | O |
 | Basis Universal (KTX2 트랜스코더) | Apache 2.0 | O |
-| Next.js | MIT | O |
 | React | MIT | O |
 | Vite | MIT | O |
+| Zustand | MIT | O |
 | Tailwind CSS | MIT | O |
-| Jotai | MIT | O |
 | TanStack Query | MIT | O |
+| Shadcn/ui | MIT | O |
 | Depth Anything V2 | Apache 2.0 (코드 기준) | O |
 | ONNX Runtime Web | MIT | O |
 

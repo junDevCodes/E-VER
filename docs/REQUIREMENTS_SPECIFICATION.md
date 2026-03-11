@@ -1,8 +1,9 @@
 # 요구사항 명세서 (SRS) — AutoFit v2 WebAR
 
 > **문서 버전**: 1.2
-> **최종 갱신**: 2026-03-09
+> **최종 갱신**: 2026-03-11
 > **대상 시스템**: WebAR 기반 가상 의류 시착 웹 애플리케이션
+> **문서 역할**: Launch MVP 요구사항 계약. 범위 우선순위는 `FINAL_PLANNING_DOCUMENT.md`, API 계약은 `API_SPECIFICATION.md`, DB 스키마는 `ERD.md`를 따른다.
 
 ---
 
@@ -25,7 +26,7 @@ AutoFit v2는 웹 브라우저에서 실시간 바디 트래킹과 3D 의류 렌
 ### 1.3 시스템 범위
 
 - **포함**: 실시간 바디 트래킹, 3D 의류 시착, 의류 카탈로그, 에셋 관리, 사용자 관리, 관리 대시보드
-- **미포함**: 결제 시스템, 재고 관리, 배송 추적 (외부 쇼핑몰 시스템 연동)
+- **미포함**: 결제 시스템, 재고 관리, 배송 추적 (외부 쇼핑몰 시스템 연동), 전신 사진 업로드 기반 2D 착장 이미지 생성 (`IMAGE_PIPELINE.md` 실험 범위)
 
 ### 1.4 연동 대상
 
@@ -256,7 +257,7 @@ AutoFit v2는 웹 브라우저에서 실시간 바디 트래킹과 3D 의류 렌
 
 ---
 
-### FR-010: SDK 및 오프라인 지원
+### FR-010: 후속 과제 — SDK 및 오프라인 지원
 
 | 항목 | 내용 |
 |------|------|
@@ -309,6 +310,9 @@ AutoFit v2는 웹 브라우저에서 실시간 바디 트래킹과 3D 의류 렌
 ## 3. 비기능 요구사항 (Non-Functional Requirements)
 
 ### NFR-001: 성능
+
+> **출시 판정 기준**: `NFR-001-01` ~ `NFR-001-10`은 Launch Must, `NFR-001-11` ~ `NFR-001-18`은 Stretch Goal이다.
+> Depth/SDK/오프라인 관련 지표는 해당 기능 활성화 시점부터 판정 대상으로 본다.
 
 | ID | 요구사항 | 목표 | 측정 방법 |
 |----|---------|------|----------|
@@ -494,8 +498,8 @@ AutoFit v2는 웹 브라우저에서 실시간 바디 트래킹과 3D 의류 렌
 
 ### 5.1 핵심 엔티티
 
-- 상세 스키마/제약/인덱스: `docs/ERD.md`를 단일 소스로 사용한다.
-- 핵심 엔티티: users, brands, garments, garment_images, garment_variants, body_presets, fitting_sessions, body_measurements, fit_evaluations, favorites, sdk_configs, refresh_tokens
+- 상세 스키마/제약/인덱스: `ERD.md`와 `dbdiagram.dbml`을 단일 소스로 사용한다.
+- 핵심 엔티티: users, brands, garments, garment_images, garment_sizes, garment_variants, body_presets, user_body_profiles, fitting_sessions, body_measurements, fit_evaluations, favorites, sdk_configs, refresh_tokens
 
 ---
 
@@ -505,7 +509,7 @@ AutoFit v2는 웹 브라우저에서 실시간 바디 트래킹과 3D 의류 렌
 
 | 인터페이스 | 프로토콜 | 설명 |
 |-----------|---------|------|
-| 쇼핑몰 연동 API | REST (HTTPS) | 의류 카탈로그 동기화(선택), 상품 상세 딥링크/SDK 임베드 (주문/결제/배송은 범위 제외) |
+| 쇼핑몰 연동 API | REST (HTTPS) | 의류 카탈로그 동기화(선택), 상품 상세 딥링크 (SDK 임베드는 Post-MVP, 주문/결제/배송은 범위 제외) |
 | CDN | HTTPS | glTF/GLB 에셋 서빙 |
 | 카메라 | WebRTC getUserMedia | 브라우저 카메라 접근 |
 

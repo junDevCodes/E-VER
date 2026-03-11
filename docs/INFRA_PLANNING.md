@@ -884,30 +884,33 @@ Colab에서 실행되는 AI 파이프라인과 인프라 간 데이터를 주고
 
 | 상태 | 설명 |
 |------|------|
-| `pending` | 생성 요청 대기 |
-| `generating` | Colab에서 3D 모델 생성 중 |
-| `rigging` | 자동 리깅 처리 중 |
-| `optimizing` | Draco/KTX2 압축 중 |
+| `pending` | 이미지만 업로드됨, 생성 대기 |
+| `processing` | 동기식 생성 요청 수행 중 |
 | `ready` | 생성 완료, 시착 가능 |
 | `failed` | 생성 실패 |
 
-### 5.3 핏 분석 + 이미지 생성 연동 (소비자 시착 시)
+> DB 공개 상태값은 위 4단계로 한정한다 (`ERD.md` 기준).
+> 세부 파이프라인 단계(T-Pose, TRELLIS.2, rigging, optimize)는 애플리케이션 로그/trace 필드에서만 추적한다.
 
-소비자의 핏 분석 및 착장 이미지 생성은 Colab에서 직접 처리하고 브라우저에 반환한다.
+### 5.3 Post-MVP 실험: 핏 분석 + 이미지 생성 연동
+
+소비자 전신 사진 업로드 기반 핏 분석 및 착장 이미지 생성은 **Launch MVP 범위에 포함되지 않는다** (`IMAGE_PIPELINE.md` 참조).
+도입 시에도 브라우저가 공개 Colab URL을 직접 호출하지 않고, 반드시 FastAPI 프록시 뒤에서만 처리한다.
 
 ```
 1. 소비자 → React SPA에서 전신 사진 업로드 + 상품 선택
-2. React SPA → Colab Gradio API 직접 호출
+2. React SPA → FastAPI experimental endpoint 호출
+3. FastAPI → 내부 GPU gateway / Colab proxy 호출
    (전신 사진 + 키/몸무게/성별 + 의류 사진 URL + 사이즈 차트)
-3. Colab:
+4. GPU runtime:
    a. Gate 1: 전신 사진 검증 (MediaPipe)
    b. Phase 1-B: 착장 인식 (Qwen2.5-VL)
    c. Phase 2: 신체 치수 추정
    d. Phase 3: Ease 기반 핏 분석
    e. Phase 4: FLUX.2 착장 이미지 생성
-4. Colab → React SPA에 결과 직접 반환
+5. FastAPI → React SPA에 결과 반환
    (사이즈별 착장 이미지 + 핏 분석 결과)
-5. (선택) React SPA → FastAPI에 핏 평가 결과 저장
+6. (선택) FastAPI → 결과 TTL 저장 + 삭제 정책 적용
 ```
 
 ### 5.4 Colab Gradio API 엔드포인트
@@ -916,10 +919,10 @@ Colab에서 실행되는 AI 파이프라인과 인프라 간 데이터를 주고
 |-----------|------|------|------|
 | `/convert` | T-Pose 정규화 | front_image, back_image, seed | front_tpose, back_tpose, info |
 | `/generate-3d` | Image-to-3D 생성 | tpose_image, metadata | glb_file, status |
-| `/fit-analysis` | 핏 분석 + 이미지 생성 | person_photo, height, weight, gender, garment_id | fit_result, images[] |
+| `/fit-analysis` | 핏 분석 + 이미지 생성 | person_photo, height, weight, gender, garment_id | fit_result, images[] (Post-MVP 실험 전용) |
 
-> Colab Gradio는 `share=True`로 공개 URL을 생성하여 인프라 및 브라우저에서 접근 가능.
-> Colab 세션이 만료되면 Gradio URL도 무효화되므로, 프로덕션에서는 셀프호스트 GPU 서버로 전환 필요.
+> `share=True` 공개 URL은 내부 데모/폐쇄형 검증에서는 허용할 수 있으나, Launch MVP의 엔드유저 경로에 노출하지 않는다.
+> Colab 세션이 만료되면 Gradio URL도 무효화되므로, 외부 파일럿/프로덕션 전환 시에는 셀프호스트 GPU 서버 또는 전용 GPU gateway로 대체한다.
 
 ---
 
@@ -1121,7 +1124,7 @@ Jenkins를 사용하여 모노레포 내 변경된 모듈만 선별적으로 빌
 | Jenkins 버전 | 2.440+ LTS |
 | 설치 위치 | 배포 서버와 동일 VM (독립 매니페스트 `docker-compose.cicd.yml`로 격리) |
 | 플러그인 | Pipeline, Docker Pipeline, Git, Credentials, SSH Agent |
-| 트리거 | GitLab/GitHub Webhook (push to main/develop) |
+| 트리거 | GitLab Webhook (push to main/develop) |
 | 에이전트 | 빌트인 에이전트 (단일 서버 MVP) |
 
 #### Jenkinsfile (Declarative Pipeline)
@@ -1309,9 +1312,7 @@ docker compose -f docker-compose.cicd.yml exec jenkins cat /var/jenkins_home/sec
 
 | Git 서비스 | 설정 |
 |-----------|------|
-| GitHub | Settings → Webhooks → `https://autofit.example.com/jenkins/github-webhook/` |
 | GitLab | Settings → Webhooks → `https://autofit.example.com/jenkins/project/<job-name>` |
-| Gitea | Settings → Webhooks → `https://autofit.example.com/jenkins/...` (Jenkins hook URL) |
 
 > main 브랜치 push 시 자동 트리거. develop 브랜치는 테스트만 실행하고 배포하지 않도록 `when { branch 'main' }` 조건 적용.
 

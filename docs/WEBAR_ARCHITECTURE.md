@@ -2,6 +2,7 @@
 
 > AutoFit v2 — 브라우저 기반 가상 피팅 시스템 아키텍처
 > **문서 버전**: 1.1 | **최종 갱신**: 2026-03-11
+> **문서 역할**: 엔지니어링 설계 문서. Launch 범위/계약 판단은 `FINAL_PLANNING_DOCUMENT.md`, `REQUIREMENTS_SPECIFICATION.md`, `API_SPECIFICATION.md`, `ERD.md`를 우선한다.
 
 ## 1. 개요
 
@@ -17,7 +18,7 @@ AutoFit v2는 기존 PySide6 네이티브 파이프라인을 **WebAR 기반 브�
 | 영역 | v1 (네이티브) | v2 (WebAR) |
 |------|---------------|------------|
 | 렌더링 | OpenGL + CUDA interop | Three.js (WebGL 2.0) |
-| UI | PySide6 + QML | Next.js 15 + TypeScript |
+| UI | PySide6 + QML | React 18 SPA + TypeScript |
 | 포즈 추정 | RTMPose (TensorRT) | MediaPipe Pose (WASM) |
 | 물리/의류 변형 | NVIDIA Warp (GPU XPBD) | SkinnedMesh 본 바인딩(P0) + Normal Map(P1) / VAT(P2, 선택) |
 | 에셋 포맷 | OBJ/FBX | glTF 2.0 / GLB (Draco + KTX2) |
@@ -95,7 +96,7 @@ AutoFit v2는 기존 PySide6 네이티브 파이프라인을 **WebAR 기반 브�
 
 | 라이브러리 | 버전 | 용도 |
 |-----------|------|------|
-| Next.js | 15.x | React 프레임워크 |
+| React | 18.x | SPA UI 프레임워크 |
 | TypeScript | 5.x | 타입 안전성 |
 | Vite | 6.x | 빌드 도구 |
 | Three.js | 0.172+ | 3D 렌더링 (WebGL 2.0) |
@@ -108,12 +109,15 @@ AutoFit v2는 기존 PySide6 네이티브 파이프라인을 **WebAR 기반 브�
 
 ### 3-2. 디렉토리 구조
 
-```
+``` 
 frontend/
 ├── src/
-│   ├── app/
-│   │   ├── page.tsx
-│   │   └── layout.tsx
+│   ├── main.tsx
+│   ├── App.tsx
+│   ├── pages/
+│   │   ├── CatalogPage.tsx
+│   │   ├── TryOnPage.tsx
+│   │   └── AdminPage.tsx
 │   ├── ar/                     # AR 코어 모듈
 │   │   ├── BodyTracker.ts
 │   │   ├── PersonTracker.ts
@@ -138,12 +142,13 @@ frontend/
 │   │   ├── useGarment.ts
 │   │   └── useClothSim.ts
 │   ├── services/
-│   │   ├── apis/
+│   │   ├── api/
 │   │   ├── queries/
 │   │   └── mutations/
 │   ├── stores/
 │   │   ├── tryOnStore.ts
-│   │   └── catalogStore.ts
+│   │   ├── catalogStore.ts
+│   │   └── evaluationStore.ts
 │   ├── utils/
 │   └── assets/
 ├── public/
@@ -568,10 +573,10 @@ React UI ← 의류 목록 렌더링
 
 ---
 
-## 9. SDK Architecture
+## 9. 부록 — Post-MVP SDK Architecture
 
-> **스코프 조정**: SDK 모듈화는 MVP 이후 후속 작업으로 분류한다.
-> MVP에서는 `frontend/` 일체형 앱으로 구현한다.
+> SDK 모듈화와 오프라인 지원은 Launch MVP 범위에 포함되지 않는다.
+> 본 장은 외부 쇼핑몰 임베드 제품화를 검토할 때 참고하는 후속 설계 메모다.
 
 ### 9-1. 모듈 구조
 
@@ -631,7 +636,7 @@ sdk.on('fitEvaluation', (result) => {
 > - `accuracyGrade` → `accuracy_grade`
 ```
 
-### 9-3. 오프라인 지원
+### 9-3. 오프라인 지원 (Post-MVP)
 
 | 캐시 대상 | 저장소 | 크기 | 갱신 주기 |
 |-----------|--------|------|----------|

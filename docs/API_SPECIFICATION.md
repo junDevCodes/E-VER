@@ -1,14 +1,16 @@
 # REST API 명세서
 
 > AutoFit v2 WebAR — 백엔드 REST API 전체 명세
-> **문서 버전**: 1.1 | **최종 갱신**: 2026-03-11
+> **문서 버전**: 1.2 | **최종 갱신**: 2026-03-11
+> **적용 범위**: 1~15장은 Launch MVP 구현 계약, 16장은 Post-MVP 참고 부록
+> **스키마 기준**: DB 컬럼/관계/참조 무결성은 `ERD.md`를 단일 기준으로 한다
 
 ## 1. 공통 설계 원칙
 
 | 항목 | 설명 |
 |------|------|
 | Base URL | `/api/v1` |
-| 인증 방식 | JWT Bearer Token + SDK API Key (`X-API-Key`) |
+| 인증 방식 | JWT Bearer Token (Launch MVP) + SDK API Key (`X-API-Key`, Post-MVP 참고) |
 | 응답 형식 | `application/json` |
 | 문자 인코딩 | UTF-8 |
 | 페이지네이션 | 오프셋 기반 (`page`, `per_page`) |
@@ -72,6 +74,8 @@ Authorization: Bearer <access_token>
 X-API-Key: <api_key>
 ```
 
+> Launch MVP에는 SDK 임베드 기능이 포함되지 않는다. 본 섹션은 Post-MVP 확장 계약을 위한 참고 규격이다.
+ 
 - SDK/임베드 호출은 **브라우저의 `Origin` 헤더**를 기준으로 `sdk_configs.allowed_origins`를 검증한다.
 - 요청 바디의 `origin` 값은 신뢰하지 않는다.
 
@@ -105,6 +109,8 @@ Idempotency-Key: <uuid>
 > 클라이언트 구현 편의를 위해 채택한 설계 결정이다.
 
 ### SDK(임베드) 호출 범위
+
+> 본 섹션은 **Post-MVP SDK 도입 시** 적용한다. Launch MVP에서는 JWT 기반 웹 애플리케이션 호출만 구현 범위에 포함된다.
 
 `X-API-Key` 기반으로 호출 가능한 엔드포인트는 아래로 제한한다(권장).
 
@@ -854,6 +860,7 @@ MVP에서는 별도 `/asset-status` 또는 SSE 엔드포인트를 두지 않는�
 [
   {
     "id": "660e8400-e29b-41d4-a716-446655440010",
+    "garment_size_id": "770e8400-e29b-41d4-a716-446655440010",
     "color": "white",
     "pattern": null,
     "size": "M",
@@ -871,6 +878,7 @@ MVP에서는 별도 `/asset-status` 또는 SSE 엔드포인트를 두지 않는�
   },
   {
     "id": "660e8400-e29b-41d4-a716-446655440011",
+    "garment_size_id": "770e8400-e29b-41d4-a716-446655440011",
     "color": "white",
     "pattern": null,
     "size": "L",
@@ -889,11 +897,17 @@ MVP에서는 별도 `/asset-status` 또는 SSE 엔드포인트를 두지 않는�
 ]
 ```
 
+> 응답은 `garment_variants` + `garment_sizes` JOIN 결과를 조합하여 반환한다.
+
 ---
 
 ### POST /api/v1/garments/{garment_id}/variants (vendor|manager|admin)
 
 의류 변형 추가. vendor/manager/admin 권한 필요.
+
+> **저장 규칙**: 입력 DTO는 대시보드 UX 단순화를 위해 `size`, `fit_type`, 치수 필드를 함께 받는다.
+> 서버는 내부에서 `(garment_id, size, fit_type, 치수)` 기준으로 `garment_sizes`를 upsert한 뒤
+> 생성/조회된 `garment_size_id`를 `garment_variants`에 연결한다.
 
 **요청:**
 ```json
@@ -919,19 +933,36 @@ MVP에서는 별도 `/asset-status` 또는 SSE 엔드포인트를 두지 않는�
 | fit_type | string | X | 핏 타입 (`slim`, `regular`, `oversize`), 기본값 `regular` |
 | is_default | boolean | X | 기본 변형 여부 (의류당 1개만 true 가능) |
 | model_url | string | X | 변형별 별도 3D 모델 URL |
-| shoulder_width_cm | float | X | 어깨너비 (cm) |
-| chest_cm | float | X | 가슴둘레 (cm) |
-| total_length_cm | float | X | 총장 (cm) |
-| waist_cm | float | X | 허리둘레 (cm) |
-| hip_cm | float | X | 힙둘레 (cm) |
-| sleeve_length_cm | float | X | 소매길이 (cm) |
-| inseam_cm | float | X | 인심 (cm, 하의용) |
-| rise_cm | float | X | 밑위 (cm, 하의용) |
+| shoulder_width_cm | float | X | `garment_sizes` upsert용 어깨너비 (cm) |
+| chest_cm | float | X | `garment_sizes` upsert용 가슴둘레 (cm) |
+| total_length_cm | float | X | `garment_sizes` upsert용 총장 (cm) |
+| waist_cm | float | X | `garment_sizes` upsert용 허리둘레 (cm) |
+| hip_cm | float | X | `garment_sizes` upsert용 힙둘레 (cm) |
+| sleeve_length_cm | float | X | `garment_sizes` upsert용 소매길이 (cm) |
+| inseam_cm | float | X | `garment_sizes` upsert용 인심 (cm, 하의용) |
+| rise_cm | float | X | `garment_sizes` upsert용 밑위 (cm, 하의용) |
 
-**응답 (201 Created):** 생성된 변형 객체 반환 (치수 필드 포함)
+**응답 (201 Created):**
+```json
+{
+  "id": "660e8400-e29b-41d4-a716-446655440099",
+  "garment_id": "550e8400-e29b-41d4-a716-446655440001",
+  "garment_size_id": "770e8400-e29b-41d4-a716-446655440099",
+  "color": "navy",
+  "pattern": "stripe",
+  "size": "L",
+  "fit_type": "regular",
+  "is_default": false,
+  "model_url": "/assets/garments/550e8400-e29b-41d4-a716-446655440001/660e8400-e29b-41d4-a716-446655440099.glb",
+  "shoulder_width_cm": 46.0,
+  "chest_cm": 100.0,
+  "total_length_cm": 70.0,
+  "sleeve_length_cm": 23.0
+}
+```
 
 **에러:**
-- `409 CONFLICT`: 동일 (garment_id, color, size, fit_type) 조합 중복
+- `409 CONFLICT`: 동일 `(garment_size_id, color, pattern)` 조합 중복
 
 ---
 
@@ -1125,35 +1156,36 @@ MVP에서는 별도 `/asset-status` 또는 SSE 엔드포인트를 두지 않는�
     "gender": "male",
     "size": "M",
     "model_url": "/assets/body-presets/body_male_M.vrm",
-    "shoulder_width": 44.0,
-    "chest": 92.0,
-    "waist": 80.0,
-    "hip": 96.0,
+    "shoulder_width_cm": 44.0,
+    "chest_cm": 92.0,
+    "waist_cm": 80.0,
+    "hip_cm": 96.0,
     "height_cm": 175.0,
-    "arm_length": 60.0,
-    "inseam": 78.0,
-    "torso_length": 43.0,
-    "neck_to_hip": 58.0
+    "arm_length_cm": 60.0,
+    "inseam_cm": 78.0,
+    "torso_length_cm": 43.0,
+    "neck_to_hip_cm": 58.0
   },
   {
     "id": "770e8400-e29b-41d4-a716-446655440002",
     "gender": "female",
     "size": "S",
     "model_url": "/assets/body-presets/body_female_S.vrm",
-    "shoulder_width": 36.0,
-    "chest": 82.0,
-    "waist": 64.0,
-    "hip": 88.0,
+    "shoulder_width_cm": 36.0,
+    "chest_cm": 82.0,
+    "waist_cm": 64.0,
+    "hip_cm": 88.0,
     "height_cm": 158.0,
-    "arm_length": 52.0,
-    "inseam": 70.0,
-    "torso_length": 37.0,
-    "neck_to_hip": 50.0
+    "arm_length_cm": 52.0,
+    "inseam_cm": 70.0,
+    "torso_length_cm": 37.0,
+    "neck_to_hip_cm": 50.0
   }
 ]
 ```
 
-> `body_presets`는 좌우 대칭을 전제하므로 `arm_length`, `inseam` 단일 필드를 사용한다. 좌우 분리 측정값은 `body_measurements`에서 관리한다.
+> 응답 필드명은 API 전반의 단위 표기 규칙에 맞춰 `_cm` 접미사를 사용한다.
+> `body_presets`는 좌우 대칭을 전제하므로 `arm_length_cm`, `inseam_cm` 단일 필드를 사용한다. 좌우 분리 측정값은 `body_measurements`에서 관리한다.
 
 ---
 
@@ -1430,11 +1462,14 @@ MVP에서는 별도 `/asset-status` 또는 SSE 엔드포인트를 두지 않는�
 
 핏 평가 결과를 저장한다.
 
+> 핏 평가는 색상/패턴과 무관한 **치수 비교 결과**이므로 `variant_id`가 아니라
+> `garment_size_id`를 저장한다. 시각적 선택 맥락은 `fitting_sessions.variant_id`에서 조회한다.
+
 **요청:**
 ```json
 {
   "measurement_id": "990e8400-e29b-41d4-a716-446655440001",
-  "garment_size_id": "660e8400-e29b-41d4-a716-446655440010",
+  "garment_size_id": "770e8400-e29b-41d4-a716-446655440010",
   "fit_type": "regular",
   "suitability_pct": 87.5,
   "accuracy_grade": "standard",
@@ -1498,6 +1533,7 @@ MVP에서는 별도 `/asset-status` 또는 SSE 엔드포인트를 두지 않는�
   "garment_id": "550e8400-e29b-41d4-a716-446655440001",
   "recommendations": [
     {
+      "garment_size_id": "770e8400-e29b-41d4-a716-446655440010",
       "variant_id": "660e8400-e29b-41d4-a716-446655440010",
       "size": "M",
       "fit_type": "regular",
@@ -1505,6 +1541,7 @@ MVP에서는 별도 `/asset-status` 또는 SSE 엔드포인트를 두지 않는�
       "is_recommended": true
     },
     {
+      "garment_size_id": "770e8400-e29b-41d4-a716-446655440011",
       "variant_id": "660e8400-e29b-41d4-a716-446655440011",
       "size": "L",
       "fit_type": "slim",
@@ -1515,9 +1552,14 @@ MVP에서는 별도 `/asset-status` 또는 SSE 엔드포인트를 두지 않는�
 }
 ```
 
+> `garment_size_id`가 추천/저장의 기준이며, `variant_id`는 화면 표시용 대표 변형(기본 변형 또는 선택된 색상)이다.
+
 ---
 
-## 16. SDK 설정 API (SDK Configs)
+## 16. 부록 — Post-MVP SDK 설정 API (SDK Configs)
+
+> 본 장은 Launch MVP 구현 범위에 포함되지 않는다. `sdk_configs`는 후속 임베드/파트너 연동을 위한
+> 확장 스키마이므로, 실제 런칭 계약은 1~15장을 기준으로 판단한다.
 
 ### POST /api/v1/sdk/configs (vendor|manager|admin)
 
@@ -1688,7 +1730,7 @@ curl -s -X POST /api/v1/garments/$GARMENT_ID/generate-3d \
 curl -s /api/v1/garments/$GARMENT_ID \
   -H "Authorization: Bearer $TOKEN"
 
-# 7. 사이즈 변형 + 실측 치수 등록
+# 7. 사이즈 변형 등록 (서버가 garment_sizes upsert 후 variant 연결)
 curl -s -X POST /api/v1/garments/$GARMENT_ID/variants \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
