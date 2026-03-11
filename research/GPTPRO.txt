@@ -1,0 +1,51 @@
+정리부터 하면, 현재 공개된 TRELLIS.2 메인 브랜치와 HF Space 코드 기준으로 o_voxel.postprocess.to_glb() 자체는 flexible_dual_grid_to_mesh를 호출하지 않습니다. shape 쪽 FlexiDualGridVaeDecoder가 이미 flexible_dual_grid_to_mesh로 mesh.vertices/faces를 만들고, decode_latent()는 여기에 texture decoder가 낸 voxel PBR attrs를 붙여 MeshWithVoxel를 만듭니다. 그 뒤 to_glb()는 들어온 mesh를 정리하고, 필요하면 CuMesh remesh를 하고, UV unwrap과 texture baking을 거쳐 GLB를 만드는 단계입니다. 그래서 “raw shape는 괜찮은데 GLB만 dust가 된다”면, 현재 공개 코드 경로상 의심 지점은 shape decoder보다는 export 단계 쪽입니다.
+
+Q1. o_voxel / dual contouring / CUDA hashmap 쪽
+
+비슷한 공개 사례는 있습니다. 다만 제가 찾은 범위에서는 A100(sm_80) + CUDA 12.4에서 동일 증상을 확정한 공개 이슈는 못 찾았습니다. 대신 TRELLIS.2 이슈 #99는 “point cloud / voxel samples처럼 보이고 surface mesh가 안 나온다”는 증상을 Blackwell에서 보고했고, CuMesh 이슈 #27은 cumesh.remeshing.remesh_narrow_band_dc가 수만 개 connected component로 쪼개진 출력을 만들어 TRELLIS.2 to_glb()를 망가뜨린다고 직접 보고합니다. 또 TRELLIS.2 이슈 #124와 CuMesh 이슈 #28은 simplify도 결과를 비정상적으로 바꿀 수 있음을 시사합니다. 반면 공식 README는 A100/H100과 CUDA 12.4를 검증 환경으로 명시하고 있어, 최소한 “지원되지 않는 플랫폼이라서 당연히 깨진다”는 그림은 아닙니다.
+
+1024³에 특화된 하드 제한은 현재 공개 Python wrapper에서는 보이지 않습니다. flexible_dual_grid_to_mesh 쪽 _init_hashmap()은 전체 grid volume이 2^32 미만이면 uint32, 그보다 크고 2^64 미만이면 uint64 키를 쓰도록 되어 있습니다. 1024³ = 1,073,741,824이므로 이 분기상 uint32 범위 안입니다. 또 해시맵 capacity도 dense 1024³ 전체가 아니라 2 * N 활성 voxel 수 기준으로 잡습니다. 다만 이것이 “하위 C++/CUDA 커널 버그가 절대 없다”는 뜻은 아니고, 적어도 wrapper 레벨에 1024³ 전용 제한이 박혀 있지는 않다는 뜻입니다. 제가 찾은 1024-grid 관련 공개 이슈는 #30인데, 이건 textured_mesh_to_volumetric_attr 쪽 segfault로, dataset 인코딩 경로의 문제이지 to_glb() export 경로와는 다릅니다.
+
+중요한 교정 하나만 더 하면, **현재 공개 코드상 to_glb() 안의 dual contouring은 flexible_dual_grid_to_mesh가 아니라 cumesh.remeshing.remesh_narrow_band_dc**입니다. 즉 dual contouring 의심은 방향상 맞을 수 있지만, 문제 후보 구현체는 o_voxel.convert.flexible_dual_grid_to_mesh가 아니라 CuMesh remeshing branch일 가능성이 더 큽니다. CuMesh #27의 제보자도 Blackwell 사례에서는 “hashmap bug가 아니라 remeshing step 문제”라고 주장하고 있습니다. 다만 이 부분은 maintainer-confirmed 결론은 아니라는 점은 분리해서 보는 게 맞습니다.
+
+Q2. to_glb() 호출 체인과 attrs/layout의 의미
+
+현재 공개 코드 기준 호출 체인은 이렇게 분해됩니다. pipeline.run() 안에서 shape SLat를 샘플링한 뒤 decode_shape_slat()가 shape decoder를 호출하고, 그 decoder 내부에서 flexible_dual_grid_to_mesh가 실행되어 이미 삼각형 mesh가 만들어집니다. 텍스처 쪽은 decode_tex_slat()가 tex_slat_decoder(...)*0.5+0.5로 sparse voxel PBR attrs를 만든 뒤, decode_latent()가 이 둘을 묶어 MeshWithVoxel(vertices, faces, coords, attrs, layout)를 반환합니다. 그 다음 o_voxel.postprocess.to_glb()는 입력 mesh에 대해 initial hole fill → BVH 생성 → (remesh=False면 cleanup/simplify, remesh=True면 remesh_narrow_band_dc) → UV unwrap → nvdiffrast로 UV rasterization → CuMesh BVH로 원래 mesh에 reproject → grid_sample_3d로 sparse attr volume sampling → PBR texture packing → trimesh GLB 생성 순서로 동작합니다. 즉 export 단계에는 추가적인 “신경망 베이킹 네트워크”가 없습니다.
+
+attrs/layout은 최종 output 기준으로 latent가 아니라 이미 디코드된 PBR 채널입니다. 공개 파이프라인의 pbr_attr_layout은 base_color: 0:3, metallic: 3:4, roughness: 4:5, alpha: 5:6로 정의되어 있고, decode_latent()는 v.feats를 그대로 MeshWithVoxel.attrs에 저장합니다. 이후 to_glb()와 texturing pipeline 둘 다 이 채널들을 그대로 샘플링한 뒤 *255 해서 texture로 굽습니다. 따라서 pipeline.run()이 돌려준 output.attrs는 “RGB로 변환되기 전 latent”가 아니라, 대략 0..1 범위의 decoded PBR 값으로 보는 게 맞습니다. 예외는 shape/tex SLAT 같은 디코더 전 중간 텐서를 보고 있을 때입니다.
+
+직접 vertex color를 뽑는 올바른 경로도 클래스 안에 이미 있습니다. MeshWithVoxel.query_attrs(xyz)와 query_vertex_attrs()는 sparse voxel volume을 trilinear로 샘플링합니다. 그래서 직접 vertex color를 보려면 mesh.query_vertex_attrs()[:, mesh.layout['base_color']]가 upstream 의도에 더 가깝습니다. 외부 MC mesh의 vertex에 대해서도 같은 좌표계라면 output.query_attrs(mc_vertices)로 샘플링할 수 있습니다. 반대로 cKDTree로 nearest voxel을 붙이는 방식은 upstream 경로가 아니고, thin shell이나 고주파 영역에서 confetti가 나올 가능성이 큽니다. 즉 지금 보신 confetti는 “attrs가 latent라서”라기보다 “샘플링 방식이 다르다” 쪽이 더 그럴듯합니다.
+
+Q3. Python MC mesh에 upstream texture baking만 연결할 수 있나
+
+가능합니다. 첫째, o_voxel.postprocess.to_glb() 자체가 이미 mesh-in + bake-out API입니다. 시그니처가 vertices, faces, attr_volume, coords, attr_layout, aabb, voxel_size/grid_size를 받습니다. 즉 mesh가 TRELLIS shape decoder에서 왔는지, Python marching cubes에서 왔는지는 함수 입장에서는 중요하지 않습니다. 이 함수가 dust를 만든다면, 그건 주로 remesh=True일 때 들어가는 CuMesh remesh branch 때문일 가능성이 큽니다. 그래서 Python MC mesh를 유지하고 싶다면 우선 remesh=False로 넣어 보는 게 맞습니다. 다만 remesh=False여도 내부 cleanup/simplify는 남아 있어서 완전한 “베이크만” 함수는 아닙니다.
+
+둘째, 더 깔끔한 공식 경로가 따로 있습니다. Trellis2TexturingPipeline은 외부 mesh + image를 받아 텍스처만 생성하는 파이프라인이고, 그 내부 postprocess_mesh()는 주어진 mesh를 UV unwrap(없으면)한 뒤 nvdiffrast로 rasterize하고, flex_gemm.ops.grid_sample.grid_sample_3d로 PBR voxel을 샘플링해서 PBR material을 구성합니다. 이 함수는 remesh_narrow_band_dc도 안 쓰고 mesh simplification도 하지 않습니다. 그래서 현재 상황처럼 “geometry는 Python MC로 이미 만족스럽고, upstream PBR baking만 붙이고 싶다”면, 제가 보기엔 **가장 직접적인 upstream 코드 경로는 Trellis2TexturingPipeline.postprocess_mesh**입니다.
+
+덧붙이면, o_voxel.postprocess 안에서 제가 확인한 범위에는 to_glb() 말고 “mesh만 넣고 texture만 굽는” 별도 공개 API는 보이지 않았습니다. 그 역할을 더 직접적으로 하는 코드는 o_voxel.postprocess가 아니라 trellis2/pipelines/trellis2_texturing.py 쪽 postprocess_mesh()입니다. UV baking 관련 공개 이슈 #129도 이런 분리가 문서화가 덜 되어 있다는 신호로 보입니다.
+
+Q4. 대안적 mesh extraction / output.vertices/faces의 정체 / TRELLIS 1
+
+MeshWithVoxel 클래스 정의를 보면 export 메서드가 중심이 아니라, mesh 데이터와 voxel attrs를 같이 들고 query_attrs/query_vertex_attrs로 샘플링하는 구조입니다. 공식 README와 app 코드도 class method가 아니라 외부 helper o_voxel.postprocess.to_glb(...)를 호출합니다. 그래서 공개 코드 기준 “기본 export 경로”는 MeshWithVoxel.to_glb() 같은 클래스 메서드가 아니라 외부 helper입니다.
+
+output.vertices와 output.faces는 이미 shape decoder 결과물입니다. 더 정확히는 FlexiDualGridVaeDecoder가 flexible_dual_grid_to_mesh(...)를 호출해서 만든 mesh이고, decode_latent()는 그 mesh를 fill_holes() 한 뒤 MeshWithVoxel로 감쌉니다. 따라서 output.vertices/faces는 to_glb()의 CuMesh remesh 결과가 아니라, 그보다 앞단의 shape reconstruction 결과입니다. 이 점 때문에 “raw mesh는 그럴듯한데 export GLB만 dust”라는 관찰은 코드 구조와도 잘 맞습니다.
+
+TRELLIS 1.x는 TRELLIS.2와 extraction 방식이 다릅니다. 공개 old repo의 cube2mesh.py를 보면 SparseFeatures2Mesh가 FlexiCubes(device=device)를 생성해 mesh extractor로 쓰고 있습니다. 즉 초기 TRELLIS 계열의 mesh extraction은 FlexiCubes 기반이었고, 제가 확인한 공개 코드에서는 DMTet이 아니라 FlexiCubes가 맞습니다.
+
+Q5. 유사 사례 / 빌드·환경 이슈 / HF Space 비교
+
+관련 공개 사례는 몇 개 더 있습니다. TRELLIS.2 이슈 #53은 사용자가 shape decoder output을 저장하고, default PBR attrs를 얹은 MeshWithVoxel를 만들어 o_voxel.postprocess.to_glb(remesh=True)로 후처리해 보는 실험을 올린 사례입니다. 또 이슈 #128, #129는 각각 “Process Mesh and PBR Textures”와 UV baking 스크립트 자체에 대한 질문이라, 이 영역이 아직 사용자 입장에서 헷갈리는 부분이라는 걸 보여줍니다. 별개로 이슈 #30은 1024-grid volumetric attr 추출에서 segfault를 보고했고, 최신 CUDA/Blackwell 쪽 빌드 이슈도 여럿 있습니다.
+
+반면 “같은 입력 이미지를 HF Space는 깨끗한 GLB로 내는데 Colab A100만 dust가 된다”는 식의 공개 side-by-side 검증 사례는 찾지 못했습니다. 공식적으로 확인되는 건 README의 “A100/H100 검증”과 HF Space가 README와 같은 export path를 사용한다는 점 정도입니다. 그래서 현재 공개 자료만 놓고 보면, A100에서만 재현되는 확정 버그라고 말할 근거는 부족하고, CuMesh remesh/simplify가 특정 빌드 상태나 수치 조건에서 무너지는 국소 문제로 보는 쪽이 더 조심스러운 해석입니다.
+
+제가 보기엔 지금 가장 가능성 높은 진단
+
+당신이 적어준 관찰만 봐도 sparse structure와 voxel connectivity는 괜찮고, 같은 voxel에서 Python MC를 했을 때 재킷 형태가 살아납니다. 여기에 공개 코드 경로를 겹쳐 보면, 가장 그럴듯한 해석은 output.attrs가 latent라서 생기는 문제보다, to_glb() 안의 CuMesh remesh(remesh_narrow_band_dc) 또는 그 뒤 simplify가 geometry를 조각내는 문제입니다. 이건 공개 이슈와 코드 구조를 근거로 한 추론이지, A100에 대한 maintainer-confirmed 결론은 아닙니다.
+
+실무적으로 먼저 해볼 순서
+
+MC geometry 유지 + upstream baking만 붙이기를 목표로 하면, 가장 먼저 볼 코드는 Trellis2TexturingPipeline.postprocess_mesh입니다. 공개 코드상 이 경로는 UV unwrap + rasterize + grid_sample_3d + PBR packing만 하고, CuMesh remesh/simplify를 건드리지 않습니다.
+
+to_glb()를 그대로 쓰고 싶다면, 반드시 remesh=False부터 비교해 보세요. 공개 코드상 remesh=True일 때만 remesh_narrow_band_dc로 들어갑니다. 단, remesh=False에도 simplify/cleanup은 남아 있으니, decimation_target은 현재 face 수보다 크게 두는 쪽이 안전합니다.
+
+vertex color 디버깅은 KD-tree 대신 **query_attrs / query_vertex_attrs**로 하세요. 이걸로도 confetti면 좌표 정렬/AABB 문제가 남은 것이고, 이걸로 안정되면 색 자체는 맞고 베이킹/UV 단계만 손보면 됩니다.
