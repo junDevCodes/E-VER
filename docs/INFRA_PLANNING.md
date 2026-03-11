@@ -1,7 +1,8 @@
 # 인프라 기획서 — AutoFit v2 WebAR
 
-> **문서 버전**: 1.0
-> **작성일**: 2026-03-10
+> **문서 버전**: 2.0
+> **작성일**: 2026-03-11 (v2.0 개정)
+> **v1.0 작성일**: 2026-03-10
 > **프로젝트명**: WebAR 기반 가상 의류 시착 웹 애플리케이션
 > **개발 기간**: 2026.02.19 ~ 2026.04.03 (6주)
 > **팀 규모**: 6명
@@ -33,6 +34,8 @@
 - **인프라 = 정적 서빙 + 데이터 저장소**: 프론트엔드 빌드 결과물 서빙 + 의류 메타데이터/이미지 저장
 - **AR은 클라이언트 사이드**: MediaPipe, Three.js, Kalidokit 등 모든 AR 처리는 사용자 브라우저에서 실행
 - **Colab ↔ 인프라 연동**: Colab에서 생성한 에셋(3D GLB, 착장 이미지)은 API를 통해 인프라에 업로드
+- **`/home/` 기반 퍼미션 관리**: 제공 서버에서 시스템 디렉토리(`/data/`, `/mnt/`, `/opt/` 등) 권한을 임의로 변경할 수 없으므로, 모든 프로젝트 데이터와 볼륨은 `/home/ubuntu/autofit/` 하위에 배치한다. 별도 HDD 없이 루트 디스크(SSD 320GB) 단일 구성으로 운영한다
+- **네트워크 계층 격리**: 앱(프론트엔드 프록시), 백엔드(데이터), CI/CD, 모니터링을 각각 독립 Docker 네트워크로 분리하여 최소 권한 원칙을 적용한다
 
 ---
 
@@ -54,37 +57,55 @@
          │ HTTPS
          ▼
 ┌──────────────────────────────────────────────────────────────────┐
-│                    인프라 서버 (Docker Compose)                    │
+│              인프라 서버 (EC2 xlarge · SSD 320GB)                  │
 │                                                                  │
-│  ┌─────────────────────────────────────────────────────────┐    │
-│  │                    Nginx (리버스 프록시)                   │    │
-│  │  ├── /              → React 정적 파일 서빙               │    │
-│  │  ├── /api/v1/*      → FastAPI 프록시                     │    │
-│  │  └── /assets/*      → 에셋 파일 서빙 (GLB, 이미지)       │    │
-│  └─────────────────────────────────────────────────────────┘    │
-│                              │                                   │
-│                              ▼                                   │
-│  ┌──────────────┐   ┌──────────────┐   ┌──────────────────┐    │
-│  │   FastAPI     │   │ PostgreSQL   │   │     Redis        │    │
-│  │   (REST API)  │──▶│     16       │   │       7          │    │
-│  │               │   │              │   │  (캐시/세션)      │    │
-│  │  ├ 인증       │◀─▶│ 의류 데이터   │   │                  │    │
-│  │  ├ 카탈로그   │   │ 사용자 데이터  │   │                  │    │
-│  │  ├ 에셋관리   │   │ 세션 데이터    │   │                  │    │
-│  │  └ 통계       │   │              │   │                  │    │
-│  └──────────────┘   └──────────────┘   └──────────────────┘    │
+│  ┌ ─ ─ ─ ─ ─ ─ ─ ─ ─ app_frontend 네트워크 ─ ─ ─ ─ ─ ─ ─ ─ ┐  │
+│  │ ┌─────────────────────────────────────────────────────┐   │  │
+│  │ │              Nginx (단일 진입점 :80/:443)             │   │  │
+│  │ │  ├── /              → React SPA 서빙                 │   │  │
+│  │ │  ├── /api/v1/*      → FastAPI 프록시                 │   │  │
+│  │ │  ├── /assets/*      → 에셋 파일 서빙 (GLB, 이미지)   │   │  │
+│  │ │  ├── /jenkins/*     → Jenkins 프록시 (127.0.0.1:8080)│   │  │
+│  │ │  └── /grafana/*     → Grafana 프록시 (127.0.0.1:3000)│   │  │
+│  │ └─────────────────────────────────────────────────────┘   │  │
+│  │                            │                              │  │
+│  │                            ▼                              │  │
+│  │ ┌──────────────────────────────────────────────────────┐  │  │
+│  │ │  FastAPI (REST API) — 프론트/백엔드 네트워크 브릿지     │  │  │
+│  │ │  ├ 인증  ├ 카탈로그  ├ 에셋관리  └ 통계               │  │  │
+│  │ └──────────────────────────────────────────────────────┘  │  │
+│  └ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ┘  │
+│                            │                                     │
+│  ┌ ─ ─ ─ ─ app_backend 네트워크 (internal: true) ─ ─ ─ ─ ─ ┐  │
+│  │                            ▼                              │  │
+│  │ ┌──────────────┐   ┌──────────────────┐                   │  │
+│  │ │ PostgreSQL 16│   │    Redis 7       │                   │  │
+│  │ │ 의류/사용자   │   │  (캐시/세션)      │                   │  │
+│  │ │ 세션 데이터   │   │                  │                   │  │
+│  │ └──────────────┘   └──────────────────┘                   │  │
+│  └ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ┘  │
 │                                                                  │
-│  ┌──────────────────┐   ┌──────────────────────────────────┐   │
-│  │  에셋 스토리지     │   │  Prometheus + Grafana (선택)      │   │
-│  │  SSD: 활성 에셋   │   │  (API 모니터링)                   │   │
-│  │  ├ 의류 이미지    │   │                                  │   │
-│  │  ├ 3D GLB 파일   │   │                                  │   │
-│  │  └ 바디 프리셋    │   │                                  │   │
-│  │  HDD: 아카이브    │   │                                  │   │
-│  │  ├ 원본 이미지    │   │                                  │   │
-│  │  ├ DB 백업       │   │                                  │   │
-│  │  └ 로그 보관      │   │                                  │   │
-│  └──────────────────┘   └──────────────────────────────────┘   │
+│  ┌ ─ ─ ─ ─ ─ ─ cicd 네트워크 (독립 매니페스트) ─ ─ ─ ─ ─ ─ ┐  │
+│  │ ┌──────────────────────────────────────────────────────┐  │  │
+│  │ │  Jenkins (127.0.0.1:8080) — Nginx /jenkins/ 경유     │  │  │
+│  │ └──────────────────────────────────────────────────────┘  │  │
+│  └ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ┘  │
+│                                                                  │
+│  ┌ ─ ─ ─ ─ monitoring 네트워크 (독립 매니페스트) ─ ─ ─ ─ ─ ┐  │
+│  │ ┌──────────────┐   ┌──────────────────┐                   │  │
+│  │ │ Prometheus   │   │  Grafana         │                   │  │
+│  │ │ (메트릭 수집) │   │ (127.0.0.1:3000) │                   │  │
+│  │ │              │   │ Nginx /grafana/  │                   │  │
+│  │ └──────────────┘   └──────────────────┘                   │  │
+│  └ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ┘  │
+│                                                                  │
+│  ┌──────────────────────────────────────────────────────────┐  │
+│  │  에셋 스토리지 (/home/ubuntu/autofit/data/)               │  │
+│  │  ├ assets/  — 의류 이미지, 3D GLB, 바디 프리셋 (서빙용)    │  │
+│  │  ├ archive/ — 원본 이미지 아카이브                         │  │
+│  │  ├ backups/ — DB 백업 (14일 보관)                         │  │
+│  │  └ logs/    — 서비스 로그                                 │  │
+│  └──────────────────────────────────────────────────────────┘  │
 └──────────────────────────────────────────────────────────────────┘
          ▲
          │ REST API (Gradio public URL → 인프라 API)
@@ -146,7 +167,7 @@
 
 | 항목 | 설명 |
 |------|------|
-| 역할 | 프론트엔드 정적 파일 서빙, API 리버스 프록시, 에셋 파일 서빙 |
+| 역할 | 프론트엔드 정적 파일 서빙, API 리버스 프록시, 에셋 파일 서빙, Jenkins/Grafana 리버스 프록시 (단일 진입점) |
 | 버전 | Nginx 1.25+ |
 | TLS | HTTPS 필수 (카메라 API 요구사항), Let's Encrypt 또는 자체 인증서 |
 | 캐싱 | GLB/이미지 에셋에 Cache-Control 헤더 설정 (max-age=86400) |
@@ -203,6 +224,29 @@ server {
         # CORS (브라우저에서 GLB 로드 시 필요)
         add_header Access-Control-Allow-Origin "*";
     }
+
+    # ─── Jenkins 리버스 프록시 (독립 매니페스트 → 127.0.0.1:8080 경유) ───
+    location /jenkins/ {
+        proxy_pass http://host.docker.internal:8080/jenkins/;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+
+        # Jenkins WebSocket 지원 (빌드 콘솔 로그 등)
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+    }
+
+    # ─── Grafana 리버스 프록시 (독립 매니페스트 → 127.0.0.1:3000 경유) ───
+    location /grafana/ {
+        proxy_pass http://host.docker.internal:3000/grafana/;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
 }
 ```
 
@@ -248,7 +292,7 @@ server {
 |------|------|
 | 역할 | 의류 메타데이터, 사용자, 세션, 핏 평가 등 영구 데이터 저장 |
 | 버전 | PostgreSQL 16 |
-| 볼륨 | Docker named volume (`pgdata`) |
+| 볼륨 | Docker named volume (`pg_data`) |
 | 백업 | pg_dump 일일 자동 백업 (cron) |
 
 **저장하는 데이터:**
@@ -279,7 +323,7 @@ server {
 | 역할 | API 응답 캐시, 세션 임시 데이터 |
 | 버전 | Redis 7 |
 | 용도 | 카탈로그 목록 캐시, 에셋 URL 캐시, Rate Limiting 카운터 |
-| 메모리 | 256MB 이하 (의류 데이터 캐시 용도만) |
+| 메모리 | 512MB (maxmemory, allkeys-lru 정책) |
 
 **캐시 전략:**
 
@@ -296,58 +340,72 @@ server {
 | 항목 | 설명 |
 |------|------|
 | 역할 | 의류 이미지, 3D GLB 파일, 착장 이미지 저장 |
-| 방식 | Docker named volume (`assetdata`), Nginx에서 `/assets/`로 서빙 |
-| 용량 목표 | 100GB 이상 |
+| 방식 | 호스트 바인드 마운트 (`/home/ubuntu/autofit/data/assets/`), Nginx에서 `/assets/`로 서빙 |
+| 용량 목표 | ~100~150GB (SSD 320GB 단일 구성 내) |
 
-**디렉토리 구조 (SSD/HDD 분리):**
+**디렉토리 구조 (루트 디스크 단일 구성):**
+
+> **경로 정책**: 시스템 디렉토리(`/data/`, `/mnt/`, `/opt/` 등)는 권한 제약으로 사용하지 않는다.
+> 모든 프로젝트 데이터는 `/home/ubuntu/autofit/` 하위에 배치한다.
+> 별도 HDD 마운트 없이 루트 디스크(SSD 320GB) 단일 구성으로 운영한다.
 
 ```
-# ─── SSD (/data/) — 빠른 I/O, 자주 접근하는 활성 에셋 ───
-/data/assets/
-├── images/                          # 상품 이미지 썸네일/리사이즈 (서빙용)
-│   └── garments/{garment_id}/
-│       ├── front_001.jpg
-│       ├── back_001.jpg
-│       └── detail_001.jpg
+/home/ubuntu/autofit/
+├── data/
+│   ├── assets/                          # 활성 에셋 (Nginx에서 서빙)
+│   │   ├── images/                      # 상품 이미지 썸네일/리사이즈 (서빙용)
+│   │   │   └── garments/{garment_id}/
+│   │   │       ├── front_001.jpg
+│   │   │       ├── back_001.jpg
+│   │   │       └── detail_001.jpg
+│   │   │
+│   │   ├── garments/                    # 3D GLB 파일 (Colab에서 생성 → 업로드)
+│   │   │   └── {garment_id}/
+│   │   │       └── {variant_id}.glb     # Draco 압축 + KTX2 텍스처
+│   │   │
+│   │   ├── body-presets/                # 바디 프리셋 VRM (사전 배포)
+│   │   │   ├── body_male_XS.vrm
+│   │   │   ├── ...
+│   │   │   └── body_female_XXL.vrm      # 총 12종
+│   │   │
+│   │   ├── generated/                   # AI 생성 착장 이미지 (Colab에서 생성)
+│   │   │   └── {session_id}/
+│   │   │       ├── size_S.png
+│   │   │       ├── size_M.png
+│   │   │       └── size_L.png
+│   │   │
+│   │   └── tpose/                       # T-Pose 정규화 이미지 (Colab에서 생성)
+│   │       └── {garment_id}/
+│   │           ├── front_tpose.png
+│   │           └── back_tpose.png
+│   │
+│   ├── archive/                         # 원본 이미지 아카이브
+│   │   └── garments/{garment_id}/
+│   │       └── original_*.jpg           # 업체 업로드 원본 (최대 10MB/장)
+│   │
+│   ├── backups/                         # DB 백업
+│   │   ├── db_20260310_030000.sql.gz
+│   │   └── ...                          # 14일 보관 (디스크 절약)
+│   │
+│   └── logs/                            # 서비스 로그 보관
+│       ├── nginx/
+│       ├── backend/
+│       └── jenkins/
 │
-├── garments/                        # 3D GLB 파일 (Colab에서 생성 → 업로드)
-│   └── {garment_id}/
-│       └── {variant_id}.glb         # Draco 압축 + KTX2 텍스처
-│
-├── body-presets/                    # 바디 프리셋 VRM (사전 배포)
-│   ├── body_male_XS.vrm
-│   ├── ...
-│   └── body_female_XXL.vrm          # 총 12종
-│
-├── generated/                       # AI 생성 착장 이미지 (Colab에서 생성)
-│   └── {session_id}/
-│       ├── size_S.png
-│       ├── size_M.png
-│       └── size_L.png
-│
-└── tpose/                           # T-Pose 정규화 이미지 (Colab에서 생성)
-    └── {garment_id}/
-        ├── front_tpose.png
-        └── back_tpose.png
-
-# ─── HDD (/mnt/hdd/) — 대용량, 아카이브/백업 ───
-/mnt/hdd/
-├── archive/                         # 원본 이미지 아카이브 (고해상도 원본 보관)
-│   └── garments/{garment_id}/
-│       └── original_*.jpg           # 업체 업로드 원본 (최대 10MB/장)
-│
-├── backups/                         # DB 백업
-│   ├── db_20260310_030000.sql.gz
-│   └── ...                          # 30일 보관
-│
-└── logs/                            # 서비스 로그 보관
-    ├── nginx/
-    ├── backend/
-    └── jenkins/
+├── docker-compose.yml                   # 앱 코어
+├── docker-compose.cicd.yml              # CI/CD
+├── docker-compose.monitoring.yml        # 모니터링
+└── .env                                 # 환경 변수
 ```
 
-> **SSD ↔ HDD 흐름**: 업체가 이미지 업로드 → 원본은 HDD 아카이브에 보관 → 리사이즈/최적화된 서빙용 이미지는 SSD에 배치.
-> 6TB HDD로 원본 이미지와 백업을 장기 보관할 수 있어, 에셋 용량 걱정이 없다.
+> **디스크 용량 관리 (320GB SSD 단일):**
+> - OS + Docker 이미지/컨테이너: ~30~50GB
+> - PostgreSQL + Redis: ~5~10GB
+> - 활성 에셋 + 아카이브: ~100~150GB (GLB 평균 2MB × 10,000건 + 이미지)
+> - DB 백업: ~5GB (14일 보관으로 단축)
+> - Jenkins 워크스페이스: ~10~20GB
+> - **여유**: ~90~170GB
+> - 디스크 사용률 80% 초과 시 오래된 아카이브/백업 정리 필요
 
 **에셋 크기 기준:**
 
@@ -363,24 +421,94 @@ server {
 
 ## 4. Docker Compose 구성
 
-### 4.1 서비스 구성
+### 4.1 매니페스트 분리 전략
+
+#### Compose Profiles vs 독립 매니페스트
+
+Docker Compose에서 서비스를 그룹화하는 방법은 두 가지이다.
+
+| 기준 | Compose Profiles (`--profile`) | 독립 매니페스트 (별도 파일) |
+|------|-------------------------------|--------------------------|
+| 파일 구성 | 단일 `docker-compose.yml` + `profiles:` 키 | `docker-compose.yml`, `docker-compose.cicd.yml`, ... |
+| 네트워크 격리 | 같은 파일 안의 `networks:`를 공유 — **프로파일이 달라도 같은 네트워크 풀에 속함** | 파일별 독립 `networks:` 정의 — **물리적으로 격리** |
+| 시작/중지 | `docker compose --profile cicd up -d` | `docker compose -f docker-compose.cicd.yml up -d` |
+| 라이프사이클 | `docker compose down`이 **모든 프로파일을 함께 내림** | 파일별 독립 `down` 가능 — 앱 재시작해도 Jenkins 무영향 |
+| 볼륨 충돌 | 같은 프로젝트 이름 공유 → named volume 이름 충돌 가능 | 프로젝트 이름 분리 가능 (`-p` 또는 `name:`) |
+| 적합 케이스 | 개발 환경에서 선택적 기동 (예: DB만 켜기) | **프로덕션 환경에서 역할별 완전 격리** |
+
+**결정: 독립 매니페스트 방식 채택**
+
+> - 프로파일은 편의 기능이지 격리 기능이 아니다. `docker compose down` 시 모든 프로파일 서비스가 함께 내려가므로, Jenkins 재시작이 앱 서비스에 영향을 줄 수 있다.
+> - 독립 매니페스트는 파일별로 `networks:`를 완전히 분리할 수 있어, Jenkins가 DB 네트워크에 접근하는 것을 **구조적으로 불가능**하게 만든다.
+> - CI/CD 매니페스트를 재시작(`down` → `up`)해도 앱 코어 서비스는 전혀 영향받지 않는다.
+
+서비스를 **역할별 독립 매니페스트**로 분리하여, 각 관심사(앱, CI/CD, 모니터링)를 독립적으로 배포·재시작할 수 있도록 한다.
+
+| 매니페스트 | 파일명 | 포함 서비스 | 네트워크 |
+|-----------|--------|-----------|---------|
+| **앱 코어** | `docker-compose.yml` | Nginx, FastAPI, PostgreSQL, Redis | `app_frontend`, `app_backend` |
+| **CI/CD** | `docker-compose.cicd.yml` | Jenkins | `cicd` |
+| **모니터링** | `docker-compose.monitoring.yml` | Prometheus, Grafana | `monitoring` |
+
+> **분리 근거:**
+> - CI/CD(Jenkins)가 DB·Redis에 접근할 이유가 없다 — 빌드/배포에만 Docker 소켓이 필요
+> - 모니터링도 앱 데이터 계층과 무관 — 메트릭은 FastAPI `/metrics` 엔드포인트를 통해 수집
+> - 각 매니페스트를 독립 재시작해도 다른 서비스에 영향 없음
+
+### 4.2 네트워크 격리 설계
+
+```
+┌─ app_frontend ──────────────────────┐
+│  Nginx ←→ FastAPI (프록시 통신)      │
+└─────────────────────────────────────┘
+        ↑ Nginx만 외부 포트(80/443) 노출
+        │ FastAPI, DB, Redis는 외부 포트 미노출
+
+┌─ app_backend ───────────────────────┐
+│  FastAPI ←→ PostgreSQL              │
+│  FastAPI ←→ Redis                   │
+│  (데이터 계층 — 외부 접근 불가)       │
+└─────────────────────────────────────┘
+
+┌─ cicd ──────────────────────────────┐
+│  Jenkins                            │
+│  (Docker 소켓만 마운트, DB 접근 없음) │
+└─────────────────────────────────────┘
+
+┌─ monitoring ────────────────────────┐
+│  Prometheus ←→ Grafana              │
+│  (메트릭 수집 전용)                   │
+└─────────────────────────────────────┘
+```
+
+> **핵심 원칙:**
+> - FastAPI는 `app_frontend` + `app_backend` 두 네트워크에 모두 연결 (Nginx ↔ FastAPI ↔ DB/Redis 브릿지 역할)
+> - PostgreSQL, Redis는 `app_backend`에만 연결 → Nginx, Jenkins에서 DB 직접 접근 불가
+> - Jenkins는 `cicd` 네트워크에만 연결 → DB/Redis에 접근할 수 없음
+> - 모니터링은 `monitoring` 네트워크에서 독립 운영
+
+### 4.3 앱 코어 (docker-compose.yml)
 
 ```yaml
-# docker-compose.yml
-version: '3.8'
-
+# docker-compose.yml — 앱 코어 서비스
 services:
-  # ─── Nginx: 정적 서빙 + 리버스 프록시 ───
+  # ─── Nginx: 정적 서빙 + 통합 리버스 프록시 ───
+  #   외부에서 접근하는 유일한 진입점 (80/443)
+  #   FastAPI, Jenkins, Grafana 모두 Nginx를 경유
   nginx:
     image: nginx:1.25-alpine
     ports:
       - "80:80"
       - "443:443"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"   # 호스트 포트로 Jenkins/Grafana 프록시
     volumes:
       - ./nginx/conf.d:/etc/nginx/conf.d:ro
       - ./nginx/ssl:/etc/nginx/ssl:ro
-      - frontend_build:/usr/share/nginx/html:ro       # React 빌드 결과물 (SSD)
-      - /data/assets:/data/assets:ro                   # 활성 에셋 (SSD)
+      - frontend_build:/usr/share/nginx/html:ro
+      - /home/ubuntu/autofit/data/assets:/data/assets:ro
+    networks:
+      - app_frontend
     depends_on:
       - backend
     restart: unless-stopped
@@ -396,8 +524,11 @@ services:
       - JWT_SECRET_KEY=${JWT_SECRET_KEY}
       - CORS_ORIGINS=https://autofit.example.com
     volumes:
-      - /data/assets:/data/assets                      # 활성 에셋 (SSD, 읽기/쓰기)
-      - /mnt/hdd/archive:/data/archive                 # 아카이브 (HDD, 읽기/쓰기)
+      - /home/ubuntu/autofit/data/assets:/data/assets
+      - /home/ubuntu/autofit/data/archive:/data/archive
+    networks:
+      - app_frontend    # Nginx와 통신
+      - app_backend     # DB, Redis와 통신
     depends_on:
       db:
         condition: service_healthy
@@ -413,7 +544,9 @@ services:
       - POSTGRES_USER=autofit
       - POSTGRES_PASSWORD=${DB_PASSWORD}
     volumes:
-      - pg_data:/var/lib/postgresql/data               # DB 데이터 (SSD — 쿼리 성능)
+      - pg_data:/var/lib/postgresql/data
+    networks:
+      - app_backend     # 백엔드 전용 — Nginx, Jenkins에서 접근 불가
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U autofit"]
       interval: 5s
@@ -426,26 +559,286 @@ services:
     image: redis:7-alpine
     command: redis-server --maxmemory 512mb --maxmemory-policy allkeys-lru
     volumes:
-      - redis_data:/data                               # Redis 영속 데이터 (SSD)
+      - redis_data:/data
+    networks:
+      - app_backend     # 백엔드 전용
     restart: unless-stopped
 
+networks:
+  app_frontend:
+    name: autofit_app_frontend
+    driver: bridge
+  app_backend:
+    name: autofit_app_backend
+    driver: bridge
+    internal: true      # 외부 인터넷 접근 차단 (DB/Redis 보호)
+
 volumes:
-  pg_data:           # PostgreSQL 데이터 (SSD)
-  redis_data:        # Redis 영속 데이터 (SSD)
-  frontend_build:    # React 빌드 결과물 (SSD)
+  pg_data:
+  redis_data:
+  frontend_build:
 ```
 
-> **볼륨 배치 전략:**
-> - **SSD (`/data/`)**: PostgreSQL, Redis, 활성 에셋 (GLB, 썸네일, 바디 프리셋) — 빠른 I/O 필수
-> - **HDD (`/mnt/hdd/`)**: 원본 이미지 아카이브, DB 백업, 로그 보관 — 대용량 저비용
-> - RAM 16GB이므로 Redis maxmemory를 512MB로 설정 (카탈로그 캐시 여유 확보)
+> **`app_backend` 네트워크의 `internal: true`:**
+> - Docker의 `internal` 플래그는 해당 네트워크에서 외부(인터넷) 접근을 차단한다
+> - DB, Redis는 이 네트워크에만 연결되므로 외부에서 직접 접근이 원천 불가
+> - FastAPI는 `app_frontend`도 연결되어 있으므로 외부 통신 가능 (Colab API 호출 등)
 
-### 4.2 환경 변수 (.env)
+### 4.4 CI/CD (docker-compose.cicd.yml)
+
+```yaml
+# docker-compose.cicd.yml — CI/CD 서비스 (독립 네트워크)
+services:
+  jenkins:
+    image: jenkins/jenkins:lts-jdk17
+    ports:
+      - "127.0.0.1:8080:8080"    # 로컬호스트만 바인드 → Nginx 프록시 경유 접근
+      - "127.0.0.1:50000:50000"  # 에이전트 연결 (내부용)
+    volumes:
+      - jenkins_data:/var/jenkins_home
+      - /var/run/docker.sock:/var/run/docker.sock   # Docker 빌드용
+    environment:
+      - JAVA_OPTS=-Xmx512m
+      - JENKINS_OPTS=--prefix=/jenkins    # 서브패스 프리픽스
+    networks:
+      - cicd              # DB/Redis와 격리된 독립 네트워크
+    restart: unless-stopped
+
+networks:
+  cicd:
+    name: autofit_cicd
+    driver: bridge
+
+volumes:
+  jenkins_data:
+```
+
+> **Jenkins 네트워크 격리 + Nginx 프록시 근거:**
+> - Jenkins 포트를 `127.0.0.1`에만 바인드 → 외부에서 직접 접근 불가, Nginx 프록시로만 접근
+> - Jenkins는 Docker 이미지 빌드 + 배포 스크립트 실행만 담당
+> - DB(PostgreSQL)나 캐시(Redis)에 접근할 필요가 전혀 없음
+> - Docker 소켓(`/var/run/docker.sock`)만 마운트하여 빌드 기능 제공
+> - 보안 사고 시(Jenkins 취약점 악용 등) DB 직접 접근 경로가 존재하지 않음
+
+### 4.5 모니터링 (docker-compose.monitoring.yml)
+
+```yaml
+# docker-compose.monitoring.yml — 모니터링 서비스 (독립 네트워크)
+services:
+  prometheus:
+    image: prom/prometheus:v2.48.0
+    extra_hosts:
+      - "host.docker.internal:host-gateway"   # FastAPI 메트릭 스크랩용
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    networks:
+      - monitoring
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:10.2.0
+    ports:
+      - "127.0.0.1:3000:3000"    # 로컬호스트만 바인드 → Nginx 프록시 경유 접근
+    volumes:
+      - grafana_data:/var/lib/grafana
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_PASSWORD}
+      - GF_SERVER_ROOT_URL=https://autofit.example.com/grafana/
+      - GF_SERVER_SERVE_FROM_SUB_PATH=true
+    networks:
+      - monitoring
+    depends_on:
+      - prometheus
+    restart: unless-stopped
+
+networks:
+  monitoring:
+    name: autofit_monitoring
+    driver: bridge
+
+volumes:
+  prometheus_data:
+  grafana_data:
+```
+
+> **Nginx 통합 프록시 구조:**
+> - Jenkins(8080), Grafana(3000)는 `127.0.0.1`에만 바인드 → 외부 직접 접근 차단
+> - Nginx가 유일한 외부 진입점(80/443)으로, `/jenkins/`와 `/grafana/` 경로로 프록시
+> - Prometheus는 외부 포트 미노출 (Grafana에서 내부 접근)
+
+> **메트릭 수집 방식:**
+> - Prometheus는 FastAPI의 `/metrics` 엔드포인트를 `host.docker.internal` 경유로 스크랩
+> - Prometheus 설정: `targets: ['host.docker.internal:8000']`
+> - 앱 코어 네트워크에 직접 연결하지 않으므로 DB/Redis 접근 경로 없음
+
+### 4.6 개발 / 프로덕션 환경 구분
+
+#### 환경별 매니페스트 구조
+
+| 파일 | 역할 | 사용 환경 |
+|------|------|----------|
+| `docker-compose.yml` | 앱 코어 서비스 (공통 베이스) | 공통 |
+| `docker-compose.override.yml` | 개발 환경 오버라이드 (자동 적용) | **개발** |
+| `docker-compose.prod.yml` | 프로덕션 환경 오버라이드 | **프로덕션** |
+| `docker-compose.cicd.yml` | CI/CD (독립 매니페스트) | 프로덕션 |
+| `docker-compose.monitoring.yml` | 모니터링 (독립 매니페스트) | 프로덕션 (선택) |
+
+> **Docker Compose 자동 오버라이드 규칙:**
+> - `docker compose up -d`만 실행하면 `docker-compose.yml` + `docker-compose.override.yml`이 자동으로 병합된다
+> - 프로덕션에서는 `-f`로 명시하여 override를 건너뛴다: `docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d`
+
+#### 개발 환경 (docker-compose.override.yml)
+
+```yaml
+# docker-compose.override.yml — 개발 환경 오버라이드 (로컬에서 자동 적용)
+services:
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+      target: dev                          # 멀티스테이지 빌드의 dev 타겟
+    volumes:
+      - ./backend/app:/app/app             # 소스 코드 핫 리로드
+    environment:
+      - DEBUG=true
+      - CORS_ORIGINS=http://localhost:3000,http://localhost:5173
+    command: uv run uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+
+  nginx:
+    ports:
+      - "80:80"
+      # 개발 환경에서는 TLS 미적용 (localhost)
+    volumes:
+      - ./nginx/conf.d/dev.conf:/etc/nginx/conf.d/default.conf:ro
+
+  db:
+    ports:
+      - "127.0.0.1:5432:5432"             # 개발 시 DB 직접 접속 허용 (로컬만)
+
+  redis:
+    ports:
+      - "127.0.0.1:6379:6379"             # 개발 시 Redis 직접 접속 허용 (로컬만)
+```
+
+#### 프로덕션 환경 (docker-compose.prod.yml)
+
+```yaml
+# docker-compose.prod.yml — 프로덕션 환경 오버라이드
+services:
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+      target: prod                         # 멀티스테이지 빌드의 prod 타겟
+    environment:
+      - DEBUG=false
+    command: uv run uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 4
+    deploy:
+      resources:
+        limits:
+          memory: 2G
+
+  nginx:
+    volumes:
+      - ./nginx/conf.d/prod.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./nginx/ssl:/etc/nginx/ssl:ro      # TLS 인증서
+
+  db:
+    # 프로덕션에서는 외부 포트 미노출 (app_backend 네트워크에서만 접근)
+    deploy:
+      resources:
+        limits:
+          memory: 4G
+
+  redis:
+    # 프로덕션에서는 외부 포트 미노출
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+```
+
+#### 환경 변수 (.env)
 
 ```bash
-# .env (Git 미추적, .gitignore에 포함)
+# .env.example (Git 추적 — 템플릿)
+DB_PASSWORD=
+JWT_SECRET_KEY=
+GRAFANA_PASSWORD=
+DEBUG=false
+
+# .env.dev (개발 환경)
+DB_PASSWORD=devpassword
+JWT_SECRET_KEY=devsecret
+DEBUG=true
+
+# .env (프로덕션 — Git 미추적, .gitignore에 포함)
 DB_PASSWORD=<strong-random-password>
 JWT_SECRET_KEY=<strong-random-secret>
+GRAFANA_PASSWORD=<strong-random-password>
+DEBUG=false
+```
+
+#### 환경별 실행 명령어
+
+```bash
+# ─── 개발 환경 ───
+# docker-compose.override.yml이 자동 적용됨
+# 앱 코어(Nginx, FastAPI, DB, Redis)만 기동 — Jenkins/모니터링 불필요
+docker compose up -d
+
+# ─── 프로덕션 환경 ───
+# override 건너뛰고 prod 오버라이드 명시 적용
+docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+
+# CI/CD, 모니터링은 프로덕션에서만 기동
+docker compose -f docker-compose.cicd.yml up -d
+docker compose -f docker-compose.monitoring.yml up -d     # 선택
+```
+
+| 항목 | 개발 환경 | 프로덕션 환경 |
+|------|----------|-------------|
+| 기동 서비스 | **앱 코어만** (Nginx, FastAPI, DB, Redis) | 앱 코어 + CI/CD + 모니터링 |
+| 소스 마운트 | O (핫 리로드) | X (이미지에 포함) |
+| DB/Redis 포트 노출 | O (127.0.0.1만, 로컬 디버깅) | X |
+| TLS | X (http://localhost) | O (HTTPS 필수) |
+| Uvicorn 워커 | 1 (리로드 모드) | 4 |
+| DEBUG | true | false |
+| CORS | localhost 허용 | 프로덕션 도메인만 |
+| Jenkins | **X — 불필요** | O (독립 매니페스트) |
+| Prometheus / Grafana | **X — 불필요** | O (선택, 독립 매니페스트) |
+
+> **개발 환경에서 CI/CD·모니터링을 제외하는 근거:**
+> - 개발 시에는 로컬에서 직접 테스트 → Jenkins 파이프라인 불필요
+> - 메트릭 수집은 프로덕션 운영 단계에서만 의미 있음
+> - 불필요한 컨테이너를 띄우지 않아 로컬 자원(CPU, RAM) 절약
+
+> **볼륨 배치 전략 (SSD 320GB 단일):**
+> - **PostgreSQL, Redis**: Docker named volume (Docker 엔진이 관리)
+> - **에셋/아카이브/백업/로그**: `/home/ubuntu/autofit/data/` 하위에 호스트 바인드 마운트
+> - RAM 16GB이므로 Redis maxmemory를 512MB로 설정 (카탈로그 캐시 여유 확보)
+
+### 4.7 매니페스트 운영 명령어
+
+```bash
+# ─── 개발 환경 (앱 코어만) ───
+docker compose up -d                   # override.yml 자동 적용
+docker compose down
+docker compose logs -f backend         # 백엔드 로그 추적
+
+# ─── 프로덕션 환경 ───
+# 앱 코어 (prod 오버라이드)
+docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+docker compose -f docker-compose.yml -f docker-compose.prod.yml down
+
+# CI/CD (프로덕션에서만, 앱과 독립)
+docker compose -f docker-compose.cicd.yml up -d
+docker compose -f docker-compose.cicd.yml down
+
+# 모니터링 (프로덕션에서만, 앱과 독립)
+docker compose -f docker-compose.monitoring.yml up -d
+docker compose -f docker-compose.monitoring.yml down
 ```
 
 ---
@@ -539,15 +932,43 @@ Colab에서 실행되는 AI 파이프라인과 인프라 간 데이터를 주고
   │
   ▼
 [방화벽] ── 포트 80 (→ 443 리다이렉트), 포트 443만 개방
+         ※ Jenkins(8080), Grafana(3000)는 127.0.0.1 바인드 → Nginx 프록시 경유
   │
   ▼
-Nginx (443)
-  ├── / → React SPA (정적 파일)
-  ├── /api/v1/* → FastAPI (8000, 내부 네트워크)
-  └── /assets/* → 에셋 스토리지 (로컬 볼륨)
+┌─────────────────────────────────────────────────────────────┐
+│  app_frontend 네트워크                                       │
+│                                                             │
+│  Nginx (80/443) ←→ FastAPI (8000)                           │
+│  ├── / → React SPA (정적 파일)                               │
+│  ├── /api/v1/* → FastAPI 프록시                              │
+│  └── /assets/* → 에셋 스토리지 (로컬 볼륨)                    │
+└─────────────────────────────────────────────────────────────┘
+                         │
+                    FastAPI (브릿지)
+                         │
+┌─────────────────────────────────────────────────────────────┐
+│  app_backend 네트워크 (internal: true — 외부 접근 차단)        │
+│                                                             │
+│  FastAPI (8000) ←→ PostgreSQL (5432)                        │
+│                 ←→ Redis (6379)                              │
+│                                                             │
+│  ※ Nginx, Jenkins에서 DB/Redis 직접 접근 불가                │
+└─────────────────────────────────────────────────────────────┘
 
-내부 네트워크 (Docker bridge):
-  FastAPI (8000) ↔ PostgreSQL (5432) ↔ Redis (6379)
+┌─────────────────────────────────────────────────────────────┐
+│  cicd 네트워크 (독립 매니페스트: docker-compose.cicd.yml)       │
+│                                                             │
+│  Jenkins (127.0.0.1:8080) — Nginx /jenkins/ 경유 접근         │
+│  ※ DB/Redis 네트워크와 완전 격리                              │
+└─────────────────────────────────────────────────────────────┘
+
+┌─────────────────────────────────────────────────────────────┐
+│  monitoring 네트워크 (독립 매니페스트: docker-compose.monitoring.yml) │
+│                                                             │
+│  Prometheus (내부) ←→ Grafana (127.0.0.1:3000)              │
+│  ※ Grafana: Nginx /grafana/ 경유 접근                        │
+│  ※ Prometheus → FastAPI 메트릭: host.docker.internal 경유    │
+└─────────────────────────────────────────────────────────────┘
 ```
 
 ### 6.2 보안 설정
@@ -559,8 +980,8 @@ Nginx (443)
 | CORS | 프론트엔드 도메인만 허용 |
 | CSRF | Refresh Token 쿠키에 SameSite=Strict |
 | Rate Limiting | 분당 60회 (Redis 카운터) |
-| DB 접근 | Docker 내부 네트워크에서만 접근, 외부 포트 미개방 |
-| Redis 접근 | Docker 내부 네트워크에서만 접근, 외부 포트 미개방 |
+| DB 접근 | `app_backend` 네트워크(internal)에서만 접근, 외부 포트 미개방, Jenkins/Nginx에서 접근 불가 |
+| Redis 접근 | `app_backend` 네트워크(internal)에서만 접근, 외부 포트 미개방, Jenkins/Nginx에서 접근 불가 |
 | 파일 업로드 | 확장자/MIME 검증 (이미지: JPEG/PNG/WEBP ≤ 10MB, GLB ≤ 50MB) |
 | SQL Injection | SQLAlchemy ORM 사용 (매개변수화 쿼리) |
 | XSS | React 자동 이스케이핑 + CSP 헤더 |
@@ -587,47 +1008,66 @@ Nginx (443)
 | 서버 | EC2 xlarge (제공) |
 | CPU | 4 vCPUs |
 | RAM | 16GB |
-| SSD | 320GB (OS + Docker + Jenkins + 빠른 I/O 에셋) |
-| HDD | 6TB (대용량 에셋 아카이브, 백업, 로그) |
+| SSD | 320GB (루트 디스크 단일 구성) |
 | OS | Ubuntu 22.04 LTS |
 | GPU | **없음** (AI 연산은 전부 Colab에서 수행) |
 
-**스토리지 용도 분배:**
+**스토리지 용도 분배 (SSD 320GB 단일):**
 
-| 스토리지 | 마운트 | 용도 | 예상 사용량 |
-|---------|--------|------|-----------|
-| **SSD 320GB** | `/` | OS, Docker 이미지/컨테이너, PostgreSQL 데이터, Redis, Jenkins, 프론트엔드 빌드, 활성 에셋 (자주 접근하는 GLB/이미지) | ~100~150GB |
-| **HDD 6TB** | `/mnt/hdd` | 에셋 아카이브 (오래된 에셋), DB 백업, 로그 보관, 원본 상품 이미지 원본, Colab에서 수신한 대용량 파일 임시 저장 | 필요에 따라 확장 |
+| 용도 | 경로 | 예상 사용량 |
+|------|------|-----------|
+| OS + Docker 엔진 | `/` | ~30~50GB |
+| 프로젝트 전체 | `/home/ubuntu/autofit/` | - |
+| 활성 에셋 (GLB/이미지/VRM) | `/home/ubuntu/autofit/data/assets/` | ~100~150GB |
+| 원본 이미지 아카이브 | `/home/ubuntu/autofit/data/archive/` | ~20~30GB |
+| DB 백업 (14일 보관) | `/home/ubuntu/autofit/data/backups/` | ~5GB |
+| 로그 보관 | `/home/ubuntu/autofit/data/logs/` | ~5GB |
+| Docker 볼륨 (PG/Redis) | Docker 관리 | ~5~10GB |
+| Jenkins 워크스페이스 | Docker 관리 | ~10~20GB |
+| **여유** | - | **~50~140GB** |
 
-> **SSD vs HDD 전략**: 자주 서빙하는 에셋(GLB, 바디 프리셋, 썸네일)은 SSD에 배치하여 빠른 로딩을 보장하고, 백업/아카이브/원본 이미지는 HDD에 저장하여 대용량을 활용한다.
+> **디스크 관리 정책**: 별도 HDD 없이 루트 디스크만 사용하므로, DB 백업 보관 기간을 30일 → 14일로 단축하고, 디스크 사용률 80% 초과 시 오래된 아카이브/로그를 정리한다. `/home/ubuntu/` 경로만 사용하여 시스템 디렉토리 권한 문제를 회피한다.
 
 ### 7.2 배포 절차
 
 ```bash
 # 1. 서버 접속 후 Docker & Docker Compose 설치
 sudo apt update && sudo apt install -y docker.io docker-compose-v2
+sudo usermod -aG docker $USER  # 로그아웃 후 재접속
 
-# 2. 프로젝트 클론
-git clone <repo-url> && cd autofit-v2
+# 2. 프로젝트 디렉토리 준비 (/home/ 하위에 배치)
+mkdir -p /home/ubuntu/autofit/data/{assets,archive,backups,logs}
+mkdir -p /home/ubuntu/autofit/data/assets/{images,garments,body-presets,generated,tpose}
 
-# 3. 환경 변수 설정
+# 3. 프로젝트 클론
+cd /home/ubuntu/autofit
+git clone <repo-url> .
+
+# 4. 환경 변수 설정
 cp .env.example .env
-# .env 파일에 DB_PASSWORD, JWT_SECRET_KEY 설정
+# .env 파일에 DB_PASSWORD, JWT_SECRET_KEY, GRAFANA_PASSWORD 설정
 
-# 4. 프론트엔드 빌드
+# 5. 프론트엔드 빌드
 cd frontend && pnpm install && pnpm build
 # 빌드 결과물을 Docker 볼륨으로 복사
 
-# 5. 서비스 시작
-docker compose up -d
+# 6. 앱 코어 서비스 시작 (프로덕션 오버라이드 적용)
+cd /home/ubuntu/autofit
+docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
 
-# 6. DB 마이그레이션
+# 7. DB 마이그레이션
 docker compose exec backend alembic upgrade head
 
-# 7. 바디 프리셋 배포 (사전 제작된 12종 VRM)
-cp assets/body-presets/*.vrm /data/assets/body-presets/
+# 8. 바디 프리셋 배포 (사전 제작된 12종 VRM)
+cp assets/body-presets/*.vrm /home/ubuntu/autofit/data/assets/body-presets/
 
-# 8. TLS 인증서 설정 (Let's Encrypt)
+# 9. CI/CD 서비스 시작 (독립 매니페스트)
+docker compose -f docker-compose.cicd.yml up -d
+
+# 10. 모니터링 서비스 시작 (독립 매니페스트, 선택)
+docker compose -f docker-compose.monitoring.yml up -d
+
+# 11. TLS 인증서 설정 (Let's Encrypt)
 certbot --nginx -d autofit.example.com
 ```
 
@@ -653,12 +1093,21 @@ autofit-v2/                          # 모노레포 루트
 │
 ├── nginx/                           # Nginx 설정
 │   └── conf.d/
-│       └── default.conf
+│       ├── default.conf             # 공통 라우팅 (API, 에셋, SPA)
+│       ├── dev.conf                 # 개발 환경 (HMR 프록시 등)
+│       └── prod.conf                # 프로덕션 환경 (TLS, Jenkins/Grafana 프록시)
 │
-├── docker-compose.yml               # 전체 서비스 구성
-├── docker-compose.monitoring.yml    # 모니터링 (선택)
+├── monitoring/                      # 모니터링 설정
+│   └── prometheus.yml
+│
+├── docker-compose.yml               # 앱 코어 (공통 베이스)
+├── docker-compose.override.yml      # 개발 환경 오버라이드 (자동 적용)
+├── docker-compose.prod.yml          # 프로덕션 환경 오버라이드
+├── docker-compose.cicd.yml          # CI/CD (Jenkins — 독립 네트워크)
+├── docker-compose.monitoring.yml    # 모니터링 (Prometheus + Grafana — 독립 네트워크)
 ├── Jenkinsfile                      # Jenkins 파이프라인 정의
-└── .env.example                     # 환경 변수 템플릿
+├── .env.example                     # 환경 변수 템플릿
+└── .env.dev                         # 개발 환경 변수
 ```
 
 ### 7.4 CI/CD (Jenkins)
@@ -670,7 +1119,7 @@ Jenkins를 사용하여 모노레포 내 변경된 모듈만 선별적으로 빌
 | 항목 | 설명 |
 |------|------|
 | Jenkins 버전 | 2.440+ LTS |
-| 설치 위치 | 배포 서버와 동일 VM 또는 별도 VM |
+| 설치 위치 | 배포 서버와 동일 VM (독립 매니페스트 `docker-compose.cicd.yml`로 격리) |
 | 플러그인 | Pipeline, Docker Pipeline, Git, Credentials, SSH Agent |
 | 트리거 | GitLab/GitHub Webhook (push to main/develop) |
 | 에이전트 | 빌트인 에이전트 (단일 서버 MVP) |
@@ -685,7 +1134,7 @@ pipeline {
     environment {
         DOCKER_REGISTRY = 'autofit'
         DEPLOY_SERVER   = credentials('deploy-server-ssh')
-        DEPLOY_PATH     = '/opt/autofit'
+        DEPLOY_PATH     = '/home/ubuntu/autofit'
     }
 
     stages {
@@ -779,16 +1228,19 @@ pipeline {
                             cd ${DEPLOY_PATH}
                             git pull origin main
 
-                            # 변경된 서비스만 재시작
+                            # 프로덕션 오버라이드로 변경된 서비스만 재시작
+                            # Jenkins/모니터링 매니페스트는 별도 라이프사이클
+                            COMPOSE="docker compose -f docker-compose.yml -f docker-compose.prod.yml"
+
                             if [ "${env.FRONTEND_CHANGED}" = "true" ] || [ "${env.NGINX_CHANGED}" = "true" ]; then
-                                docker compose up -d --build --no-deps nginx
+                                \$COMPOSE up -d --build --no-deps nginx
                             fi
                             if [ "${env.BACKEND_CHANGED}" = "true" ]; then
-                                docker compose up -d --build --no-deps backend
-                                docker compose exec -T backend alembic upgrade head
+                                \$COMPOSE up -d --build --no-deps backend
+                                \$COMPOSE exec -T backend alembic upgrade head
                             fi
                             if [ "${env.COMPOSE_CHANGED}" = "true" ]; then
-                                docker compose up -d --build
+                                \$COMPOSE up -d --build
                             fi
 
                             docker image prune -f
@@ -831,56 +1283,35 @@ git diff --name-only HEAD~1 HEAD
 | `docker-compose.yml` | 전체 | 전체 서비스 재시작 |
 | `frontend/** + backend/**` | 둘 다 | 병렬 빌드 → 각각 재시작 |
 
-#### Jenkins 설치 (배포 서버에 함께 설치하는 경우)
+#### Jenkins 설치
+
+Jenkins는 **독립 매니페스트(`docker-compose.cicd.yml`)** 로 Docker 컨테이너로 운영한다.
+시스템에 직접 설치하지 않고 컨테이너로 관리하여, 앱 코어 서비스와 완전히 분리된 라이프사이클을 갖는다.
 
 ```bash
-# Jenkins 설치 (Ubuntu 22.04)
-sudo apt update
-sudo apt install -y openjdk-17-jre-headless
+# Jenkins 시작 (독립 매니페스트)
+cd /home/ubuntu/autofit
+docker compose -f docker-compose.cicd.yml up -d
 
-curl -fsSL https://pkg.jenkins.io/debian-stable/jenkins.io-2023.key | \
-  sudo tee /usr/share/keyrings/jenkins-keyring.asc > /dev/null
-
-echo deb [signed-by=/usr/share/keyrings/jenkins-keyring.asc] \
-  https://pkg.jenkins.io/debian-stable binary/ | \
-  sudo tee /etc/apt/sources.list.d/jenkins.list > /dev/null
-
-sudo apt update && sudo apt install -y jenkins
-sudo systemctl enable --now jenkins
-
-# Jenkins에서 Docker 사용을 위해 jenkins 유저를 docker 그룹에 추가
-sudo usermod -aG docker jenkins
-sudo systemctl restart jenkins
+# 초기 비밀번호 확인
+docker compose -f docker-compose.cicd.yml exec jenkins cat /var/jenkins_home/secrets/initialAdminPassword
 ```
 
-#### Jenkins Docker Compose로 설치하는 경우 (선택)
+> **네이티브 설치(apt) 대신 Docker 컨테이너를 선택한 근거:**
+> - `/home/` 디렉토리 외 시스템 경로 권한 불필요 (systemd 등록, JDK 설치 불필요)
+> - `docker-compose.cicd.yml`로 독립 관리 → 앱 서비스와 라이프사이클 분리
+> - `cicd` 네트워크에만 연결 → DB/Redis 접근 경로 원천 차단
+> - Docker 소켓 마운트로 이미지 빌드 가능 (DinD 불필요)
 
-```yaml
-# docker-compose.jenkins.yml
-services:
-  jenkins:
-    image: jenkins/jenkins:lts-jdk17
-    ports:
-      - "8080:8080"       # Jenkins 웹 UI
-      - "50000:50000"     # 에이전트 연결
-    volumes:
-      - jenkins_data:/var/jenkins_home
-      - /var/run/docker.sock:/var/run/docker.sock   # Docker-in-Docker
-    environment:
-      - JAVA_OPTS=-Xmx512m
-    restart: unless-stopped
-
-volumes:
-  jenkins_data:
-```
+> **참고**: 매니페스트 정의는 Section 4.4 참조.
 
 #### Webhook 설정
 
 | Git 서비스 | 설정 |
 |-----------|------|
-| GitHub | Settings → Webhooks → `http://<jenkins-ip>:8080/github-webhook/` |
-| GitLab | Settings → Webhooks → `http://<jenkins-ip>:8080/project/<job-name>` |
-| Gitea | Settings → Webhooks → Jenkins hook URL |
+| GitHub | Settings → Webhooks → `https://autofit.example.com/jenkins/github-webhook/` |
+| GitLab | Settings → Webhooks → `https://autofit.example.com/jenkins/project/<job-name>` |
+| Gitea | Settings → Webhooks → `https://autofit.example.com/jenkins/...` (Jenkins hook URL) |
 
 > main 브랜치 push 시 자동 트리거. develop 브랜치는 테스트만 실행하고 배포하지 않도록 `when { branch 'main' }` 조건 적용.
 
@@ -888,28 +1319,19 @@ volumes:
 
 ## 8. 모니터링 (선택)
 
-MVP에서는 선택사항이며, 필요 시 추가한다.
+MVP에서는 선택사항이며, 필요 시 **독립 매니페스트(`docker-compose.monitoring.yml`)** 로 추가한다.
+앱 코어와 완전히 분리된 네트워크(`monitoring`)에서 운영되므로, 앱 서비스에 영향을 주지 않고 독립적으로 시작/중지할 수 있다.
 
 ### 8.1 Prometheus + Grafana
 
-```yaml
-# docker-compose.monitoring.yml (선택적 오버라이드)
-services:
-  prometheus:
-    image: prom/prometheus:v2.48.0
-    volumes:
-      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
-    ports:
-      - "9090:9090"
+매니페스트 정의는 Section 4.5 참조.
 
-  grafana:
-    image: grafana/grafana:10.2.0
-    volumes:
-      - grafana_data:/var/lib/grafana
-    ports:
-      - "3000:3000"
-    environment:
-      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_PASSWORD}
+```bash
+# 모니터링 시작 (앱과 독립)
+docker compose -f docker-compose.monitoring.yml up -d
+
+# 모니터링 중지 (앱 서비스에 무영향)
+docker compose -f docker-compose.monitoring.yml down
 ```
 
 ### 8.2 모니터링 지표
@@ -930,41 +1352,51 @@ services:
 
 | 대상 | 방법 | 주기 | 보관 기간 |
 |------|------|------|----------|
-| PostgreSQL | `pg_dump` → gzip 압축 → HDD `/mnt/hdd/backups/` | 매일 03:00 | 30일 |
-| 에셋 스토리지 | rsync SSD → HDD 아카이브 | 매일 04:00 | 30일 |
+| PostgreSQL | `pg_dump` → gzip 압축 → `/home/ubuntu/autofit/data/backups/` | 매일 03:00 | 14일 (디스크 절약) |
+| 에셋 스토리지 | `/home/ubuntu/autofit/data/assets/` → 동일 디스크 내 아카이브 복사 | 매일 04:00 | 최신 1회분 |
 | Redis | 별도 백업 불필요 (캐시이므로 유실 허용) | - | - |
+
+> **루트 디스크 단일 구성 주의사항:**
+> - 별도 HDD가 없으므로 백업 보관 기간을 30일 → 14일로 단축
+> - 에셋 증분 백업은 동일 디스크 내이므로 디스크 장애 시 데이터 유실 위험 존재
+> - 프로덕션 환경에서는 외부 스토리지(S3, GCS 등)로 원격 백업 추가 권장
 
 ### 9.2 백업 스크립트
 
 ```bash
 #!/bin/bash
-# scripts/backup.sh — SSD 데이터를 HDD에 백업
+# scripts/backup.sh — DB 백업 + 에셋 아카이브 (루트 디스크 내)
 DATE=$(date +%Y%m%d_%H%M%S)
-BACKUP_DIR=/mnt/hdd/backups
+DEPLOY_HOME=/home/ubuntu/autofit
+BACKUP_DIR=$DEPLOY_HOME/data/backups
+ARCHIVE_DIR=$DEPLOY_HOME/data/archive
 
-mkdir -p $BACKUP_DIR
+mkdir -p $BACKUP_DIR $ARCHIVE_DIR
 
-# PostgreSQL 백업 (SSD → HDD)
-docker compose exec -T db pg_dump -U autofit autofit | gzip > $BACKUP_DIR/db_$DATE.sql.gz
+# PostgreSQL 백업
+docker compose -f $DEPLOY_HOME/docker-compose.yml exec -T db \
+  pg_dump -U autofit autofit | gzip > $BACKUP_DIR/db_$DATE.sql.gz
 
-# 활성 에셋 백업 (SSD → HDD, 증분)
-rsync -az /data/assets/ /mnt/hdd/archive/assets_mirror/
+# 활성 에셋 아카이브 (증분 복사)
+rsync -az $DEPLOY_HOME/data/assets/ $ARCHIVE_DIR/assets_mirror/
 
-# 30일 이전 DB 백업 삭제
-find $BACKUP_DIR -name "db_*.sql.gz" -mtime +30 -delete
+# 14일 이전 DB 백업 삭제 (디스크 절약)
+find $BACKUP_DIR -name "db_*.sql.gz" -mtime +14 -delete
 
-echo "[$(date)] Backup completed: db_$DATE.sql.gz → HDD"
+echo "[$(date)] Backup completed: db_$DATE.sql.gz"
 ```
 
 ### 9.3 복구 절차
 
 ```bash
-# DB 복구 (HDD → PostgreSQL)
-gunzip -c /mnt/hdd/backups/db_20260310_030000.sql.gz | \
-  docker compose exec -T db psql -U autofit autofit
+DEPLOY_HOME=/home/ubuntu/autofit
 
-# 에셋 복구 (HDD → SSD)
-rsync -az /mnt/hdd/archive/assets_mirror/ /data/assets/
+# DB 복구
+gunzip -c $DEPLOY_HOME/data/backups/db_20260310_030000.sql.gz | \
+  docker compose -f $DEPLOY_HOME/docker-compose.yml exec -T db psql -U autofit autofit
+
+# 에셋 복구 (아카이브 → 활성 에셋)
+rsync -az $DEPLOY_HOME/data/archive/assets_mirror/ $DEPLOY_HOME/data/assets/
 ```
 
 ---
@@ -974,20 +1406,29 @@ rsync -az /mnt/hdd/archive/assets_mirror/ /data/assets/
 ### 10.1 MVP (현재)
 
 ```
-EC2 xlarge (4 vCPUs, 16GB RAM, 320GB SSD + 6TB HDD)
-├── Nginx
-├── FastAPI (단일 인스턴스)
-├── PostgreSQL (SSD)
-├── Redis (SSD, 512MB)
-├── Jenkins
-├── 활성 에셋 (SSD /data/)
-└── 아카이브/백업 (HDD /mnt/hdd/)
+EC2 xlarge (4 vCPUs, 16GB RAM, 320GB SSD)
+│
+├─ [docker-compose.yml — app_frontend + app_backend 네트워크]
+│  ├── Nginx         (app_frontend)
+│  ├── FastAPI       (app_frontend + app_backend)
+│  ├── PostgreSQL    (app_backend — 격리)
+│  └── Redis         (app_backend — 격리)
+│
+├─ [docker-compose.cicd.yml — cicd 네트워크]
+│  └── Jenkins       (cicd — DB 접근 불가)
+│
+├─ [docker-compose.monitoring.yml — monitoring 네트워크]
+│  ├── Prometheus    (monitoring)
+│  └── Grafana       (monitoring)
+│
+└─ 데이터: /home/ubuntu/autofit/data/ (에셋 + 아카이브 + 백업)
 ```
 
 - 동시 접속 100명 목표
 - 의류 카탈로그 10,000건 이상
 - GPU 없음 — AI는 전부 Colab
-- 6TB HDD로 에셋/백업 용량 충분
+- SSD 320GB 단일 — 디스크 사용률 모니터링 필수
+- 네트워크 4개 계층 격리 (frontend / backend / cicd / monitoring)
 
 ### 10.2 성장 단계 (MVP 이후, 필요 시)
 
@@ -1019,7 +1460,7 @@ Colab은 프로토타입/MVP 단계에서 비용 효율적이나, 다음 한계�
 
 | 항목 | 월 비용 | 비고 |
 |------|:------:|------|
-| EC2 xlarge 서버 | **$0** | 제공받은 서버 (4 vCPUs, 16GB RAM, 320GB SSD, 6TB HDD) |
+| EC2 xlarge 서버 | **$0** | 제공받은 서버 (4 vCPUs, 16GB RAM, 320GB SSD) |
 | Jenkins | $0 | 오픈소스, EC2 서버에 함께 설치 |
 | 도메인 + TLS | $0 | Let's Encrypt (무료) |
 | Google Colab Pro+ | $50 | A100 접근, 24시간 세션 |
@@ -1033,25 +1474,29 @@ Colab은 프로토타입/MVP 단계에서 비용 효율적이나, 다음 한계�
 
 ### 배포 전 체크리스트
 
-- [ ] Docker Compose 서비스 전체 기동 확인
+- [ ] `/home/ubuntu/autofit/data/` 디렉토리 구조 생성 확인
+- [ ] 앱 코어 서비스 기동 확인 (`docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d`)
+- [ ] CI/CD 서비스 기동 확인 (`docker compose -f docker-compose.cicd.yml up -d`)
+- [ ] 네트워크 격리 확인 — Jenkins 컨테이너에서 DB 접근 불가 테스트
 - [ ] HTTPS 인증서 설정 (Let's Encrypt)
-- [ ] .env 파일 민감정보 설정 (DB_PASSWORD, JWT_SECRET_KEY)
+- [ ] .env 파일 민감정보 설정 (DB_PASSWORD, JWT_SECRET_KEY, GRAFANA_PASSWORD)
 - [ ] DB 마이그레이션 완료 (Alembic upgrade head)
-- [ ] 바디 프리셋 VRM 12종 배포
-- [ ] Nginx 라우팅 정상 동작 확인 (/, /api/v1/*, /assets/*)
+- [ ] 바디 프리셋 VRM 12종 배포 (`/home/ubuntu/autofit/data/assets/body-presets/`)
+- [ ] Nginx 라우팅 정상 동작 확인 (/, /api/v1/*, /assets/*, /jenkins/*, /grafana/*)
 - [ ] CORS 설정 확인
 - [ ] Rate Limiting 동작 확인
-- [ ] 방화벽 포트 설정 (80, 443만 개방)
+- [ ] 방화벽 포트 설정 (80, 443만 개방 — Jenkins/Grafana는 Nginx 프록시 경유)
 - [ ] 백업 cron 설정
 - [ ] Colab Gradio URL 연결 확인
 
 ### 운영 체크리스트
 
 - [ ] 일일 DB 백업 정상 실행 확인
-- [ ] 디스크 사용률 모니터링 (< 80%)
+- [ ] **디스크 사용률 모니터링 (< 80%)** — SSD 320GB 단일 구성이므로 특히 중요
+- [ ] 14일 이전 DB 백업 자동 삭제 확인
 - [ ] API 에러율 모니터링 (< 1%)
 - [ ] Colab 세션 상태 확인 (Gradio URL 유효성)
-- [ ] 에셋 스토리지 용량 확인
+- [ ] 에셋 스토리지 용량 확인 (`du -sh /home/ubuntu/autofit/data/assets/`)
 
 ---
 
