@@ -75,13 +75,36 @@
 ## GLB Export 디버깅 (현재 진행 중)
 - [x] upstream 코드 분석 (app.py, example.py, postprocess.py, base.py)
 - [x] to_glb 파라미터 검증: voxel_size ≡ grid_size, layout ≡ pbr_attr_layout
-- [x] xformers SDPA shim 검증: 4개 call site 모두 호환
+- [x] xformers SDPA shim 검증: upstream 6개 파일 확인 (dense/sparse/windowed attention)
+  - dense: `memory_efficient_attention(q, k, v)` — attn_bias 없음
+  - sparse: `memory_efficient_attention(q, k, v, BlockDiagonalMask)` — shim 처리 OK
+  - windowed: `memory_efficient_attention(q, k, v, BlockDiagonalMask)` — shim 처리 OK
 - [x] output.simplify(16M) 제거 (upstream에 없는 호출)
 - [x] Cell I: rembg u2net 배경 제거 추가 + np import fix
 - [x] Cell I: mesh 3D 진단 추가 (XYZ range, depth ratio, matplotlib preview)
-- [ ] Colab에서 matplotlib 프리뷰 결과 확인 → 메시 자체가 flat인지 뷰어 문제인지 판별
-- [ ] flat이면: inference 문제 디버깅 (ATTN_BACKEND=sdpa 시도, DINOv3 확인 등)
-- [ ] 뷰어 문제면: WebP 제거 확인, 온라인 뷰어로 테스트
+- [x] 심층 분석: HF Space app.py vs Colab 코드 비교
+  - xformers shim: 조건부 → 강제 활성화 (ABI mismatch 위험 제거)
+  - sampler params: 미전달 → HF Space 기본값 명시 전달
+  - decimation: 100K → 300K (HF Space 기본값)
+  - pipeline_type: 미전달 → "1024_cascade" 명시
+- [x] Colab 테스트: v7 (forced shim + HF params + 300K decimation)
+  - shim 4560 calls, 0 NaN — 정상 동작 확인
+  - depth ratio 12.5% → 65.6% 개선 (.contiguous() 효과)
+- [x] Stage 1 sparse structure 진단: 899 voxels, 0% isolated, mean 4.67 neighbors — 완벽
+- [x] 최종 voxel 진단: 463K voxels, 5.6% isolated, 71% 2+ neighbors — 잘 연결됨
+- [x] 근본 원인 재확정: **SPARSE_CONV_BACKEND=spconv → intersected 8.7% → dust**
+  - 이전 가설 (hashmap 버그) 기각, 상류 shape decoder 문제
+  - flex_gemm 전환 후 intersected 87.2%로 정상화 확인
+- [x] 외부 리서치 4건 (GPT2, GPTPRO, Gemini, clad) 분석
+  - attrs는 PBR 직접값 (latent 아님), to_glb()는 외부 mesh 수용 가능
+- [x] Cell D: SPARSE_CONV_BACKEND = spconv → flex_gemm 변경
+- [x] Cell E: FlexGEMM autotune cache 다운로드 (HF Space에서 1.8MB)
+- [x] Cell I: backend 진단 코드 추가 (STEP 0)
+- [x] Cell I: FDG monkey-patch 제거 → importlib.reload 기반 이전 패치 청소
+- [ ] Colab: Cell H부터 재시작 → flex_gemm 기반 inference + GLB export 검증
+  - 커널 재시작 필요 (이전 monkey-patch wrapper 잔류)
+- [ ] Cell J: 정상 mesh 확인 시 to_glb(remesh=False) 테스트
+- [ ] 최종 GLB 품질 검증 (dust 해결 여부)
 
 ---
 

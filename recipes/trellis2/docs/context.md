@@ -121,28 +121,61 @@ in-process reload 시도하면 ABI mismatch crash 발생.
   Fix: Cell C에서 conda site-packages를 sys.path에 주입 + Cell H에서 RTLD_GLOBAL pre-load +
   dist-packages를 sys.path 후순위로 이동.
 
-### GLB Export "Dust" 문제 (미해결, 디버깅 중)
+### GLB Export "Dust" 문제 (v7 수정 적용, 재테스트 필요)
 
 **증상**: Cell J에서 to_glb() export한 GLB를 로컬에서 열면 "알록달록한 먼지"로 보임.
 모든 decimation target (20K, 100K, 500K)에서 동일 증상. 배경 제거된 RGBA 이미지에서도 동일.
 
-**검증 완료 (문제 아님)**:
-- xformers SDPA shim: upstream 4개 call site와 완벽 호환 확인
-- to_glb() 파라미터: upstream example.py와 동일 (voxel_size ≡ grid_size, layout ≡ pbr_attr_layout)
-- output.simplify(16M): 제거 (upstream에 없는 호출이었음)
-- GLB 파일 자체: 84K faces, 155K verts, UV/normal/PBR texture 포함, vertex 위치 coherent
+**v7 수정 사항** (3대 근본 원인 대응):
+1. **xformers shim 강제 활성화**: 기존에는 `import xformers.ops` 성공 시 real xformers 사용.
+   xformers 0.0.35는 torch 2.10용 → torch 2.6과 ABI 불일치로 silent numerical corruption 가능.
+   → 이제 무조건 shim 활성화 (PyTorch native SDPA 보장).
+2. **sampler params 명시 전달**: HF Space app.py 기본값과 동일하게 3단계 모두 전달.
+   특히 Stage 3: guidance_strength=1, guidance_rescale=0 (기존: pipeline 내부 기본값 사용).
+3. **Decimation 300K**: 기존 100K → 300K (HF Space 기본값). example.py는 1M 사용.
 
-**미확인 가설**:
-1. 뷰어 호환성 — 로컬 뷰어가 WebP texture 또는 PBR material을 렌더링 못 할 수 있음
-2. inference 품질 — Z range 0.12 (전체 0.96), depth ratio 12.5%로 매우 납작한 메시
-   → 배경이 3D 평면으로 생성됐을 가능성 (rembg 실패 시) 또는 inference 자체 문제
-3. Colab matplotlib 프리뷰 추가함 — 아직 결과 미확인
+**upstream 코드 심층 분석 (확인 완료)**:
+- attention 파일 6개 분석: full_attn.py, sparse/full_attn.py, windowed_attn.py, modules.py 등
+- dense attention: `memory_efficient_attention(q, k, v)` — attn_bias 없음 (shim safe)
+- sparse attention: `memory_efficient_attention(q, k, v, BlockDiagonalMask)` (shim safe)
+- windowed attention: 동일 BlockDiagonalMask 패턴 (shim safe)
+- sparse config: ATTN_BACKEND에 'sdpa' 없음 → xformers 필수 (shim 유지)
+- pipeline.run(): pipeline_type 기본값은 self.default_pipeline_type("1024_cascade")
+- HF Space app.py: return_latent=True + mesh.simplify(16M) + 300K decimation
 
 **HF Space UI 참고** (스크린샷 확보):
 - Resolution: 512/1024/1536 (기본 1024)
 - Decimation Target: 100K~500K (기본 300K)
 - Texture Size: 1024~4096 (기본 2048)
-- 3-stage advanced settings: Guidance/Rescale/Steps/RescaleT per stage
+- Stage 1: gs=7.5, gr=0.7, steps=12, rt=5
+- Stage 2: gs=7.5, gr=0.5, steps=12, rt=3
+- Stage 3: gs=1, gr=0, steps=12, rt=3
+
+### 근본 원인 확정: SPARSE_CONV_BACKEND=spconv → intersected 파괴 (Session 26)
+
+**이전 가설 (기각)**: o_voxel CUDA hashmap 버그. 실제로는 hashmap 상류 문제.
+
+**확정된 근본 원인**: `SPARSE_CONV_BACKEND=spconv`일 때 shape decoder가
+`intersected` flags를 corrupt → **8.7%**만 edge 생성 (정상 87.2%).
+- spconv → 343K/3.95M (8.7%) intersected → 126K faces → dust
+- flex_gemm → 1.39M/1.60M (87.2%) intersected → 정상 mesh 기대
+
+**진단 방법**: `flexible_dual_grid_to_mesh` 입력 텐서 가로채기 (monkey-patch)
+- `intersected.any(dim=-1).sum()` / N → <50% = decoder/backend 문제, >50% = hashmap 문제
+
+**수정**: Cell D에서 `SPARSE_CONV_BACKEND=flex_gemm` 설정 (기존 spconv에서 변경)
++ Cell E에서 FlexGEMM autotune cache 다운로드 (HF Space에서 1.8MB)
++ `FLEX_GEMM_AUTOTUNE_CACHE_PATH` 환경변수 설정
+
+**참고**: HF Space는 pre-built wheels (JeffreyXiang/Storages) + autotune cache 사용.
+Colab에서는 source build이므로 autotune cache 수동 설정 필요.
+
+**attrs/layout 확인** (외부 리서치 4건 교차 검증):
+- `output.attrs`는 직접 PBR 값 (0~1), latent 아님 (`*0.5+0.5` 정규화 후 저장)
+- `output.layout`: base_color(0:3), metallic(3:4), roughness(4:5), alpha(5:6)
+- `to_glb()`는 mesh extraction 안 함, UV+bake+GLB export만 수행
+- `to_glb(vertices, faces, ...)` 외부 mesh 수용 가능 (remesh=False 권장)
+- `MeshWithVoxel.query_vertex_attrs()` 내장 trilinear sampling 메서드 존재
 
 ## Risks
 
