@@ -1,6 +1,7 @@
 # REST API 명세서
 
 > AutoFit v2 WebAR — 백엔드 REST API 전체 명세
+> **문서 버전**: 1.1 | **최종 갱신**: 2026-03-11
 
 ## 1. 공통 설계 원칙
 
@@ -770,7 +771,7 @@ Refresh Token으로 Access Token을 재발급한다.
 
 ### POST /api/v1/garments/{garment_id}/generate-3d (vendor|manager|admin)
 
-업로드된 상품 이미지 기반으로 TRELLIS.2 Image-to-3D 생성을 요청한다. 비동기 처리되며(TRELLIS.2 메쉬 생성 → Material Anything 재질 생성 → Robust Weight Transfer 자동 리깅 → Draco/KTX2 최적화), 완료 시 `asset_status`가 `ready` 또는 `failed`로 변경된다. vendor/manager/admin 권한 필요.
+업로드된 상품 이미지 기반으로 TRELLIS.2 Image-to-3D 생성을 요청한다. 비동기 처리되며(TRELLIS.2 메쉬 생성 → [선택] Material Anything PBR 보정 → Robust Weight Transfer 자동 리깅 → Draco/KTX2 최적화), 완료 시 `asset_status`가 `ready` 또는 `failed`로 변경된다. TRELLIS.2가 풀 PBR(Albedo+Normal+Roughness+Metallic)을 출력하므로, Material Anything은 PBR 품질 부족 시에만 선택적으로 적용한다. vendor/manager/admin 권한 필요.
 
 **전제조건:** 해당 의류에 `garment_images`가 1장 이상 존재해야 한다.
 
@@ -1134,30 +1135,36 @@ Server-Sent Events 스트림으로 에셋 생성 상태 변경을 실시간 전�
     "id": "770e8400-e29b-41d4-a716-446655440001",
     "gender": "male",
     "size": "M",
-    "model_url": "/assets/body-presets/body_male_M.glb",
+    "model_url": "/assets/body-presets/body_male_M.vrm",
     "shoulder_width": 44.0,
     "chest": 92.0,
     "waist": 80.0,
     "hip": 96.0,
     "height_cm": 175.0,
     "arm_length": 60.0,
-    "inseam": 78.0
+    "inseam": 78.0,
+    "torso_length": 43.0,
+    "neck_to_hip": 58.0
   },
   {
     "id": "770e8400-e29b-41d4-a716-446655440002",
     "gender": "female",
     "size": "S",
-    "model_url": "/assets/body-presets/body_female_S.glb",
+    "model_url": "/assets/body-presets/body_female_S.vrm",
     "shoulder_width": 36.0,
     "chest": 82.0,
     "waist": 64.0,
     "hip": 88.0,
     "height_cm": 158.0,
     "arm_length": 52.0,
-    "inseam": 70.0
+    "inseam": 70.0,
+    "torso_length": 37.0,
+    "neck_to_hip": 50.0
   }
 ]
 ```
+
+> `body_presets`는 좌우 대칭을 전제하므로 `arm_length`, `inseam` 단일 필드를 사용한다. 좌우 분리 측정값은 `body_measurements`에서 관리한다.
 
 ---
 
@@ -1257,60 +1264,127 @@ Server-Sent Events 스트림으로 에셋 생성 상태 변경을 실시간 전�
 
 ### POST /api/v1/body-measurements
 
-신체 측정 결과를 저장한다. 클라이언트에서 Depth Anything V2 + MediaPipe로 측정한 결과를 서버에 기록한다.
+신체 측정 결과를 저장한다. 클라이언트에서 MediaPipe 기반으로 산출한 측정 결과를 서버에 기록하며, Depth Anything V2가 활성화된 경우 보조 입력으로 함께 반영한다.
 
 **요청:**
 ```json
 {
   "session_id": "880e8400-e29b-41d4-a716-446655440099",
-  "measurement_method": "depth",
-  "camera_distance_m": 1.85,
+  "measurement_method": "silhouette_bmi",
   "shoulder_width_cm": 44.2,
   "chest_circumference_cm": 96.5,
   "waist_circumference_cm": 80.3,
   "hip_circumference_cm": 95.8,
   "height_cm": 175.5,
-  "arm_length_cm": 60.2,
-  "inseam_cm": 78.5,
-  "measurement_accuracy": 87.5,
+  "arm_length_left_cm": 60.2,
+  "arm_length_right_cm": 60.5,
+  "inseam_left_cm": 78.5,
+  "inseam_right_cm": 78.3,
+  "torso_length_cm": 42.8,
+  "neck_to_hip_cm": 58.1,
+  "accuracy_grade": "standard",
   "confidence_score": 0.92,
-  "depth_model_version": "v2-metric-small"
+  "person_locked": true,
+  "persons_detected": 1,
+  "person_reidentified": false,
+  "backlit": false,
+  "light_direction": [0.3, 0.8, 0.5],
+  "light_confidence": 0.75
 }
 ```
 
 | 필드 | 타입 | 필수 | 설명 |
 |------|------|------|------|
 | session_id | UUID | O | 피팅 세션 ID |
-| measurement_method | string | X | 측정 방식 (`depth`, `pose_scale`, `user_input`), 기본값 `depth` |
-| camera_distance_m | float | X | 카메라-사용자 거리 (m, depth 사용 시) |
+| measurement_method | string | X | 측정 방식: `silhouette_depth`(Path1·premium, **P2 이후 지원 — MVP에서 전송 시 서버가 422 반환**), `silhouette_bmi`(Path2·standard), `keypoint`(Path3·estimate), `user_input`. MVP 우선 경로는 `silhouette_bmi`, 실패 시 `user_input` 또는 `keypoint`로 폴백 |
+| camera_distance_m | float | X | 카메라-사용자 거리 (m, silhouette_depth 사용 시) |
 | shoulder_width_cm | float | X | 어깨너비 (cm) |
 | chest_circumference_cm | float | X | 가슴둘레 (cm) |
 | waist_circumference_cm | float | X | 허리둘레 (cm) |
 | hip_circumference_cm | float | X | 힙둘레 (cm) |
 | height_cm | float | X | 키 (cm) |
-| arm_length_cm | float | X | 팔길이 (cm) |
-| inseam_cm | float | X | 인심 (cm) |
-| measurement_accuracy | float | X | 측정 신뢰도(표시용, %, 상한 99) |
+| arm_length_left_cm | float | X | 좌측 팔길이 (cm) |
+| arm_length_right_cm | float | X | 우측 팔길이 (cm) |
+| inseam_left_cm | float | X | 좌측 인심 (cm) |
+| inseam_right_cm | float | X | 우측 인심 (cm) |
+| torso_length_cm | float | X | 몸통길이 (cm) |
+| neck_to_hip_cm | float | X | 목-엉덩이 길이 (cm) |
+| accuracy_grade | string | X | 측정 정확도 등급 (`premium`·±1cm, `standard`·±2cm, `estimate`·±5cm) |
 | confidence_score | float | X | 신뢰도 점수 (0~1) |
 | depth_model_version | string | X | Depth 모델 버전 |
+| person_locked | boolean | X | 기준 사용자 잠금 여부 (Person Continuity) |
+| persons_detected | integer | X | 감지된 인원 수 |
+| person_reidentified | boolean | X | 재식별 성공 여부 |
+| backlit | boolean | X | 역광 감지 여부 |
+| light_direction | array | X | 추정 조명 방향 벡터 `[x, y, z]` |
+| light_confidence | float | X | 조명 방향 추정 신뢰도 (0~1) |
+
+> **연계 계약 (Level 2)**:
+> - 본 엔드포인트가 저장하는 측정 레코드는 `BodyMeasurement`에 해당한다.
+> - `BodyShapeProfile`, `PresetSelectorOutput`, `BodyMorphResult`, `GarmentAdjustmentInput`은 후속 AR fitting 파이프라인 계약으로 사용되며, 세션 API 또는 preset/garment metadata API에서 별도 전달한다.
+> - `preset_id`는 Level 2와 초기 Level 3에서 초기 바디 선택용 키로 사용하며, 장기적으로는 continuous body parameter 기반 morph의 초기화값 역할로 축소될 수 있다.
+> - Level 2 preset taxonomy는 `base_gender(2: female/male)`를 기본 분기축으로 두고, 최소 3축(`size_band`, `upper_body_silhouette`, `torso_or_pelvis_profile`) 조합을 사용한다.
+> - 초기 preset metadata는 전체 조합이 아니라 대표 조합 우선 제공을 원칙으로 하며, API는 이후 조합 수 확장에도 동일한 `preset_id` 계약을 유지한다.
+> - 초기 권장 preset 세트는 `female 6 + male 6 = 총 12개`이며, `preset_id`는 `{base_gender}_{size_band}_{upper_body_silhouette}_{torso_or_pelvis_profile}` 규칙을 따른다.
+> - 내부 검증용 preset/garment 조합은 남성 캐주얼 우선, 여성 캐주얼 보조 순으로 운영하되, API 스키마는 장기 서비스 범위를 고려한 범용형을 유지한다.
+
+**후속 AR fitting 계약 (초안):**
+
+```json
+{
+  "shape_profile": {
+    "shoulder_slope": "normal",
+    "torso_profile": "balanced",
+    "pelvis_profile": "balanced",
+    "posture_class": "neutral"
+  },
+  "preset_selector_output": {
+    "preset_id": "female_m_regular_02",
+    "preset_score": 0.18,
+    "size_band": "M"
+  },
+  "body_morph_result": {
+    "torso_scale": 1.02,
+    "chest_scale": 1.04,
+    "waist_scale": 0.98,
+    "hip_scale": 1.01,
+    "shoulder_adjust": 0.03,
+    "posture_adjust": "neutral"
+  },
+  "garment_adjustment_input": {
+    "garment_id": "garment_123",
+    "size": "M",
+    "fit_type": "regular",
+    "preset_id": "female_m_regular_02"
+  }
+}
+```
 
 **응답 (201 Created):**
 ```json
 {
   "id": "990e8400-e29b-41d4-a716-446655440001",
   "session_id": "880e8400-e29b-41d4-a716-446655440099",
-  "measurement_method": "depth",
-  "camera_distance_m": 1.85,
+  "measurement_method": "silhouette_bmi",
   "shoulder_width_cm": 44.2,
   "chest_circumference_cm": 96.5,
   "waist_circumference_cm": 80.3,
   "hip_circumference_cm": 95.8,
   "height_cm": 175.5,
-  "arm_length_cm": 60.2,
-  "inseam_cm": 78.5,
-  "measurement_accuracy": 87.5,
+  "arm_length_left_cm": 60.2,
+  "arm_length_right_cm": 60.5,
+  "inseam_left_cm": 78.5,
+  "inseam_right_cm": 78.3,
+  "torso_length_cm": 42.8,
+  "neck_to_hip_cm": 58.1,
+  "accuracy_grade": "standard",
   "confidence_score": 0.92,
-  "depth_model_version": "v2-metric-small",
+  "person_locked": true,
+  "persons_detected": 1,
+  "person_reidentified": false,
+  "backlit": false,
+  "light_direction": [0.3, 0.8, 0.5],
+  "light_confidence": 0.75,
   "created_at": "2026-03-01T10:00:00Z"
 }
 ```
@@ -1349,10 +1423,10 @@ Server-Sent Events 스트림으로 에셋 생성 상태 변경을 실시간 전�
 [
   {
     "id": "990e8400-e29b-41d4-a716-446655440001",
-    "camera_distance_m": 1.85,
+    "measurement_method": "silhouette_bmi",
     "shoulder_width_cm": 44.2,
     "chest_circumference_cm": 96.5,
-    "measurement_accuracy": 87.5,
+    "accuracy_grade": "standard",
     "confidence_score": 0.92,
     "created_at": "2026-03-01T10:00:00Z"
   }
@@ -1371,10 +1445,10 @@ Server-Sent Events 스트림으로 에셋 생성 상태 변경을 실시간 전�
 ```json
 {
   "measurement_id": "990e8400-e29b-41d4-a716-446655440001",
-  "variant_id": "660e8400-e29b-41d4-a716-446655440010",
+  "garment_size_id": "660e8400-e29b-41d4-a716-446655440010",
   "fit_type": "regular",
   "suitability_pct": 87.5,
-  "accuracy_pct": 92.3,
+  "accuracy_grade": "standard",
   "shoulder_diff_cm": 2.8,
   "chest_diff_cm": 3.5,
   "waist_diff_cm": -0.3,
@@ -1391,10 +1465,10 @@ Server-Sent Events 스트림으로 에셋 생성 상태 변경을 실시간 전�
 | 필드 | 타입 | 필수 | 설명 |
 |------|------|------|------|
 | measurement_id | UUID | O | 신체 측정 ID |
-| variant_id | UUID | O | 의류 변형 ID |
+| garment_size_id | UUID | O | 의류 사이즈 ID (`garment_sizes.id`, 치수 비교 기준) |
 | fit_type | string | O | 핏 타입 (`slim`, `regular`, `oversize`) |
 | suitability_pct | float | O | 종합 적합도 (%) |
-| accuracy_pct | float | O | 측정 신뢰도(표시용, %, 상한 99) |
+| accuracy_grade | string | O | 측정 정확도 등급 (`premium`·±1cm, `standard`·±2cm, `estimate`·±5cm) |
 | shoulder_diff_cm | float | X | 어깨 차이 (cm) |
 | chest_diff_cm | float | X | 가슴 차이 (cm) |
 | waist_diff_cm | float | X | 허리 차이 (cm) |
@@ -1411,6 +1485,7 @@ Server-Sent Events 스트림으로 에셋 생성 상태 변경을 실시간 전�
 
 - **인증**: JWT Bearer 또는 `X-API-Key`
 - 본 엔드포인트는 **저장 없이 계산 결과만 반환**한다.
+- **클라이언트/서버 이중 계산 정합성**: 클라이언트(AR_BODY_TRACKING.md Section 4.4 `evaluateFit()`)에서 실시간 UI 피드백용으로 동일 로직 수행. 서버 결과와의 수치 동일성은 `CrossValidation.test.ts`에서 Python↔TS 교차 검증으로 보장한다. **MVP 전략**: 클라이언트 계산 결과를 서버에 그대로 POST(서버는 저장만), 서버측 재계산은 P1 검토.
 
 **경로 파라미터:**
 
@@ -1686,14 +1761,14 @@ SESSION_ID=$(curl -s -X POST /api/v1/fitting-sessions \
 MEASUREMENT_ID=$(curl -s -X POST /api/v1/body-measurements \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
-  -d "{\"session_id\":\"$SESSION_ID\",\"camera_distance_m\":1.85,\"shoulder_width_cm\":44.2,\"chest_circumference_cm\":96.5,\"waist_circumference_cm\":80.3,\"hip_circumference_cm\":95.8,\"height_cm\":175.5,\"measurement_accuracy\":87.5,\"confidence_score\":0.92}" \
+  -d "{\"session_id\":\"$SESSION_ID\",\"measurement_method\":\"silhouette_bmi\",\"shoulder_width_cm\":44.2,\"chest_circumference_cm\":96.5,\"waist_circumference_cm\":80.3,\"hip_circumference_cm\":95.8,\"height_cm\":175.5,\"arm_length_left_cm\":60.2,\"arm_length_right_cm\":60.5,\"inseam_left_cm\":78.5,\"inseam_right_cm\":78.3,\"torso_length_cm\":42.8,\"neck_to_hip_cm\":58.1,\"accuracy_grade\":\"standard\",\"confidence_score\":0.92}" \
   | jq -r '.id')
 
 # 4. 핏 평가 수행 및 저장
 curl -s -X POST /api/v1/fit-evaluations \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
-  -d "{\"measurement_id\":\"$MEASUREMENT_ID\",\"variant_id\":\"...\",\"fit_type\":\"regular\",\"suitability_pct\":87.5,\"accuracy_pct\":92.3,\"shoulder_diff_cm\":2.8,\"chest_diff_cm\":3.5}"
+  -d "{\"measurement_id\":\"$MEASUREMENT_ID\",\"garment_size_id\":\"...\",\"fit_type\":\"regular\",\"suitability_pct\":87.5,\"accuracy_grade\":\"standard\",\"shoulder_diff_cm\":2.8,\"chest_diff_cm\":3.5}"
 
 # 5. 의류별 즉석 핏 평가 (전 사이즈 비교)
 curl -s -X POST /api/v1/garments/550e8400.../evaluate-fit \
