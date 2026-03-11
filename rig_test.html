@@ -1,0 +1,1183 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<title>Rigging Test — Bone Pose Debugger</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#d0d0d0;color:#222;font-family:system-ui;display:flex;height:100vh;overflow:hidden}
+#viewport{flex:1;position:relative}
+canvas{display:block;width:100%;height:100%}
+#panel{width:340px;background:#f0f0f0;overflow-y:auto;padding:12px;border-left:1px solid #bbb}
+#panel h2{font-size:14px;margin:0 0 8px;color:#1565c0}
+#panel h3{font-size:12px;margin:12px 0 4px;color:#1976d2;border-bottom:1px solid #ccc;padding-bottom:2px}
+.bone-ctrl{margin:2px 0;display:flex;align-items:center;gap:6px;font-size:11px}
+.bone-ctrl label{width:110px;text-align:right;color:#555;flex-shrink:0}
+.bone-ctrl input[type=range]{flex:1;height:14px}
+.bone-ctrl span{width:40px;text-align:right;font-size:10px;color:#666}
+.btn{background:#fff;border:1px solid #bbb;color:#333;padding:5px 12px;border-radius:4px;cursor:pointer;font-size:11px;margin:2px}
+.btn:hover{background:#e3f2fd}
+.btn.active{background:#bbdefb;border-color:#1976d2}
+#controls{display:flex;flex-wrap:wrap;gap:4px;margin:8px 0}
+#info{font-size:11px;color:#555;margin-top:8px;line-height:1.5}
+#dropzone{border:2px dashed #999;border-radius:8px;padding:30px;text-align:center;margin:8px 0;cursor:pointer;transition:border-color .2s}
+#dropzone:hover,#dropzone.dragover{border-color:#1976d2}
+#dropzone input{display:none}
+</style>
+</head>
+<body>
+<div id="viewport"></div>
+<div id="panel">
+  <h2>Rigging Test — Bone Debugger</h2>
+
+  <div id="dropzone" onclick="document.getElementById('glbFile').click()">
+    Drop GLB here or click to upload
+    <input type="file" id="glbFile" accept=".glb,.gltf">
+  </div>
+
+  <div id="controls">
+    <button class="btn" onclick="setPose('tpose')">T-Pose</button>
+    <button class="btn" onclick="setPose('rest')">Rest</button>
+    <button class="btn" onclick="setPose('armsUp')">Arms Up</button>
+    <button class="btn" onclick="setPose('armsForward')">Arms Forward</button>
+    <button class="btn" onclick="setPose('leftBend')">L.Arm Bend</button>
+    <button class="btn" onclick="setPose('rightBend')">R.Arm Bend</button>
+    <button class="btn" onclick="setPose('squat')">Squat</button>
+    <button class="btn" onclick="setPose('wave')">Wave</button>
+    <button class="btn" onclick="setPose('dab')">Dab</button>
+    <button class="btn" onclick="setPose('run')">Running</button>
+    <button class="btn" onclick="setPose('kick')">High Kick</button>
+    <button class="btn" onclick="setPose('crossArms')">Cross Arms</button>
+    <button class="btn" onclick="setPose('sitChair')">Sit (Chair)</button>
+    <button class="btn" onclick="setPose('reachUp')">Reach Up</button>
+    <button class="btn" onclick="setPose('lunge')">Lunge</button>
+    <button class="btn" onclick="toggleWireframe()">Wireframe</button>
+    <button class="btn" onclick="toggleSkeleton()">Skeleton</button>
+    <button class="btn" onclick="toggleSegmentViz()">Segments</button>
+  </div>
+
+  <div id="boneSliders"></div>
+  <div id="info">Load a GLB to start testing.</div>
+</div>
+
+<script type="importmap">
+{"imports":{
+  "three":"https://cdn.jsdelivr.net/npm/three@0.168.0/build/three.module.js",
+  "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.168.0/examples/jsm/"
+}}
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+// ================================================================
+// SCENE SETUP
+// ================================================================
+const viewport = document.getElementById('viewport');
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(window.devicePixelRatio);
+renderer.setSize(viewport.clientWidth, viewport.clientHeight);
+renderer.setClearColor(0xc8c8c8);
+viewport.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.add(new THREE.GridHelper(4, 20, 0x999999, 0xbbbbbb));
+scene.add(new THREE.AxesHelper(1));
+
+const camera = new THREE.PerspectiveCamera(50, viewport.clientWidth / viewport.clientHeight, 0.01, 100);
+camera.position.set(0, 1.2, 2.5);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 1.0, 0);
+controls.update();
+
+scene.add(new THREE.AmbientLight(0xffffff, 1.0));
+const dirLight = new THREE.DirectionalLight(0xffffff, 1.2);
+dirLight.position.set(2, 4, 3);
+scene.add(dirLight);
+const backLight = new THREE.DirectionalLight(0xffffff, 0.5);
+backLight.position.set(-2, 2, -3);
+scene.add(backLight);
+
+window.addEventListener('resize', () => {
+  camera.aspect = viewport.clientWidth / viewport.clientHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(viewport.clientWidth, viewport.clientHeight);
+});
+
+// ================================================================
+// VRM BONE POSITIONS (동일: auto_rigger.py)
+// ================================================================
+const VRM_BONES = [
+  { name: 'hips',           parent: -1, pos: [0, 0.90, 0] },
+  { name: 'spine',          parent: 0,  pos: [0, 1.05, 0] },
+  { name: 'chest',          parent: 1,  pos: [0, 1.20, 0] },
+  { name: 'upperChest',     parent: 2,  pos: [0, 1.35, 0] },
+  { name: 'neck',           parent: 3,  pos: [0, 1.48, 0] },
+  { name: 'head',           parent: 4,  pos: [0, 1.58, 0] },
+  { name: 'leftUpperArm',   parent: 3,  pos: [-0.15, 1.35, 0] },
+  { name: 'leftLowerArm',   parent: 6,  pos: [-0.40, 1.35, 0] },
+  { name: 'leftHand',       parent: 7,  pos: [-0.62, 1.35, 0] },
+  { name: 'rightUpperArm',  parent: 3,  pos: [0.15, 1.35, 0] },
+  { name: 'rightLowerArm',  parent: 9,  pos: [0.40, 1.35, 0] },
+  { name: 'rightHand',      parent: 10, pos: [0.62, 1.35, 0] },
+  { name: 'leftUpperLeg',   parent: 0,  pos: [-0.09, 0.85, 0] },
+  { name: 'leftLowerLeg',   parent: 12, pos: [-0.09, 0.48, 0] },
+  { name: 'leftFoot',       parent: 13, pos: [-0.09, 0.05, 0] },
+  { name: 'rightUpperLeg',  parent: 0,  pos: [0.09, 0.85, 0] },
+  { name: 'rightLowerLeg',  parent: 15, pos: [0.09, 0.48, 0] },
+  { name: 'rightFoot',      parent: 16, pos: [0.09, 0.05, 0] },
+];
+
+// ================================================================
+// AUTO-RIGGING v3: PCA Orientation + Segmentation + Heat Solve
+// ================================================================
+let garmentGroup = null;
+let rigBones = [];
+let rigSkeleton = null;
+let skelHelper = null;
+let showWireframe = false;
+let showSkel = true;
+let showSegments = false;
+let restQuats = [];
+let lastSegLabels = null; // 분할 시각화용
+
+const LABEL = { TORSO: 0, LEFT: 1, RIGHT: 2, HOOD: 3 };
+
+const ALLOWED_BONES = {
+  torso:       ['hips', 'spine', 'chest', 'upperChest', 'neck'],
+  seamL:       ['spine', 'chest', 'upperChest', 'leftUpperArm'],
+  seamR:       ['spine', 'chest', 'upperChest', 'rightUpperArm'],
+  leftSleeve:  ['upperChest', 'leftUpperArm', 'leftLowerArm', 'leftHand'],
+  rightSleeve: ['upperChest', 'rightUpperArm', 'rightLowerArm', 'rightHand'],
+  hood:        ['chest', 'upperChest', 'neck', 'head'],
+};
+
+function createRigBones() {
+  const bones = [];
+  for (const { name, parent, pos } of VRM_BONES) {
+    const bone = new THREE.Bone();
+    bone.name = name;
+    if (parent >= 0) {
+      const pp = VRM_BONES[parent].pos;
+      bone.position.set(pos[0] - pp[0], pos[1] - pp[1], pos[2] - pp[2]);
+      bones[parent].add(bone);
+    } else {
+      bone.position.set(pos[0], pos[1], pos[2]);
+    }
+    bones.push(bone);
+  }
+  bones[0].updateWorldMatrix(false, true);
+  return bones;
+}
+
+// --- Mesh helpers ---
+function extractMeshData(geometry) {
+  const pos = geometry.attributes.position;
+  const vertices = Array.from({ length: pos.count }, (_, i) =>
+    new THREE.Vector3().fromBufferAttribute(pos, i));
+  const faces = [];
+  const index = geometry.index ? geometry.index.array : null;
+  if (index) {
+    for (let i = 0; i < index.length; i += 3) faces.push([index[i], index[i+1], index[i+2]]);
+  } else {
+    for (let i = 0; i < pos.count; i += 3) faces.push([i, i+1, i+2]);
+  }
+  return { vertices, faces };
+}
+
+function buildAdjacency(vertexCount, faces) {
+  const nbr = Array.from({ length: vertexCount }, () => new Set());
+  for (const [a, b, c] of faces) {
+    nbr[a].add(b); nbr[a].add(c);
+    nbr[b].add(a); nbr[b].add(c);
+    nbr[c].add(a); nbr[c].add(b);
+  }
+  return nbr.map(s => Array.from(s));
+}
+
+function buildBoneSegments(bones, boneWP) {
+  const childMap = new Map();
+  VRM_BONES.forEach((def, i) => {
+    if (def.parent >= 0) {
+      if (!childMap.has(def.parent)) childMap.set(def.parent, []);
+      childMap.get(def.parent).push(i);
+    }
+  });
+  const segments = [];
+  for (let i = 0; i < bones.length; i++) {
+    const children = childMap.get(i);
+    if (children && children.length > 0) {
+      const tail = new THREE.Vector3();
+      for (const ci of children) tail.add(boneWP[ci]);
+      tail.divideScalar(children.length);
+      segments.push({ head: boneWP[i].clone(), tail, length: boneWP[i].distanceTo(tail) });
+    } else {
+      const pi = VRM_BONES[i].parent;
+      const h = boneWP[pi >= 0 ? pi : i].clone();
+      const t = boneWP[i].clone();
+      segments.push({ head: h, tail: t, length: h.distanceTo(t) });
+    }
+  }
+  return segments;
+}
+
+// ================================================================
+// ORIENTATION DETECTION — 8-frame scoring (Y-up + Z-up × 4 rotations)
+// ================================================================
+function detectOrientation(vertices) {
+  const candidates = [];
+  for (let r = 0; r < 4; r++) {
+    const a = r * Math.PI / 2;
+    candidates.push({ label: `Yup_${r*90}`, mat: new THREE.Matrix4().makeRotationY(a) });
+  }
+  for (let r = 0; r < 4; r++) {
+    const a = r * Math.PI / 2;
+    const m = new THREE.Matrix4().makeRotationY(a);
+    m.premultiply(new THREE.Matrix4().makeRotationX(-Math.PI / 2));
+    candidates.push({ label: `Zup_${r*90}`, mat: m });
+  }
+
+  let bestScore = -Infinity, bestMat = new THREE.Matrix4(), bestLabel = '';
+  for (const c of candidates) {
+    const pts = vertices.map(v => v.clone().applyMatrix4(c.mat));
+    const sc = scoreFrame(pts);
+    if (sc > bestScore) { bestScore = sc; bestMat = c.mat; bestLabel = c.label; }
+  }
+  console.log(`Orientation: ${bestLabel} (score=${bestScore.toFixed(3)})`);
+  return bestMat;
+}
+
+function axisRange(pts, ax) {
+  let mn = Infinity, mx = -Infinity;
+  for (const p of pts) { const v = p[ax]; mn = Math.min(mn, v); mx = Math.max(mx, v); }
+  return mx - mn;
+}
+
+function axisMin(pts, ax) {
+  let mn = Infinity;
+  for (const p of pts) mn = Math.min(mn, p[ax]);
+  return mn;
+}
+
+function mirrorSymScore(pts) {
+  const bY = 12, bZ = 12;
+  let yMn = Infinity, yMx = -Infinity, zMn = Infinity, zMx = -Infinity;
+  for (const p of pts) { yMn = Math.min(yMn, p.y); yMx = Math.max(yMx, p.y); zMn = Math.min(zMn, p.z); zMx = Math.max(zMx, p.z); }
+  const yR = Math.max(yMx - yMn, 1e-6), zR = Math.max(zMx - zMn, 1e-6);
+  const L = new Float32Array(bY * bZ), R = new Float32Array(bY * bZ);
+  for (const p of pts) {
+    const iy = Math.min(bY-1, Math.max(0, Math.floor(((p.y - yMn) / yR) * bY)));
+    const iz = Math.min(bZ-1, Math.max(0, Math.floor(((p.z - zMn) / zR) * bZ)));
+    const idx = iy * bZ + iz;
+    if (p.x < 0) L[idx]++; else R[idx]++;
+  }
+  let err = 0, sum = 0;
+  for (let i = 0; i < L.length; i++) { err += Math.abs(L[i] - R[i]); sum += L[i] + R[i]; }
+  return 1.0 - err / Math.max(sum, 1);
+}
+
+function scoreFrame(pts) {
+  const xR = axisRange(pts, 'x'), yR = axisRange(pts, 'y'), zR = axisRange(pts, 'z');
+
+  // Y가 가장 얇으면(= depth가 Y축) 즉시 탈락 — 옷 앞면이 하늘 향하는 상태
+  const sorted = [xR, yR, zR].slice().sort((a, b) => a - b);
+  if (yR <= sorted[0] * 1.05) return -100;
+
+  const sym = mirrorSymScore(pts);
+
+  // 상체 영역: 소매가 X축으로 퍼져야 함 (X > Z)
+  const yMn = axisMin(pts, 'y');
+  const upper = pts.filter(p => p.y > yMn + 0.55 * yR);
+  const upperX = upper.length > 10 ? axisRange(upper, 'x') : 0;
+  const upperZ = upper.length > 10 ? axisRange(upper, 'z') : 0;
+  const sleeve = upperX > upperZ ? 1 : -1;
+
+  // 몸통: Z(depth)가 X(width)보다 얇아야 정상
+  const uW = Math.max(upperX, 1e-6);
+  const torso = pts.filter(p => p.y > yMn + 0.35 * yR && p.y < yMn + 0.75 * yR && Math.abs(p.x) < 0.35 * uW);
+  const torsoX = torso.length > 10 ? axisRange(torso, 'x') : 0;
+  const torsoZ = torso.length > 10 ? axisRange(torso, 'z') : 0;
+  const depth = torsoX > torsoZ ? 1 : -1;
+
+  // Z가 가장 얇으면 보너스 (정상: depth=Z)
+  const zThinnest = (zR <= sorted[0] * 1.05) ? 1 : 0;
+
+  return 3.0 * sym + 2.0 * sleeve + 1.5 * depth + 2.0 * zThinnest;
+}
+
+// ================================================================
+// MESH SEGMENTATION — competitive Dijkstra
+// ================================================================
+function estimateGarmentSlices(vertices, bins = 48) {
+  let yMin = Infinity, yMax = -Infinity;
+  for (const p of vertices) { yMin = Math.min(yMin, p.y); yMax = Math.max(yMax, p.y); }
+  const H = Math.max(1e-6, yMax - yMin);
+  return { yMin, yMax, H, waistY: yMin + 0.38 * H, neckY: yMin + 0.80 * H };
+}
+
+// ★ 스켈레톤 본 세그먼트 거리 기반 분할 — 어떤 옷이든 해부학적으로 정확
+// 허리 폭이 아니라 "이 정점이 어떤 본 그룹에 가장 가까운가"로 판단
+// 확실한 영역은 multi-source pre-seed → 경계만 Dijkstra 경쟁
+
+function distPointToSeg(p, a, b) {
+  const ab = new THREE.Vector3().subVectors(b, a);
+  const ap = new THREE.Vector3().subVectors(p, a);
+  const t = Math.max(0, Math.min(1, ap.dot(ab) / Math.max(ab.lengthSq(), 1e-12)));
+  return p.distanceTo(a.clone().addScaledVector(ab, t));
+}
+
+function distToSegGroup(p, segPairs, boneWP) {
+  let best = Infinity;
+  for (const [ai, bi] of segPairs) {
+    best = Math.min(best, distPointToSeg(p, boneWP[ai], boneWP[bi]));
+  }
+  return best;
+}
+
+// 본 그룹 정의 (VRM_BONES 인덱스)
+const BONE_GROUPS = {
+  torso: [[0,1],[1,2],[2,3]],        // hips→spine→chest→upperChest
+  left:  [[6,7],[7,8]],              // leftUpperArm→lowerArm→hand
+  right: [[9,10],[10,11]],           // rightUpperArm→lowerArm→hand
+  hood:  [[4,5]],                    // neck→head
+};
+
+function edgePenalty(label, a, b, info) {
+  const mx = 0.5 * (a.x + b.x), my = 0.5 * (a.y + b.y);
+  let p = a.distanceTo(b);
+  const bhw = info.bodyHalfWidth;
+  const aY = info.armpitY || (info.waistY + 0.40 * info.H); // fallback
+
+  if (label === LABEL.LEFT) {
+    if (mx > 0) p *= 50;                        // 반대쪽 침범 차단
+    if (my < info.waistY) p *= 12;              // 허리 아래 차단
+    // ★ armpit 아래 body panel 침범 차단
+    if (my < aY && Math.abs(mx) < bhw * 1.2) p *= 12;
+  } else if (label === LABEL.RIGHT) {
+    if (mx < 0) p *= 50;
+    if (my < info.waistY) p *= 12;
+    if (my < aY && Math.abs(mx) < bhw * 1.2) p *= 12;
+  } else if (label === LABEL.TORSO) {
+    if (Math.abs(mx) > bhw) {
+      if (my >= aY) p *= 20;  // armpit 위: 강하게 (sleeve tube 보호)
+      else p *= 4;             // armpit 아래: 약하게 (body panel 경쟁력 유지)
+    }
+    if (Math.abs(mx) > bhw * 1.8) p *= 15;
+  } else if (label === LABEL.HOOD) {
+    if (my < info.neckY) p *= 15;
+  }
+
+  return p;
+}
+
+function segmentGarment(vertices, adjacency, info, boneWP) {
+  const N = vertices.length;
+
+  // ── Phase 1: garment 기반 파라미터 ──
+  // ★ 실제 garment 허리 폭 측정 (스켈레톤이 아닌 옷에서 산출)
+  const waistBand = 0.05 * info.H;
+  let measuredBHW = 0;
+  for (let i = 0; i < N; i++) {
+    if (vertices[i].y > info.waistY - waistBand && vertices[i].y < info.waistY + waistBand)
+      measuredBHW = Math.max(measuredBHW, Math.abs(vertices[i].x));
+  }
+  info.bodyHalfWidth = Math.max(measuredBHW * 0.85, Math.abs(boneWP[6].x) + 0.02);
+  const bodyRadius = 0.08;
+
+  // armpitY: edgePenalty에서도 사용
+  info.armpitY = boneWP[2].y;  // chest Y ≈ 1.20
+
+  // ★ 가상 armhole 세그먼트: 어깨에서 아래+바깥 대각선
+  const armholeDrop = 0.12;
+  const armholeOffset = 0.04;
+  const leftShoulder = boneWP[6];
+  const rightShoulder = boneWP[9];
+  const leftArmhole = new THREE.Vector3(
+    leftShoulder.x - armholeOffset, leftShoulder.y - armholeDrop, leftShoulder.z);
+  const rightArmhole = new THREE.Vector3(
+    rightShoulder.x + armholeOffset, rightShoulder.y - armholeDrop, rightShoulder.z);
+
+  // X-제한 armpit 페널티
+  const armpitXLimit = info.bodyHalfWidth + 0.03;
+  const dropRate = 3.0;
+
+  console.log(`  measuredBHW: ${measuredBHW.toFixed(3)}, bodyHalfWidth: ${info.bodyHalfWidth.toFixed(3)}, armpitY: ${info.armpitY.toFixed(3)}, armpitXLimit: ${armpitXLimit.toFixed(3)}`);
+
+  // ── Phase 2: 본 세그먼트 거리로 multi-source pre-seed ──
+  const labels = new Int8Array(N).fill(-1);
+  const dist = new Float32Array(N).fill(Infinity);
+
+  const heap = [];
+  function push(item) {
+    heap.push(item); let i = heap.length - 1;
+    while (i > 0) { const p = (i-1) >> 1; if (heap[p].d <= heap[i].d) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; }
+  }
+  function pop() {
+    const top = heap[0], last = heap.pop();
+    if (heap.length > 0) { heap[0] = last; let i = 0; while (true) {
+      let s = i; const l = 2*i+1, r = 2*i+2;
+      if (l < heap.length && heap[l].d < heap[s].d) s = l;
+      if (r < heap.length && heap[r].d < heap[s].d) s = r;
+      if (s === i) break; [heap[s], heap[i]] = [heap[i], heap[s]]; i = s;
+    }} return top;
+  }
+
+  const MARGIN = 1.20;
+  const seedCnt = [0, 0, 0, 0];
+  const labMap = [LABEL.TORSO, LABEL.LEFT, LABEL.RIGHT, LABEL.HOOD];
+
+  for (let i = 0; i < N; i++) {
+    const v = vertices[i];
+
+    // 몸통: bodyRadius만큼 감산 (실제 몸통은 원통이므로 spine 선보다 넓음)
+    const dT = Math.max(0, distToSegGroup(v, BONE_GROUPS.torso, boneWP) - bodyRadius);
+    // 팔: 본 세그먼트 거리 + 가상 armhole 세그먼트 (소매 아랫면 커버)
+    let dL = Math.min(
+      distToSegGroup(v, BONE_GROUPS.left, boneWP),
+      distPointToSeg(v, leftShoulder, leftArmhole)
+    );
+    let dR = Math.min(
+      distToSegGroup(v, BONE_GROUPS.right, boneWP),
+      distPointToSeg(v, rightShoulder, rightArmhole)
+    );
+    const dH = distToSegGroup(v, BONE_GROUPS.hood, boneWP);
+
+    // X-제한 armpit 페널티: body panel 안쪽(|x| < armpitXLimit)만 보호
+    // → 소매 아랫면(|x| > armpitXLimit)은 페널티 없이 sleeve 유지
+    if (v.y < info.armpitY && Math.abs(v.x) < armpitXLimit) {
+      const penalty = (info.armpitY - v.y) * dropRate;
+      dL += penalty;
+      dR += penalty;
+    }
+
+    const ds = [dT, dL, dR, dH];
+
+    let minIdx = 0;
+    for (let k = 1; k < 4; k++) if (ds[k] < ds[minIdx]) minIdx = k;
+
+    let clear = true;
+    for (let k = 0; k < 4; k++) {
+      if (k === minIdx) continue;
+      if (ds[minIdx] * MARGIN >= ds[k]) { clear = false; break; }
+    }
+
+    let lab = clear ? labMap[minIdx] : -1;
+
+    // 허리 아래에서 소매 라벨 금지
+    if ((lab === LABEL.LEFT || lab === LABEL.RIGHT) && v.y < info.waistY - 0.03 * info.H) {
+      lab = LABEL.TORSO;
+    }
+
+    if (lab >= 0) {
+      labels[i] = lab; dist[i] = 0;
+      push({ v: i, d: 0, lab });
+      seedCnt[lab]++;
+    }
+  }
+  const unassigned = N - seedCnt.reduce((a, b) => a + b, 0);
+  console.log(`  Pre-seeded: torso=${seedCnt[0]} left=${seedCnt[1]} right=${seedCnt[2]} hood=${seedCnt[3]} contested=${unassigned}`);
+
+  // ── Phase 3: Dijkstra로 경계 채움 ──
+  while (heap.length) {
+    const cur = pop();
+    if (cur.d !== dist[cur.v] || cur.lab !== labels[cur.v]) continue;
+    const p = vertices[cur.v];
+    for (const nb of adjacency[cur.v]) {
+      const nd = cur.d + edgePenalty(cur.lab, p, vertices[nb], info);
+      if (nd < dist[nb]) { dist[nb] = nd; labels[nb] = cur.lab; push({ v: nb, d: nd, lab: cur.lab }); }
+    }
+  }
+
+  const cnt = [0,0,0,0];
+  for (let i = 0; i < labels.length; i++) if (labels[i] >= 0) cnt[labels[i]]++;
+  console.log(`Segmentation: torso=${cnt[0]} leftSleeve=${cnt[1]} rightSleeve=${cnt[2]} hood=${cnt[3]}`);
+  return labels;
+}
+
+function buildSeamBand(labels, adjacency, aLabel, bLabel, rings = 2) {
+  const band = new Uint8Array(labels.length);
+  let frontier = [];
+  for (let i = 0; i < labels.length; i++) {
+    for (const j of adjacency[i]) {
+      if ((labels[i] === aLabel && labels[j] === bLabel) || (labels[i] === bLabel && labels[j] === aLabel)) {
+        if (!band[i]) frontier.push(i); if (!band[j]) frontier.push(j);
+        band[i] = 1; band[j] = 1;
+      }
+    }
+  }
+  for (let r = 0; r < rings; r++) {
+    const next = [];
+    for (const v of frontier) for (const n of adjacency[v]) { if (!band[n]) { band[n] = 1; next.push(n); } }
+    frontier = next;
+  }
+  return band;
+}
+
+// ================================================================
+// COTANGENT LAPLACIAN HEAT SOLVE
+// ================================================================
+function cotangent(pa, pb, pc) {
+  const ab = new THREE.Vector3().subVectors(pb, pa);
+  const ac = new THREE.Vector3().subVectors(pc, pa);
+  const cr = new THREE.Vector3().crossVectors(ab, ac).length();
+  if (cr < 1e-12) return 0;
+  const cot = ab.dot(ac) / cr;
+  return Math.max(-1e4, Math.min(1e4, cot)); // 퇴화 삼각형 안전장치
+}
+
+function buildConductance(vertices, faces, labels, seamL, seamR, info) {
+  const map = new Map();
+  const ky = (i, j) => i < j ? `${i},${j}` : `${j},${i}`;
+  for (const [a, b, c] of faces) {
+    for (const [u, v] of [[a,b],[b,c],[c,a]]) {
+      const k = ky(u, v);
+      if (map.has(k)) continue;
+      let cond = 1.0;
+      if (labels[u] !== labels[v]) cond *= 0.05;
+      if (seamL[u] || seamL[v] || seamR[u] || seamR[v]) cond = Math.max(cond, 0.55);
+      // Armpit insulation: 몸통 경계 근처에서 conductance 감소
+      const bhw = info.bodyHalfWidth || 0.18;
+      const mx = 0.5 * (vertices[u].x + vertices[v].x);
+      const my = 0.5 * (vertices[u].y + vertices[v].y);
+      if (my > info.waistY && Math.abs(mx) > bhw * 0.7 && Math.abs(mx) < bhw * 1.8) {
+        cond *= 0.50;
+      }
+      map.set(k, cond);
+    }
+  }
+  return map;
+}
+
+function buildCotLaplacian(vertices, faces, conductance) {
+  const rows = Array.from({ length: vertices.length }, () => new Map());
+  const ky = (i, j) => i < j ? `${i},${j}` : `${j},${i}`;
+  function addSym(i, j, w) {
+    if (Math.abs(w) < 1e-12) return;
+    const c = conductance ? (conductance.get(ky(i, j)) ?? 1.0) : 1.0;
+    const ww = w * c;
+    rows[i].set(j, (rows[i].get(j) ?? 0) - ww);
+    rows[j].set(i, (rows[j].get(i) ?? 0) - ww);
+    rows[i].set(i, (rows[i].get(i) ?? 0) + ww);
+    rows[j].set(j, (rows[j].get(j) ?? 0) + ww);
+  }
+  for (const [i, j, k] of faces) {
+    const pi = vertices[i], pj = vertices[j], pk = vertices[k];
+    addSym(j, k, 0.5 * cotangent(pi, pj, pk));
+    addSym(k, i, 0.5 * cotangent(pj, pk, pi));
+    addSym(i, j, 0.5 * cotangent(pk, pi, pj));
+  }
+  return rows;
+}
+
+function vecDot(a, b) { let s = 0; for (let i = 0; i < a.length; i++) s += a[i] * b[i]; return s; }
+
+function applyA(L, H, x) {
+  const y = new Float32Array(x.length);
+  for (let i = 0; i < L.length; i++) {
+    let s = H[i] * x[i];
+    for (const [j, v] of L[i]) s += v * x[j];
+    y[i] = s;
+  }
+  return y;
+}
+
+function cgSolve(L, H, b, maxIter = 80, tol = 1e-4) {
+  const n = b.length;
+  const x = new Float32Array(n), r = b.slice(), z = new Float32Array(n), p = new Float32Array(n);
+  const M = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    M[i] = 1.0 / Math.max((L[i].get(i) ?? 0) + H[i], 1e-8);
+    z[i] = M[i] * r[i]; p[i] = z[i];
+  }
+  let rz = vecDot(r, z);
+  const bN = Math.max(Math.sqrt(vecDot(b, b)), 1e-8);
+  for (let it = 0; it < maxIter; it++) {
+    const Ap = applyA(L, H, p);
+    const alpha = rz / Math.max(vecDot(p, Ap), 1e-12);
+    for (let i = 0; i < n; i++) { x[i] += alpha * p[i]; r[i] -= alpha * Ap[i]; }
+    if (Math.sqrt(vecDot(r, r)) / bN < tol) break;
+    for (let i = 0; i < n; i++) z[i] = M[i] * r[i];
+    const rzN = vecDot(r, z);
+    const beta = rzN / Math.max(rz, 1e-12);
+    for (let i = 0; i < n; i++) p[i] = z[i] + beta * p[i];
+    rz = rzN;
+  }
+  return x;
+}
+
+function regionOfVertex(i, labels, seamL, seamR) {
+  if (seamL[i]) return 'seamL';
+  if (seamR[i]) return 'seamR';
+  switch (labels[i]) {
+    case LABEL.LEFT:  return 'leftSleeve';
+    case LABEL.RIGHT: return 'rightSleeve';
+    case LABEL.HOOD:  return 'hood';
+    default: return 'torso';
+  }
+}
+
+function solveHeatWeights(vertices, faces, labels, seamL, seamR, boneSegs, info) {
+  console.log('  Building conductance + Laplacian...');
+  const conductance = buildConductance(vertices, faces, labels, seamL, seamR, info);
+  const L = buildCotLaplacian(vertices, faces, conductance);
+
+  const n = vertices.length, B = boneSegs.length;
+  const Hdiag = new Float32Array(n);
+  const nearest = new Int16Array(n).fill(-1);
+
+  const byName = {};
+  VRM_BONES.forEach((def, i) => byName[def.name] = i);
+  const allowedIdx = {};
+  for (const [region, names] of Object.entries(ALLOWED_BONES))
+    allowedIdx[region] = names.map(nm => byName[nm]).filter(i => i !== undefined);
+
+  for (let vi = 0; vi < n; vi++) {
+    const p = vertices[vi];
+    const region = regionOfVertex(vi, labels, seamL, seamR);
+    const cand = allowedIdx[region] ?? [];
+    let best = Infinity, bestBone = -1;
+    for (const bi of cand) {
+      const seg = boneSegs[bi];
+      const ab = new THREE.Vector3().subVectors(seg.tail, seg.head);
+      const ap = new THREE.Vector3().subVectors(p, seg.head);
+      let t = Math.max(0, Math.min(1, ap.dot(ab) / Math.max(ab.lengthSq(), 1e-12)));
+      const cl = seg.head.clone().addScaledVector(ab, t);
+      const d = p.distanceTo(cl);
+      let pen = 0;
+      if (t < 0.05) pen += (0.05 - t) * seg.length * 0.5;
+      if (t > 0.95) pen += (t - 0.95) * seg.length * 0.5;
+      const sc = d + pen;
+      if (sc < best) { best = sc; bestBone = bi; }
+    }
+    nearest[vi] = bestBone;
+    Hdiag[vi] = 0.12 / Math.max(best * best, 1e-6);
+  }
+
+  const weights = Array.from({ length: B }, () => new Float32Array(n));
+  const usedBones = new Set();
+  for (let i = 0; i < n; i++) if (nearest[i] >= 0) usedBones.add(nearest[i]);
+
+  console.log(`  Solving ${usedBones.size} bone heat equations (CG)...`);
+  for (const bi of usedBones) {
+    const rhs = new Float32Array(n);
+    for (let i = 0; i < n; i++) if (nearest[i] === bi) rhs[i] = Hdiag[i];
+    weights[bi] = cgSolve(L, Hdiag, rhs, 150, 1e-5);
+  }
+  return weights;
+}
+
+function packTop4(weights, B, N) {
+  const skinIndex = new Uint16Array(N * 4), skinWeight = new Float32Array(N * 4);
+  let nanCount = 0;
+  for (let i = 0; i < N; i++) {
+    const arr = [];
+    for (let b = 0; b < B; b++) {
+      const w = weights[b][i];
+      arr.push([(!isFinite(w) || w < 0) ? 0 : w, b]);
+    }
+    arr.sort((a, b) => b[0] - a[0]);
+    let sum = arr[0][0] + arr[1][0] + arr[2][0] + arr[3][0];
+    if (!isFinite(sum) || sum < 1e-8) {
+      skinIndex[i*4] = 0; skinWeight[i*4] = 1; nanCount++; continue;
+    }
+    for (let k = 0; k < 4; k++) { skinIndex[i*4+k] = arr[k][1]; skinWeight[i*4+k] = arr[k][0] / sum; }
+  }
+  if (nanCount > 0) console.warn(`  packTop4: ${nanCount}/${N} vertices had invalid weights (fallback to bone 0)`);
+  return { skinIndex, skinWeight };
+}
+
+// ================================================================
+// MAIN AUTO-RIG PIPELINE
+// ================================================================
+function autoRig(garmentScene) {
+  const meshes = [];
+  garmentScene.traverse(n => { if (n.isMesh && !n.isSkinnedMesh) meshes.push(n); });
+  if (!meshes.length) return null;
+
+  console.log('=== Auto-Rig v3: Segmentation + Heat Solve ===');
+
+  // Step 1: Collect world-space vertices
+  const allVerts = [];
+  for (const mesh of meshes) {
+    const pos = mesh.geometry.attributes.position;
+    const mtx = mesh.matrixWorld;
+    for (let i = 0; i < pos.count; i++)
+      allVerts.push(new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(mtx));
+  }
+
+  // Step 2: Orientation detection (8-frame scoring)
+  console.log('Step 1: Orientation detection...');
+  const orientMat = detectOrientation(allVerts);
+
+  // Step 3: Compute normalization transform
+  const bbox = new THREE.Box3();
+  const oriented = allVerts.map(v => v.clone().applyMatrix4(orientMat));
+  for (const v of oriented) bbox.expandByPoint(v);
+  const size = bbox.getSize(new THREE.Vector3());
+  const center = bbox.getCenter(new THREE.Vector3());
+
+  // 스켈레톤 기준: 팔 span 1.24 (x:-0.62~0.62), 몸통 높이 0.68 (y:0.9~1.58)
+  // 높이 OR 폭 중 더 제한적인 쪽에 맞춤 (옷이 스켈레톤보다 커지지 않게)
+  const scaleByHeight = 0.68 / Math.max(size.y, 0.001);
+  const scaleByWidth = 1.24 / Math.max(size.x, 0.001);
+  const normScale = Math.min(scaleByHeight, scaleByWidth);
+  // 정규화 후 중심을 스켈레톤 몸통 중앙(y=1.2)에 맞춤
+  const normOffsetY = 1.2;
+
+  const normMat = new THREE.Matrix4()
+    .makeTranslation(0, normOffsetY, 0)
+    .multiply(new THREE.Matrix4().makeScale(normScale, normScale, normScale))
+    .multiply(new THREE.Matrix4().makeTranslation(-center.x, -center.y, -center.z))
+    .multiply(orientMat);
+
+  console.log(`  Normalized: scale=${normScale.toFixed(4)} size=[${size.x.toFixed(3)},${size.y.toFixed(3)},${size.z.toFixed(3)}]`);
+
+  // Step 4: Create skeleton
+  rigBones = createRigBones();
+  rigSkeleton = new THREE.Skeleton(rigBones);
+  const group = new THREE.Group();
+  group.add(rigBones[0]);
+  group.updateWorldMatrix(false, true);
+  rigBones[0].updateWorldMatrix(false, true);
+
+  const boneWP = rigBones.map(b => { const p = new THREE.Vector3(); b.getWorldPosition(p); return p; });
+  const boneSegs = buildBoneSegments(rigBones, boneWP);
+  const B = rigBones.length;
+
+  // Step 5: Process each mesh
+  for (const mesh of meshes) {
+    const geo = mesh.geometry.clone();
+    // Local → World → Normalized (normMat은 월드 좌표 기준이므로 matrixWorld 필요)
+    const fullMat = normMat.clone().multiply(mesh.matrixWorld);
+    geo.applyMatrix4(fullMat);
+    geo.computeVertexNormals();
+
+    const { vertices, faces } = extractMeshData(geo);
+    const N = vertices.length;
+    console.log(`\nMesh: ${N} verts, ${faces.length} faces`);
+
+    let skinIndex, skinWeight;
+    try {
+      // Step 5a: Segmentation
+      console.log('Step 2: Segmenting...');
+      const adjacency = buildAdjacency(N, faces);
+      const sliceInfo = estimateGarmentSlices(vertices);
+      const labels = segmentGarment(vertices, adjacency, sliceInfo, boneWP);
+      lastSegLabels = labels; // 디버그 시각화용
+
+      // Step 5b: Seam bands
+      console.log('Step 3: Seam bands...');
+      const seamL = buildSeamBand(labels, adjacency, LABEL.TORSO, LABEL.LEFT, 4);
+      const seamR = buildSeamBand(labels, adjacency, LABEL.TORSO, LABEL.RIGHT, 4);
+
+      // Step 5c: Heat solve with per-region bone restriction
+      console.log('Step 4: Heat solve...');
+      const weights = solveHeatWeights(vertices, faces, labels, seamL, seamR, boneSegs, sliceInfo);
+
+      // Step 5d: Pack to skinning attributes
+      console.log('Step 5: Pack weights...');
+      ({ skinIndex, skinWeight } = packTop4(weights, B, N));
+    } catch (e) {
+      console.error('Heat solve failed, falling back to distance weights:', e);
+      // Fallback: simple nearest-bone distance weighting
+      skinIndex = new Uint16Array(N * 4);
+      skinWeight = new Float32Array(N * 4);
+      for (let v = 0; v < N; v++) {
+        const p = vertices[v];
+        const dists = [];
+        for (let bi = 0; bi < B; bi++) {
+          const seg = boneSegs[bi];
+          const ab = new THREE.Vector3().subVectors(seg.tail, seg.head);
+          const ap = new THREE.Vector3().subVectors(p, seg.head);
+          let t = Math.max(0, Math.min(1, ap.dot(ab) / Math.max(ab.lengthSq(), 1e-12)));
+          const cl = seg.head.clone().addScaledVector(ab, t);
+          dists.push([Math.exp(-p.distanceTo(cl) / 0.06), bi]);
+        }
+        dists.sort((a, b) => b[0] - a[0]);
+        let sum = dists[0][0] + dists[1][0] + dists[2][0] + dists[3][0];
+        if (sum < 1e-8) { skinIndex[v*4] = 0; skinWeight[v*4] = 1; continue; }
+        for (let k = 0; k < 4; k++) { skinIndex[v*4+k] = dists[k][1]; skinWeight[v*4+k] = dists[k][0] / sum; }
+      }
+    }
+
+    geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skinIndex, 4));
+    geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(skinWeight, 4));
+
+    const mat = mesh.material.clone();
+    mat.side = THREE.DoubleSide;
+    const skinned = new THREE.SkinnedMesh(geo, mat);
+    skinned._origMat = mat; // 분할 시각화 복원용
+    skinned.frustumCulled = false;
+    group.add(skinned);
+    skinned.bind(rigSkeleton);
+    console.log(`Bound: ${N} verts, ${B} bones`);
+  }
+
+  restQuats = rigBones.map(b => b.quaternion.clone());
+  console.log('=== Auto-Rig v3 complete ===');
+  return group;
+}
+
+// ================================================================
+// LOAD GLB
+// ================================================================
+const loader = new GLTFLoader();
+
+function loadGLB(file) {
+  const url = URL.createObjectURL(file);
+  document.getElementById('info').textContent = 'Loading...';
+
+  // Clean up old
+  if (garmentGroup) { scene.remove(garmentGroup); garmentGroup = null; }
+  if (skelHelper) { scene.remove(skelHelper); skelHelper = null; }
+
+  console.log('Loading GLB:', file.name, file.size, 'bytes');
+  loader.load(url, (gltf) => {
+    console.log('GLB loaded successfully');
+    // Check if already rigged
+    let hasBones = false;
+    gltf.scene.traverse(n => { if (n.isBone) hasBones = true; });
+
+    if (hasBones) {
+      // Already rigged GLB
+      garmentGroup = gltf.scene;
+      rigBones = [];
+      gltf.scene.traverse(n => {
+        if (n.isBone) rigBones.push(n);
+        if (n.isMesh || n.isSkinnedMesh) n.frustumCulled = false;
+      });
+      restQuats = rigBones.map(b => b.quaternion.clone());
+      scene.add(garmentGroup);
+      document.getElementById('info').textContent = `Pre-rigged: ${rigBones.length} bones`;
+    } else {
+      // Auto-rig
+      const rigGroup = autoRig(gltf.scene);
+      if (!rigGroup) {
+        document.getElementById('info').textContent = 'No meshes found!';
+        return;
+      }
+      garmentGroup = rigGroup;
+      scene.add(garmentGroup);
+      document.getElementById('info').textContent = `Auto-rigged: ${rigBones.length} bones`;
+    }
+
+    // Skeleton helper
+    if (rigBones.length > 0) {
+      skelHelper = new THREE.SkeletonHelper(rigBones[0]);
+      skelHelper.visible = showSkel;
+      scene.add(skelHelper);
+    }
+
+    // Build UI sliders
+    buildBoneSliders();
+    URL.revokeObjectURL(url);
+  },
+  (progress) => {
+    if (progress.total) {
+      const pct = Math.round(progress.loaded / progress.total * 100);
+      document.getElementById('info').textContent = `Loading... ${pct}%`;
+    }
+  },
+  (error) => {
+    console.error('GLB load error:', error);
+    document.getElementById('info').textContent = `Error: ${error.message || error}`;
+    URL.revokeObjectURL(url);
+  });
+}
+
+// ================================================================
+// BONE SLIDERS UI
+// ================================================================
+function buildBoneSliders() {
+  const container = document.getElementById('boneSliders');
+  container.innerHTML = '';
+
+  const groups = {
+    'Torso': ['hips', 'spine', 'chest', 'upperChest'],
+    'Head': ['neck', 'head'],
+    'Left Arm': ['leftUpperArm', 'leftLowerArm', 'leftHand'],
+    'Right Arm': ['rightUpperArm', 'rightLowerArm', 'rightHand'],
+    'Left Leg': ['leftUpperLeg', 'leftLowerLeg', 'leftFoot'],
+    'Right Leg': ['rightUpperLeg', 'rightLowerLeg', 'rightFoot'],
+  };
+
+  for (const [groupName, boneNames] of Object.entries(groups)) {
+    const h3 = document.createElement('h3');
+    h3.textContent = groupName;
+    container.appendChild(h3);
+
+    for (const boneName of boneNames) {
+      const bone = rigBones.find(b => b.name === boneName);
+      if (!bone) continue;
+
+      for (const axis of ['x', 'y', 'z']) {
+        const div = document.createElement('div');
+        div.className = 'bone-ctrl';
+
+        const label = document.createElement('label');
+        label.textContent = `${boneName}.${axis}`;
+
+        const range = document.createElement('input');
+        range.type = 'range';
+        range.min = '-180';
+        range.max = '180';
+        range.value = '0';
+        range.step = '1';
+
+        const valSpan = document.createElement('span');
+        valSpan.textContent = '0°';
+
+        range.addEventListener('input', () => {
+          const deg = parseFloat(range.value);
+          valSpan.textContent = deg + '°';
+          applySliderRotation(bone, axis, deg);
+        });
+
+        div.appendChild(label);
+        div.appendChild(range);
+        div.appendChild(valSpan);
+        container.appendChild(div);
+
+        // Store reference for preset poses
+        range.dataset.boneName = boneName;
+        range.dataset.axis = axis;
+      }
+    }
+  }
+}
+
+function applySliderRotation(bone, axis, degrees) {
+  const rad = degrees * Math.PI / 180;
+  const boneIdx = rigBones.indexOf(bone);
+  const rest = restQuats[boneIdx];
+  if (!rest) return;
+
+  // Get current euler from all sliders for this bone
+  const sliders = document.querySelectorAll(`input[data-bone-name="${bone.name}"]`);
+  let rx = 0, ry = 0, rz = 0;
+  sliders.forEach(s => {
+    const v = parseFloat(s.value) * Math.PI / 180;
+    if (s.dataset.axis === 'x') rx = v;
+    if (s.dataset.axis === 'y') ry = v;
+    if (s.dataset.axis === 'z') rz = v;
+  });
+
+  const euler = new THREE.Euler(rx, ry, rz);
+  const poseQ = new THREE.Quaternion().setFromEuler(euler);
+  bone.quaternion.copy(rest.clone().multiply(poseQ));
+}
+
+// ================================================================
+// PRESET POSES
+// ================================================================
+const POSES = {
+  rest: {},
+  tpose: {
+    leftUpperArm: { z: -90 },
+    rightUpperArm: { z: 90 },
+  },
+  armsUp: {
+    leftUpperArm: { z: -170 },
+    rightUpperArm: { z: 170 },
+  },
+  armsForward: {
+    leftUpperArm: { x: -90 },
+    rightUpperArm: { x: -90 },
+  },
+  leftBend: {
+    leftUpperArm: { z: -90 },
+    leftLowerArm: { z: -90 },
+  },
+  rightBend: {
+    rightUpperArm: { z: 90 },
+    rightLowerArm: { z: 90 },
+  },
+  squat: {
+    leftUpperLeg: { x: -70 },
+    rightUpperLeg: { x: -70 },
+    leftLowerLeg: { x: 70 },
+    rightLowerLeg: { x: 70 },
+  },
+  wave: {
+    rightUpperArm: { z: 160 },
+    rightLowerArm: { z: 40, x: -20 },
+    rightHand: { z: 20 },
+  },
+  dab: {
+    rightUpperArm: { z: 130, x: -30 },
+    rightLowerArm: { z: 60 },
+    leftUpperArm: { z: -60, x: -20 },
+    leftLowerArm: { z: -90 },
+    neck: { z: -20, x: 10 },
+  },
+  run: {
+    leftUpperArm: { x: 30 },
+    leftLowerArm: { z: -50 },
+    rightUpperArm: { x: -40 },
+    rightLowerArm: { z: 50, x: -60 },
+    leftUpperLeg: { x: -50 },
+    leftLowerLeg: { x: 40 },
+    rightUpperLeg: { x: 30 },
+    rightLowerLeg: { x: 80 },
+    spine: { x: -10 },
+  },
+  kick: {
+    rightUpperLeg: { x: -110 },
+    rightLowerLeg: { x: 20 },
+    leftUpperArm: { z: -45 },
+    rightUpperArm: { z: 45 },
+    spine: { x: 10 },
+  },
+  crossArms: {
+    leftUpperArm: { z: -30, x: -40 },
+    leftLowerArm: { x: -110, z: -30 },
+    rightUpperArm: { z: 30, x: -40 },
+    rightLowerArm: { x: -110, z: 30 },
+  },
+  sitChair: {
+    leftUpperLeg: { x: -90 },
+    rightUpperLeg: { x: -90 },
+    leftLowerLeg: { x: 90 },
+    rightLowerLeg: { x: 90 },
+    spine: { x: -5 },
+  },
+  reachUp: {
+    leftUpperArm: { z: -170 },
+    rightUpperArm: { z: 170 },
+    spine: { x: -15 },
+    chest: { x: -10 },
+  },
+  lunge: {
+    leftUpperLeg: { x: -80 },
+    leftLowerLeg: { x: 80 },
+    rightUpperLeg: { x: 20 },
+    rightLowerLeg: { x: 60 },
+    spine: { x: -10 },
+    leftUpperArm: { z: -30 },
+    rightUpperArm: { z: 30 },
+  },
+};
+
+window.setPose = (poseName) => {
+  const pose = POSES[poseName];
+  if (!pose) return;
+
+  // Reset all sliders to 0
+  document.querySelectorAll('#boneSliders input[type=range]').forEach(s => {
+    s.value = '0';
+    s.nextElementSibling.textContent = '0°';
+  });
+
+  // Reset all bones to rest
+  rigBones.forEach((bone, i) => {
+    if (restQuats[i]) bone.quaternion.copy(restQuats[i]);
+  });
+
+  // Apply pose
+  for (const [boneName, rotations] of Object.entries(pose)) {
+    const bone = rigBones.find(b => b.name === boneName);
+    if (!bone) continue;
+    const boneIdx = rigBones.indexOf(bone);
+    const rest = restQuats[boneIdx];
+    if (!rest) continue;
+
+    let rx = 0, ry = 0, rz = 0;
+    if (rotations.x) rx = rotations.x;
+    if (rotations.y) ry = rotations.y;
+    if (rotations.z) rz = rotations.z;
+
+    // Update sliders
+    for (const axis of ['x', 'y', 'z']) {
+      const val = rotations[axis] || 0;
+      const slider = document.querySelector(`input[data-bone-name="${boneName}"][data-axis="${axis}"]`);
+      if (slider) {
+        slider.value = val;
+        slider.nextElementSibling.textContent = val + '°';
+      }
+    }
+
+    const euler = new THREE.Euler(rx * Math.PI / 180, ry * Math.PI / 180, rz * Math.PI / 180);
+    const poseQ = new THREE.Quaternion().setFromEuler(euler);
+    bone.quaternion.copy(rest.clone().multiply(poseQ));
+  }
+};
+
+window.toggleWireframe = () => {
+  showWireframe = !showWireframe;
+  if (garmentGroup) {
+    garmentGroup.traverse(n => {
+      if (n.isMesh || n.isSkinnedMesh) {
+        n.material.wireframe = showWireframe;
+      }
+    });
+  }
+};
+
+window.toggleSkeleton = () => {
+  showSkel = !showSkel;
+  if (skelHelper) skelHelper.visible = showSkel;
+};
+
+// Segment 시각화: 분할 결과를 색으로 표시
+const SEG_COLORS = [
+  new THREE.Color(0x4488ff), // TORSO = blue
+  new THREE.Color(0xff4444), // LEFT = red
+  new THREE.Color(0x44ff44), // RIGHT = green
+  new THREE.Color(0xffaa00), // HOOD = orange
+];
+
+window.toggleSegmentViz = () => {
+  showSegments = !showSegments;
+  if (!garmentGroup || !lastSegLabels) return;
+  garmentGroup.traverse(n => {
+    if (!n.isSkinnedMesh && !n.isMesh) return;
+    if (showSegments) {
+      // vertex color로 분할 표시
+      const geo = n.geometry;
+      const N = geo.attributes.position.count;
+      const colors = new Float32Array(N * 3);
+      for (let i = 0; i < N; i++) {
+        const lab = i < lastSegLabels.length ? lastSegLabels[i] : 0;
+        const c = SEG_COLORS[Math.max(0, lab)] || SEG_COLORS[0];
+        colors[i * 3] = c.r; colors[i * 3 + 1] = c.g; colors[i * 3 + 2] = c.b;
+      }
+      geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+      n.material = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, wireframe: showWireframe });
+    } else {
+      // 원래 머터리얼 복원
+      if (n._origMat) n.material = n._origMat;
+    }
+  });
+};
+
+// ================================================================
+// FILE INPUT / DRAG-DROP
+// ================================================================
+document.getElementById('glbFile').addEventListener('change', (e) => {
+  if (e.target.files[0]) loadGLB(e.target.files[0]);
+});
+
+const dropzone = document.getElementById('dropzone');
+dropzone.addEventListener('dragover', (e) => { e.preventDefault(); dropzone.classList.add('dragover'); });
+dropzone.addEventListener('dragleave', () => { dropzone.classList.remove('dragover'); });
+dropzone.addEventListener('drop', (e) => {
+  e.preventDefault();
+  dropzone.classList.remove('dragover');
+  const file = e.dataTransfer.files[0];
+  if (file) loadGLB(file);
+});
+
+// ================================================================
+// RENDER LOOP
+// ================================================================
+function animate() {
+  requestAnimationFrame(animate);
+  controls.update();
+  renderer.render(scene, camera);
+}
+animate();
+</script>
+</body>
+</html>

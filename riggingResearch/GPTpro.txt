@@ -1,0 +1,1311 @@
+핵심은 sigma 튜닝이 아니라 파이프라인 자체를 바꾸는 겁니다. 지금 방식은 Baran & Popović 식 heat attachment가 아니라 “거리 기반 seed + Laplacian blur”라서, 논문이 직접 경고한 torso→arm 오염을 그대로 밟고 있습니다. 원 논문은 cotangent surface Laplacian과 bone heat term이 들어간 선형계 (-Δ + H) w_i = H p_i를 풀고, proximity-only 방식은 geometry를 무시해 torso가 arm에 붙을 수 있다고 설명합니다. 또 입력 메쉬가 connected volume의 경계이고 스켈레톤과 orientation/pose가 대략 맞는다고 가정하는데, 열린 소매/목/밑단을 가진 상의는 이 가정을 그대로 만족하지 않습니다.
+
+그래서 추천 순서는 방향 정렬 → 부위 분할 → 본 피팅 → 제한된 heat solve → bind입니다. 상의라면 18본 전체를 경쟁시키지 말고, 실제 deform 후보는 upper-body 위주로 줄이세요. 하체 본은 hierarchy 호환용으로만 두고 가중치는 hard-zero가 맞습니다.
+
+Q1. 의류 메시 자동 분할
+
+Baran & Popović도 proximity-only attachment가 torso를 arm에 잘못 붙이는 게 문제라고 짚습니다. 상의 자동 리깅에서는 이걸 “가중치 단계”에서 막으려 하지 말고, 먼저 분할해서 후보 본 자체를 잘라내는 쪽이 훨씬 안정적입니다.
+
+추천 분할 구조
+
+실전에서는 4개만 두지 말고 이렇게 두는 게 좋습니다.
+
+TORSO
+
+LEFT_SLEEVE
+
+RIGHT_SLEEVE
+
+HOOD_COLLAR
+
+파생 band: LEFT_ARMHOLE_SEAM, RIGHT_ARMHOLE_SEAM
+
+SEAM band가 중요한 이유는, 몸통/소매를 hard cut 하면 어깨가 꺾여 보이고, seam band를 별도로 두면 upperChest ↔ upperArm transition을 제어할 수 있기 때문입니다.
+
+방법 A. 빠른 실전형: slice + seed + constrained graph grow
+
+메시를 임시 canonical frame으로 회전시킵니다.
+x = 좌우, y = 위, z = 앞뒤.
+
+Y-slice를 40~64개로 나눕니다.
+
+upper-body 구간에서 slice 폭 width(y)=xmax-xmin를 보고 shoulder band를 잡습니다.
+
+seed를 자동 선택합니다.
+
+torso seed: 중앙 |x|가 작은 chest 높이
+
+left/right sleeve seed: shoulder band에서 extreme x
+
+hood/collar seed: top band 중앙
+
+메시 인접 그래프에서 multi-source Dijkstra를 돌리되, 라벨별 edge cost를 다르게 줍니다.
+
+left sleeve는 x>0 넘어가면 큰 penalty
+
+sleeve는 waist 아래로 내려가면 큰 penalty
+
+torso는 |x|가 너무 큰 영역으로 가면 penalty
+
+hood는 neck 아래로 내려가면 penalty
+
+torso↔sleeve 경계에서 2-ring 정도 dilate해서 SEAM band를 만듭니다.
+
+이 단계만 들어가도 cross-bleeding은 대부분 사라집니다.
+
+JS 코드 뼈대
+const LABEL = {
+  TORSO: 0,
+  LEFT: 1,
+  RIGHT: 2,
+  HOOD: 3,
+};
+
+function extractMeshData(geometry) {
+  const pos = geometry.attributes.position;
+  const index = geometry.index ? geometry.index.array : null;
+
+  const vertices = Array.from({ length: pos.count }, (_, i) =>
+    new THREE.Vector3().fromBufferAttribute(pos, i)
+  );
+
+  const faces = [];
+  if (index) {
+    for (let i = 0; i < index.length; i += 3) {
+      faces.push([index[i], index[i + 1], index[i + 2]]);
+    }
+  } else {
+    for (let i = 0; i < pos.count; i += 3) {
+      faces.push([i, i + 1, i + 2]);
+    }
+  }
+  return { vertices, faces };
+}
+
+function buildAdjacency(vertexCount, faces) {
+  const nbr = Array.from({ length: vertexCount }, () => new Set());
+  for (const [a, b, c] of faces) {
+    nbr[a].add(b); nbr[a].add(c);
+    nbr[b].add(a); nbr[b].add(c);
+    nbr[c].add(a); nbr[c].add(b);
+  }
+  return nbr.map(s => Array.from(s));
+}
+
+function estimateGarmentSlices(vertices, bins = 48) {
+  let yMin = Infinity, yMax = -Infinity;
+  for (const p of vertices) {
+    yMin = Math.min(yMin, p.y);
+    yMax = Math.max(yMax, p.y);
+  }
+  const H = Math.max(1e-6, yMax - yMin);
+
+  const slices = Array.from({ length: bins }, () => []);
+  for (let i = 0; i < vertices.length; i++) {
+    const s = Math.min(
+      bins - 1,
+      Math.max(0, Math.floor(((vertices[i].y - yMin) / H) * bins))
+    );
+    slices[s].push(i);
+  }
+
+  const widths = slices.map(ids => {
+    if (!ids.length) return 0;
+    let xmin = Infinity, xmax = -Infinity;
+    for (const i of ids) {
+      const x = vertices[i].x;
+      xmin = Math.min(xmin, x);
+      xmax = Math.max(xmax, x);
+    }
+    return xmax - xmin;
+  });
+
+  let shoulderBin = Math.floor(bins * 0.7);
+  let bestW = -Infinity;
+  for (let s = Math.floor(bins * 0.45); s <= Math.floor(bins * 0.85); s++) {
+    if (widths[s] > bestW) {
+      bestW = widths[s];
+      shoulderBin = s;
+    }
+  }
+
+  return {
+    yMin, yMax, H, slices, widths,
+    shoulderY: yMin + ((shoulderBin + 0.5) / bins) * H,
+    chestY: yMin + 0.62 * H,
+    waistY: yMin + 0.38 * H,
+    neckY: yMin + 0.80 * H,
+    shoulderWidth: Math.max(1e-6, bestW),
+  };
+}
+
+function pickSeeds(vertices, info) {
+  let torso = -1, left = -1, right = -1, hood = -1;
+  let torsoScore = Infinity, hoodScore = -Infinity;
+  let minLX = Infinity, maxRX = -Infinity;
+
+  for (let i = 0; i < vertices.length; i++) {
+    const p = vertices[i];
+
+    if (Math.abs(p.y - info.chestY) < 0.08 * info.H &&
+        Math.abs(p.x) < 0.15 * info.shoulderWidth) {
+      const s = Math.abs(p.x) + Math.abs(p.y - info.chestY);
+      if (s < torsoScore) { torsoScore = s; torso = i; }
+    }
+
+    if (Math.abs(p.y - info.shoulderY) < 0.12 * info.H) {
+      if (p.x < minLX) { minLX = p.x; left = i; }
+      if (p.x > maxRX) { maxRX = p.x; right = i; }
+    }
+
+    if (p.y > info.neckY &&
+        Math.abs(p.x) < 0.25 * info.shoulderWidth &&
+        p.y > hoodScore) {
+      hoodScore = p.y;
+      hood = i;
+    }
+  }
+
+  return { torso, left, right, hood: hood >= 0 ? hood : torso };
+}
+
+function edgePenalty(label, a, b, info) {
+  const mx = 0.5 * (a.x + b.x);
+  const my = 0.5 * (a.y + b.y);
+  let p = a.distanceTo(b);
+
+  if (label === LABEL.LEFT) {
+    if (mx > 0.05 * info.shoulderWidth) p *= 50.0;
+    if (my < info.waistY) p *= 12.0;
+  } else if (label === LABEL.RIGHT) {
+    if (mx < -0.05 * info.shoulderWidth) p *= 50.0;
+    if (my < info.waistY) p *= 12.0;
+  } else if (label === LABEL.TORSO) {
+    if (Math.abs(mx) > 0.70 * info.shoulderWidth) p *= 4.0;
+  } else if (label === LABEL.HOOD) {
+    if (my < info.neckY) p *= 15.0;
+  }
+
+  return p;
+}
+
+// clarity-first prototype: sorted array queue. Replace with binary heap in production.
+function segmentGarment(vertices, adjacency, info) {
+  const seeds = pickSeeds(vertices, info);
+
+  const labels = new Int8Array(vertices.length).fill(-1);
+  const dist = new Float32Array(vertices.length).fill(Infinity);
+  const q = [];
+
+  for (const [lab, v] of [
+    [LABEL.TORSO, seeds.torso],
+    [LABEL.LEFT, seeds.left],
+    [LABEL.RIGHT, seeds.right],
+    [LABEL.HOOD, seeds.hood],
+  ]) {
+    if (v < 0) continue;
+    labels[v] = lab;
+    dist[v] = 0;
+    q.push({ v, d: 0, lab });
+  }
+
+  while (q.length) {
+    q.sort((a, b) => a.d - b.d);
+    const cur = q.shift();
+    if (cur.d !== dist[cur.v] || cur.lab !== labels[cur.v]) continue;
+
+    const p = vertices[cur.v];
+    for (const nb of adjacency[cur.v]) {
+      const nd = cur.d + edgePenalty(cur.lab, p, vertices[nb], info);
+      if (nd < dist[nb]) {
+        dist[nb] = nd;
+        labels[nb] = cur.lab;
+        q.push({ v: nb, d: nd, lab: cur.lab });
+      }
+    }
+  }
+
+  return labels;
+}
+
+function buildSeamBand(labels, adjacency, aLabel, bLabel, rings = 2) {
+  const band = new Uint8Array(labels.length);
+  let frontier = [];
+
+  for (let i = 0; i < labels.length; i++) {
+    for (const j of adjacency[i]) {
+      const hit =
+        (labels[i] === aLabel && labels[j] === bLabel) ||
+        (labels[i] === bLabel && labels[j] === aLabel);
+      if (hit) {
+        if (!band[i]) frontier.push(i);
+        if (!band[j]) frontier.push(j);
+        band[i] = 1;
+        band[j] = 1;
+      }
+    }
+  }
+
+  for (let r = 0; r < rings; r++) {
+    const next = [];
+    for (const v of frontier) {
+      for (const n of adjacency[v]) {
+        if (!band[n]) {
+          band[n] = 1;
+          next.push(n);
+        }
+      }
+    }
+    frontier = next;
+  }
+  return band;
+}
+방법 B. 정확도형: coarse graph min-cut
+
+겨드랑이 “좁은 연결부”를 진짜로 자르려면 coarse graph min-cut이 더 좋습니다.
+
+2~3cm voxel cluster나 mesh patch로 supernode를 만듭니다.
+
+source = sleeve seed, sink = torso core.
+
+edge capacity는 local area * normal agreement * thickness.
+
+armpit bridge는 capacity가 낮아서 cut이 거기 생깁니다.
+
+좌/우 소매 각각 한 번씩 cut.
+
+장점은 비대칭 자켓/후디에 더 강하다는 점이고, 단점은 구현량이 큽니다. 브라우저 1차 버전은 위 Dijkstra 버전으로 충분합니다.
+
+장단점
+
+장점: 빠르고, 상의 한정으로 효과가 매우 큽니다.
+단점: 긴 스카프, 오픈 자켓 라펠, 심한 비대칭 드레이프에는 heuristic이 흔들릴 수 있습니다. 그때는 min-cut 업그레이드가 낫습니다.
+
+Q2. Heat diffusion 올바른 구현
+
+Pinocchio attachment의 핵심은 “모든 본에 거리 가중치를 뿌리고 blur”가 아닙니다. 각 정점은 먼저 “가장 가까운 admissible bone”만 열원을 받고, 그 세기를 Hjj = c / d(j)^2 형태로 둔 뒤, cotangent Laplacian과 함께 전역 선형계를 풉니다. 논문은 full volume solve가 느려서 surface에서 풀되, nearest bone으로부터의 heat transfer term을 추가한다고 설명합니다.
+
+브라우저에서 추천하는 형태
+
+상의에는 두 가지가 있습니다.
+
+메시 표면 직접 방식
+
+미지수 = 정점별 weight
+
+Laplacian = cotangent
+
+가장 현실적인 1차 추천
+
+열린 의류 shell에 강함
+
+voxel shell 방식
+
+미지수 = shell voxel별 weight
+
+6-neighbor diffusion
+
+GPU ping-pong이 쉬움
+
+대신 얇은 앞판/뒤판이 같은 voxel에 weld될 수 있음
+
+상의는 열린 shell이라, Pinocchio 논문의 원래 volume 가정을 그대로 쓰는 solid voxel보다 surface direct나 shell voxel이 낫습니다.
+
+상의용 bone 후보 제한
+
+상의는 아예 후보를 잘라내세요.
+
+const ALLOWED_BONES = {
+  torso: ["hips", "spine", "chest", "upperChest", "neck"],
+  seamL: ["chest", "upperChest", "leftUpperArm"],
+  seamR: ["chest", "upperChest", "rightUpperArm"],
+  leftSleeve: ["upperChest", "leftUpperArm", "leftLowerArm", "leftHand"],
+  rightSleeve: ["upperChest", "rightUpperArm", "rightLowerArm", "rightHand"],
+  hood: ["chest", "upperChest", "neck", "head"],
+};
+
+다리/발 본은 0.
+후드가 없으면 head도 보통 0.
+이 한 줄기 제한만 해도 torso-arm bleed가 대부분 없어집니다.
+
+“Insulation” 구현
+
+열이 armpit bridge를 타고 잘못 넘어가는 걸 막으려면, edge conductance를 줄이면 됩니다.
+
+같은 영역 내부: κ = 1.0
+
+torso↔sleeve 경계: κ = 0.05
+
+seam band: κ = 0.25 ~ 0.40
+
+armpit bottleneck: 추가로 κ *= 0.3
+
+즉, Laplacian을 Lκ로 바꿉니다.
+
+A = Lκ + H
+A wi = H pi
+
+JS 코드 뼈대
+function cotangent(pa, pb, pc) {
+  const ab = new THREE.Vector3().subVectors(pb, pa);
+  const ac = new THREE.Vector3().subVectors(pc, pa);
+  const cross = new THREE.Vector3().crossVectors(ab, ac).length();
+  if (cross < 1e-12) return 0;
+  return ab.dot(ac) / cross; // cot(angle at pa)
+}
+
+function buildConductance(vertices, faces, labels, seamL, seamR, info) {
+  const map = new Map();
+
+  function key(i, j) { return i < j ? `${i},${j}` : `${j},${i}`; }
+
+  for (const [a, b, c] of faces) {
+    for (const [u, v] of [[a, b], [b, c], [c, a]]) {
+      const k = key(u, v);
+      if (map.has(k)) continue;
+
+      const pu = vertices[u], pv = vertices[v];
+      const mx = 0.5 * (pu.x + pv.x);
+      const my = 0.5 * (pu.y + pv.y);
+
+      let cond = 1.0;
+      if (labels[u] !== labels[v]) cond *= 0.05;
+      if (seamL[u] || seamL[v] || seamR[u] || seamR[v]) cond = Math.max(cond, 0.30);
+
+      // extra armpit insulation
+      if (my > info.waistY && my < info.shoulderY + 0.08 * info.H &&
+          Math.abs(mx) < 0.25 * info.shoulderWidth) {
+        cond *= 0.35;
+      }
+      map.set(k, cond);
+    }
+  }
+  return map;
+}
+
+function buildCotangentLaplacian(vertices, faces, conductance) {
+  const rows = Array.from({ length: vertices.length }, () => new Map());
+  const key = (i, j) => i < j ? `${i},${j}` : `${j},${i}`;
+
+  function addSym(i, j, w) {
+    if (Math.abs(w) < 1e-12) return;
+    const cond = conductance ? (conductance.get(key(i, j)) ?? 1.0) : 1.0;
+    const ww = w * cond;
+
+    rows[i].set(j, (rows[i].get(j) ?? 0) - ww);
+    rows[j].set(i, (rows[j].get(i) ?? 0) - ww);
+    rows[i].set(i, (rows[i].get(i) ?? 0) + ww);
+    rows[j].set(j, (rows[j].get(j) ?? 0) + ww);
+  }
+
+  for (const [i, j, k] of faces) {
+    const pi = vertices[i], pj = vertices[j], pk = vertices[k];
+    const cotI = cotangent(pi, pj, pk); // opposite edge jk
+    const cotJ = cotangent(pj, pk, pi); // opposite edge ki
+    const cotK = cotangent(pk, pi, pj); // opposite edge ij
+
+    addSym(j, k, 0.5 * cotI);
+    addSym(k, i, 0.5 * cotJ);
+    addSym(i, j, 0.5 * cotK);
+  }
+  return rows; // SPD cotangent Laplacian
+}
+
+function dot(a, b) {
+  let s = 0;
+  for (let i = 0; i < a.length; i++) s += a[i] * b[i];
+  return s;
+}
+
+function applyA(Lrows, H, x) {
+  const y = new Float32Array(x.length);
+  for (let i = 0; i < Lrows.length; i++) {
+    let s = H[i] * x[i];
+    for (const [j, v] of Lrows[i]) s += v * x[j];
+    y[i] = s;
+  }
+  return y;
+}
+
+function cgSolve(Lrows, H, b, maxIter = 80, tol = 1e-4) {
+  const n = b.length;
+  const x = new Float32Array(n); // zero init
+  const r = b.slice();
+  const z = new Float32Array(n);
+  const p = new Float32Array(n);
+
+  const M = new Float32Array(n); // Jacobi preconditioner
+  for (let i = 0; i < n; i++) {
+    const diag = (Lrows[i].get(i) ?? 0) + H[i];
+    M[i] = 1.0 / Math.max(diag, 1e-8);
+    z[i] = M[i] * r[i];
+    p[i] = z[i];
+  }
+
+  let rz = dot(r, z);
+  const bNorm = Math.max(Math.sqrt(dot(b, b)), 1e-8);
+
+  for (let it = 0; it < maxIter; it++) {
+    const Ap = applyA(Lrows, H, p);
+    const alpha = rz / Math.max(dot(p, Ap), 1e-12);
+
+    for (let i = 0; i < n; i++) {
+      x[i] += alpha * p[i];
+      r[i] -= alpha * Ap[i];
+    }
+
+    if (Math.sqrt(dot(r, r)) / bNorm < tol) break;
+
+    for (let i = 0; i < n; i++) z[i] = M[i] * r[i];
+    const rzNew = dot(r, z);
+    const beta = rzNew / Math.max(rz, 1e-12);
+
+    for (let i = 0; i < n; i++) p[i] = z[i] + beta * p[i];
+    rz = rzNew;
+  }
+
+  return x;
+}
+
+function pointSegmentDistanceAndT(p, a, b) {
+  const ab = new THREE.Vector3().subVectors(b, a);
+  const ap = new THREE.Vector3().subVectors(p, a);
+  const denom = Math.max(ab.lengthSq(), 1e-12);
+  let t = ap.dot(ab) / denom;
+  t = Math.max(0, Math.min(1, t));
+  const q = a.clone().addScaledVector(ab, t);
+  return { d: p.distanceTo(q), t };
+}
+
+function solveHeatWeights(vertices, faces, labels, seamL, seamR, bones, regionOfVertex) {
+  const dummyInfo = estimateGarmentSlices(vertices);
+  const conductance = buildConductance(vertices, faces, labels, seamL, seamR, dummyInfo);
+  const L = buildCotangentLaplacian(vertices, faces, conductance);
+
+  const n = vertices.length;
+  const H = new Float32Array(n);
+  const nearest = new Int16Array(n).fill(-1);
+
+  const byName = Object.fromEntries(bones.map((b, i) => [b.name, i]));
+  const allowedIdx = {
+    torso: ALLOWED_BONES.torso.map(n => byName[n]).filter(i => i !== undefined),
+    seamL: ALLOWED_BONES.seamL.map(n => byName[n]).filter(i => i !== undefined),
+    seamR: ALLOWED_BONES.seamR.map(n => byName[n]).filter(i => i !== undefined),
+    leftSleeve: ALLOWED_BONES.leftSleeve.map(n => byName[n]).filter(i => i !== undefined),
+    rightSleeve: ALLOWED_BONES.rightSleeve.map(n => byName[n]).filter(i => i !== undefined),
+    hood: ALLOWED_BONES.hood.map(n => byName[n]).filter(i => i !== undefined),
+  };
+
+  for (let vi = 0; vi < n; vi++) {
+    const p = vertices[vi];
+    const region = regionOfVertex(vi, labels, seamL, seamR);
+    const cand = allowedIdx[region] ?? [];
+    let best = Infinity, bestBone = -1;
+
+    for (const bi of cand) {
+      const bone = bones[bi];
+      const { d, t } = pointSegmentDistanceAndT(p, bone.head, bone.tail);
+
+      // longitudinal gating: discourage points far outside the bone span
+      let penalty = 0;
+      if (t < 0.05) penalty += (0.05 - t) * bone.length * 0.5;
+      if (t > 0.95) penalty += (t - 0.95) * bone.length * 0.5;
+
+      const score = d + penalty;
+      if (score < best) {
+        best = score;
+        bestBone = bi;
+      }
+    }
+
+    nearest[vi] = bestBone;
+    H[vi] = 0.20 / Math.max(best * best, 1e-6);
+  }
+
+  const weights = Array.from({ length: bones.length }, () => new Float32Array(n));
+  for (let bi = 0; bi < bones.length; bi++) {
+    const rhs = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      if (nearest[i] === bi) rhs[i] = H[i];
+    }
+    weights[bi] = cgSolve(L, H, rhs, 80, 1e-4);
+  }
+
+  return weights;
+}
+
+function packTop4(weights) {
+  const boneCount = weights.length;
+  const vertCount = weights[0].length;
+
+  const skinIndex = new Uint16Array(vertCount * 4);
+  const skinWeight = new Float32Array(vertCount * 4);
+
+  for (let i = 0; i < vertCount; i++) {
+    const arr = [];
+    for (let b = 0; b < boneCount; b++) arr.push([Math.max(0, weights[b][i]), b]);
+    arr.sort((a, b) => b[0] - a[0]);
+
+    let sum = arr[0][0] + arr[1][0] + arr[2][0] + arr[3][0];
+    if (sum < 1e-8) {
+      skinIndex[i * 4 + 0] = 0;
+      skinWeight[i * 4 + 0] = 1;
+      continue;
+    }
+    for (let k = 0; k < 4; k++) {
+      skinIndex[i * 4 + k] = arr[k][1];
+      skinWeight[i * 4 + k] = arr[k][0] / sum;
+    }
+  }
+
+  return { skinIndex, skinWeight };
+}
+regionOfVertex 예시
+function regionOfVertex(i, labels, seamL, seamR) {
+  if (seamL[i]) return "seamL";
+  if (seamR[i]) return "seamR";
+  switch (labels[i]) {
+    case LABEL.LEFT: return "leftSleeve";
+    case LABEL.RIGHT: return "rightSleeve";
+    case LABEL.HOOD: return "hood";
+    default: return "torso";
+  }
+}
+voxel grid vs surface direct
+surface direct
+
+장점: 열린 의류 shell에 가장 잘 맞고, 앞판/뒤판이 실제 토폴로지대로 분리됩니다.
+단점: sparse solve가 필요해서 CPU 구현이 더 까다롭습니다.
+
+voxel shell
+
+장점: 정규 격자라 GPU ping-pong이 쉽습니다.
+단점: 32³~64³에서 얇은 앞판/뒤판이 같은 voxel로 붙을 수 있고, open garment는 solid volume 정의가 애매합니다.
+
+GPU ping-pong 식
+
+voxel/shell graph에서는 아래 update를 Jacobi로 돌리면 됩니다.
+
+w_new(v) = ( Σ_u κvu w_old(u) + h(v) p(v) ) / ( Σ_u κvu + h(v) )
+
+18본이면 RGBA 5장으로 나누면 됩니다.
+
+// one RGBA texture = 4 bones
+uniform sampler2D uPrev;
+uniform sampler2D uSeed;
+uniform sampler2D uH;
+uniform sampler2D uOcc;
+
+vec4 jacobiAt(ivec3 c) {
+    if (occ(c) < 0.5) return vec4(0.0);
+
+    vec4 sum = vec4(0.0);
+    float denom = 0.0;
+
+    for (int k = 0; k < 6; ++k) {
+        ivec3 n = c + OFFSETS[k];
+        float cond = conductance(c, n);
+        sum += cond * load4(uPrev, n);
+        denom += cond;
+    }
+
+    float h = load1(uH, c);
+    vec4 p = load4(uSeed, c);
+    return (sum + h * p) / max(denom + h, 1e-6);
+}
+
+내 판단으로는 브라우저 1차 구현은 surface-direct + coarse mesh solve가 맞고, GPU는 2차로 shell voxel을 붙이는 편이 현실적입니다.
+
+Q3. 본 위치를 메시에 맞게 피팅
+
+Pinocchio도 orientation/pose가 skeleton과 대략 맞는 걸 가정합니다. 고정 VRM 좌표를 상의에 그대로 박는 순간, 어깨/소매 끝/허리선이 틀어져서 seed 단계부터 오염됩니다.
+
+가장 중요한 원칙
+
+분석용 정규화와 최종 bind 좌표를 분리하세요.
+
+분석할 때만 canonical frame으로 회전/스케일
+
+landmark를 찾고
+
+bone은 원본 메시 좌표계에 맞춰 생성
+
+가능하면 avatar skeleton과 별도의 garment skeleton을 만들고, 이름 기반 retarget로 따라가게 하세요
+
+landmark 추출
+
+분할이 끝났다면 landmark는 boundary에서 뽑는 게 가장 안정적입니다.
+
+left shoulder = TORSO ↔ LEFT_SLEEVE 경계의 상단 centroid
+
+right shoulder = TORSO ↔ RIGHT_SLEEVE 경계의 상단 centroid
+
+cuff = 각 sleeve segment에서 shoulder로부터 가장 먼 점
+
+torso centerline = torso slice별 중앙값
+
+neck base = TORSO ↔ HOOD/COLLAR 경계 centroid 또는 top-middle
+
+hem center = torso bottom band 중앙
+
+JS 코드 뼈대
+function extractBoundaryVertices(labels, faces, aLabel, bLabel) {
+  const out = new Set();
+  for (const [a, b, c] of faces) {
+    for (const [u, v] of [[a, b], [b, c], [c, a]]) {
+      const hit =
+        (labels[u] === aLabel && labels[v] === bLabel) ||
+        (labels[u] === bLabel && labels[v] === aLabel);
+      if (hit) { out.add(u); out.add(v); }
+    }
+  }
+  return [...out];
+}
+
+function averageTopPoints(vertices, ids, topRatio = 0.2) {
+  const pts = ids.map(i => vertices[i]).sort((a, b) => b.y - a.y);
+  const k = Math.max(1, Math.floor(pts.length * topRatio));
+  const out = new THREE.Vector3();
+  for (let i = 0; i < k; i++) out.add(pts[i]);
+  return out.multiplyScalar(1 / k);
+}
+
+function shortestPathWithinLabel(seed, goal, label, labels, adjacency, vertices) {
+  const n = vertices.length;
+  const dist = new Float32Array(n).fill(Infinity);
+  const prev = new Int32Array(n).fill(-1);
+  const q = [{ v: seed, d: 0 }];
+
+  dist[seed] = 0;
+  while (q.length) {
+    q.sort((a, b) => a.d - b.d);
+    const cur = q.shift();
+    if (cur.d !== dist[cur.v]) continue;
+    if (cur.v === goal) break;
+
+    for (const nb of adjacency[cur.v]) {
+      if (labels[nb] !== label) continue;
+      const nd = cur.d + vertices[cur.v].distanceTo(vertices[nb]);
+      if (nd < dist[nb]) {
+        dist[nb] = nd;
+        prev[nb] = cur.v;
+        q.push({ v: nb, d: nd });
+      }
+    }
+  }
+
+  const path = [];
+  for (let v = goal; v !== -1; v = prev[v]) path.push(v);
+  path.reverse();
+  return path;
+}
+
+function farthestWithinLabel(seed, label, labels, adjacency, vertices) {
+  const n = vertices.length;
+  const dist = new Float32Array(n).fill(-1);
+  const q = [seed];
+  dist[seed] = 0;
+  let best = seed;
+
+  while (q.length) {
+    const v = q.shift();
+    if (dist[v] > dist[best]) best = v;
+    for (const nb of adjacency[v]) {
+      if (labels[nb] !== label || dist[nb] >= 0) continue;
+      dist[nb] = dist[v] + vertices[v].distanceTo(vertices[nb]);
+      q.push(nb);
+    }
+  }
+  return best;
+}
+
+function samplePath(vertices, path, t01) {
+  if (path.length === 0) return new THREE.Vector3();
+  if (path.length === 1) return vertices[path[0]].clone();
+
+  let total = 0;
+  const seg = [];
+  for (let i = 0; i < path.length - 1; i++) {
+    const d = vertices[path[i]].distanceTo(vertices[path[i + 1]]);
+    seg.push(d);
+    total += d;
+  }
+  let target = t01 * total;
+
+  for (let i = 0; i < seg.length; i++) {
+    if (target <= seg[i]) {
+      return vertices[path[i]].clone().lerp(vertices[path[i + 1]], target / Math.max(seg[i], 1e-8));
+    }
+    target -= seg[i];
+  }
+  return vertices[path[path.length - 1]].clone();
+}
+
+function fitArmChain(vertices, faces, adjacency, labels, sideLabel, torsoLabel) {
+  const boundary = extractBoundaryVertices(labels, faces, sideLabel, torsoLabel);
+  const shoulder = averageTopPoints(vertices, boundary, 0.25);
+
+  let shoulderIdx = boundary[0];
+  let best = Infinity;
+  for (const i of boundary) {
+    const d = vertices[i].distanceToSquared(shoulder);
+    if (d < best) { best = d; shoulderIdx = i; }
+  }
+
+  const tipIdx = farthestWithinLabel(shoulderIdx, sideLabel, labels, adjacency, vertices);
+  const path = shortestPathWithinLabel(shoulderIdx, tipIdx, sideLabel, labels, adjacency, vertices);
+
+  return {
+    shoulder,
+    elbow: samplePath(vertices, path, 0.55),
+    wrist: samplePath(vertices, path, 0.90),
+    tip: samplePath(vertices, path, 1.00),
+  };
+}
+
+function fitTorsoCenters(vertices, labels, bins = 16) {
+  const torsoIds = [];
+  for (let i = 0; i < labels.length; i++) if (labels[i] === LABEL.TORSO) torsoIds.push(i);
+
+  let yMin = Infinity, yMax = -Infinity;
+  for (const i of torsoIds) {
+    yMin = Math.min(yMin, vertices[i].y);
+    yMax = Math.max(yMax, vertices[i].y);
+  }
+  const H = Math.max(1e-6, yMax - yMin);
+
+  function centerAt(t) {
+    const y0 = yMin + t * H;
+    const pts = torsoIds
+      .map(i => vertices[i])
+      .filter(p => Math.abs(p.y - y0) < 0.04 * H);
+    const c = new THREE.Vector3();
+    for (const p of pts) c.add(p);
+    return c.multiplyScalar(1 / Math.max(pts.length, 1));
+  }
+
+  return {
+    hem: centerAt(0.02),
+    hips: centerAt(0.18),
+    spine: centerAt(0.40),
+    chest: centerAt(0.62),
+    upperChest: centerAt(0.78),
+    neck: centerAt(0.88),
+    head: centerAt(0.96),
+  };
+}
+T-pose / A-pose / arms-down 감지
+function detectArmPose(shoulder, wrist) {
+  const d = wrist.clone().sub(shoulder).normalize();
+  const angleFromHorizontal = Math.atan2(Math.abs(d.y), Math.abs(d.x)) * 180 / Math.PI;
+  if (angleFromHorizontal < 20) return "T";
+  if (angleFromHorizontal < 55) return "A";
+  return "DOWN";
+}
+대응
+
+T / A: 브라우저에서 처리 가능
+
+DOWN: 브라우저 품질이 급락하기 쉬움. 이 경우는 서버 fallback을 권장
+
+가장 안전한 구조는 garment skeleton 별도 생성 후 VRM pose를 복사하는 겁니다
+
+garment skeleton을 avatar에 따라가게 하는 방법
+function computeBindOffsets(avatarBoneByName, garmentBoneByName) {
+  const offsets = {};
+  for (const name of Object.keys(garmentBoneByName)) {
+    const a = avatarBoneByName[name];
+    const g = garmentBoneByName[name];
+    if (!a || !g) continue;
+
+    a.updateMatrixWorld(true);
+    g.updateMatrixWorld(true);
+
+    offsets[name] = new THREE.Matrix4()
+      .copy(a.matrixWorld)
+      .invert()
+      .multiply(g.matrixWorld); // avatarBind^-1 * garmentBind
+  }
+  return offsets;
+}
+
+function retargetGarmentPose(avatarBoneByName, garmentBoneByName, offsets) {
+  const tmp = new THREE.Matrix4();
+  const parentInv = new THREE.Matrix4();
+  const pos = new THREE.Vector3();
+  const quat = new THREE.Quaternion();
+  const scl = new THREE.Vector3();
+
+  for (const name of Object.keys(offsets)) {
+    const a = avatarBoneByName[name];
+    const g = garmentBoneByName[name];
+    if (!a || !g) continue;
+
+    a.updateMatrixWorld(true);
+    const desiredWorld = tmp.copy(a.matrixWorld).multiply(offsets[name]);
+
+    if (g.parent) {
+      parentInv.copy(g.parent.matrixWorld).invert();
+      desiredWorld.premultiply(parentInv);
+    }
+
+    desiredWorld.decompose(pos, quat, scl);
+    g.position.copy(pos);
+    g.quaternion.copy(quat);
+    g.scale.copy(scl);
+  }
+}
+장단점
+
+장점: fixed VRM 좌표보다 훨씬 자연스럽고, A-pose/짧은 소매/긴 후드에도 대응이 됩니다.
+단점: arms-down은 여전히 어렵고, avatar skeleton 직접 bind보다 구조가 한 단계 늘어납니다.
+
+Q4. 방향 자동 감지
+
+여기서는 평균 normal 하나로 끝내지 마세요.
+
+닫힌/준닫힌 상의는 front/back normal이 상쇄돼 평균 normal이 거의 0이 됩니다.
+
+PCA는 “depth 축”의 방향 없는 축은 잘 찾지만, 앞/뒤 sign은 못 정합니다.
+
+그래서 가장 안전한 방법은 후보 frame 전부 열거하고 점수화입니다.
+
+추천 방식
+
+PCA로 3개 주축을 구합니다.
+
+그 축들의 permutation + sign을 열거해 right-handed frame 24개를 만듭니다.
+
+각 frame에 대해 아래 점수를 계산합니다.
+
+symmetryScore: x=0 기준 좌우 대칭
+
+sleeveScore: upper-body에서 x폭이 z폭보다 커야 함
+
+depthScore: torso core의 depth(z)가 width(x)보다 얇아야 함
+
+frontScore: neckline dip / hood/back volume / normal lobe
+
+최고 점수 frame을 채택합니다.
+
+1등과 2등 차이가 작으면 front sign은 애초에 불확정이라고 보고, 사용자 힌트나 avatar forward를 쓰세요.
+
+plain T-shirt처럼 앞뒤가 거의 대칭이면 geometry만으로 “절대적인 front sign”은 본질적으로 모호합니다.
+
+JS 코드 뼈대
+function axisRange(points, axis) {
+  let mn = Infinity, mx = -Infinity;
+  for (const p of points) {
+    mn = Math.min(mn, p[axis]);
+    mx = Math.max(mx, p[axis]);
+  }
+  return mx - mn;
+}
+
+function transformPoints(points, basis) {
+  const { xAxis, yAxis, zAxis } = basis;
+  return points.map(p => new THREE.Vector3(
+    p.dot(xAxis), p.dot(yAxis), p.dot(zAxis)
+  ));
+}
+
+function mirrorHistogramScore(points, binsY = 12, binsZ = 12) {
+  let yMin = Infinity, yMax = -Infinity, zMin = Infinity, zMax = -Infinity;
+  for (const p of points) {
+    yMin = Math.min(yMin, p.y); yMax = Math.max(yMax, p.y);
+    zMin = Math.min(zMin, p.z); zMax = Math.max(zMax, p.z);
+  }
+  const left = Array.from({ length: binsY * binsZ }, () => 0);
+  const right = Array.from({ length: binsY * binsZ }, () => 0);
+
+  for (const p of points) {
+    const iy = Math.min(binsY - 1, Math.max(0, Math.floor(((p.y - yMin) / Math.max(yMax - yMin, 1e-6)) * binsY)));
+    const iz = Math.min(binsZ - 1, Math.max(0, Math.floor(((p.z - zMin) / Math.max(zMax - zMin, 1e-6)) * binsZ)));
+    const idx = iy * binsZ + iz;
+    if (p.x < 0) left[idx] += 1;
+    else right[idx] += 1;
+  }
+
+  let err = 0, sum = 0;
+  for (let i = 0; i < left.length; i++) {
+    err += Math.abs(left[i] - right[i]);
+    sum += left[i] + right[i];
+  }
+  return 1.0 - err / Math.max(sum, 1);
+}
+
+function necklineDipScore(points) {
+  const H = axisRange(points, "y");
+  const W = axisRange(points, "x");
+  const core = points.filter(p => p.y > (Math.min(...points.map(q => q.y)) + 0.72 * H) &&
+                                  Math.abs(p.x) < 0.25 * W);
+
+  const front = core.filter(p => p.z > 0);
+  const back = core.filter(p => p.z < 0);
+
+  if (!front.length || !back.length) return 0;
+  const frontMinY = Math.min(...front.map(p => p.y));
+  const backMinY = Math.min(...back.map(p => p.y));
+
+  // front neckline tends to dip lower
+  return (backMinY - frontMinY) / Math.max(H, 1e-6);
+}
+
+function scoreFrame(points) {
+  const H = axisRange(points, "y");
+  const upper = points.filter(p => p.y > (Math.min(...points.map(q => q.y)) + 0.55 * H));
+  const torso = points.filter(p => p.y > (Math.min(...points.map(q => q.y)) + 0.35 * H) &&
+                                   p.y < (Math.min(...points.map(q => q.y)) + 0.75 * H) &&
+                                   Math.abs(p.x) < 0.35 * axisRange(upper, "x"));
+
+  const sym = mirrorHistogramScore(points);
+  const sleeve = (axisRange(upper, "x") - axisRange(upper, "z")) / Math.max(H, 1e-6);
+  const depth = (axisRange(torso, "x") - axisRange(torso, "z")) / Math.max(H, 1e-6);
+  const front = necklineDipScore(points);
+
+  return 3.0 * sym + 2.0 * sleeve + 1.5 * depth + 1.0 * front;
+}
+
+PCA 자체는 3x3 covariance에 power iteration 두 번만 돌려도 충분합니다. 구현량이 부담되면 먼저 world-axis 24개만 열거해서 score를 돌리고, 애셋이 거의 직교축에 맞춰 나온다는 전제에서 시작해도 괜찮습니다.
+
+장단점
+
+장점: Z-forward / X-forward / -X-forward 같은 exporter 차이를 잘 커버합니다.
+단점: plain tee처럼 앞뒤가 완전히 대칭이면 front sign은 원천적으로 모호합니다.
+
+Q5. Blender 서버사이드 리깅
+
+Blender의 With Automatic Weights는 bone heat 알고리즘을 사용합니다. Blender는 --background와 --python으로 headless 스크립팅이 가능하고, glTF는 bpy.ops.import_scene.gltf / bpy.ops.export_scene.gltf 연산자로 import/export 됩니다. 공개 Surface-Heat-Diffuse-Skinning repo의 README는 Blender 내장 bone heat가 때때로 해를 찾지 못한다고 적고, Linux 바이너리 경로와 2.8+ 지원을 안내합니다. 소스 코드는 wm.surface_heat_diffuse라는 operator와 surface_resolution, surface_loops, surface_samples, surface_influence, surface_falloff, surface_sharpness, detect_surface_solidify 같은 파라미터를 노출합니다.
+
+추가로, 공개 GitHub 쪽은 이름이 Surface Heat Diffuse Skinning이고 README도 prototype experiment라고 적고 있습니다. 검색 스니펫상 issue discussion에서는 voxel approach가 BlenderMarket release와 다를 수 있다는 언급도 보여서, “내가 가진 상용 voxel add-on과 공개 repo가 완전히 동일하다”라고 가정하진 않는 편이 안전합니다.
+
+서버 파이프라인 추천
+경로 A. Blender built-in Automatic Weights
+
+가장 단순하고 안정적인 1차 fallback입니다.
+
+경로 B. SHD binary 직접 호출
+
+공개 add-on 소스를 보면 실제 계산은 외부 shd 실행파일이 하고, Blender operator는 mesh/bone txt를 써서 그 바이너리를 호출한 뒤 weight txt를 읽어옵니다. 이 구조면 headless에서 UI operator를 억지로 돌리는 것보다 바이너리를 직접 호출하는 편이 훨씬 낫습니다. 공개 소스가 modal UI operator + timer 기반이라 -b에서 그대로 bpy.ops.wm.surface_heat_diffuse()를 기대하는 건 리스크가 큽니다.
+
+FastAPI endpoint 예시
+# app.py
+from fastapi import FastAPI, UploadFile, File, Form, HTTPException
+from fastapi.responses import FileResponse
+import tempfile, pathlib, subprocess, shutil, uuid, json, os
+
+app = FastAPI()
+
+BLENDER_BIN = os.environ.get("BLENDER_BIN", "blender")
+RIG_SCRIPT = pathlib.Path(__file__).parent / "rig_cloth.py"
+
+@app.post("/rig-cloth")
+async def rig_cloth(
+    cloth_glb: UploadFile = File(...),
+    bones_json: str = Form(...),       # [{"name","parent","head":[x,y,z],"tail":[x,y,z],"deform":true}, ...]
+    mode: str = Form("auto"),          # auto | shd
+    shd_root: str = Form(""),          # path to surface_heat_diffuse_skinning folder
+):
+    job = pathlib.Path(tempfile.mkdtemp(prefix=f"rig_{uuid.uuid4().hex}_"))
+    inp = job / "input.glb"
+    out = job / "output.glb"
+    bones_path = job / "bones.json"
+
+    try:
+        with inp.open("wb") as f:
+            shutil.copyfileobj(cloth_glb.file, f)
+        bones_path.write_text(bones_json, encoding="utf-8")
+
+        cmd = [
+            BLENDER_BIN, "-b",
+            "--python", str(RIG_SCRIPT), "--",
+            "--input", str(inp),
+            "--output", str(out),
+            "--bones", str(bones_path),
+            "--mode", mode,
+            "--shd-root", shd_root,
+        ]
+
+        cp = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+        if cp.returncode != 0 or not out.exists():
+            raise HTTPException(
+                status_code=500,
+                detail={
+                    "stdout_tail": cp.stdout[-4000:],
+                    "stderr_tail": cp.stderr[-4000:],
+                },
+            )
+
+        return FileResponse(out, media_type="model/gltf-binary", filename="rigged.glb")
+    except subprocess.TimeoutExpired:
+        raise HTTPException(status_code=504, detail="rigging timeout")
+Blender headless script 예시
+# rig_cloth.py
+import bpy, json, argparse, sys, subprocess, pathlib, os
+from mathutils import Vector
+
+def parse_args():
+    argv = sys.argv
+    argv = argv[argv.index("--") + 1:] if "--" in argv else []
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--input", required=True)
+    ap.add_argument("--output", required=True)
+    ap.add_argument("--bones", required=True)
+    ap.add_argument("--mode", choices=["auto", "shd"], default="auto")
+    ap.add_argument("--shd-root", default="")
+    return ap.parse_args(argv)
+
+def clear_scene():
+    bpy.ops.object.select_all(action='SELECT')
+    bpy.ops.object.delete(use_global=False)
+
+def import_glb(path):
+    bpy.ops.import_scene.gltf(filepath=path)
+
+def get_meshes():
+    return [o for o in bpy.context.scene.objects if o.type == 'MESH']
+
+def create_armature(bones_data):
+    bpy.ops.object.armature_add(enter_editmode=True, location=(0, 0, 0))
+    arm_obj = bpy.context.object
+    arm_obj.name = "GarmentArmature"
+
+    arm = arm_obj.data
+    arm.edit_bones.remove(arm.edit_bones[0])
+
+    created = {}
+    for b in bones_data:
+        eb = arm.edit_bones.new(b["name"])
+        eb.head = Vector(b["head"])
+        eb.tail = Vector(b["tail"])
+        eb.use_deform = bool(b.get("deform", True))
+        created[b["name"]] = eb
+
+    for b in bones_data:
+        parent = b.get("parent")
+        if parent:
+            created[b["name"]].parent = created[parent]
+            created[b["name"]].use_connect = False
+
+    bpy.ops.object.mode_set(mode='OBJECT')
+    return arm_obj
+
+def select_meshes_and_arm(meshes, arm_obj):
+    bpy.ops.object.select_all(action='DESELECT')
+    for m in meshes:
+        m.select_set(True)
+    arm_obj.select_set(True)
+    bpy.context.view_layer.objects.active = arm_obj
+
+def bind_auto(meshes, arm_obj):
+    select_meshes_and_arm(meshes, arm_obj)
+    bpy.ops.object.parent_set(type='ARMATURE_AUTO')
+
+def write_mesh_data(meshes, filepath):
+    vertex_offset = 0
+    meshes = sorted(meshes, key=lambda o: o.name)
+    with open(filepath, "w", encoding="utf-8") as f:
+        f.write("# surface heat diffuse mesh export.\n")
+        for obj in meshes:
+            mw = obj.matrix_world
+            for v in obj.data.vertices:
+                co = mw @ v.co
+                f.write(f"v,{co.x},{co.y},{co.z}\n")
+            for poly in obj.data.polygons:
+                idxs = [vertex_offset + obj.data.loops[li].vertex_index for li in poly.loop_indices]
+                f.write("f" + "".join(f",{i}" for i in idxs) + "\n")
+            vertex_offset += len(obj.data.vertices)
+
+def write_bone_data(arm_obj, filepath):
+    with open(filepath, "w", encoding="utf-8") as f:
+        f.write("# surface heat diffuse bone export.\n")
+        bpy.context.view_layer.objects.active = arm_obj
+        bpy.ops.object.mode_set(mode='EDIT')
+        for bone in arm_obj.data.edit_bones:
+            if not bone.use_deform:
+                continue
+            head = arm_obj.matrix_world @ bone.head
+            tail = arm_obj.matrix_world @ bone.tail
+            name = bone.name.replace(",", "\\;")
+            f.write(f"b,{name},{head.x},{head.y},{head.z},{tail.x},{tail.y},{tail.z}\n")
+        bpy.ops.object.mode_set(mode='OBJECT')
+
+def read_weight_data(meshes, filepath):
+    meshes = sorted(meshes, key=lambda o: o.name)
+    perm = []
+    vertex_offset = 0
+    for obj in meshes:
+        for i in range(len(obj.data.vertices)):
+            perm.append((vertex_offset + i, i, obj))
+        vertex_offset += len(obj.data.vertices)
+
+    bone_names = []
+    with open(filepath, "r", encoding="utf-8") as f:
+        for line in f:
+            tok = line.strip().split(",")
+            if not tok or tok[0].startswith("#"):
+                continue
+            if tok[0] == "b":
+                name = tok[1].replace("\\;", ",")
+                bone_names.append(name)
+                for obj in meshes:
+                    vg = obj.vertex_groups.get(name)
+                    if vg:
+                        obj.vertex_groups.remove(vg)
+                    obj.vertex_groups.new(name=name)
+            elif tok[0] == "w":
+                global_idx = int(tok[1])
+                bone_idx = int(tok[2])
+                weight = float(tok[3])
+                _, local_idx, obj = perm[global_idx]
+                obj.vertex_groups[bone_names[bone_idx]].add([local_idx], weight, 'REPLACE')
+
+def bind_shd(meshes, arm_obj, shd_root):
+    data_dir = pathlib.Path(shd_root) / "data"
+    data_dir.mkdir(parents=True, exist_ok=True)
+
+    mesh_txt = data_dir / "untitled-mesh.txt"
+    bone_txt = data_dir / "untitled-bone.txt"
+    weight_txt = data_dir / "untitled-weight.txt"
+    shd_bin = pathlib.Path(shd_root) / "bin" / "Linux" / "shd"
+
+    write_mesh_data(meshes, mesh_txt)
+    write_bone_data(arm_obj, bone_txt)
+
+    subprocess.run([
+        str(shd_bin),
+        "untitled-mesh.txt",
+        "untitled-bone.txt",
+        "untitled-weight.txt",
+        "96",   # surface_resolution
+        "5",    # surface_loops
+        "64",   # surface_samples
+        "4",    # surface_influence
+        "0.2",  # surface_falloff
+        "3",    # surface_sharpness
+        "n",    # detect_surface_solidify
+    ], cwd=str(data_dir), check=True)
+
+    read_weight_data(meshes, weight_txt)
+    select_meshes_and_arm(meshes, arm_obj)
+    bpy.ops.object.parent_set(type='ARMATURE')
+
+def main():
+    args = parse_args()
+    clear_scene()
+    import_glb(args.input)
+
+    meshes = get_meshes()
+    bones_data = json.loads(pathlib.Path(args.bones).read_text(encoding="utf-8"))
+    arm_obj = create_armature(bones_data)
+
+    if args.mode == "auto":
+        bind_auto(meshes, arm_obj)
+    else:
+        if not args.shd_root:
+            raise RuntimeError("--shd-root required for mode=shd")
+        bind_shd(meshes, arm_obj, args.shd_root)
+
+    bpy.ops.export_scene.gltf(filepath=args.output, export_format='GLB')
+
+if __name__ == "__main__":
+    main()
+add-on 자동 설치
+
+설치 자체는 이렇게 할 수 있습니다.
+
+bpy.ops.preferences.addon_install(filepath="/path/to/shd.zip", overwrite=True)
+bpy.ops.preferences.addon_enable(module="surface_heat_diffuse_skinning")
+
+다만, 실제 계산은 위처럼 UI operator 호출보다 shd 직접 호출이 더 안전합니다.
+
+시간 / 안정성 / 엣지 케이스
+
+아래는 제 추정치입니다.
+
+Blender built-in auto: 깨끗한 상의는 대체로 3~8초권
+
+SHD direct: double-layer/후디류에서 더 나을 수 있지만, 해상도와 메시 상태에 따라 편차 큼
+
+10초 초과 위험군:
+
+arms-down
+
+매우 두꺼운 hood
+
+loose parts 많음
+
+앞판/뒤판이 거의 붙어 있는 얇은 double-layer
+
+본이 garment pose와 안 맞는 경우
+
+실전에서는 브라우저 bone fitting 결과를 서버에 같이 보내서 armature를 맞춘 뒤 Blender를 돌리는 게 성공률이 제일 좋습니다.
+
+Q6. 최종 추천
+Phase 1 — 즉시, 가장 빨리 “쓸만한” 결과
+
+이 조합을 추천합니다.
+
+상의는 deform 후보를 upper-body bone subset으로 축소
+
+24-orientation score로 canonical frame 정렬
+
+TORSO / LEFT / RIGHT / HOOD + SEAM 분할
+
+fixed VRM 좌표 버리고 garment skeleton을 메시에 맞게 피팅
+
+distance+blur 폐기, 대신 surface-direct heat solve
+
+coarse mesh(예: 8k~12k)에서 solve 후 full-res에 weight transfer
+
+품질 게이트 실패 시 서버 fallback
+
+품질 게이트는 이렇게 두면 됩니다.
+
+torso non-seam 영역에서 arm weight 합 > 0.25 인 정점 비율 > 2%
+
+left sleeve에 right arm weight > 0.05 존재
+
+orientation 1등/2등 점수 차 < threshold
+
+pose = DOWN
+
+이 단계만 해도 지금 보인 “몸통 찢어짐 / 팔 교차 시 X자 꼬임 / 소매-몸통 bleed”는 크게 줄어듭니다.
+
+Phase 2 — 1주 내, 프로덕션 근접
+
+분할을 coarse graph min-cut으로 업그레이드
+
+PCG를 Worker + CSR typed array로 최적화
+
+어깨 seam band를 2-ring이 아니라 curvature-aware band로 업그레이드
+
+서버 fallback에 Blender built-in + SHD direct 둘 다 연결
+
+mesh hash 캐시
+
+garment skeleton retarget offset 정식화
+
+이 단계가 되면 브라우저 3초 / 서버 10초 목표에 가장 근접합니다.
+
+Phase 3 — 상용 서비스 수준
+
+Baran 2007보다 한 단계 더 가려면, bind-time weight를 BBW 계열처럼 더 local/shape-aware하게 만드는 서버 솔버가 최종형에 가깝습니다. BBW는 smooth/local/shape-aware influence를 bind-time에 계산하는 방향이고, 논문은 이 weights를 dual quaternion 같은 더 좋은 transformation blending과도 결합할 수 있다고 적습니다. 반대로 Pinocchio 논문도 LBS 자체의 한계는 남는다고 보여줍니다. 즉, 최종 단계에서는 “좋은 weights + 더 좋은 skinning/post-corrective” 조합을 봐야 합니다.
+
+현실적인 최종 조합은 이렇습니다.
+
+브라우저: segmentation + fitted garment rig + restricted heat
+
+서버 fallback: Blender built-in auto 또는 SHD direct
+
+최종 품질 보정:
+
+delta-mush 또는 custom DQ skinning
+
+arms-cross / arms-up 전용 corrective
+
+실패 감지 후 서버 재리깅
+
+내 최종 한 줄 추천
+
+지금 바로 바꿀 것은 distance+Laplacian smoothing이 아니라, **segmentation + fitted garment rig + restricted heat solve**입니다. 브라우저 1차는 surface-direct, 서버 fallback은 Blender built-in auto, 후디/이중레이어는 SHD direct가 가장 현실적입니다.

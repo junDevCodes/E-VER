@@ -1,0 +1,1269 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AR VTON - Body Tracking v5</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#111;overflow:hidden;font-family:system-ui;color:#fff}
+#container{position:relative;width:100vw;height:100vh}
+video#webcam{position:absolute;top:0;left:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1);z-index:0}
+#canvas3d{position:absolute;top:0;left:0;width:100%;height:100%;z-index:1}
+#canvas2d{position:absolute;top:0;left:0;width:100%;height:100%;z-index:2;pointer-events:none}
+#debug{position:absolute;top:8px;left:8px;z-index:10;background:rgba(0,0,0,.75);padding:8px 12px;border-radius:6px;font:12px/1.6 monospace}
+#controls{position:absolute;bottom:12px;left:50%;transform:translateX(-50%);z-index:10;display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+.btn{background:rgba(255,255,255,.15);border:1px solid rgba(255,255,255,.3);color:#fff;padding:6px 14px;border-radius:4px;cursor:pointer;font-size:12px;user-select:none}
+.btn:hover{background:rgba(255,255,255,.25)}
+.btn.on{background:rgba(16,185,129,.4);border-color:#10b981}
+#status{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);z-index:20;font-size:16px;color:#aaa;text-align:center}
+</style>
+</head>
+<body>
+<div id="container">
+  <video id="webcam" playsinline muted autoplay></video>
+  <canvas id="canvas3d"></canvas>
+  <canvas id="canvas2d"></canvas>
+  <div id="debug"></div>
+  <div id="controls">
+    <button class="btn on" id="btn2d" onclick="toggle('show2d')">2D Skeleton</button>
+    <button class="btn on" id="btn3d" onclick="toggle('show3d')">3D Bones</button>
+    <button class="btn on" id="btnDots" onclick="toggle('showDots')">Joints</button>
+    <button class="btn on" id="btnBody" onclick="toggle('showBody')">Body Mesh</button>
+    <button class="btn" id="btnFilter" onclick="toggle('useFilter')">1-Euro Filter</button>
+    <label class="btn" style="cursor:pointer">
+      Load GLB <input type="file" id="glbInput" accept=".glb,.gltf" style="display:none">
+    </label>
+  </div>
+  <div id="status">Initializing...</div>
+</div>
+
+<script type="importmap">
+{"imports":{
+  "three":"https://cdn.jsdelivr.net/npm/three@0.168.0/build/three.module.js",
+  "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.168.0/examples/jsm/"
+}}
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+// ================================================================
+// CONFIG
+// ================================================================
+const FOV = 50;
+const SKELETON_DEPTH = 3;
+const SLERP = 0.6;
+const MP_VERSION = '0.10.14';
+const POSE_MODEL = 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_heavy/float16/1/pose_landmarker_heavy.task';
+
+const cfg = { show2d: true, show3d: true, showDots: true, showBody: true, useFilter: false };
+// 스켈레톤 어깨폭 (BONE_DEFS: chest→leftUpperArm=-0.18, chest→rightUpperArm=+0.18)
+const SKELETON_SHOULDER_WIDTH = 0.36;
+window.toggle = (key) => {
+  cfg[key] = !cfg[key];
+  const el = document.getElementById({ show2d:'btn2d', show3d:'btn3d', showDots:'btnDots', showBody:'btnBody', useFilter:'btnFilter' }[key]);
+  if (el) el.classList.toggle('on', cfg[key]);
+};
+
+// ================================================================
+// 1-EURO FILTER  (AR_BODY_TRACKING.md 섹션 5.2)
+// ================================================================
+class LowPassFilter {
+  constructor() { this.s = null; this.y = null; }
+  filter(v, alpha) {
+    this.s = this.s === null ? v : alpha * v + (1 - alpha) * this.s;
+    this.y = v;
+    return this.s;
+  }
+  hasLast() { return this.y !== null; }
+  last() { return this.y; }
+}
+
+class OneEuroFilter {
+  constructor(minCutoff = 1.0, beta = 0.5, dCutoff = 1.0) {
+    this.minCutoff = minCutoff;
+    this.beta = beta;
+    this.dCutoff = dCutoff;
+    this.xFilt = new LowPassFilter();
+    this.dxFilt = new LowPassFilter();
+    this.lastTime = null;
+  }
+  _alpha(cutoff, dt) {
+    const tau = 1 / (2 * Math.PI * cutoff);
+    return 1 / (1 + tau / dt);
+  }
+  filter(value, timestamp) {
+    const dt = this.lastTime !== null ? Math.max(timestamp - this.lastTime, 1e-5) : 1 / 60;
+    this.lastTime = timestamp;
+    const dx = this.xFilt.hasLast() ? (value - this.xFilt.last()) / dt : 0;
+    const smoothDx = this.dxFilt.filter(dx, this._alpha(this.dCutoff, dt));
+    const cutoff = this.minCutoff + this.beta * Math.abs(smoothDx);
+    return this.xFilt.filter(value, this._alpha(cutoff, dt));
+  }
+}
+
+class PoseSmoother {
+  constructor(minCutoff = 1.0, beta = 0.5) {
+    this.ndc = Array.from({ length: 33 }, () => [
+      new OneEuroFilter(minCutoff, beta),
+      new OneEuroFilter(minCutoff, beta),
+      new OneEuroFilter(minCutoff, beta),
+    ]);
+    this.world = Array.from({ length: 33 }, () => [
+      new OneEuroFilter(minCutoff, beta),
+      new OneEuroFilter(minCutoff, beta),
+      new OneEuroFilter(minCutoff, beta),
+    ]);
+  }
+  apply(landmarks, worldLandmarks, ts) {
+    const sLm = landmarks.map((lm, i) => {
+      if ((lm.visibility ?? 0) < 0.3) return lm;
+      return {
+        x: this.ndc[i][0].filter(lm.x, ts),
+        y: this.ndc[i][1].filter(lm.y, ts),
+        z: this.ndc[i][2].filter(lm.z ?? 0, ts),
+        visibility: lm.visibility,
+      };
+    });
+    const sWl = worldLandmarks.map((wl, i) => {
+      if ((landmarks[i]?.visibility ?? 0) < 0.3) return wl;
+      return {
+        x: this.world[i][0].filter(wl.x, ts),
+        y: this.world[i][1].filter(wl.y, ts),
+        z: this.world[i][2].filter(wl.z ?? 0, ts),
+        visibility: wl.visibility,
+      };
+    });
+    return { landmarks: sLm, worldLandmarks: sWl };
+  }
+}
+
+// ================================================================
+// GLOBALS
+// ================================================================
+let video, canvas2d, ctx2d, canvas3d;
+let renderer, scene, camera;
+let poseLandmarker;
+const smoother = new PoseSmoother(1.0, 0.5);
+let skeleton = null;
+let stickGeometry = null;
+let jointMesh = null;
+let lastPose = null;
+
+let frameCount = 0, lastFpsTime = performance.now(), fps = 0;
+let poseMs = 0;
+
+// object-fit:cover 보정 — 비디오가 크롭되면 랜드마크 좌표를 화면에 맞게 확대
+function adjustLandmarksForCover(landmarks) {
+  if (!video || !video.videoWidth) return landmarks;
+  const vw = video.videoWidth, vh = video.videoHeight;
+  const cw = window.innerWidth, ch = window.innerHeight;
+  const videoAspect = vw / vh;
+  const containerAspect = cw / ch;
+
+  // cover: 비디오가 컨테이너를 완전히 덮도록 확대, 넘치는 부분 크롭
+  let scaleX = 1, scaleY = 1, offX = 0, offY = 0;
+  if (videoAspect > containerAspect) {
+    // 비디오가 더 넓음 → 좌우 크롭
+    scaleX = videoAspect / containerAspect;
+    offX = (1 - 1 / scaleX) / 2;
+  } else {
+    // 비디오가 더 높음 → 상하 크롭
+    scaleY = containerAspect / videoAspect;
+    offY = (1 - 1 / scaleY) / 2;
+  }
+
+  return landmarks.map(lm => ({
+    ...lm,
+    x: (lm.x - offX) * scaleX,
+    y: (lm.y - offY) * scaleY,
+  }));
+}
+
+// ================================================================
+// MEDIAPIPE INIT (팀원 코드 기반)
+// ================================================================
+async function initMediaPipe() {
+  setStatus('Loading MediaPipe...');
+  const vision = await import(
+    `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VERSION}/+esm`
+  );
+  const fileset = await vision.FilesetResolver.forVisionTasks(
+    `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VERSION}/wasm`
+  );
+  poseLandmarker = await vision.PoseLandmarker.createFromOptions(fileset, {
+    baseOptions: { modelAssetPath: POSE_MODEL, delegate: 'GPU' },
+    runningMode: 'VIDEO',
+    numPoses: 1,
+    minPoseDetectionConfidence: 0.5,
+    minPosePresenceConfidence: 0.5,
+  });
+  setStatus('');
+}
+
+// ================================================================
+// WEBCAM INIT
+// ================================================================
+async function initWebcam() {
+  setStatus('Requesting camera...');
+  const stream = await navigator.mediaDevices.getUserMedia({
+    video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'user' },
+    audio: false,
+  });
+  video = document.getElementById('webcam');
+  video.srcObject = stream;
+  await video.play();
+}
+
+// ================================================================
+// THREE.JS SCENE
+// ================================================================
+function initThreeScene() {
+  canvas3d = document.getElementById('canvas3d');
+  renderer = new THREE.WebGLRenderer({ canvas: canvas3d, alpha: true, antialias: true });
+  renderer.setPixelRatio(window.devicePixelRatio);
+  renderer.setSize(window.innerWidth, window.innerHeight);
+
+  scene = new THREE.Scene();
+  camera = new THREE.PerspectiveCamera(FOV, window.innerWidth / window.innerHeight, 0.1, 100);
+  camera.position.set(0, 0, 0);
+
+  scene.add(new THREE.AmbientLight(0xffffff, 0.6));
+  const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
+  dirLight.position.set(0, 2, 3);
+  scene.add(dirLight);
+
+  window.addEventListener('resize', () => {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    const _dpr = window.devicePixelRatio || 1;
+    canvas2d.width = window.innerWidth * _dpr;
+    canvas2d.height = window.innerHeight * _dpr;
+    ctx2d = canvas2d.getContext('2d');
+    ctx2d.scale(_dpr, _dpr);
+  });
+}
+
+// ================================================================
+// PROCEDURAL SKELETON (17 bones + root)
+// ================================================================
+const BONE_DEFS = [
+  ['hips',           null,             0,      0,     0    ],
+  ['spine',          'hips',           0,      0.12,  0    ],
+  ['chest',          'spine',          0,      0.12,  0    ],
+  ['neck',           'chest',          0,      0.10,  0    ],
+  ['head',           'neck',           0,      0.10,  0    ],
+  ['leftUpperArm',   'chest',         -0.18,   0.08,  0    ],
+  ['leftLowerArm',   'leftUpperArm',  -0.28,   0,     0    ],
+  ['leftHand',       'leftLowerArm',  -0.22,   0,     0    ],
+  ['rightUpperArm',  'chest',          0.18,   0.08,  0    ],
+  ['rightLowerArm',  'rightUpperArm',  0.28,   0,     0    ],
+  ['rightHand',      'rightLowerArm',  0.22,   0,     0    ],
+  ['leftUpperLeg',   'hips',          -0.10,  -0.05,  0    ],
+  ['leftLowerLeg',   'leftUpperLeg',   0,     -0.42,  0    ],
+  ['leftFoot',       'leftLowerLeg',   0,     -0.42,  0    ],
+  ['rightUpperLeg',  'hips',           0.10,  -0.05,  0    ],
+  ['rightLowerLeg',  'rightUpperLeg',  0,     -0.42,  0    ],
+  ['rightFoot',      'rightLowerLeg',  0,     -0.42,  0    ],
+];
+
+// Bone connections (internal solver use only, not for visual)
+const BONE_CONNECTIONS = [
+  ['hips','spine'],['spine','chest'],['chest','neck'],['neck','head'],
+  ['chest','leftUpperArm'],['leftUpperArm','leftLowerArm'],['leftLowerArm','leftHand'],
+  ['chest','rightUpperArm'],['rightUpperArm','rightLowerArm'],['rightLowerArm','rightHand'],
+  ['hips','leftUpperLeg'],['leftUpperLeg','leftLowerLeg'],['leftLowerLeg','leftFoot'],
+  ['hips','rightUpperLeg'],['rightUpperLeg','rightLowerLeg'],['rightLowerLeg','rightFoot'],
+];
+
+// 3D visualization: landmark index pairs (same as 2D, drawn directly from landmarks)
+const LM_3D_PAIRS = [
+  [11,12], [23,24],                       // shoulder span, hip span
+  [11,13], [13,15], [12,14], [14,16],     // arms
+  [23,25], [25,27], [24,26], [26,28],     // legs
+  [11,23], [12,24],                       // torso sides
+];
+
+// *** FIX: REST_DIRS = direction each bone AIMS toward (child offset), NOT bone's own offset ***
+// Arms aim toward next joint in T-pose, legs aim downward, spine aims upward
+const REST_DIRS = {
+  // Spine chain: each aims upward (child offset is +Y)
+  spine:          new THREE.Vector3(0, 1, 0),
+  chest:          new THREE.Vector3(0, 1, 0),
+  neck:           new THREE.Vector3(0, 1, 0),
+  head:           new THREE.Vector3(0, 1, 0),
+  // Left arm: aims leftward in Three.js (-X after mirror mapping)
+  leftUpperArm:   new THREE.Vector3(-1, 0, 0),
+  leftLowerArm:   new THREE.Vector3(-1, 0, 0),
+  leftHand:       new THREE.Vector3(-1, 0, 0),
+  // Right arm: aims rightward in Three.js (+X after mirror mapping)
+  rightUpperArm:  new THREE.Vector3(1, 0, 0),
+  rightLowerArm:  new THREE.Vector3(1, 0, 0),
+  rightHand:      new THREE.Vector3(1, 0, 0),
+  // Legs: aim downward (-Y)
+  leftUpperLeg:   new THREE.Vector3(0, -1, 0),
+  leftLowerLeg:   new THREE.Vector3(0, -1, 0),
+  leftFoot:       new THREE.Vector3(0, -1, 0),
+  rightUpperLeg:  new THREE.Vector3(0, -1, 0),
+  rightLowerLeg:  new THREE.Vector3(0, -1, 0),
+  rightFoot:      new THREE.Vector3(0, -1, 0),
+};
+
+function createSkeleton() {
+  const bones = new Map();
+  let root = null;
+
+  for (const [name, parentName, ox, oy, oz] of BONE_DEFS) {
+    const bone = new THREE.Bone();
+    bone.name = name;
+    bone.position.set(ox, oy, oz);
+    bones.set(name, bone);
+    if (parentName) {
+      bones.get(parentName).add(bone);
+    } else {
+      root = bone;
+    }
+  }
+
+  root.updateWorldMatrix(false, true);
+
+  // 3D stick figure: drawn from LANDMARKS directly (not bone hierarchy)
+  const numSegs = LM_3D_PAIRS.length;
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(numSegs * 6), 3));
+  stickGeometry = geo;
+
+  const stickLines = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({
+    color: 0x10b981, linewidth: 2, transparent: true, opacity: 0.85,
+  }));
+  stickLines.frustumCulled = false;
+
+  // Joint spheres: 33 landmarks (same as 2D dots, but in 3D space)
+  const sphereGeo = new THREE.SphereGeometry(0.015, 8, 8);
+  const sphereMat = new THREE.MeshBasicMaterial({ color: 0x10b981 });
+  jointMesh = new THREE.InstancedMesh(sphereGeo, sphereMat, 33);
+  jointMesh.frustumCulled = false;
+
+  // Bones go in their own group (invisible, for future body mesh)
+  const boneGroup = new THREE.Group();
+  boneGroup.add(root);
+  scene.add(boneGroup);
+
+  // Visual overlay in separate group (landmark-driven)
+  const visualGroup = new THREE.Group();
+  visualGroup.add(stickLines);
+  visualGroup.add(jointMesh);
+  scene.add(visualGroup);
+
+  skeleton = { root, bones, stickLines, group: boneGroup, visualGroup };
+}
+
+// ================================================================
+// DIRECT BONE SOLVER (Kalidokit 없음, 팀원 방식 landmark 벡터 직접 계산)
+// ================================================================
+function mp2three(wl) {
+  return new THREE.Vector3(-wl.x, -wl.y, -wl.z);
+}
+
+function midpoint(a, b) {
+  return a.clone().add(b).multiplyScalar(0.5);
+}
+
+function direction(from, to) {
+  const d = to.clone().sub(from);
+  const len = d.length();
+  return len > 1e-6 ? d.divideScalar(len) : new THREE.Vector3(0, 1, 0);
+}
+
+function ndcToScreen(lm, aspect) {
+  const fovRad = (FOV * Math.PI) / 180;
+  const halfH = Math.tan(fovRad / 2);
+  const halfW = halfH * aspect;
+  return new THREE.Vector3(
+    -(lm.x - 0.5) * 2 * halfW,
+    -(lm.y - 0.5) * 2 * halfH,
+    -(lm.z ?? 0) * 2,
+  );
+}
+
+const _identityQuat = new THREE.Quaternion();
+const _tempQuat = new THREE.Quaternion();
+const _tempVec = new THREE.Vector3();
+const _tempMat = new THREE.Matrix4();
+const _dummyObj = new THREE.Object3D();
+
+function solveBones(landmarks, worldLandmarks) {
+  if (!skeleton) return;
+  const { root, bones } = skeleton;
+
+  const vis = (idx) => (landmarks[idx]?.visibility ?? 0) > 0.3;
+  const pts = worldLandmarks.map(l => mp2three(l));
+
+  // ─── HIPS POSITION (NDC → screen-aligned 3D) ───
+  if (vis(23) && vis(24)) {
+    const lHip = landmarks[23], rHip = landmarks[24];
+    const hipNdc = {
+      x: (lHip.x + rHip.x) / 2,
+      y: (lHip.y + rHip.y) / 2,
+      z: ((lHip.z ?? 0) + (rHip.z ?? 0)) / 2,
+    };
+    const hipScreen = ndcToScreen(hipNdc, camera.aspect);
+    root.position.lerp(
+      new THREE.Vector3(
+        hipScreen.x * SKELETON_DEPTH,
+        hipScreen.y * SKELETON_DEPTH,
+        -SKELETON_DEPTH,
+      ),
+      SLERP,
+    );
+  }
+
+  // ─── DYNAMIC SCALE (어깨폭 기반, 화면 내 사람 크기에 맞춤) ───
+  if (vis(11) && vis(12)) {
+    const lsScreen = ndcToScreen(landmarks[11], camera.aspect);
+    const rsScreen = ndcToScreen(landmarks[12], camera.aspect);
+    const apparentWidth = lsScreen.distanceTo(rsScreen) * SKELETON_DEPTH;
+    const targetScale = apparentWidth / SKELETON_SHOULDER_WIDTH;
+    const curScale = root.scale.x;
+    const newScale = curScale + (targetScale - curScale) * SLERP;
+    root.scale.setScalar(Math.max(0.5, newScale));
+  }
+
+  // ─── TORSO ROTATION ───
+  let torsoQuat = _identityQuat.clone();
+  if (vis(11) && vis(12) && vis(23) && vis(24)) {
+    const hipCenter = midpoint(pts[23], pts[24]);
+    const shoulderCenter = midpoint(pts[11], pts[12]);
+
+    const up = direction(hipCenter, shoulderCenter);
+    // *** FIX: direction from LEFT shoulder to RIGHT shoulder = screen right (+X) ***
+    let right = direction(pts[11], pts[12]);
+    const forward = new THREE.Vector3().crossVectors(up, right).normalize();
+    right.crossVectors(forward, up).normalize();
+
+    _tempMat.makeBasis(right, up, forward);
+    torsoQuat.setFromRotationMatrix(_tempMat);
+
+    bones.get('hips').quaternion.slerp(torsoQuat, SLERP);
+    lastTorsoQuat.copy(torsoQuat);
+  }
+
+  // Spine & chest: slight identity blend (torso drives via parent)
+  bones.get('spine').quaternion.slerp(_identityQuat, SLERP * 0.3);
+  bones.get('chest').quaternion.slerp(_identityQuat, SLERP * 0.3);
+
+  // ─── NECK & HEAD ───
+  if (vis(0) && vis(11) && vis(12)) {
+    const shoulderCenter = midpoint(pts[11], pts[12]);
+    const neckDir = direction(shoulderCenter, pts[0]);
+    const chestInv = torsoQuat.clone().invert();
+    const localDir = neckDir.clone().applyQuaternion(chestInv);
+    const restDir = REST_DIRS['neck'];
+
+    _tempQuat.setFromUnitVectors(restDir, localDir);
+    bones.get('neck').quaternion.slerp(_tempQuat, SLERP);
+  }
+  bones.get('head').quaternion.slerp(_identityQuat, SLERP * 0.5);
+
+  // ─── ARMS ───
+  solveChain('leftUpperArm', 'leftLowerArm', 'leftHand', 11, 13, 15, 19, torsoQuat);
+  solveChain('rightUpperArm', 'rightLowerArm', 'rightHand', 12, 14, 16, 20, torsoQuat);
+
+  // ─── LEGS ───
+  solveChain('leftUpperLeg', 'leftLowerLeg', 'leftFoot', 23, 25, 27, 31, torsoQuat);
+  solveChain('rightUpperLeg', 'rightLowerLeg', 'rightFoot', 24, 26, 28, 32, torsoQuat);
+
+  root.updateWorldMatrix(false, true);
+
+  function solveChain(upperName, lowerName, endName, lm0, lm1, lm2, lm3, parentWorldQuat) {
+    if (!vis(lm0) || !vis(lm1)) return;
+
+    const p0 = pts[lm0], p1 = pts[lm1], p2 = pts[lm2], p3 = pts[lm3];
+
+    // Upper bone
+    const upperDir = direction(p0, p1);
+    const parentInv = parentWorldQuat.clone().invert();
+    const localUpperDir = upperDir.clone().applyQuaternion(parentInv);
+    const restUpper = REST_DIRS[upperName];
+
+    const upperQ = new THREE.Quaternion().setFromUnitVectors(restUpper, localUpperDir);
+    bones.get(upperName).quaternion.slerp(upperQ, SLERP);
+
+    // Lower bone
+    if (vis(lm2)) {
+      const lowerDir = direction(p1, p2);
+      const upperWorldQ = parentWorldQuat.clone().multiply(upperQ);
+      const upperInv = upperWorldQ.clone().invert();
+      const localLowerDir = lowerDir.clone().applyQuaternion(upperInv);
+      const restLower = REST_DIRS[lowerName];
+
+      const lowerQ = new THREE.Quaternion().setFromUnitVectors(restLower, localLowerDir);
+      bones.get(lowerName).quaternion.slerp(lowerQ, SLERP);
+
+      // End bone (hand/foot)
+      if (vis(lm3)) {
+        const endDir = direction(p2, p3);
+        const lowerWorldQ = upperWorldQ.clone().multiply(lowerQ);
+        const lowerInv = lowerWorldQ.clone().invert();
+        const localEndDir = endDir.clone().applyQuaternion(lowerInv);
+        const restEnd = REST_DIRS[endName];
+
+        const endQ = new THREE.Quaternion().setFromUnitVectors(restEnd, localEndDir);
+        bones.get(endName).quaternion.slerp(endQ, SLERP);
+      }
+    }
+  }
+}
+
+// ================================================================
+// UPDATE 3D STICK FIGURE (landmark 직접 매핑, 2D와 동일 정확도)
+// ================================================================
+function lm3D(lm) {
+  const s = ndcToScreen(lm, camera.aspect);
+  return new THREE.Vector3(
+    s.x * SKELETON_DEPTH,
+    s.y * SKELETON_DEPTH,
+    -SKELETON_DEPTH + s.z * 0.3,
+  );
+}
+
+function updateStickFigure(landmarks) {
+  if (!skeleton) return;
+  const { stickLines } = skeleton;
+
+  if (cfg.show3d && landmarks) {
+    stickLines.visible = true;
+    const posArr = stickGeometry.getAttribute('position').array;
+    const vis = (idx) => (landmarks[idx]?.visibility ?? 0) > 0.3;
+
+    for (let i = 0; i < LM_3D_PAIRS.length; i++) {
+      const [a, b] = LM_3D_PAIRS[i];
+      if (vis(a) && vis(b)) {
+        const pa = lm3D(landmarks[a]), pb = lm3D(landmarks[b]);
+        posArr[i*6+0] = pa.x; posArr[i*6+1] = pa.y; posArr[i*6+2] = pa.z;
+        posArr[i*6+3] = pb.x; posArr[i*6+4] = pb.y; posArr[i*6+5] = pb.z;
+      } else {
+        // hide segment off-screen
+        posArr[i*6+0] = posArr[i*6+3] = 0;
+        posArr[i*6+1] = posArr[i*6+4] = 0;
+        posArr[i*6+2] = posArr[i*6+5] = -100;
+      }
+    }
+    stickGeometry.getAttribute('position').needsUpdate = true;
+  } else {
+    stickLines.visible = false;
+  }
+
+  // 33 landmark joint spheres in 3D
+  if (cfg.show3d && jointMesh && landmarks) {
+    jointMesh.visible = true;
+    for (let i = 0; i < 33; i++) {
+      const lm = landmarks[i];
+      if (lm && (lm.visibility ?? 0) > 0.3) {
+        _dummyObj.position.copy(lm3D(lm));
+      } else {
+        _dummyObj.position.set(0, 0, -100);
+      }
+      _dummyObj.updateMatrix();
+      jointMesh.setMatrixAt(i, _dummyObj.matrix);
+    }
+    jointMesh.instanceMatrix.needsUpdate = true;
+  } else if (jointMesh) {
+    jointMesh.visible = false;
+  }
+}
+
+// ================================================================
+// PHASE 2: BODY MESH — Webcam Texture Projection
+// ================================================================
+let videoTexture = null;
+let bodyGroup = null;
+const bodyLimbs = [];
+let torsoMesh = null;
+
+// 팔다리 세그먼트: s=시작 랜드마크, e=끝 랜드마크, rF=어깨폭 대비 반지름 비율
+const LIMB_DEFS = [
+  { s: 11, e: 13, rF: 0.11 },  // L upper arm
+  { s: 13, e: 15, rF: 0.085 }, // L lower arm
+  { s: 12, e: 14, rF: 0.11 },  // R upper arm
+  { s: 14, e: 16, rF: 0.085 }, // R lower arm
+  { s: 23, e: 25, rF: 0.15 },  // L upper leg
+  { s: 25, e: 27, rF: 0.11 },  // L lower leg
+  { s: 24, e: 26, rF: 0.15 },  // R upper leg
+  { s: 26, e: 28, rF: 0.11 },  // R lower leg
+];
+
+// 스크린 스페이스 웹캠 텍스처 투영 셰이더
+const _projVS = `
+varying vec2 vUV;
+void main() {
+  vec4 cp = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  vUV = cp.xy / cp.w * 0.5 + 0.5;
+  vUV.x = 1.0 - vUV.x;
+  gl_Position = cp;
+}`;
+const _projFS = `
+uniform sampler2D uTex;
+varying vec2 vUV;
+void main() {
+  vec2 uv = clamp(vUV, 0.0, 1.0);
+  gl_FragColor = texture2D(uTex, uv);
+}`;
+
+function createBodyMesh() {
+  videoTexture = new THREE.VideoTexture(video);
+  videoTexture.minFilter = THREE.LinearFilter;
+  videoTexture.magFilter = THREE.LinearFilter;
+
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { uTex: { value: videoTexture } },
+    vertexShader: _projVS,
+    fragmentShader: _projFS,
+    side: THREE.DoubleSide,
+  });
+
+  bodyGroup = new THREE.Group();
+
+  // 팔다리 실린더 (단위 실린더, 매 프레임 스케일)
+  const cylGeo = new THREE.CylinderGeometry(1, 1, 1, 12, 1, false);
+  for (const def of LIMB_DEFS) {
+    const mesh = new THREE.Mesh(cylGeo, mat);
+    mesh.frustumCulled = false;
+    mesh.userData = def;
+    bodyGroup.add(mesh);
+    bodyLimbs.push(mesh);
+  }
+
+  // 상체 토르소: 4꼭짓점 쿼드 (shoulders + hips)
+  const torsoGeo = new THREE.BufferGeometry();
+  torsoGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(4 * 3), 3));
+  torsoGeo.setIndex([0, 1, 2, 0, 2, 3]);
+  torsoMesh = new THREE.Mesh(torsoGeo, mat);
+  torsoMesh.frustumCulled = false;
+  bodyGroup.add(torsoMesh);
+
+  scene.add(bodyGroup);
+}
+
+const _cylY = new THREE.Vector3(0, 1, 0);
+const _limbDir = new THREE.Vector3();
+const _limbQuat = new THREE.Quaternion();
+
+function updateBodyMesh(landmarks) {
+  if (!bodyGroup) return;
+  if (!cfg.showBody || !landmarks) {
+    bodyGroup.visible = false;
+    return;
+  }
+  bodyGroup.visible = true;
+
+  const vis = (i) => (landmarks[i]?.visibility ?? 0) > 0.3;
+
+  // 어깨폭 기반 적응형 반지름
+  let shoulderW = 1.0;
+  if (vis(11) && vis(12)) {
+    shoulderW = lm3D(landmarks[11]).distanceTo(lm3D(landmarks[12]));
+  }
+
+  // 팔다리 실린더 업데이트
+  for (const mesh of bodyLimbs) {
+    const { s, e, rF } = mesh.userData;
+    if (!vis(s) || !vis(e)) { mesh.visible = false; continue; }
+
+    const pa = lm3D(landmarks[s]);
+    const pb = lm3D(landmarks[e]);
+    _limbDir.subVectors(pb, pa);
+    const len = _limbDir.length();
+    if (len < 0.001) { mesh.visible = false; continue; }
+
+    mesh.visible = true;
+    mesh.position.lerpVectors(pa, pb, 0.5);
+    _limbQuat.setFromUnitVectors(_cylY, _limbDir.normalize());
+    mesh.quaternion.copy(_limbQuat);
+
+    const r = shoulderW * rF;
+    mesh.scale.set(r, len, r);
+  }
+
+  // 토르소 쿼드 업데이트
+  if (vis(11) && vis(12) && vis(23) && vis(24)) {
+    torsoMesh.visible = true;
+    const ls = lm3D(landmarks[11]); // left shoulder
+    const rs = lm3D(landmarks[12]); // right shoulder
+    const lh = lm3D(landmarks[23]); // left hip
+    const rh = lm3D(landmarks[24]); // right hip
+
+    // 어깨/골반 살짝 바깥으로 확장
+    const ex = shoulderW * 0.08;
+    const pos = torsoMesh.geometry.getAttribute('position').array;
+    // 0=LS, 1=RS, 2=RH, 3=LH
+    pos[0] = ls.x - ex; pos[1] = ls.y; pos[2] = ls.z;
+    pos[3] = rs.x + ex; pos[4] = rs.y; pos[5] = rs.z;
+    pos[6] = rh.x + ex * 0.6; pos[7] = rh.y; pos[8] = rh.z;
+    pos[9] = lh.x - ex * 0.6; pos[10] = lh.y; pos[11] = lh.z;
+
+    torsoMesh.geometry.getAttribute('position').needsUpdate = true;
+    torsoMesh.geometry.computeBoundingSphere();
+  } else {
+    torsoMesh.visible = false;
+  }
+}
+
+// ================================================================
+// PHASE 3: BODY MEASUREMENTS (world landmarks → 실측 미터 단위)
+// ================================================================
+const bodyMeasure = {
+  shoulderW: 0, torsoH: 0,
+  armL: 0, armR: 0, legL: 0, legR: 0,
+};
+
+function updateMeasurements(worldLandmarks) {
+  const wl = worldLandmarks;
+  const vis = (i) => (wl[i] && Number.isFinite(wl[i].x));
+  const dist = (a, b) => {
+    const dx = wl[a].x - wl[b].x, dy = wl[a].y - wl[b].y, dz = wl[a].z - wl[b].z;
+    return Math.sqrt(dx * dx + dy * dy + dz * dz);
+  };
+
+  if (vis(11) && vis(12)) bodyMeasure.shoulderW = dist(11, 12);
+  if (vis(11) && vis(12) && vis(23) && vis(24)) {
+    const sy = (wl[11].y + wl[12].y) / 2;
+    const hy = (wl[23].y + wl[24].y) / 2;
+    bodyMeasure.torsoH = Math.abs(sy - hy);
+  }
+  if (vis(11) && vis(13) && vis(15)) bodyMeasure.armL = dist(11, 13) + dist(13, 15);
+  if (vis(12) && vis(14) && vis(16)) bodyMeasure.armR = dist(12, 14) + dist(14, 16);
+  if (vis(23) && vis(25) && vis(27)) bodyMeasure.legL = dist(23, 25) + dist(25, 27);
+  if (vis(24) && vis(26) && vis(28)) bodyMeasure.legR = dist(24, 26) + dist(26, 28);
+}
+
+// ================================================================
+// PHASE 4: GARMENT GLB OVERLAY
+// ================================================================
+const gltfLoader = new GLTFLoader();
+let garmentScene = null;
+let garmentBones = new Map();
+let garmentRestQuats = new Map(); // 로드 시 rest pose 저장
+let garmentBBox = null;
+let lastTorsoQuat = new THREE.Quaternion();
+
+function loadGarment(file) {
+  const url = URL.createObjectURL(file);
+  setStatus('Loading garment...');
+
+  gltfLoader.load(url, (gltf) => {
+    if (garmentScene) {
+      scene.remove(garmentScene);
+      garmentScene = null;
+      garmentBones.clear();
+    }
+
+    garmentScene = gltf.scene;
+
+    // 본 찾기 + rest quaternion 저장
+    garmentBones.clear();
+    garmentRestQuats.clear();
+    garmentScene.traverse((node) => {
+      if (node.isBone) {
+        garmentBones.set(node.name, node);
+        garmentRestQuats.set(node.name, node.quaternion.clone());
+        console.log('  bone:', node.name, 'restQ:', node.quaternion.toArray().map(v => v.toFixed(3)));
+      }
+      if (node.isSkinnedMesh || node.isMesh) {
+        node.frustumCulled = false;
+      }
+    });
+
+    // 바운딩 박스 계산 (스케일링용)
+    garmentBBox = new THREE.Box3().setFromObject(garmentScene);
+    const size = garmentBBox.getSize(new THREE.Vector3());
+
+    scene.add(garmentScene);
+
+    // 본이 없으면 브라우저에서 자동 리깅
+    if (garmentBones.size === 0) {
+      console.log('No bones found — auto-rigging in browser...');
+      setStatus('Auto-rigging...');
+      autoRigInBrowser(garmentScene);
+      // bbox 재계산 (정규화 후)
+      garmentBBox = new THREE.Box3().setFromObject(garmentScene);
+      setStatus('');
+    }
+
+    URL.revokeObjectURL(url);
+    console.log(`Garment loaded: ${size.x.toFixed(3)} x ${size.y.toFixed(3)} x ${size.z.toFixed(3)}m, ${garmentBones.size} bones`);
+  }, undefined, (err) => {
+    setStatus('GLB load error: ' + err.message);
+    console.error(err);
+  });
+}
+
+function updateGarment(landmarks) {
+  if (!garmentScene || !landmarks) {
+    if (garmentScene) garmentScene.visible = false;
+    return;
+  }
+  garmentScene.visible = true;
+
+  const vis = (i) => (landmarks[i]?.visibility ?? 0) > 0.3;
+  const hasRig = garmentBones.size > 0;
+
+  if (vis(11) && vis(12) && vis(23) && vis(24)) {
+    const ls = lm3D(landmarks[11]), rs = lm3D(landmarks[12]);
+    const lh = lm3D(landmarks[23]), rh = lm3D(landmarks[24]);
+
+    const shoulderMid = ls.clone().add(rs).multiplyScalar(0.5);
+    const hipMid = lh.clone().add(rh).multiplyScalar(0.5);
+    const userTorsoH = shoulderMid.distanceTo(hipMid);
+
+    if (hasRig) {
+      // ─── 리깅된 의류: hips 본 위치에 맞춤 ───
+      // 정규화된 의류의 hips 월드위치 = (0, 0.9*scale, 0) 근처
+      // 사용자 hipMid에 맞추기
+      const gSize = garmentBBox.getSize(new THREE.Vector3());
+      const garmentH = gSize.y || 1;
+      const targetScale = userTorsoH / garmentH * 2.2;
+      const curScale = garmentScene.scale.x;
+      const newScale = curScale + (targetScale - curScale) * SLERP;
+      garmentScene.scale.setScalar(Math.max(0.01, newScale));
+
+      // hips 본의 정규화 위치 (Y=0.9m) 을 사용자 hip에 맞춤
+      const hipsY = 0.9 * newScale;
+      const targetPos = new THREE.Vector3(
+        hipMid.x,
+        hipMid.y - hipsY,
+        hipMid.z,
+      );
+      garmentScene.position.lerp(targetPos, SLERP);
+
+      // 리깅된 의류는 scene 회전 없음 (본이 처리)
+      garmentScene.quaternion.slerp(new THREE.Quaternion(), SLERP);
+    } else {
+      // ─── 리깅 안 된 의류: 이전 로직 ───
+      const gSize = garmentBBox.getSize(new THREE.Vector3());
+      const gCenter = garmentBBox.getCenter(new THREE.Vector3());
+      const garmentH = gSize.y || 1;
+      const targetScale = userTorsoH / garmentH * 1.8;
+      const curScale = garmentScene.scale.x;
+      const newScale = curScale + (targetScale - curScale) * SLERP;
+      garmentScene.scale.setScalar(Math.max(0.01, newScale));
+
+      const userCenter = new THREE.Vector3(
+        (ls.x + rs.x + lh.x + rh.x) / 4,
+        (ls.y + rs.y + lh.y + rh.y) / 4,
+        (ls.z + rs.z + lh.z + rh.z) / 4,
+      );
+      const offset = gCenter.clone().multiplyScalar(-newScale);
+      garmentScene.position.lerp(userCenter.clone().add(offset), SLERP);
+
+      const corrected = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, -Math.PI / 2, 0));
+      corrected.multiply(lastTorsoQuat);
+      garmentScene.quaternion.slerp(corrected, SLERP);
+    }
+  }
+
+  // 본 포즈 전달
+  if (skeleton && hasRig) {
+    for (const [name, ourBone] of skeleton.bones) {
+      const gBone = garmentBones.get(name);
+      const restQ = garmentRestQuats.get(name);
+      if (gBone && restQ) {
+        const targetQ = restQ.clone().multiply(ourBone.quaternion);
+        gBone.quaternion.slerp(targetQ, SLERP);
+      }
+    }
+  }
+}
+
+// ================================================================
+// BROWSER-SIDE AUTO-RIGGING (Python 없이 브라우저에서 직접 리깅)
+// ================================================================
+// VRM 표준 본 위치 (절대 좌표) — hips Y=0.9, chest Y=1.2 등
+// 정규화된 메시(center Y=1.1)와 일치해야 함
+const RIG_BONE_POSITIONS = [
+  // [name, parentIdx, worldX, worldY, worldZ]
+  ['hips',            -1,   0,     0.90,  0    ],
+  ['spine',            0,   0,     1.05,  0    ],
+  ['chest',            1,   0,     1.20,  0    ],
+  ['upperChest',       2,   0,     1.35,  0    ],
+  ['neck',             3,   0,     1.48,  0    ],
+  ['head',             4,   0,     1.58,  0    ],
+  ['leftUpperArm',     3,  -0.15,  1.35,  0    ],
+  ['leftLowerArm',     6,  -0.40,  1.35,  0    ],
+  ['leftHand',         7,  -0.62,  1.35,  0    ],
+  ['rightUpperArm',    3,   0.15,  1.35,  0    ],
+  ['rightLowerArm',    9,   0.40,  1.35,  0    ],
+  ['rightHand',       10,   0.62,  1.35,  0    ],
+  ['leftUpperLeg',     0,  -0.09,  0.85,  0    ],
+  ['leftLowerLeg',    12,  -0.09,  0.48,  0    ],
+  ['leftFoot',        13,  -0.09,  0.05,  0    ],
+  ['rightUpperLeg',    0,   0.09,  0.85,  0    ],
+  ['rightLowerLeg',   15,   0.09,  0.48,  0    ],
+  ['rightFoot',       16,   0.09,  0.05,  0    ],
+];
+
+function autoRigInBrowser(garmentSceneObj) {
+  console.log('Auto-rigging in browser...');
+
+  // 1. 모든 Mesh 수집
+  const meshesToConvert = [];
+  garmentSceneObj.traverse(node => {
+    if (node.isMesh && !node.isSkinnedMesh) meshesToConvert.push(node);
+  });
+  if (meshesToConvert.length === 0) return null;
+
+  // 2. 전체 바운딩 박스
+  const totalBBox = new THREE.Box3().setFromObject(garmentSceneObj);
+  const gCenter = totalBBox.getCenter(new THREE.Vector3());
+  const gSize = totalBBox.getSize(new THREE.Vector3());
+
+  // 3. VRM 스케일로 정규화 (의류 높이 → 0.7m, 가슴 중심 Y=1.1)
+  const normScale = 0.7 / Math.max(gSize.y, 0.001);
+  const normOffsetY = 1.1;
+
+  // 4. 본 생성 — 절대 위치에서 부모 기준 로컬 위치로 변환
+  const rigBones = [];
+  for (const [name, parentIdx, wx, wy, wz] of RIG_BONE_POSITIONS) {
+    const bone = new THREE.Bone();
+    bone.name = name;
+    if (parentIdx >= 0) {
+      const [, , px, py, pz] = RIG_BONE_POSITIONS[parentIdx];
+      bone.position.set(wx - px, wy - py, wz - pz);
+      rigBones[parentIdx].add(bone);
+    } else {
+      bone.position.set(wx, wy, wz);
+    }
+    rigBones.push(bone);
+  }
+  rigBones[0].updateWorldMatrix(false, true);
+
+  // 본 월드 위치 캐시
+  const boneWorldPos = rigBones.map(b => {
+    const p = new THREE.Vector3();
+    b.getWorldPosition(p);
+    return p;
+  });
+
+  const rigSkeleton = new THREE.Skeleton(rigBones);
+
+  // 5. 각 메시 → SkinnedMesh 변환
+  const newMeshes = [];
+  for (const mesh of meshesToConvert) {
+    const geo = mesh.geometry.clone();
+    const posAttr = geo.getAttribute('position');
+    const numVerts = posAttr.count;
+
+    const skinIdx = new Uint16Array(numVerts * 4);
+    const skinWgt = new Float32Array(numVerts * 4);
+
+    for (let i = 0; i < numVerts; i++) {
+      // 원본 좌표 → VRM 스케일 정규화
+      let vx = (posAttr.getX(i) - gCenter.x) * normScale;
+      let vy = (posAttr.getY(i) - gCenter.y) * normScale + normOffsetY;
+      let vz = (posAttr.getZ(i) - gCenter.z) * normScale;
+
+      // 각 본까지 거리 계산, 상위 4개 선택
+      const dists = boneWorldPos.map((bp, bi) => ({
+        idx: bi,
+        dist: Math.sqrt((vx - bp.x) ** 2 + (vy - bp.y) ** 2 + (vz - bp.z) ** 2),
+      }));
+      dists.sort((a, b) => a.dist - b.dist);
+      const top4 = dists.slice(0, 4);
+
+      // 역거리 가중치
+      let totalW = 0;
+      const w4 = top4.map(d => { const w = 1.0 / (d.dist + 0.001); totalW += w; return w; });
+
+      for (let j = 0; j < 4; j++) {
+        skinIdx[i * 4 + j] = top4[j].idx;
+        skinWgt[i * 4 + j] = w4[j] / totalW;
+      }
+    }
+
+    geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skinIdx, 4));
+    geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(skinWgt, 4));
+
+    // 정규화 변환을 geometry에 적용 (본 공간과 일치시킴)
+    const normMatrix = new THREE.Matrix4().compose(
+      new THREE.Vector3(-gCenter.x * normScale, -gCenter.y * normScale + normOffsetY, -gCenter.z * normScale),
+      new THREE.Quaternion(),
+      new THREE.Vector3(normScale, normScale, normScale),
+    );
+    geo.applyMatrix4(normMatrix);
+
+    const skinnedMesh = new THREE.SkinnedMesh(geo, mesh.material);
+    skinnedMesh.frustumCulled = false;
+    skinnedMesh.add(rigBones[0]);
+    skinnedMesh.bind(rigSkeleton);
+
+    newMeshes.push({ old: mesh, new: skinnedMesh });
+  }
+
+  // 원본 메시 교체
+  for (const { old: oldMesh, new: newMesh } of newMeshes) {
+    const parent = oldMesh.parent;
+    newMesh.position.copy(oldMesh.position);
+    newMesh.rotation.copy(oldMesh.rotation);
+    newMesh.scale.copy(oldMesh.scale);
+    parent.add(newMesh);
+    parent.remove(oldMesh);
+  }
+
+  // garmentBones 업데이트
+  garmentBones.clear();
+  garmentRestQuats.clear();
+  for (const bone of rigBones) {
+    garmentBones.set(bone.name, bone);
+    garmentRestQuats.set(bone.name, bone.quaternion.clone());
+  }
+
+  console.log(`Auto-rigged: ${meshesToConvert.length} meshes, ${rigBones.length} bones`);
+  return rigBones;
+}
+
+// ================================================================
+// 2D CANVAS OVERLAY (팀원 drawHybridBodyGuideOverlay 완전 재현)
+// ================================================================
+function draw2DOverlay(landmarks, worldLandmarks) {
+  ctx2d.clearRect(0, 0, canvas2d.width, canvas2d.height);
+  if (!cfg.show2d || !landmarks) return;
+
+  const _dpr = window.devicePixelRatio || 1;
+  const W = canvas2d.width / _dpr, H = canvas2d.height / _dpr;
+  const px = (lm) => (1 - lm.x) * W;
+  const py = (lm) => lm.y * H;
+  const clamp01 = (v) => Math.max(0, Math.min(1, v));
+
+  // ─── Depth range (팀원: 9 reference points에서 min/max) ───
+  const refIndices = [11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28];
+  let depthMin = Infinity, depthMax = -Infinity;
+  for (const i of refIndices) {
+    const wl = worldLandmarks[i];
+    if (wl && Number.isFinite(wl.z)) {
+      if (wl.z < depthMin) depthMin = wl.z;
+      if (wl.z > depthMax) depthMax = wl.z;
+    }
+  }
+  const depthSpread = depthMax - depthMin;
+
+  const depthStyle = (z, baseRadius = 2.35) => {
+    if (!Number.isFinite(z) || depthSpread < 1e-5) return { r: baseRadius, a: 0.9 };
+    const normalized = clamp01((z - depthMin) / depthSpread);
+    const nearFactor = 1 - normalized;
+    return {
+      r: baseRadius + nearFactor * 1.7,
+      a: 0.5 + nearFactor * 0.45,
+    };
+  };
+
+  // ─── Clothing outline (orange, 팀원 스타일) ───
+  if (vis2d(11) && vis2d(12) && vis2d(23) && vis2d(24) && vis2d(27) && vis2d(28)) {
+    const lS = landmarks[11], rS = landmarks[12];
+    const shoulderOffset = Math.abs(rS.x - lS.x) * 0.15;
+    const lOuter = { x: lS.x - shoulderOffset, y: lS.y };
+    const rOuter = { x: rS.x + shoulderOffset, y: rS.y };
+    const innerTop = { x: (landmarks[23].x + landmarks[24].x)/2, y: (landmarks[23].y + landmarks[24].y)/2 };
+    const innerBot = { x: (landmarks[27].x + landmarks[28].x)/2, y: (landmarks[27].y + landmarks[28].y)/2 };
+
+    ctx2d.strokeStyle = 'rgba(245,158,11,0.88)';
+    ctx2d.lineWidth = 1.8;
+    // Shoulder outer line
+    ctx2d.beginPath();
+    ctx2d.moveTo(px(lOuter), py(lOuter));
+    ctx2d.lineTo(px(rOuter), py(rOuter));
+    ctx2d.stroke();
+    // Inseam line
+    ctx2d.beginPath();
+    ctx2d.moveTo(px(innerTop), py(innerTop));
+    ctx2d.lineTo(px(innerBot), py(innerBot));
+    ctx2d.stroke();
+
+    // Clothing corner dots
+    for (const pt of [lOuter, rOuter, innerTop, innerBot]) {
+      ctx2d.fillStyle = 'rgba(245,158,11,0.95)';
+      ctx2d.beginPath();
+      ctx2d.arc(px(pt), py(pt), 2.8, 0, Math.PI * 2);
+      ctx2d.fill();
+    }
+  }
+
+  // ─── Skeleton pairs (emerald green, 팀원: 10 pairs) ───
+  const PAIRS = [
+    [11,12],[23,24],                       // shoulder span, hip span
+    [11,13],[13,15],[12,14],[14,16],        // arms
+    [23,25],[25,27],[24,26],[26,28],        // legs
+  ];
+
+  ctx2d.strokeStyle = 'rgba(16,185,129,0.82)';
+  ctx2d.lineWidth = 1.8;
+  for (const [a, b] of PAIRS) {
+    if (!vis2d(a) || !vis2d(b)) continue;
+    ctx2d.beginPath();
+    ctx2d.moveTo(px(landmarks[a]), py(landmarks[a]));
+    ctx2d.lineTo(px(landmarks[b]), py(landmarks[b]));
+    ctx2d.stroke();
+  }
+
+  // ─── Virtual spine (sky blue, 팀원: neckMid→shoulderAnchor→chestMid→spineMid→pelvisMid) ───
+  let spinePoints = null;
+  if (vis2d(11) && vis2d(12) && vis2d(23) && vis2d(24)) {
+    const shoulderMid = { x: (landmarks[11].x + landmarks[12].x)/2, y: (landmarks[11].y + landmarks[12].y)/2 };
+    const hipMid = { x: (landmarks[23].x + landmarks[24].x)/2, y: (landmarks[23].y + landmarks[24].y)/2 };
+    const lerp = (a, b, t) => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+
+    const headPt = landmarks[0];
+    const neckMid = headPt && vis2d(0) ? lerp(shoulderMid, headPt, 0.35) : shoulderMid;
+    const chestMid = lerp(shoulderMid, hipMid, 0.33);
+    const spineMid = lerp(shoulderMid, hipMid, 0.66);
+
+    spinePoints = [neckMid, shoulderMid, chestMid, spineMid, hipMid];
+
+    ctx2d.strokeStyle = 'rgba(56,189,248,0.88)';
+    ctx2d.lineWidth = 2.2;
+    for (let i = 0; i < spinePoints.length - 1; i++) {
+      ctx2d.beginPath();
+      ctx2d.moveTo(px(spinePoints[i]), py(spinePoints[i]));
+      ctx2d.lineTo(px(spinePoints[i+1]), py(spinePoints[i+1]));
+      ctx2d.stroke();
+    }
+  }
+
+  // ─── All 33 landmark dots (emerald, depth-styled, 팀원: full33) ───
+  if (cfg.showDots) {
+    for (let i = 0; i < 33; i++) {
+      const lm = landmarks[i], wl = worldLandmarks[i];
+      if (!lm || !vis2d(i)) continue;
+      const { r, a } = depthStyle(wl?.z ?? 0, 2.35);
+      ctx2d.fillStyle = `rgba(16,185,129,${a.toFixed(3)})`;
+      ctx2d.beginPath();
+      ctx2d.arc(px(lm), py(lm), r, 0, Math.PI * 2);
+      ctx2d.fill();
+    }
+  }
+
+  // ─── Spine node dots (blue, bigger, 팀원 스타일) ───
+  if (spinePoints) {
+    for (const pt of spinePoints) {
+      const { r, a } = depthStyle(0, 3.1);
+      ctx2d.fillStyle = `rgba(59,130,246,${Math.max(0.6, a).toFixed(3)})`;
+      ctx2d.beginPath();
+      ctx2d.arc(px(pt), py(pt), r, 0, Math.PI * 2);
+      ctx2d.fill();
+    }
+  }
+
+  function vis2d(idx) {
+    return (landmarks[idx]?.visibility ?? 0) > 0.3;
+  }
+}
+
+// ================================================================
+// ANIMATION LOOP
+// ================================================================
+function animate() {
+  requestAnimationFrame(animate);
+
+  // FPS
+  frameCount++;
+  const now = performance.now();
+  if (now - lastFpsTime > 500) {
+    fps = Math.round(frameCount / ((now - lastFpsTime) / 1000));
+    frameCount = 0;
+    lastFpsTime = now;
+  }
+
+  // Detect pose
+  if (poseLandmarker && video && video.readyState >= 2) {
+    const t0 = performance.now();
+    const result = poseLandmarker.detectForVideo(video, now);
+    poseMs = Math.round(performance.now() - t0);
+
+    if (result.landmarks?.length > 0) {
+      const rawLm = result.landmarks[0];
+      const rawWl = result.worldLandmarks[0];
+
+      let landmarks, worldLandmarks;
+      if (cfg.useFilter) {
+        const ts = now / 1000;
+        const smoothed = smoother.apply(rawLm, rawWl, ts);
+        landmarks = smoothed.landmarks;
+        worldLandmarks = smoothed.worldLandmarks;
+      } else {
+        landmarks = rawLm;
+        worldLandmarks = rawWl;
+      }
+
+      // object-fit:cover 보정 (비디오 크롭 → 랜드마크 확대)
+      landmarks = adjustLandmarksForCover(landmarks);
+
+      lastPose = { landmarks, worldLandmarks };
+
+      // Drive 3D bones
+      solveBones(landmarks, worldLandmarks);
+
+      // Body measurements
+      updateMeasurements(worldLandmarks);
+
+      // Draw 2D overlay
+      draw2DOverlay(landmarks, worldLandmarks);
+    }
+  }
+
+  // Update 3D (landmark 직접 매핑)
+  updateStickFigure(lastPose?.landmarks ?? null);
+  updateBodyMesh(lastPose?.landmarks ?? null);
+  updateGarment(lastPose?.landmarks ?? null);
+  renderer.render(scene, camera);
+
+  // Debug info
+  document.getElementById('debug').innerHTML =
+    `FPS: ${fps} | Pose: ${poseMs}ms<br>` +
+    `Filter: ${cfg.useFilter ? '1-Euro' : 'OFF'} | Kalidokit: OFF<br>` +
+    `Solver: Direct Vector (${Object.keys(REST_DIRS).length} bones)` +
+    `<br>Body: ${cfg.showBody ? 'ON' : 'OFF'} | Garment: ${garmentScene ? `ON (${garmentBones.size} bones)` : 'none'}` +
+    `<br>Shoulder: ${(bodyMeasure.shoulderW * 100).toFixed(1)}cm | Torso: ${(bodyMeasure.torsoH * 100).toFixed(1)}cm` +
+    `<br>Viewport: ${window.innerWidth}x${window.innerHeight} | Canvas2D: ${canvas2d.width}x${canvas2d.height} | Zoom: ${Math.round(window.devicePixelRatio * 100)}%`;
+}
+
+// ================================================================
+// MAIN
+// ================================================================
+function setStatus(msg) {
+  document.getElementById('status').textContent = msg;
+}
+
+async function main() {
+  try {
+    canvas2d = document.getElementById('canvas2d');
+    const dpr = window.devicePixelRatio || 1;
+    canvas2d.width = window.innerWidth * dpr;
+    canvas2d.height = window.innerHeight * dpr;
+    ctx2d = canvas2d.getContext('2d');
+    ctx2d.scale(dpr, dpr);
+
+    initThreeScene();
+    createSkeleton();
+
+    await Promise.all([initWebcam(), initMediaPipe()]);
+    createBodyMesh();
+
+    // 의류 GLB 파일 입력
+    document.getElementById('glbInput').addEventListener('change', (e) => {
+      const file = e.target.files?.[0];
+      if (file) loadGarment(file);
+    });
+
+    setStatus('');
+    animate();
+  } catch (err) {
+    setStatus(`Error: ${err.message}`);
+    console.error(err);
+  }
+}
+
+main();
+</script>
+</body>
+</html>
