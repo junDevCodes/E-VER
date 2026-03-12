@@ -426,7 +426,7 @@ AutoFit v2는 웹 브라우저에서 실시간 바디 트래킹과 3D 의류 렌
 | NFR-005-02 | 의류 카탈로그 규모 | 10,000개 이상 | DB 인덱싱 + 페이지네이션 |
 | NFR-005-03 | 에셋 스토리지 | 100GB 이상 | 오브젝트 스토리지 또는 CDN |
 | NFR-005-04 | 테스트 커버리지 | BE 90%+, FE 통합 테스트 | pytest + Vitest + Playwright |
-| NFR-005-05 | CI/CD | PR 자동 테스트 + 빌드 | GitHub Actions |
+| NFR-005-05 | CI/CD | PR 자동 테스트 + 빌드 | Jenkins |
 | NFR-005-06 | 모니터링 | API 레이턴시, 에러율 알림 | Prometheus + Grafana |
 
 ---
