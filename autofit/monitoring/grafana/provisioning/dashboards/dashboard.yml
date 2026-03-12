@@ -1,0 +1,29 @@
+# ─────────────────────────────────────────────────────────────────
+# Grafana 대시보드 프로비저닝 (File Provider)
+#
+# 마운트 경로: /etc/grafana/provisioning/dashboards/dashboard.yml (:ro)
+#
+# ⚠ path를 /etc/grafana/dashboards 로 지정 (named volume 외부)
+#   → /var/lib/grafana/dashboards 로 지정하면 named volume과 충돌!
+#   → named volume이 bind mount를 덮어써서 대시보드 JSON이 보이지 않음
+#
+# 동작 방식:
+#   → Grafana 기동 시 path 경로의 JSON 파일을 자동 로드
+#   → updateIntervalSeconds 마다 파일 변경 감지하여 갱신
+#   → allowUiUpdates: false → UI에서 수정 불가 (파일 기반 관리 강제)
+# ─────────────────────────────────────────────────────────────────
+
+apiVersion: 1
+
+providers:
+  - name: "AutoFit Dashboards"
+    orgId: 1
+    type: file
+    disableDeletion: true
+    updateIntervalSeconds: 30
+    allowUiUpdates: false
+    options:
+      # ⚠ /var/lib/grafana/dashboards 가 아닌 /etc/grafana/dashboards 사용!
+      # named volume(grafana_data:/var/lib/grafana)과 경로 충돌 방지
+      path: /etc/grafana/dashboards
+      foldersFromFilesStructure: false
