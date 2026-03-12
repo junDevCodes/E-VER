@@ -18,7 +18,7 @@ AutoFit v2는 기존 PySide6 네이티브 파이프라인을 **WebAR 기반 브�
 | 영역 | v1 (네이티브) | v2 (WebAR) |
 |------|---------------|------------|
 | 렌더링 | OpenGL + CUDA interop | Three.js (WebGL 2.0) |
-| UI | PySide6 + QML | React 18 SPA + TypeScript |
+| UI | PySide6 + QML | Next.js 15 + TypeScript |
 | 포즈 추정 | RTMPose (TensorRT) | MediaPipe Pose (WASM) |
 | 물리/의류 변형 | NVIDIA Warp (GPU XPBD) | SkinnedMesh 본 바인딩(P0) + Normal Map(P1) / VAT(P2, 선택) |
 | 에셋 포맷 | OBJ/FBX | glTF 2.0 / GLB (Draco + KTX2) |
@@ -34,7 +34,7 @@ AutoFit v2는 기존 PySide6 네이티브 파이프라인을 **WebAR 기반 브�
 │                                                                 │
 │  ── 렌더링 경로 (30-60Hz) ─────────────────────────────────── │
 │  ┌──────────┐  ┌──────────────────┐  ┌──────────────┐         │
-│  │ MediaPipe │  │ Depth Anything V2 │  │  React UI    │         │
+│  │ MediaPipe │  │ Depth Anything V2 │  │  Next.js UI  │         │
 │  │ Pose Lite │  │ (ONNX, P2 계획)  │  │  컴포넌트     │         │
 │  │ (WASM)    │  └──────┬───────────┘  └──────┬───────┘         │
 │  └─────┬────┘         │                   │                   │
@@ -96,7 +96,7 @@ AutoFit v2는 기존 PySide6 네이티브 파이프라인을 **WebAR 기반 브�
 
 | 라이브러리 | 버전 | 용도 |
 |-----------|------|------|
-| React | 18.x | SPA UI 프레임워크 |
+| Next.js | 15.x | UI 프레임워크 (App Router) |
 | TypeScript | 5.x | 타입 안전성 |
 | Vite | 6.x | 빌드 도구 |
 | Three.js | 0.172+ | 3D 렌더링 (WebGL 2.0) |
@@ -404,7 +404,7 @@ backend/
 # docker-compose.yml 서비스 구성
 services:
   nginx:        # 리버스 프록시 + 정적 서빙 (80, 443)
-  api:          # FastAPI (8000)
+  backend:      # FastAPI (8000)
   postgres:     # PostgreSQL 16 (5432)
   redis:        # Redis 7 (6379)
   prometheus:   # 메트릭 수집 (9090)
@@ -435,10 +435,10 @@ services:
 ### 6-1. 의류 카탈로그 조회
 
 ```
-사용자 → React UI → API 요청 (GET /api/v1/garments)
-                        → FastAPI → SQLAlchemy → PostgreSQL
-                        ← JSON 응답 (의류 목록 + 썸네일 URL)
-React UI ← 의류 목록 렌더링
+사용자 → Next.js UI → API 요청 (GET /api/v1/garments)
+                         → FastAPI → SQLAlchemy → PostgreSQL
+                         ← JSON 응답 (의류 목록 + 썸네일 URL)
+Next.js UI ← 의류 목록 렌더링
 ```
 
 ### 6-2. AR 피팅 세션
@@ -461,13 +461,12 @@ React UI ← 의류 목록 렌더링
 관리자 → POST /api/v1/garments (model_url = asset_url)
 ```
 
-### 6-4. 에셋 생성 호출
+### 6-4. 에셋 생성 호출 (Post-Launch/internal)
 
-3D 에셋 생성은 별도 job queue가 아니라 **동기식 요청/응답**으로 처리한다.
-- 관리 대시보드가 생성 요청을 보내면 백엔드가 Colab Gradio 엔드포인트를 순차 호출한다
-- T-Pose 정규화는 Colab Gradio 엔드포인트로 수행한다
-- TRELLIS.2 3D 생성도 Colab Gradio 엔드포인트로 수행한다
-- UI는 동일 요청 동안 로딩 상태만 표시하고, 완료 시 `model_url` 또는 오류를 즉시 반영한다
+Launch에서는 이 경로를 노출하지 않고, 카탈로그 의류는 사전 등록된 GLB를 사용한다.
+- Post-Launch/internal `generate-3d`는 GPU gateway + async job/status 인프라를 전제로 한다
+- 공개 `asset_status`는 `pending`/`processing`/`ready`/`failed` 4단계만 사용한다
+- T-Pose, TRELLIS.2, rigging, optimize는 내부 trace 단계로만 관리한다
 
 ### 6-5. 신체 측정 + 핏 평가
 
@@ -483,7 +482,7 @@ React UI ← 의류 목록 렌더링
    │  항목별 여유량 계산 → 핏 타입 분류 (slim/regular/oversize)
    │  적합도(%) + accuracy_grade (premium·standard·estimate) 산출
 4. 평가 결과 → evaluationStore (Zustand) → UI 오버레이 갱신
-5. 주기적 저장 → POST /api/v1/body-measurements + POST /api/v1/fit-evaluations
+5. 로그인 + 동의 세션일 때만 서버 저장 → POST /api/v1/body-measurements + POST /api/v1/fit-evaluations
 ```
 
 ---
@@ -527,7 +526,7 @@ React UI ← 의류 목록 렌더링
 | 인증 | JWT (HS256, 15분 만료) + Refresh Token(7일, HttpOnly 쿠키 권장) |
 | 비밀번호 | bcrypt 해싱 (cost factor 12) |
 | CORS | 허용 오리진 화이트리스트 |
-| Rate Limiting | API 요청 제한 (100req/min per IP) |
+| Rate Limiting | API 요청 제한 (60req/min per IP) |
 | 파일 업로드 | 확장자/MIME 검증, 최대 50MB |
 | HTTPS | TLS 1.3 (Let's Encrypt) |
 | XSS | Content-Security-Policy 헤더 |
@@ -567,7 +566,7 @@ React UI ← 의류 목록 렌더링
 }
 ```
 
-**프론트엔드 에러 바운더리**: React ErrorBoundary로 3D 씬 크래시 격리
+**프론트엔드 에러 바운더리**: Next.js ErrorBoundary로 3D 씬 크래시 격리
 **네트워크 장애**: TanStack Query의 retry + offline 감지로 자동 재시도
 **카메라 권한 거부**: 폴백 UI (정적 이미지 기반 시착 미리보기)
 
@@ -651,7 +650,7 @@ sdk.on('fitEvaluation', (result) => {
 
 ### 10.1 재활용 자산 목록
 
-기존 webcam-baseline (Vanilla JS + Python) 구현에서 아래 자산을 React+TypeScript 아키텍처로 포팅한다.
+기존 webcam-baseline (Vanilla JS + Python) 구현에서 아래 자산을 Next.js+TypeScript 아키텍처로 포팅한다.
 
 | 자산 | 원본 위치 | 포팅 대상 | 입력 타입 | 출력 타입 | 검증 기준 |
 |------|----------|----------|---------|---------|----------|
@@ -666,10 +665,10 @@ sdk.on('fitEvaluation', (result) => {
 ### 10.2 아키텍처 전환 경로
 
 ```
-Vanilla JS (webcam-baseline/app.js)     React + TypeScript (frontend/src/)
+Vanilla JS (webcam-baseline/app.js)     Next.js + TypeScript (frontend/src/)
 ──────────────────────────────          ──────────────────────────────────
 단일 파일, 글로벌 상태               →  모듈별 분리, Zustand 상태관리
-직접 DOM 조작                       →  React 컴포넌트 + R3F 씬 그래프
+직접 DOM 조작                       →  Next.js 컴포넌트 + R3F 씬 그래프
 Python 측정 로직 (service.py)       →  TypeScript 포팅 (BodyMeasurer.ts)
 YOLO ROI 추적 (app.js)             →  PersonTracker.ts (IoU 로직 재활용)
 Luma/Blur 측정 (app.js)            →  LightEstimator.ts (방향 추정 확장)

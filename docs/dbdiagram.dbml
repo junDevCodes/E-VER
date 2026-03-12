@@ -230,27 +230,34 @@ Table favorites {
 
 Table body_presets {
   id UUID [pk, default: `gen_random_uuid()`, note: '프리셋 고유 ID']
-  gender VARCHAR(10) [not null, note: 'male/female']
-  size VARCHAR(10) [not null, note: 'XS/S/M/L/XL/XXL']
+  preset_id VARCHAR(80) [not null, unique, note: '외부 계약용 preset 키']
+  base_gender VARCHAR(10) [not null, note: 'male/female']
+  size_band VARCHAR(10) [not null, note: 'XS/S/M/L/XL/XXL']
+  upper_body_silhouette VARCHAR(20) [not null, note: 'narrow/balanced/broad']
+  torso_or_pelvis_profile VARCHAR(20) [not null, note: 'tapered/balanced/full']
   model_url VARCHAR(500) [not null, note: '3D 바디 모델 URL (.vrm)']
   height_cm NUMERIC [not null, note: '키 (cm)']
-  chest NUMERIC [not null, note: '가슴둘레 (cm)']
-  waist NUMERIC [not null, note: '허리 둘레 (cm)']
-  hip NUMERIC [not null, note: '엉덩이 둘레 (cm)']
-  shoulder_width NUMERIC [not null, note: '어깨 너비 (cm)']
-  arm_length NUMERIC [not null, note: '팔길이 (cm)']
-  inseam NUMERIC [not null, note: '다리안쪽 길이 (cm)']
+  chest_cm NUMERIC [not null, note: '가슴둘레 (cm)']
+  waist_cm NUMERIC [not null, note: '허리 둘레 (cm)']
+  hip_cm NUMERIC [not null, note: '엉덩이 둘레 (cm)']
+  shoulder_width_cm NUMERIC [not null, note: '어깨 너비 (cm)']
+  arm_length_cm NUMERIC [not null, note: '팔길이 (cm)']
+  inseam_cm NUMERIC [not null, note: '다리안쪽 길이 (cm)']
+  torso_length_cm NUMERIC [not null, note: '몸통 길이 (cm)']
+  neck_to_hip_cm NUMERIC [not null, note: '목-힙 길이 (cm)']
   created_at TIMESTAMPTZ [default: `NOW()`, note: '생성 일시']
   updated_at TIMESTAMPTZ [default: `NOW()`, note: '수정 일시']
 
   indexes {
-    (gender, size) [unique, name: 'uq_body_preset']
+    (base_gender, size_band, upper_body_silhouette, torso_or_pelvis_profile) [unique, name: 'uq_body_preset_taxonomy']
   }
 
   Note: '''
-  바디 프리셋 (12종 — 남녀 각 XS/S/M/L/XL/XXL).
-  CHECK: gender IN ('male','female')
-  CHECK: size IN ('XS','S','M','L','XL','XXL')
+  바디 프리셋 (taxonomy 기반 representative anchor 12종).
+  CHECK: base_gender IN ('male','female')
+  CHECK: size_band IN ('XS','S','M','L','XL','XXL')
+  CHECK: upper_body_silhouette IN ('narrow','balanced','broad')
+  CHECK: torso_or_pelvis_profile IN ('tapered','balanced','full')
   '''
 }
 
@@ -320,6 +327,8 @@ Table fitting_sessions {
   body_profile_id UUID [note: '사용자 신체 프로필 ID (로그인 사용자)']
   measurement_id UUID [note: '최종 신체 측정 ID (역정규화 — 성능 최적화)']
   depth_distance_m FLOAT [note: '카메라-사용자 거리 (m, 세션 레벨 스냅샷)']
+  body_data_consent BOOLEAN [not null, default: false, note: '신체 측정/핏 평가 서버 저장 동의 여부']
+  body_data_consented_at TIMESTAMPTZ [note: '동의 시각']
   duration_seconds INTEGER [note: '피팅 소요 시간 (초)']
   screenshot_url VARCHAR(500) [note: '스크린샷 URL']
   created_at TIMESTAMPTZ [default: `NOW()`, note: '세션 생성 일시']
@@ -331,6 +340,8 @@ Table fitting_sessions {
   CHECK: duration_seconds IS NULL OR duration_seconds >= 0
   CHECK: variant_id IS NULL OR garment_id IS NOT NULL (변형 선택 시 의류 필수)
   CHECK: body_profile_id IS NULL OR user_id IS NOT NULL (프로필 사용 시 로그인 필수)
+  CHECK: body_data_consent = false OR user_id IS NOT NULL (동의 저장은 로그인 사용자만)
+  CHECK: body_data_consented_at IS NULL OR body_data_consent = true
   measurement_id는 순환 참조 (의도적 역정규화). DEFERRABLE INITIALLY DEFERRED 권장.
   '''
 }
@@ -338,16 +349,20 @@ Table fitting_sessions {
 Table body_measurements {
   id UUID [pk, default: `gen_random_uuid()`, note: '측정 고유 ID']
   session_id UUID [not null, note: '피팅 세션 ID']
-  measurement_method VARCHAR(20) [not null, default: 'user_input', note: 'depth/pose_scale/user_input']
-  camera_distance_m FLOAT [note: '카메라-사용자 거리 (m, depth 사용 시)']
+  measurement_method VARCHAR(20) [not null, default: 'silhouette_bmi', note: 'silhouette_depth/silhouette_bmi/keypoint/user_input']
+  camera_distance_m FLOAT [note: '카메라-사용자 거리 (m, silhouette_depth 사용 시)']
   shoulder_width_cm NUMERIC [note: '어깨너비 (cm)']
   chest_circumference_cm NUMERIC [note: '가슴둘레 (cm)']
   waist_circumference_cm NUMERIC [note: '허리둘레 (cm)']
   hip_circumference_cm NUMERIC [note: '힙둘레 (cm)']
   height_cm NUMERIC [note: '키 (cm)']
-  arm_length_cm NUMERIC [note: '팔길이 (cm)']
-  inseam_cm NUMERIC [note: '인심 (cm)']
-  measurement_accuracy FLOAT [note: '측정 정확도 (%, 상한 99)']
+  arm_length_left_cm NUMERIC [note: '왼팔 길이 (cm)']
+  arm_length_right_cm NUMERIC [note: '오른팔 길이 (cm)']
+  inseam_left_cm NUMERIC [note: '왼다리 인심 (cm)']
+  inseam_right_cm NUMERIC [note: '오른다리 인심 (cm)']
+  torso_length_cm NUMERIC [note: '몸통 길이 (cm)']
+  neck_to_hip_cm NUMERIC [note: '목-힙 길이 (cm)']
+  accuracy_grade VARCHAR(20) [not null, note: 'premium/standard/estimate']
   confidence_score FLOAT [note: '신뢰도 점수 (0~1)']
   depth_model_version VARCHAR(50) [default: 'v2-metric-small', note: 'Depth 모델 버전']
   created_at TIMESTAMPTZ [default: `NOW()`, note: '생성 일시']
@@ -357,10 +372,10 @@ Table body_measurements {
   }
 
   Note: '''
-  CHECK: measurement_method IN ('depth','pose_scale','user_input')
+  CHECK: measurement_method IN ('silhouette_depth','silhouette_bmi','keypoint','user_input')
   CHECK: camera_distance_m IS NULL OR camera_distance_m > 0
-  CHECK: measurement_method <> 'depth' OR camera_distance_m IS NOT NULL (depth 방식이면 거리 필수)
-  CHECK: measurement_accuracy IS NULL OR (measurement_accuracy >= 0 AND measurement_accuracy <= 99)
+  CHECK: measurement_method <> 'silhouette_depth' OR camera_distance_m IS NOT NULL
+  CHECK: accuracy_grade IN ('premium','standard','estimate')
   CHECK: confidence_score IS NULL OR (confidence_score >= 0 AND confidence_score <= 1)
   (session_id, id) 복합 유니크: fitting_sessions Composite FK 참조 대상
   '''
@@ -370,8 +385,9 @@ Table fit_evaluations {
   id UUID [pk, default: `gen_random_uuid()`, note: '평가 고유 ID']
   measurement_id UUID [not null, note: '신체 측정 ID']
   garment_size_id UUID [not null, note: '의류 사이즈 ID (치수 비교 대상)']
+  fit_type VARCHAR(20) [not null, note: 'slim/regular/oversize']
   suitability_pct FLOAT [not null, note: '종합 적합도 (%, 0~100)']
-  accuracy_pct FLOAT [not null, note: '측정 정확도 (%, 0~99)']
+  accuracy_grade VARCHAR(20) [not null, note: 'premium/standard/estimate']
   shoulder_diff_cm NUMERIC [note: '어깨 차이 (cm, 양수=여유/음수=타이트)']
   chest_diff_cm NUMERIC [note: '가슴 차이 (cm)']
   waist_diff_cm NUMERIC [note: '허리 차이 (cm)']
@@ -386,7 +402,7 @@ Table fit_evaluations {
   Note: '''
   핏 평가. variant가 아닌 garment_size를 참조 — 핏 평가는 치수 비교이므로 색상과 무관.
   CHECK: suitability_pct >= 0 AND suitability_pct <= 100
-  CHECK: accuracy_pct >= 0 AND accuracy_pct <= 99
+  CHECK: accuracy_grade IN ('premium','standard','estimate')
   '''
 }
 

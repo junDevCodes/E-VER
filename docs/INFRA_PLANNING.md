@@ -13,7 +13,9 @@
 
 ### 1.1 핵심 원칙
 
-본 인프라는 **최소한의 역할만 수행**하도록 설계한다.
+본 인프라는 **Launch 경로에서 최소한의 역할만 수행**하도록 설계한다.
+
+> 아래 Colab/GPU 항목은 `Post-Launch/internal` 경로 기준이며, Launch 카탈로그 시착은 사전 등록된 GLB/VRM 에셋만 사용한다.
 
 | 역할 | 인프라 담당 | Colab 담당 |
 |------|:---------:|:---------:|
@@ -21,19 +23,19 @@
 | 의류 데이터(사진, 사이즈 차트) 저장 | **O** | - |
 | 사용자 인증/세션 관리 | **O** | - |
 | REST API (카탈로그, 사용자, 세션) | **O** | - |
-| AI 이미지 생성 (FLUX.2) | - | **O** |
-| 3D 모델 생성 (TRELLIS.2) | - | **O** |
-| T-Pose 정규화 (FLUX.2 Klein) | - | **O** |
-| VLM 의류 분석 (Qwen2.5-VL) | - | **O** |
-| 핏 분석 파이프라인 | - | **O** |
+| AI 이미지 생성 (FLUX.2, Post-Launch/internal) | - | **O** |
+| 3D 모델 생성 (TRELLIS.2, Post-Launch/internal) | - | **O** |
+| T-Pose 정규화 (FLUX.2 Klein, Post-Launch/internal) | - | **O** |
+| VLM 의류 분석 (Qwen2.5-VL, Post-Launch/internal) | - | **O** |
+| 핏 분석 파이프라인 (Post-Launch/internal) | - | **O** |
 | AR 바디 트래킹 (MediaPipe) | - | 브라우저 클라이언트 |
 
 ### 1.2 설계 근거
 
-- **GPU 서버 불필요**: 모든 AI/ML 연산은 Google Colab (A100 80GB / Blackwell 102GB)에서 수행
+- **Launch 경로 GPU 서버 불필요**: 카탈로그 시착은 사전 등록 에셋만 사용하므로 런타임 GPU 서버가 필요 없다
 - **인프라 = 정적 서빙 + 데이터 저장소**: 프론트엔드 빌드 결과물 서빙 + 의류 메타데이터/이미지 저장
 - **AR은 클라이언트 사이드**: MediaPipe, Three.js, Kalidokit 등 모든 AR 처리는 사용자 브라우저에서 실행
-- **Colab ↔ 인프라 연동**: Colab에서 생성한 에셋(3D GLB, 착장 이미지)은 API를 통해 인프라에 업로드
+- **Post-Launch/internal GPU 경로 분리**: Colab 또는 전용 GPU gateway는 Launch 외부 경로로 분리하고, 생성 에셋만 검수 후 인프라에 반입한다
 - **`/home/` 기반 퍼미션 관리**: 제공 서버에서 시스템 디렉토리(`/data/`, `/mnt/`, `/opt/` 등) 권한을 임의로 변경할 수 없으므로, 모든 프로젝트 데이터와 볼륨은 `/home/ubuntu/autofit/` 하위에 배치한다. 별도 HDD 없이 루트 디스크(SSD 320GB) 단일 구성으로 운영한다
 - **네트워크 계층 격리**: 앱(프론트엔드 프록시), 백엔드(데이터), CI/CD, 모니터링을 각각 독립 Docker 네트워크로 분리하여 최소 권한 원칙을 적용한다
 
@@ -48,7 +50,7 @@
 │                     사용자 브라우저                                │
 │                                                                  │
 │  ┌────────────┐  ┌──────────────┐  ┌──────────────────────────┐ │
-│  │ React SPA  │  │ MediaPipe    │  │ Three.js + R3F           │ │
+│  │ Next.js    │  │ MediaPipe    │  │ Three.js + R3F           │ │
 │  │ (카탈로그,  │  │ (바디트래킹,  │  │ (3D 렌더링, 가상 시착)    │ │
 │  │  관리 대시) │  │  클라이언트)  │  │                          │ │
 │  └─────┬──────┘  └──────────────┘  └──────────────────────────┘ │
@@ -62,7 +64,7 @@
 │  ┌ ─ ─ ─ ─ ─ ─ ─ ─ ─ app_frontend 네트워크 ─ ─ ─ ─ ─ ─ ─ ─ ┐  │
 │  │ ┌─────────────────────────────────────────────────────┐   │  │
 │  │ │              Nginx (단일 진입점 :80/:443)             │   │  │
-│  │ │  ├── /              → React SPA 서빙                 │   │  │
+│  │ │  ├── /              → Next.js 서빙                   │   │  │
 │  │ │  ├── /api/v1/*      → FastAPI 프록시                 │   │  │
 │  │ │  ├── /assets/*      → 에셋 파일 서빙 (GLB, 이미지)   │   │  │
 │  │ │  ├── /jenkins/*     → Jenkins 프록시 (127.0.0.1:8080)│   │  │
@@ -131,32 +133,34 @@
 ### 2.2 데이터 흐름
 
 ```
-[상품 등록 흐름]
-업체 → 관리 대시보드 → FastAPI → PostgreSQL (메타데이터 저장)
-                               → 에셋 스토리지 (이미지 저장)
-                               → Colab API 호출 (3D 생성 요청)
+[Launch 상품 등록 흐름]
+업체/운영자 → 관리 대시보드 → FastAPI → PostgreSQL (메타데이터 저장)
+                                      → 에셋 스토리지 (이미지/GLB 저장)
+                                      → PostgreSQL (상태: ready)
+
+[Post-Launch/internal 자동 생성 흐름]
+운영자 → 내부 GPU 파이프라인 트리거 → Colab/GPU gateway
                                      │
                                      ▼
-                               Colab에서 3D GLB 생성
+                              생성 완료 GLB 검수
                                      │
                                      ▼
-                               FastAPI → 에셋 스토리지 (GLB 저장)
-                                       → PostgreSQL (상태: ready)
+                              FastAPI → 에셋 스토리지 저장 + PostgreSQL 반영
 
 [소비자 시착 흐름]
-소비자 → React SPA → FastAPI (카탈로그 조회)
+소비자 → Next.js → FastAPI (카탈로그 조회)
                    → Nginx /assets/* (GLB 다운로드)
                    → 브라우저에서 MediaPipe + Three.js로 AR 시착
                      (서버 연산 없음, 전부 클라이언트)
 
 [핏 분석 + 이미지 생성 흐름]
-소비자 → React SPA → Colab Gradio API (전신 사진 + 상품 선택)
+소비자 → Next.js → Colab Gradio API (전신 사진 + 상품 선택)
                           │
                           ▼
                    Colab에서 핏 분석 + FLUX.2 이미지 생성
                           │
                           ▼
-                   결과 이미지 + 핏 데이터 → React SPA에 반환
+                   결과 이미지 + 핏 데이터 → Next.js에 반환
 ```
 
 ---
@@ -170,9 +174,8 @@
 | 역할 | 프론트엔드 정적 파일 서빙, API 리버스 프록시, 에셋 파일 서빙, Jenkins/Grafana 리버스 프록시 (단일 진입점) |
 | 버전 | Nginx 1.25+ |
 | TLS | HTTPS 필수 (카메라 API 요구사항), Let's Encrypt 또는 자체 인증서 |
-| 캐싱 | GLB/이미지 에셋에 Cache-Control 헤더 설정 (max-age=86400) |
+| 캐싱 | GLB/이미지 에셋에 Cache-Control 헤더 설정 (`max-age=604800`, 해시 파일명 전제) |
 | CORS | 프론트엔드 → API, Colab Gradio → API 허용 |
-| 보안 헤더 | HSTS, X-Content-Type-Options, X-Frame-Options |
 
 **라우팅 규칙:**
 
@@ -186,21 +189,20 @@ server {
     ssl_certificate_key /etc/letsencrypt/live/autofit.example.com/privkey.pem;
     ssl_protocols TLSv1.3;
 
-    # 보안 헤더
-    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
-    add_header X-Content-Type-Options "nosniff" always;
-    add_header X-Frame-Options "DENY" always;
-
-    # 프론트엔드 정적 파일
+    # 프론트엔드 (Next.js 프록시)
     location / {
-        root /usr/share/nginx/html;
-        try_files $uri $uri/ /index.html;
+        proxy_pass http://frontend:3000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
 
-        # SPA 라우팅: 모든 경로를 index.html로 폴백
-        location ~* \.(js|css|png|jpg|jpeg|gif|ico|svg|woff2?)$ {
-            expires 30d;
-            add_header Cache-Control "public, immutable";
-        }
+    # 정적 에셋 캐싱
+    location /_next/static/ {
+        proxy_pass http://frontend:3000;
+        expires 30d;
+        add_header Cache-Control "public, immutable";
     }
 
     # API 프록시
@@ -218,8 +220,8 @@ server {
     # 에셋 파일 서빙 (GLB, 이미지)
     location /assets/ {
         alias /data/assets/;
-        expires 1d;
-        add_header Cache-Control "public";
+        expires 7d;
+        add_header Cache-Control "public, max-age=604800, immutable";
 
         # CORS (브라우저에서 GLB 로드 시 필요)
         add_header Access-Control-Allow-Origin "*";
@@ -267,13 +269,13 @@ server {
 | `POST /api/v1/auth/*` | 회원가입, 로그인, 토큰 갱신 | JWT 기반 |
 | `GET/POST /api/v1/garments/*` | 의류 카탈로그 CRUD | 메타데이터 + 이미지 경로 |
 | `POST /api/v1/garments/{id}/images` | 상품 이미지 업로드 | 에셋 스토리지에 저장 |
-| `GET/POST /api/v1/garment-sizes/*` | 사이즈별 실측 치수 관리 | 쇼핑몰 제공 데이터 적재 |
-| `GET /api/v1/body-presets` | 바디 프리셋 목록 | 남녀 각 6종, 총 12종 |
+| `POST /api/v1/garments/{garment_id}/variants` | 변형 + 사이즈 치수 등록 | 내부적으로 `garment_sizes` upsert |
+| `GET /api/v1/body-presets` | 바디 프리셋 목록 | taxonomy 기반 representative anchor 12종 |
 | `POST /api/v1/fitting-sessions` | 피팅 세션 기록 저장 | 사용자 시착 이력 |
-| `GET/POST /api/v1/fit-evaluations` | 핏 평가 결과 저장/조회 | 적합도, 핏 타입 |
+| `GET/POST /api/v1/fit-evaluations` | 핏 평가 결과 저장/조회 | 로그인 + 동의 세션만 저장 |
 | `GET /api/v1/favorites/*` | 즐겨찾기 관리 | 사용자별 |
-| `GET /api/v1/admin/stats/*` | 관리 대시보드 통계 | 시착 횟수, 인기 의류 |
-| `POST /api/v1/assets/upload` | Colab에서 생성된 에셋 수신 | GLB, 착장 이미지 |
+| `GET /api/v1/stats/fitting-sessions` | 관리 대시보드 통계 | 시착 횟수, 인기 의류 |
+| `POST /api/v1/assets/upload` | 운영자/내부 파이프라인 에셋 수신 | GLB, body preset, 썸네일 |
 
 **인프라에서 담당하지 않는 것:**
 
@@ -307,9 +309,9 @@ server {
 | `garment_images` | 상품 이미지 경로 (정면/후면/측면/디테일) | 상품당 3~20장 |
 | `garment_variants` | 사이즈×색상 조합 (SKU, 재고, 3D 모델 URL) | 상품당 7~21개 |
 | `garment_sizes` | 사이즈별 실측 치수 (어깨, 가슴, 허리 등 cm) | 상품당 7개 |
-| `body_presets` | 바디 프리셋 (남녀 각 6종) | 12건 (고정) |
+| `body_presets` | 바디 프리셋 (taxonomy 기반 representative anchor) | 12건 (초기 anchor) |
 | `fitting_sessions` | 피팅 세션 기록 | 증가 |
-| `body_measurements` | 신체 측정 결과 (7개 치수) | 세션당 1건 |
+| `body_measurements` | 신체 측정 결과 (11개 치수 + measurement_method + accuracy_grade) | 세션당 1건 |
 | `fit_evaluations` | 핏 평가 결과 (적합도, 핏 타입) | 세션당 1건 |
 | `favorites` | 즐겨찾기 | 사용자당 N건 |
 | `tags`, `garment_tags` | 태그 기반 검색 | 상품당 N개 |
@@ -364,9 +366,9 @@ server {
 │   │   │       └── {variant_id}.glb     # Draco 압축 + KTX2 텍스처
 │   │   │
 │   │   ├── body-presets/                # 바디 프리셋 VRM (사전 배포)
-│   │   │   ├── body_male_XS.vrm
+│   │   │   ├── body_male_xs_narrow_balanced.vrm
 │   │   │   ├── ...
-│   │   │   └── body_female_XXL.vrm      # 총 12종
+│   │   │   └── body_female_xxl_balanced_full.vrm   # representative anchor 12종
 │   │   │
 │   │   ├── generated/                   # AI 생성 착장 이미지 (Colab에서 생성)
 │   │   │   └── {session_id}/
@@ -413,7 +415,7 @@ server {
 |----------|----------|------|
 | 의류 GLB (모바일) | < 2MB | Draco + KTX2 압축 후 |
 | 의류 GLB (데스크톱) | < 5MB | Draco + KTX2 압축 후 |
-| 바디 프리셋 VRM | < 3MB | 남녀 각 6종, 총 12종 |
+| 바디 프리셋 VRM | < 3MB | taxonomy 기반 representative anchor 12종 |
 | 상품 이미지 | < 10MB/장 | JPEG/PNG/WEBP |
 | 착장 이미지 | ~500KB/장 | 1024×768 PNG |
 
@@ -843,11 +845,11 @@ docker compose -f docker-compose.monitoring.yml down
 
 ---
 
-## 5. Colab ↔ 인프라 연동
+## 5. Colab ↔ 인프라 연동 (Post-Launch/internal)
 
 ### 5.1 연동 구조
 
-Colab에서 실행되는 AI 파이프라인과 인프라 간 데이터를 주고받는 방식이다.
+Colab 또는 전용 GPU gateway에서 실행되는 AI 파이프라인과 인프라 간 데이터를 주고받는 방식이다. Launch 공식 카탈로그 시착 경로에는 포함되지 않는다.
 
 ```
 ┌─────────────────┐                    ┌─────────────────┐
@@ -862,9 +864,9 @@ Colab에서 실행되는 AI 파이프라인과 인프라 간 데이터를 주고
 └─────────────────┘                    └─────────────────┘
 ```
 
-### 5.2 에셋 생성 연동 (상품 등록 시)
+### 5.2 에셋 생성 연동 (Post-Launch/internal `generate-3d`)
 
-업체가 상품을 등록하면, 인프라에서 Colab으로 3D 생성을 요청하고 결과를 수신한다.
+Launch에서는 이 경로를 vendor self-service로 노출하지 않는다. 카탈로그 의류는 Launch 전에 `상품 + 이미지 + 3D 에셋`을 사전 등록하며, 아래 흐름은 Post-Launch/internal 자동 생성 참고안이다.
 
 ```
 1. 업체 → 관리 대시보드에서 상품 사진 + 치수 업로드
@@ -885,7 +887,7 @@ Colab에서 실행되는 AI 파이프라인과 인프라 간 데이터를 주고
 | 상태 | 설명 |
 |------|------|
 | `pending` | 이미지만 업로드됨, 생성 대기 |
-| `processing` | 동기식 생성 요청 수행 중 |
+| `processing` | 에셋 처리 중 |
 | `ready` | 생성 완료, 시착 가능 |
 | `failed` | 생성 실패 |
 
@@ -898,8 +900,8 @@ Colab에서 실행되는 AI 파이프라인과 인프라 간 데이터를 주고
 도입 시에도 브라우저가 공개 Colab URL을 직접 호출하지 않고, 반드시 FastAPI 프록시 뒤에서만 처리한다.
 
 ```
-1. 소비자 → React SPA에서 전신 사진 업로드 + 상품 선택
-2. React SPA → FastAPI experimental endpoint 호출
+1. 소비자 → Next.js에서 전신 사진 업로드 + 상품 선택
+2. Next.js → FastAPI experimental endpoint 호출
 3. FastAPI → 내부 GPU gateway / Colab proxy 호출
    (전신 사진 + 키/몸무게/성별 + 의류 사진 URL + 사이즈 차트)
 4. GPU runtime:
@@ -908,12 +910,12 @@ Colab에서 실행되는 AI 파이프라인과 인프라 간 데이터를 주고
    c. Phase 2: 신체 치수 추정
    d. Phase 3: Ease 기반 핏 분석
    e. Phase 4: FLUX.2 착장 이미지 생성
-5. FastAPI → React SPA에 결과 반환
+5. FastAPI → Next.js에 결과 반환
    (사이즈별 착장 이미지 + 핏 분석 결과)
 6. (선택) FastAPI → 결과 TTL 저장 + 삭제 정책 적용
 ```
 
-### 5.4 Colab Gradio API 엔드포인트
+### 5.4 Colab Gradio API 엔드포인트 (Post-Launch/internal)
 
 | 엔드포인트 | 기능 | 입력 | 출력 |
 |-----------|------|------|------|
@@ -942,7 +944,7 @@ Colab에서 실행되는 AI 파이프라인과 인프라 간 데이터를 주고
 │  app_frontend 네트워크                                       │
 │                                                             │
 │  Nginx (80/443) ←→ FastAPI (8000)                           │
-│  ├── / → React SPA (정적 파일)                               │
+│  ├── / → Next.js (프록시)                                    │
 │  ├── /api/v1/* → FastAPI 프록시                              │
 │  └── /assets/* → 에셋 스토리지 (로컬 볼륨)                    │
 └─────────────────────────────────────────────────────────────┘
@@ -979,7 +981,6 @@ Colab에서 실행되는 AI 파이프라인과 인프라 간 데이터를 주고
 | 항목 | 설정 |
 |------|------|
 | HTTPS | 필수 (카메라 API 요구사항), TLS 1.3 |
-| HSTS | max-age=31536000, includeSubDomains |
 | CORS | 프론트엔드 도메인만 허용 |
 | CSRF | Refresh Token 쿠키에 SameSite=Strict |
 | Rate Limiting | 분당 60회 (Redis 카운터) |
@@ -987,7 +988,7 @@ Colab에서 실행되는 AI 파이프라인과 인프라 간 데이터를 주고
 | Redis 접근 | `app_backend` 네트워크(internal)에서만 접근, 외부 포트 미개방, Jenkins/Nginx에서 접근 불가 |
 | 파일 업로드 | 확장자/MIME 검증 (이미지: JPEG/PNG/WEBP ≤ 10MB, GLB ≤ 50MB) |
 | SQL Injection | SQLAlchemy ORM 사용 (매개변수화 쿼리) |
-| XSS | React 자동 이스케이핑 + CSP 헤더 |
+| XSS | Next.js(React) 자동 이스케이핑 + CSP 헤더 |
 
 ### 6.3 개인정보 보호
 
@@ -1061,7 +1062,7 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
 # 7. DB 마이그레이션
 docker compose exec backend alembic upgrade head
 
-# 8. 바디 프리셋 배포 (사전 제작된 12종 VRM)
+# 8. 바디 프리셋 배포 (사전 제작된 representative anchor 12종 VRM)
 cp assets/body-presets/*.vrm /home/ubuntu/autofit/data/assets/body-presets/
 
 # 9. CI/CD 서비스 시작 (독립 매니페스트)
@@ -1080,7 +1081,7 @@ certbot --nginx -d autofit.example.com
 
 ```
 autofit-v2/                          # 모노레포 루트
-├── frontend/                        # React + R3F 프론트엔드
+├── frontend/                        # Next.js + R3F 프론트엔드
 │   ├── src/
 │   ├── package.json
 │   ├── pnpm-lock.yaml
