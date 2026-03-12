@@ -1,0 +1,70 @@
+@import 'tailwindcss';
+
+:root {
+  font-family: 'SUIT', 'Pretendard', 'Noto Sans KR', 'Apple SD Gothic Neo', sans-serif;
+  color: #1f2a37;
+  background:
+    radial-gradient(circle at top left, rgba(244, 196, 143, 0.35), transparent 32%),
+    radial-gradient(circle at top right, rgba(14, 76, 92, 0.16), transparent 28%),
+    linear-gradient(180deg, #f8f3ea 0%, #f2ece1 48%, #ebe4d8 100%);
+  --bg: #f7f2e8;
+  --surface: rgba(255, 250, 243, 0.78);
+  --surface-strong: rgba(255, 248, 238, 0.94);
+  --line: rgba(118, 104, 85, 0.18);
+  --ink: #1f2a37;
+  --muted: #685f56;
+  --brand: #0f4c5c;
+  --brand-soft: #d9ebe7;
+  --accent: #c27a46;
+  --success: #516f49;
+  --warning: #b6783b;
+  --danger: #b14c44;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  min-width: 320px;
+  min-height: 100%;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+  min-height: 100vh;
+  color: var(--ink);
+  background:
+    radial-gradient(circle at top left, rgba(244, 196, 143, 0.35), transparent 32%),
+    radial-gradient(circle at top right, rgba(14, 76, 92, 0.16), transparent 28%),
+    linear-gradient(180deg, #f8f3ea 0%, #f2ece1 48%, #ebe4d8 100%);
+}
+
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(rgba(15, 76, 92, 0.04) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(15, 76, 92, 0.04) 1px, transparent 1px);
+  background-size: 34px 34px;
+  mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.65), transparent 80%);
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+#root {
+  min-height: 100vh;
+}
