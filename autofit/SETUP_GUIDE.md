@@ -1,4 +1,4 @@
-# AutoFit v2 — Infrastructure Setup Guide
+# E-VER — Infrastructure Setup Guide
 
 > **도메인**: `j14m104.p.ssafy.io`
 > **기술 스택**: Nginx + FastAPI + PostgreSQL 16 + Redis 7 + Jenkins + Prometheus + Grafana
@@ -39,18 +39,18 @@
 
 | 프로젝트 (`-p`) | Compose 파일 | 서비스 |
 |------------------|--------------|--------|
-| `autofit-app` | `docker-compose.yml` + `override.yml` 또는 `prod.yml` | Nginx, Backend, DB, Redis |
-| `autofit-cicd` | `docker-compose.cicd.yml` | Jenkins |
-| `autofit-mon` | `docker-compose.monitoring.yml` | Prometheus, Grafana, Node Exporter, Process Exporter |
+| `e-ver-app` | `docker-compose.yml` + `override.yml` 또는 `prod.yml` | Nginx, Backend, DB, Redis |
+| `e-ver-cicd` | `docker-compose.cicd.yml` | Jenkins |
+| `e-ver-mon` | `docker-compose.monitoring.yml` | Prometheus, Grafana, Node Exporter, Process Exporter |
 
 ### 네트워크
 
 | 네트워크 | 서비스 | 특성 |
 |----------|--------|------|
-| `autofit_app_frontend` | Nginx, Backend | 외부 접근 가능 |
-| `autofit_app_backend` | Backend, DB, Redis | **internal** (외부 인터넷 차단) |
-| `autofit_cicd` | Jenkins | 독립 (프로덕션에서 Nginx가 참여) |
-| `autofit_monitoring` | Prometheus, Grafana, Exporters | 독립 (프로덕션에서 Nginx가 참여) |
+| `e-ver_app_frontend` | Nginx, Backend | 외부 접근 가능 |
+| `e-ver_app_backend` | Backend, DB, Redis | **internal** (외부 인터넷 차단) |
+| `e-ver_cicd` | Jenkins | 독립 (프로덕션에서 Nginx가 참여) |
+| `e-ver_monitoring` | Prometheus, Grafana, Exporters | 독립 (프로덕션에서 Nginx가 참여) |
 
 > **프로덕션에서 Nginx는 `app_frontend` + `monitoring` + `cicd` 3개 네트워크에 참여**합니다.
 > Jenkins/Grafana 컨테이너에 Docker 네트워크로 직접 접근하여 리버스 프록시합니다.
@@ -91,7 +91,7 @@ vim .env
 ### 실행
 
 ```bash
-docker compose -p autofit-app up -d --build
+docker compose -p e-ver-app up -d --build
 ```
 
 > `docker-compose.yml` + `docker-compose.override.yml`이 **자동 병합**됩니다.
@@ -115,13 +115,13 @@ docker compose -p autofit-app up -d --build
 |--------|------------|
 | Frontend (SPA) | http://localhost |
 | API | http://localhost/api/v1/ |
-| DB 직접 접속 | `postgresql://autofit:<DB_PASSWORD>@localhost:5432/autofit_db` |
+| DB 직접 접속 | `postgresql://e-ver:<DB_PASSWORD>@localhost:5432/e-ver_db` |
 | Redis 직접 접속 | `redis://localhost:6379/0` |
 
 ### 종료
 
 ```bash
-docker compose -p autofit-app down
+docker compose -p e-ver-app down
 ```
 
 ---
@@ -141,11 +141,11 @@ docker compose -p autofit-app down
 
 ```bash
 # 1) 모니터링 + CI/CD 먼저 (Nginx가 참여할 외부 네트워크 생성)
-docker compose -p autofit-mon -f docker-compose.monitoring.yml up -d
-docker compose -p autofit-cicd -f docker-compose.cicd.yml up -d
+docker compose -p e-ver-mon -f docker-compose.monitoring.yml up -d
+docker compose -p e-ver-cicd -f docker-compose.cicd.yml up -d
 
 # 2) 앱 코어 (프로덕션)
-docker compose -p autofit-app -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+docker compose -p e-ver-app -f docker-compose.yml -f docker-compose.prod.yml up -d --build
 ```
 
 > `override.yml`은 무시됩니다. 명시적으로 `prod.yml`만 병합합니다.
@@ -156,7 +156,7 @@ docker compose -p autofit-app -f docker-compose.yml -f docker-compose.prod.yml u
 `prod.conf`는 bind mount이므로 파일 수정 후 **Nginx 리로드 필요**:
 
 ```bash
-docker exec autofit-nginx nginx -s reload
+docker exec e-ver-nginx nginx -s reload
 ```
 
 > `docker compose up -d` 만으로는 bind mount 파일 변경을 감지하지 않습니다.
@@ -172,8 +172,8 @@ docker exec autofit-nginx nginx -s reload
 | Backend 빌드 | `backend/Dockerfile` → `target: prod` (uvicorn `--workers 4`) |
 | 리소스 제한 | Backend 2G, DB 4G, Redis 512M |
 | DB/Redis 포트 | **외부 노출 없음** (internal 네트워크) |
-| Jenkins 프록시 | `/jenkins/` → `autofit-jenkins:8080` (cicd 네트워크 직접 접근) |
-| Grafana 프록시 | `/grafana/` → `autofit-grafana:3000` (monitoring 네트워크 직접 접근) |
+| Jenkins 프록시 | `/jenkins/` → `e-ver-jenkins:8080` (cicd 네트워크 직접 접근) |
+| Grafana 프록시 | `/grafana/` → `e-ver-grafana:3000` (monitoring 네트워크 직접 접근) |
 
 ### 접속 정보
 
@@ -187,9 +187,9 @@ docker exec autofit-nginx nginx -s reload
 ### 종료
 
 ```bash
-docker compose -p autofit-app -f docker-compose.yml -f docker-compose.prod.yml down
-docker compose -p autofit-cicd -f docker-compose.cicd.yml down
-docker compose -p autofit-mon -f docker-compose.monitoring.yml down
+docker compose -p e-ver-app -f docker-compose.yml -f docker-compose.prod.yml down
+docker compose -p e-ver-cicd -f docker-compose.cicd.yml down
+docker compose -p e-ver-mon -f docker-compose.monitoring.yml down
 ```
 
 ---
@@ -200,10 +200,10 @@ docker compose -p autofit-mon -f docker-compose.monitoring.yml down
 
 ```bash
 # 이미지 빌드 + 기동
-docker compose -p autofit-cicd -f docker-compose.cicd.yml up -d
+docker compose -p e-ver-cicd -f docker-compose.cicd.yml up -d
 
 # 이미지만 재빌드 (플러그인 변경 후)
-docker compose -p autofit-cicd -f docker-compose.cicd.yml build --no-cache
+docker compose -p e-ver-cicd -f docker-compose.cicd.yml build --no-cache
 ```
 
 > 앱 코어와 독립된 `cicd` 네트워크에서 동작합니다.
@@ -213,7 +213,7 @@ docker compose -p autofit-cicd -f docker-compose.cicd.yml build --no-cache
 | 항목 | 상세 |
 |------|------|
 | 베이스 이미지 | `jenkins/jenkins:lts-jdk21` |
-| 실행 모드 | `EXCLUSIVE` — `autofit` 라벨 작업만 실행 (보안) |
+| 실행 모드 | `EXCLUSIVE` — `e-ver` 라벨 작업만 실행 (보안) |
 | 플러그인 사전 설치 | `jenkins/plugins.txt` — 빌드 시 설치됨 |
 | 설정 자동화 | JCasC `jenkins/casc/jenkins.yaml` — Setup Wizard 비활성화 |
 | Docker 빌드 | 호스트 `docker.sock` 마운트 (DinD 불필요) |
@@ -240,15 +240,15 @@ docker compose -p autofit-cicd -f docker-compose.cicd.yml build --no-cache
 
 ### 주의사항
 
-- **EXCLUSIVE 모드**: built-in 노드는 `autofit` 라벨 작업만 실행 (`Jenkinsfile`에서 `agent { label 'autofit' }` 사용)
+- **EXCLUSIVE 모드**: built-in 노드는 `e-ver` 라벨 작업만 실행 (`Jenkinsfile`에서 `agent { label 'e-ver' }` 사용)
 - **DOCKER_GID**: 반드시 `stat -c '%g' /var/run/docker.sock` 결과를 `.env`에 설정
 - **GitLab API 토큰**: Jenkins Credentials에 `gitlab-api-token` ID로 수동 등록 필요
 - **플러그인 업데이트 시**: 이미지 재빌드 + 기존 볼륨 삭제 필요
   ```bash
-  docker compose -p autofit-cicd -f docker-compose.cicd.yml down
-  docker volume rm autofit_jenkins_data
-  docker compose -p autofit-cicd -f docker-compose.cicd.yml build --no-cache
-  docker compose -p autofit-cicd -f docker-compose.cicd.yml up -d
+  docker compose -p e-ver-cicd -f docker-compose.cicd.yml down
+  docker volume rm e-ver_jenkins_data
+  docker compose -p e-ver-cicd -f docker-compose.cicd.yml build --no-cache
+  docker compose -p e-ver-cicd -f docker-compose.cicd.yml up -d
   ```
 - **JCasC 주의**: UI에서 수동 변경한 설정은 재기동 시 `jenkins.yaml`로 덮어써짐
 
@@ -300,7 +300,7 @@ GitLab Push / MR Merge
    docker compose up -d --build    ← Compose가 Dockerfile을 읽고 이미지 빌드
 
  Jenkins 파이프라인 방법 (프로덕션):
-   1) docker build --target prod --tag autofit-backend:latest ./backend
+   1) docker build --target prod --tag e-ver-backend:latest ./backend
    2) docker compose up -d         ← 이미 빌드된 이미지를 그대로 사용
 ```
 
@@ -344,7 +344,7 @@ git add tests/nginx/ && git commit -m "test: nginx pipeline" && git push
 ### 종료
 
 ```bash
-docker compose -p autofit-cicd -f docker-compose.cicd.yml down
+docker compose -p e-ver-cicd -f docker-compose.cicd.yml down
 ```
 
 ---
@@ -354,7 +354,7 @@ docker compose -p autofit-cicd -f docker-compose.cicd.yml down
 ### 실행
 
 ```bash
-docker compose -p autofit-mon -f docker-compose.monitoring.yml up -d
+docker compose -p e-ver-mon -f docker-compose.monitoring.yml up -d
 ```
 
 > 독립된 `monitoring` 네트워크에서 동작합니다.
@@ -390,10 +390,10 @@ docker compose -p autofit-mon -f docker-compose.monitoring.yml up -d
 | 항목 | 설정 |
 |------|------|
 | 데이터소스 | Prometheus (`http://prometheus:9090`) — 자동 등록 |
-| 대시보드 | `monitoring/grafana/dashboards/autofit-overview.json` — 자동 로드 |
+| 대시보드 | `monitoring/grafana/dashboards/e-ver-overview.json` — 자동 로드 |
 | UI 수정 | 불가 (`allowUiUpdates: false`, 파일 기반 관리) |
 
-### 기본 대시보드 패널 (AutoFit v2 - Backend Overview)
+### 기본 대시보드 패널 (E-VER - Backend Overview)
 
 | 패널 | 타입 | 메트릭 |
 |------|------|--------|
@@ -415,7 +415,7 @@ docker compose -p autofit-mon -f docker-compose.monitoring.yml up -d
 ### 종료
 
 ```bash
-docker compose -p autofit-mon -f docker-compose.monitoring.yml down
+docker compose -p e-ver-mon -f docker-compose.monitoring.yml down
 ```
 
 ---
@@ -430,21 +430,21 @@ cp .env.example .env
 vim .env
 
 # 2) 모니터링 (Nginx가 참여할 monitoring 네트워크 생성)
-docker compose -p autofit-mon -f docker-compose.monitoring.yml up -d
+docker compose -p e-ver-mon -f docker-compose.monitoring.yml up -d
 
 # 3) CI/CD (Nginx가 참여할 cicd 네트워크 생성)
-docker compose -p autofit-cicd -f docker-compose.cicd.yml up -d
+docker compose -p e-ver-cicd -f docker-compose.cicd.yml up -d
 
 # 4) 앱 코어 (프로덕션) — 반드시 마지막
-docker compose -p autofit-app -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+docker compose -p e-ver-app -f docker-compose.yml -f docker-compose.prod.yml up -d --build
 ```
 
 ### 전체 종료
 
 ```bash
-docker compose -p autofit-app -f docker-compose.yml -f docker-compose.prod.yml down
-docker compose -p autofit-cicd -f docker-compose.cicd.yml down
-docker compose -p autofit-mon -f docker-compose.monitoring.yml down
+docker compose -p e-ver-app -f docker-compose.yml -f docker-compose.prod.yml down
+docker compose -p e-ver-cicd -f docker-compose.cicd.yml down
+docker compose -p e-ver-mon -f docker-compose.monitoring.yml down
 ```
 
 ---
@@ -453,12 +453,12 @@ docker compose -p autofit-mon -f docker-compose.monitoring.yml down
 
 | 볼륨 | 용도 | 초기화 |
 |------|------|--------|
-| `pg_data` | PostgreSQL 데이터 | `docker volume rm autofit-app_pg_data` |
-| `redis_data` | Redis 스냅샷 | `docker volume rm autofit-app_redis_data` |
+| `pg_data` | PostgreSQL 데이터 | `docker volume rm e-ver-app_pg_data` |
+| `redis_data` | Redis 스냅샷 | `docker volume rm e-ver-app_redis_data` |
 | `frontend_build` | 프론트엔드 빌드 결과물 | CI 파이프라인에서 주입 |
-| `autofit_jenkins_data` | Jenkins 홈 (플러그인, 작업, 히스토리) | 삭제 시 ref/에서 재복사 |
-| `autofit_prometheus_data` | 시계열 데이터 (15일 보존) | `docker volume rm autofit_prometheus_data` |
-| `autofit_grafana_data` | Grafana 내부 DB, 사용자 설정 | `docker volume rm autofit_grafana_data` |
+| `e-ver_jenkins_data` | Jenkins 홈 (플러그인, 작업, 히스토리) | 삭제 시 ref/에서 재복사 |
+| `e-ver_prometheus_data` | 시계열 데이터 (15일 보존) | `docker volume rm e-ver_prometheus_data` |
+| `e-ver_grafana_data` | Grafana 내부 DB, 사용자 설정 | `docker volume rm e-ver_grafana_data` |
 
 ---
 
@@ -506,7 +506,7 @@ S14P21M104/
 │   │   └── config.yml                   # 모니터링 대상 프로세스 패턴
 │   └── grafana/
 │       ├── dashboards/
-│       │   └── autofit-overview.json    # 기본 대시보드
+│       │   └── e-ver-overview.json    # 기본 대시보드
 │       └── provisioning/
 │           ├── datasources/
 │           │   └── datasource.yml       # Prometheus 데이터소스 자동 등록
@@ -528,31 +528,31 @@ S14P21M104/
 
 ```bash
 # ── 프로덕션 기동 (순서 중요) ──
-docker compose -p autofit-mon -f docker-compose.monitoring.yml up -d
-docker compose -p autofit-cicd -f docker-compose.cicd.yml up -d
-docker compose -p autofit-app -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+docker compose -p e-ver-mon -f docker-compose.monitoring.yml up -d
+docker compose -p e-ver-cicd -f docker-compose.cicd.yml up -d
+docker compose -p e-ver-app -f docker-compose.yml -f docker-compose.prod.yml up -d --build
 
 # ── 프로덕션 종료 ──
-docker compose -p autofit-app -f docker-compose.yml -f docker-compose.prod.yml down
-docker compose -p autofit-cicd -f docker-compose.cicd.yml down
-docker compose -p autofit-mon -f docker-compose.monitoring.yml down
+docker compose -p e-ver-app -f docker-compose.yml -f docker-compose.prod.yml down
+docker compose -p e-ver-cicd -f docker-compose.cicd.yml down
+docker compose -p e-ver-mon -f docker-compose.monitoring.yml down
 
 # ── 개발 ──
-docker compose -p autofit-app up -d --build
-docker compose -p autofit-app down
+docker compose -p e-ver-app up -d --build
+docker compose -p e-ver-app down
 
 # ── Nginx 설정 변경 후 ──
-docker exec autofit-nginx nginx -s reload
+docker exec e-ver-nginx nginx -s reload
 
 # ── Jenkins 이미지 재빌드 (플러그인 변경 시) ──
-docker compose -p autofit-cicd -f docker-compose.cicd.yml build --no-cache
+docker compose -p e-ver-cicd -f docker-compose.cicd.yml build --no-cache
 
 # ── 로그 확인 ──
-docker logs autofit-backend -f
-docker logs autofit-nginx -f
-docker logs autofit-jenkins -f
-docker logs autofit-prometheus -f
-docker logs autofit-grafana -f
+docker logs e-ver-backend -f
+docker logs e-ver-nginx -f
+docker logs e-ver-jenkins -f
+docker logs e-ver-prometheus -f
+docker logs e-ver-grafana -f
 
 # ── 상태 확인 ──
 docker ps --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}"

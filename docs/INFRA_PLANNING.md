@@ -1,4 +1,4 @@
-# 인프라 기획서 — AutoFit v2 WebAR
+# 인프라 기획서 — E-VER WebAR
 
 > **문서 버전**: 2.0
 > **작성일**: 2026-03-11 (v2.0 개정)
@@ -34,7 +34,7 @@
 - **인프라 = 정적 서빙 + 데이터 저장소**: 프론트엔드 빌드 결과물 서빙 + 의류 메타데이터/이미지 저장
 - **AR은 클라이언트 사이드**: MediaPipe, Three.js, Kalidokit 등 모든 AR 처리는 사용자 브라우저에서 실행
 - **Colab ↔ 인프라 연동**: Colab에서 생성한 에셋(3D GLB, 착장 이미지)은 API를 통해 인프라에 업로드
-- **`/home/` 기반 퍼미션 관리**: 제공 서버에서 시스템 디렉토리(`/data/`, `/mnt/`, `/opt/` 등) 권한을 임의로 변경할 수 없으므로, 모든 프로젝트 데이터와 볼륨은 `/home/ubuntu/autofit/` 하위에 배치한다. 별도 HDD 없이 루트 디스크(SSD 320GB) 단일 구성으로 운영한다
+- **`/home/` 기반 퍼미션 관리**: 제공 서버에서 시스템 디렉토리(`/data/`, `/mnt/`, `/opt/` 등) 권한을 임의로 변경할 수 없으므로, 모든 프로젝트 데이터와 볼륨은 `/home/ubuntu/e-ver/` 하위에 배치한다. 별도 HDD 없이 루트 디스크(SSD 320GB) 단일 구성으로 운영한다
 - **네트워크 계층 격리**: 앱(프론트엔드 프록시), 백엔드(데이터), CI/CD, 모니터링을 각각 독립 Docker 네트워크로 분리하여 최소 권한 원칙을 적용한다
 
 ---
@@ -100,7 +100,7 @@
 │  └ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ┘  │
 │                                                                  │
 │  ┌──────────────────────────────────────────────────────────┐  │
-│  │  에셋 스토리지 (/home/ubuntu/autofit/data/)               │  │
+│  │  에셋 스토리지 (/home/ubuntu/e-ver/data/)               │  │
 │  │  ├ assets/  — 의류 이미지, 3D GLB, 바디 프리셋 (서빙용)    │  │
 │  │  ├ archive/ — 원본 이미지 아카이브                         │  │
 │  │  ├ backups/ — DB 백업 (14일 보관)                         │  │
@@ -178,11 +178,11 @@
 ```nginx
 server {
     listen 443 ssl http2;
-    server_name autofit.example.com;
+    server_name e-ver.example.com;
 
     # TLS 설정
-    ssl_certificate     /etc/letsencrypt/live/autofit.example.com/fullchain.pem;
-    ssl_certificate_key /etc/letsencrypt/live/autofit.example.com/privkey.pem;
+    ssl_certificate     /etc/letsencrypt/live/e-ver.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/e-ver.example.com/privkey.pem;
     ssl_protocols TLSv1.3;
 
     # 프론트엔드 (Next.js 프록시)
@@ -338,17 +338,17 @@ server {
 | 항목 | 설명 |
 |------|------|
 | 역할 | 의류 이미지, 3D GLB 파일, 착장 이미지 저장 |
-| 방식 | 호스트 바인드 마운트 (`/home/ubuntu/autofit/data/assets/`), Nginx에서 `/assets/`로 서빙 |
+| 방식 | 호스트 바인드 마운트 (`/home/ubuntu/e-ver/data/assets/`), Nginx에서 `/assets/`로 서빙 |
 | 용량 목표 | ~100~150GB (SSD 320GB 단일 구성 내) |
 
 **디렉토리 구조 (루트 디스크 단일 구성):**
 
 > **경로 정책**: 시스템 디렉토리(`/data/`, `/mnt/`, `/opt/` 등)는 권한 제약으로 사용하지 않는다.
-> 모든 프로젝트 데이터는 `/home/ubuntu/autofit/` 하위에 배치한다.
+> 모든 프로젝트 데이터는 `/home/ubuntu/e-ver/` 하위에 배치한다.
 > 별도 HDD 마운트 없이 루트 디스크(SSD 320GB) 단일 구성으로 운영한다.
 
 ```
-/home/ubuntu/autofit/
+/home/ubuntu/e-ver/
 ├── data/
 │   ├── assets/                          # 활성 에셋 (Nginx에서 서빙)
 │   │   ├── images/                      # 상품 이미지 썸네일/리사이즈 (서빙용)
@@ -504,7 +504,7 @@ services:
       - ./nginx/conf.d:/etc/nginx/conf.d:ro
       - ./nginx/ssl:/etc/nginx/ssl:ro
       - frontend_build:/usr/share/nginx/html:ro
-      - /home/ubuntu/autofit/data/assets:/data/assets:ro
+      - /home/ubuntu/e-ver/data/assets:/data/assets:ro
     networks:
       - app_frontend
     depends_on:
@@ -517,13 +517,13 @@ services:
       context: ./backend
       dockerfile: Dockerfile
     environment:
-      - DATABASE_URL=postgresql+asyncpg://autofit:${DB_PASSWORD}@db:5432/autofit
+      - DATABASE_URL=postgresql+asyncpg://e-ver:${DB_PASSWORD}@db:5432/e-ver
       - REDIS_URL=redis://redis:6379/0
       - JWT_SECRET_KEY=${JWT_SECRET_KEY}
-      - CORS_ORIGINS=https://autofit.example.com
+      - CORS_ORIGINS=https://e-ver.example.com
     volumes:
-      - /home/ubuntu/autofit/data/assets:/data/assets
-      - /home/ubuntu/autofit/data/archive:/data/archive
+      - /home/ubuntu/e-ver/data/assets:/data/assets
+      - /home/ubuntu/e-ver/data/archive:/data/archive
     networks:
       - app_frontend    # Nginx와 통신
       - app_backend     # DB, Redis와 통신
@@ -538,15 +538,15 @@ services:
   db:
     image: postgres:16-alpine
     environment:
-      - POSTGRES_DB=autofit
-      - POSTGRES_USER=autofit
+      - POSTGRES_DB=e-ver
+      - POSTGRES_USER=e-ver
       - POSTGRES_PASSWORD=${DB_PASSWORD}
     volumes:
       - pg_data:/var/lib/postgresql/data
     networks:
       - app_backend     # 백엔드 전용 — Nginx, Jenkins에서 접근 불가
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U autofit"]
+      test: ["CMD-SHELL", "pg_isready -U e-ver"]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -564,10 +564,10 @@ services:
 
 networks:
   app_frontend:
-    name: autofit_app_frontend
+    name: e-ver_app_frontend
     driver: bridge
   app_backend:
-    name: autofit_app_backend
+    name: e-ver_app_backend
     driver: bridge
     internal: true      # 외부 인터넷 접근 차단 (DB/Redis 보호)
 
@@ -604,7 +604,7 @@ services:
 
 networks:
   cicd:
-    name: autofit_cicd
+    name: e-ver_cicd
     driver: bridge
 
 volumes:
@@ -642,7 +642,7 @@ services:
       - grafana_data:/var/lib/grafana
     environment:
       - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_PASSWORD}
-      - GF_SERVER_ROOT_URL=https://autofit.example.com/grafana/
+      - GF_SERVER_ROOT_URL=https://e-ver.example.com/grafana/
       - GF_SERVER_SERVE_FROM_SUB_PATH=true
     networks:
       - monitoring
@@ -652,7 +652,7 @@ services:
 
 networks:
   monitoring:
-    name: autofit_monitoring
+    name: e-ver_monitoring
     driver: bridge
 
 volumes:
@@ -814,7 +814,7 @@ docker compose -f docker-compose.monitoring.yml up -d     # 선택
 
 > **볼륨 배치 전략 (SSD 320GB 단일):**
 > - **PostgreSQL, Redis**: Docker named volume (Docker 엔진이 관리)
-> - **에셋/아카이브/백업/로그**: `/home/ubuntu/autofit/data/` 하위에 호스트 바인드 마운트
+> - **에셋/아카이브/백업/로그**: `/home/ubuntu/e-ver/data/` 하위에 호스트 바인드 마운트
 > - RAM 16GB이므로 Redis maxmemory를 512MB로 설정 (카탈로그 캐시 여유 확보)
 
 ### 4.7 매니페스트 운영 명령어
@@ -1017,11 +1017,11 @@ Colab에서 실행되는 AI 파이프라인과 인프라 간 데이터를 주고
 | 용도 | 경로 | 예상 사용량 |
 |------|------|-----------|
 | OS + Docker 엔진 | `/` | ~30~50GB |
-| 프로젝트 전체 | `/home/ubuntu/autofit/` | - |
-| 활성 에셋 (GLB/이미지/VRM) | `/home/ubuntu/autofit/data/assets/` | ~100~150GB |
-| 원본 이미지 아카이브 | `/home/ubuntu/autofit/data/archive/` | ~20~30GB |
-| DB 백업 (14일 보관) | `/home/ubuntu/autofit/data/backups/` | ~5GB |
-| 로그 보관 | `/home/ubuntu/autofit/data/logs/` | ~5GB |
+| 프로젝트 전체 | `/home/ubuntu/e-ver/` | - |
+| 활성 에셋 (GLB/이미지/VRM) | `/home/ubuntu/e-ver/data/assets/` | ~100~150GB |
+| 원본 이미지 아카이브 | `/home/ubuntu/e-ver/data/archive/` | ~20~30GB |
+| DB 백업 (14일 보관) | `/home/ubuntu/e-ver/data/backups/` | ~5GB |
+| 로그 보관 | `/home/ubuntu/e-ver/data/logs/` | ~5GB |
 | Docker 볼륨 (PG/Redis) | Docker 관리 | ~5~10GB |
 | Jenkins 워크스페이스 | Docker 관리 | ~10~20GB |
 | **여유** | - | **~50~140GB** |
@@ -1036,11 +1036,11 @@ sudo apt update && sudo apt install -y docker.io docker-compose-v2
 sudo usermod -aG docker $USER  # 로그아웃 후 재접속
 
 # 2. 프로젝트 디렉토리 준비 (/home/ 하위에 배치)
-mkdir -p /home/ubuntu/autofit/data/{assets,archive,backups,logs}
-mkdir -p /home/ubuntu/autofit/data/assets/{images,garments,body-presets,generated,tpose}
+mkdir -p /home/ubuntu/e-ver/data/{assets,archive,backups,logs}
+mkdir -p /home/ubuntu/e-ver/data/assets/{images,garments,body-presets,generated,tpose}
 
 # 3. 프로젝트 클론
-cd /home/ubuntu/autofit
+cd /home/ubuntu/e-ver
 git clone <repo-url> .
 
 # 4. 환경 변수 설정
@@ -1052,14 +1052,14 @@ cd frontend && pnpm install && pnpm build
 # 빌드 결과물을 Docker 볼륨으로 복사
 
 # 6. 앱 코어 서비스 시작 (프로덕션 오버라이드 적용)
-cd /home/ubuntu/autofit
+cd /home/ubuntu/e-ver
 docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
 
 # 7. DB 마이그레이션
 docker compose exec backend alembic upgrade head
 
 # 8. 바디 프리셋 배포 (사전 제작된 12종 VRM)
-cp assets/body-presets/*.vrm /home/ubuntu/autofit/data/assets/body-presets/
+cp assets/body-presets/*.vrm /home/ubuntu/e-ver/data/assets/body-presets/
 
 # 9. CI/CD 서비스 시작 (독립 매니페스트)
 docker compose -f docker-compose.cicd.yml up -d
@@ -1068,7 +1068,7 @@ docker compose -f docker-compose.cicd.yml up -d
 docker compose -f docker-compose.monitoring.yml up -d
 
 # 11. TLS 인증서 설정 (Let's Encrypt)
-certbot --nginx -d autofit.example.com
+certbot --nginx -d e-ver.example.com
 ```
 
 ### 7.3 모노레포 구조
@@ -1076,7 +1076,7 @@ certbot --nginx -d autofit.example.com
 프론트엔드와 백엔드를 단일 레포에서 관리한다.
 
 ```
-autofit-v2/                          # 모노레포 루트
+e-ver/                          # 모노레포 루트
 ├── frontend/                        # Next.js + R3F 프론트엔드
 │   ├── src/
 │   ├── package.json
@@ -1132,9 +1132,9 @@ pipeline {
     agent any
 
     environment {
-        DOCKER_REGISTRY = 'autofit'
+        DOCKER_REGISTRY = 'e-ver'
         DEPLOY_SERVER   = credentials('deploy-server-ssh')
-        DEPLOY_PATH     = '/home/ubuntu/autofit'
+        DEPLOY_PATH     = '/home/ubuntu/e-ver'
     }
 
     stages {
@@ -1290,7 +1290,7 @@ Jenkins는 **독립 매니페스트(`docker-compose.cicd.yml`)** 로 Docker 컨�
 
 ```bash
 # Jenkins 시작 (독립 매니페스트)
-cd /home/ubuntu/autofit
+cd /home/ubuntu/e-ver
 docker compose -f docker-compose.cicd.yml up -d
 
 # 초기 비밀번호 확인
@@ -1309,7 +1309,7 @@ docker compose -f docker-compose.cicd.yml exec jenkins cat /var/jenkins_home/sec
 
 | Git 서비스 | 설정 |
 |-----------|------|
-| GitLab | Settings → Webhooks → `https://autofit.example.com/jenkins/project/<job-name>` |
+| GitLab | Settings → Webhooks → `https://e-ver.example.com/jenkins/project/<job-name>` |
 
 > main 브랜치 push 시 자동 트리거. develop 브랜치는 테스트만 실행하고 배포하지 않도록 `when { branch 'main' }` 조건 적용.
 
@@ -1350,8 +1350,8 @@ docker compose -f docker-compose.monitoring.yml down
 
 | 대상 | 방법 | 주기 | 보관 기간 |
 |------|------|------|----------|
-| PostgreSQL | `pg_dump` → gzip 압축 → `/home/ubuntu/autofit/data/backups/` | 매일 03:00 | 14일 (디스크 절약) |
-| 에셋 스토리지 | `/home/ubuntu/autofit/data/assets/` → 동일 디스크 내 아카이브 복사 | 매일 04:00 | 최신 1회분 |
+| PostgreSQL | `pg_dump` → gzip 압축 → `/home/ubuntu/e-ver/data/backups/` | 매일 03:00 | 14일 (디스크 절약) |
+| 에셋 스토리지 | `/home/ubuntu/e-ver/data/assets/` → 동일 디스크 내 아카이브 복사 | 매일 04:00 | 최신 1회분 |
 | Redis | 별도 백업 불필요 (캐시이므로 유실 허용) | - | - |
 
 > **루트 디스크 단일 구성 주의사항:**
@@ -1365,7 +1365,7 @@ docker compose -f docker-compose.monitoring.yml down
 #!/bin/bash
 # scripts/backup.sh — DB 백업 + 에셋 아카이브 (루트 디스크 내)
 DATE=$(date +%Y%m%d_%H%M%S)
-DEPLOY_HOME=/home/ubuntu/autofit
+DEPLOY_HOME=/home/ubuntu/e-ver
 BACKUP_DIR=$DEPLOY_HOME/data/backups
 ARCHIVE_DIR=$DEPLOY_HOME/data/archive
 
@@ -1373,7 +1373,7 @@ mkdir -p $BACKUP_DIR $ARCHIVE_DIR
 
 # PostgreSQL 백업
 docker compose -f $DEPLOY_HOME/docker-compose.yml exec -T db \
-  pg_dump -U autofit autofit | gzip > $BACKUP_DIR/db_$DATE.sql.gz
+  pg_dump -U e-ver e-ver | gzip > $BACKUP_DIR/db_$DATE.sql.gz
 
 # 활성 에셋 아카이브 (증분 복사)
 rsync -az $DEPLOY_HOME/data/assets/ $ARCHIVE_DIR/assets_mirror/
@@ -1387,11 +1387,11 @@ echo "[$(date)] Backup completed: db_$DATE.sql.gz"
 ### 9.3 복구 절차
 
 ```bash
-DEPLOY_HOME=/home/ubuntu/autofit
+DEPLOY_HOME=/home/ubuntu/e-ver
 
 # DB 복구
 gunzip -c $DEPLOY_HOME/data/backups/db_20260310_030000.sql.gz | \
-  docker compose -f $DEPLOY_HOME/docker-compose.yml exec -T db psql -U autofit autofit
+  docker compose -f $DEPLOY_HOME/docker-compose.yml exec -T db psql -U e-ver e-ver
 
 # 에셋 복구 (아카이브 → 활성 에셋)
 rsync -az $DEPLOY_HOME/data/archive/assets_mirror/ $DEPLOY_HOME/data/assets/
@@ -1419,7 +1419,7 @@ EC2 xlarge (4 vCPUs, 16GB RAM, 320GB SSD)
 │  ├── Prometheus    (monitoring)
 │  └── Grafana       (monitoring)
 │
-└─ 데이터: /home/ubuntu/autofit/data/ (에셋 + 아카이브 + 백업)
+└─ 데이터: /home/ubuntu/e-ver/data/ (에셋 + 아카이브 + 백업)
 ```
 
 - 동시 접속 100명 목표
@@ -1472,14 +1472,14 @@ Colab은 프로토타입/MVP 단계에서 비용 효율적이나, 다음 한계�
 
 ### 배포 전 체크리스트
 
-- [ ] `/home/ubuntu/autofit/data/` 디렉토리 구조 생성 확인
+- [ ] `/home/ubuntu/e-ver/data/` 디렉토리 구조 생성 확인
 - [ ] 앱 코어 서비스 기동 확인 (`docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d`)
 - [ ] CI/CD 서비스 기동 확인 (`docker compose -f docker-compose.cicd.yml up -d`)
 - [ ] 네트워크 격리 확인 — Jenkins 컨테이너에서 DB 접근 불가 테스트
 - [ ] HTTPS 인증서 설정 (Let's Encrypt)
 - [ ] .env 파일 민감정보 설정 (DB_PASSWORD, JWT_SECRET_KEY, GRAFANA_PASSWORD)
 - [ ] DB 마이그레이션 완료 (Alembic upgrade head)
-- [ ] 바디 프리셋 VRM 12종 배포 (`/home/ubuntu/autofit/data/assets/body-presets/`)
+- [ ] 바디 프리셋 VRM 12종 배포 (`/home/ubuntu/e-ver/data/assets/body-presets/`)
 - [ ] Nginx 라우팅 정상 동작 확인 (/, /api/v1/*, /assets/*, /jenkins/*, /grafana/*)
 - [ ] CORS 설정 확인
 - [ ] Rate Limiting 동작 확인
@@ -1494,7 +1494,7 @@ Colab은 프로토타입/MVP 단계에서 비용 효율적이나, 다음 한계�
 - [ ] 14일 이전 DB 백업 자동 삭제 확인
 - [ ] API 에러율 모니터링 (< 1%)
 - [ ] Colab 세션 상태 확인 (Gradio URL 유효성)
-- [ ] 에셋 스토리지 용량 확인 (`du -sh /home/ubuntu/autofit/data/assets/`)
+- [ ] 에셋 스토리지 용량 확인 (`du -sh /home/ubuntu/e-ver/data/assets/`)
 
 ---
 

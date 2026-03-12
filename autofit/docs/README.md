@@ -1,6 +1,6 @@
-# AutoFit v2 — 개발자 가이드 문서 (Documentation Hub)
+# E-VER — 개발자 가이드 문서 (Documentation Hub)
 
-> **프로젝트**: AutoFit v2
+> **프로젝트**: E-VER
 > **도메인**: `j14m104.p.ssafy.io`
 > **기술 스택**: Nginx 1.25 + FastAPI 0.115 + PostgreSQL 16 + Redis 7 + Jenkins LTS + Prometheus 2.48 + Grafana 10.2
 > **레포지토리 구조**: 모노레포 (Monorepo)
@@ -28,18 +28,18 @@
 
 ```bash
 # 1) 레포 클론
-git clone <repo-url> && cd autofit
+git clone <repo-url> && cd e-ver
 
 # 2) 환경 변수 설정
 cp .env.example .env && vim .env
 
 # 3-A) 개발 환경 기동
-docker compose -p autofit-app up -d --build
+docker compose -p e-ver-app up -d --build
 
 # 3-B) 프로덕션 전체 스택 기동
-docker compose -p autofit-app -f docker-compose.yml -f docker-compose.prod.yml up -d --build
-docker compose -p autofit-cicd -f docker-compose.cicd.yml up -d
-docker compose -p autofit-mon -f docker-compose.monitoring.yml up -d
+docker compose -p e-ver-app -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+docker compose -p e-ver-cicd -f docker-compose.cicd.yml up -d
+docker compose -p e-ver-mon -f docker-compose.monitoring.yml up -d
 ```
 
 ---
@@ -47,10 +47,10 @@ docker compose -p autofit-mon -f docker-compose.monitoring.yml up -d
 ## Compose 프로젝트 맵
 
 ```
-autofit/
-├── autofit-app    →  docker-compose.yml + override.yml (개발) 또는 prod.yml (프로덕션)
-├── autofit-cicd   →  docker-compose.cicd.yml
-└── autofit-mon    →  docker-compose.monitoring.yml
+e-ver/
+├── e-ver-app    →  docker-compose.yml + override.yml (개발) 또는 prod.yml (프로덕션)
+├── e-ver-cicd   →  docker-compose.cicd.yml
+└── e-ver-mon    →  docker-compose.monitoring.yml
 ```
 
 각 프로젝트는 **독립된 네트워크**에서 실행되며, 서로 간섭하지 않습니다.
