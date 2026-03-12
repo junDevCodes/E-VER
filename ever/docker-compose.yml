@@ -1,0 +1,89 @@
+# ═══════════════════════════════════════════════════════════════
+# docker-compose.yml — 앱 코어 (공통 베이스)
+#
+# 개발: docker compose up -d            (override.yml 자동 병합)
+# 프로덕션: docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+# ═══════════════════════════════════════════════════════════════
+
+services:
+
+  # ─── Nginx: 단일 진입점 ───
+  nginx:
+    image: nginx:1.25-alpine
+    container_name: ever-nginx
+    ports:
+      - "80:80"
+    volumes:
+      - frontend_build:/usr/share/nginx/html:ro
+      - /home/ubuntu/ever/data/assets:/data/assets:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks:
+      - app_frontend
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+  # ─── FastAPI: REST API ───
+  backend:
+    build:
+      context: ./backend
+    image: ever-backend:latest
+    container_name: ever-backend
+    environment:
+      - DATABASE_URL=postgresql://ever:${DB_PASSWORD}@db:5432/ever_db
+      - REDIS_URL=redis://:${REDIS_PASSWORD:?REDIS_PASSWORD must be set}@redis:6379/0
+      - JWT_SECRET_KEY=${JWT_SECRET_KEY}
+    networks:
+      - app_frontend     # Nginx에서 프록시 수신
+      - app_backend      # DB/Redis 접근
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    restart: unless-stopped
+
+  # ─── PostgreSQL ───
+  db:
+    image: postgres:16-alpine
+    container_name: ever-db
+    environment:
+      - POSTGRES_USER=ever
+      - POSTGRES_PASSWORD=${DB_PASSWORD}
+      - POSTGRES_DB=ever_db
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    networks:
+      - app_backend
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ever"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # ─── Redis ───
+  redis:
+    image: redis:7-alpine
+    container_name: ever-redis
+    command: redis-server --maxmemory 512mb --maxmemory-policy allkeys-lru --requirepass ${REDIS_PASSWORD:?REDIS_PASSWORD must be set}
+    volumes:
+      - redis_data:/data
+    networks:
+      - app_backend
+    restart: unless-stopped
+
+networks:
+  app_frontend:
+    name: ever_app_frontend
+    driver: bridge
+  app_backend:
+    name: ever_app_backend
+    driver: bridge
+    internal: true          # 외부 인터넷 접근 차단 (DB/Redis 보호)
+
+volumes:
+  pg_data:
+  redis_data:
+  frontend_build:

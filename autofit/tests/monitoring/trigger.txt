@@ -1,9 +1,0 @@
-# Monitoring 파이프라인 테스트
-# 이 파일을 수정하고 push하면 Deploy Monitoring 스테이지가 트리거됩니다.
-#
-# 트리거 조건: tests/monitoring/ 또는 monitoring/ 변경 감지
-# 실행 내용: docker compose -p autofit-mon -f docker-compose.monitoring.yml up -d
-#
-# 사용법:
-#   echo "$(date)" >> tests/monitoring/trigger.txt
-#   git add tests/monitoring/ && git commit -m "test: monitoring pipeline" && git push

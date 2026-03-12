@@ -1,0 +1,240 @@
+// ═══════════════════════════════════════════════════════════════════
+// Jenkinsfile — E-VER v2 CI/CD Pipeline
+//
+// ┌──────────────────────────────────────────────────────────────────┐
+// │                        파이프라인 흐름도                          │
+// ├──────────────────────────────────────────────────────────────────┤
+// │                                                                  │
+// │  GitLab Push / MR Merge                                         │
+// │       │                                                          │
+// │       ▼                                                          │
+// │  ┌──────────┐                                                    │
+// │  │ Checkout  │                                                    │
+// │  └────┬─────┘                                                    │
+// │       ▼                                                          │
+// │  ┌──────────────────┐                                            │
+// │  │  변경 디렉토리 감지  │  git diff로 변경된 파일 목록 추출         │
+// │  └────┬─────────────┘                                            │
+// │       │                                                          │
+// │       ├── frontend/ 변경 ──▶ npm build → frontend_build 볼륨 주입 │
+// │       │                      (Nginx 재시작 불필요, 볼륨 자동 반영) │
+// │       │                                                          │
+// │       ├── backend/ 변경 ───▶ docker build (prod 타겟)             │
+// │       │                      → docker compose up -d backend      │
+// │       │                                                          │
+// │       ├── nginx/conf.d/ ───▶ nginx -s reload (리로드만, 재시작 X) │
+// │       │                      (bind mount라 파일은 이미 반영됨)    │
+// │       │                                                          │
+// │       ├── docker-compose* ─▶ docker compose up -d (전체 재배포)   │
+// │       │                                                          │
+// │       ├── monitoring/ ────▶ docker compose up -d (모니터링 스택)   │
+// │       │                                                          │
+// │       └── jenkins/ ───────▶ docker compose build (이미지만 빌드)   │
+// │                              (재시작은 수동)                      │
+// │       ▼                                                          │
+// │  ┌──────────────┐                                                │
+// │  │  Health Check │  curl /api/v1/health (앱 변경 시에만)          │
+// │  └──────┬───────┘                                                │
+// │         ▼                                                        │
+// │  ┌──────────────┐                                                │
+// │  │  Cleanup     │  docker image prune -f                         │
+// │  └──────────────┘                                                │
+// │                                                                  │
+// │  핵심 원칙:                                                      │
+// │  ① 이미지 빌드는 Jenkins에서 사전 완료 → compose up에 --build 불필요│
+// │  ② Nginx 설정 변경은 reload만 (zero-downtime)                    │
+// │  ③ 프론트엔드는 볼륨 주입만 (컨테이너 재시작 불필요)               │
+// │  ④ 변경된 서비스만 배포 (불필요한 재시작 최소화)                   │
+// └──────────────────────────────────────────────────────────────────┘
+// ═══════════════════════════════════════════════════════════════════
+
+pipeline {
+    agent { label 'ever' }
+
+    environment {
+        COMPOSE_PROJECT = 'ever-app'
+        IMAGE_BACKEND   = 'ever-backend'
+        GITLAB_CREDENTIALS = 'gitlab-api-token'
+    }
+
+    stages {
+        stage('Checkout') {
+            steps {
+                checkout scm
+            }
+        }
+
+        stage('Detect Changes') {
+            steps {
+                script {
+                    def changes = []
+                    if (currentBuild.previousSuccessfulBuild) {
+                        def prevCommit = sh(
+                            script: "git rev-parse HEAD~1",
+                            returnStdout: true
+                        ).trim()
+                        changes = sh(
+                            script: "git diff --name-only HEAD ${prevCommit}",
+                            returnStdout: true
+                        ).trim().split('\n').toList()
+                    } else {
+                        changes = ['ALL']
+                    }
+
+                    env.FRONTEND_CHANGED   = (changes.contains('ALL') || changes.any { it.startsWith('frontend/') || it.startsWith('tests/frontend/') }).toString()
+                    env.BACKEND_CHANGED    = (changes.contains('ALL') || changes.any { it.startsWith('backend/') || it.startsWith('tests/backend/') }).toString()
+                    env.NGINX_CONF_CHANGED = (changes.any { it.startsWith('nginx/') || it.startsWith('tests/nginx/') }).toString()
+                    env.COMPOSE_CHANGED    = (changes.contains('ALL') || changes.any { it.startsWith('docker-compose') || it.startsWith('tests/compose/') }).toString()
+                    env.MONITORING_CHANGED = (changes.contains('ALL') || changes.any { it.startsWith('monitoring/') || it.startsWith('tests/monitoring/') }).toString()
+                    env.JENKINS_CHANGED    = (changes.any { it.startsWith('jenkins/') || it.startsWith('tests/jenkins/') }).toString()
+
+                    // 앱 컨테이너 재생성이 필요한 변경 (compose up -d)
+                    env.APP_REDEPLOY = (
+                        env.BACKEND_CHANGED == 'true' ||
+                        env.COMPOSE_CHANGED == 'true'
+                    ).toString()
+
+                    echo """
+                    ┌─────────────────────────────────┐
+                    │        변경 감지 결과             │
+                    ├─────────────────────────────────┤
+                    │ Frontend:   ${env.FRONTEND_CHANGED.padRight(18)} │
+                    │ Backend:    ${env.BACKEND_CHANGED.padRight(18)} │
+                    │ Nginx conf: ${env.NGINX_CONF_CHANGED.padRight(18)} │
+                    │ Compose:    ${env.COMPOSE_CHANGED.padRight(18)} │
+                    │ Monitoring: ${env.MONITORING_CHANGED.padRight(18)} │
+                    │ Jenkins:    ${env.JENKINS_CHANGED.padRight(18)} │
+                    └─────────────────────────────────┘
+                    """
+                }
+            }
+        }
+
+        // ── 프론트엔드 빌드 ──
+        // frontend_build 볼륨에 빌드 결과물을 주입
+        // Nginx는 이 볼륨을 /usr/share/nginx/html 로 마운트하므로
+        // 컨테이너 재시작 없이 즉시 반영됨
+        stage('Build Frontend') {
+            when {
+                expression { env.FRONTEND_CHANGED == 'true' }
+            }
+            steps {
+                sh """
+                    docker run --rm \
+                        -v \$(pwd)/frontend:/app \
+                        -v ever-app_frontend_build:/output \
+                        -w /app \
+                        node:20-alpine \
+                        sh -c "npm ci && npm run build && rm -rf /output/* && cp -r out/* /output/"
+                """
+            }
+        }
+
+        // ── 백엔드 이미지 빌드 ──
+        // 사전 빌드 후 compose up 시 --build 불필요
+        stage('Build Backend') {
+            when {
+                expression { env.BACKEND_CHANGED == 'true' }
+            }
+            steps {
+                sh """
+                    docker build \
+                        --target prod \
+                        --tag ${IMAGE_BACKEND}:latest \
+                        --tag ${IMAGE_BACKEND}:build-${BUILD_NUMBER} \
+                        ./backend
+                """
+            }
+        }
+
+        // ── 앱 코어 배포 ──
+        // backend 또는 compose 설정 변경 시 컨테이너 재생성
+        stage('Deploy App') {
+            when {
+                expression { env.APP_REDEPLOY == 'true' }
+            }
+            steps {
+                sh """
+                    docker compose \
+                        -p ${COMPOSE_PROJECT} \
+                        -f docker-compose.yml \
+                        -f docker-compose.prod.yml \
+                        up -d
+                """
+            }
+        }
+
+        // ── Nginx 설정 리로드 ──
+        // nginx/conf.d/ 변경 시 reload만 수행 (zero-downtime)
+        // bind mount이므로 파일은 이미 컨테이너에 반영됨
+        // 컨테이너 재시작(compose up -d)은 불필요
+        stage('Reload Nginx') {
+            when {
+                expression {
+                    env.NGINX_CONF_CHANGED == 'true' && env.APP_REDEPLOY != 'true'
+                }
+            }
+            steps {
+                sh 'docker exec ever-nginx nginx -t && docker exec ever-nginx nginx -s reload'
+            }
+        }
+
+        // ── 모니터링 스택 재배포 ──
+        stage('Deploy Monitoring') {
+            when {
+                expression { env.MONITORING_CHANGED == 'true' }
+            }
+            steps {
+                sh """
+                    docker compose \
+                        -p ever-mon \
+                        -f docker-compose.monitoring.yml \
+                        up -d
+                """
+            }
+        }
+
+        // ── Jenkins 이미지 빌드 (재시작은 수동) ──
+        stage('Build Jenkins') {
+            when {
+                expression { env.JENKINS_CHANGED == 'true' }
+            }
+            steps {
+                sh """
+                    docker compose \
+                        -p ever-cicd \
+                        -f docker-compose.cicd.yml \
+                        build --no-cache
+                """
+                echo 'Jenkins 이미지 빌드 완료. 적용하려면 수동으로 재시작하세요.'
+            }
+        }
+
+        // ── 헬스체크 ──
+        stage('Health Check') {
+            when {
+                expression { env.APP_REDEPLOY == 'true' }
+            }
+            steps {
+                retry(10) {
+                    sleep(time: 5, unit: 'SECONDS')
+                    // Jenkins(cicd 네트워크)에서 backend(app_frontend)에 직접 접근 불가
+                    // → Nginx 컨테이너 내부에서 backend:8000으로 체크
+                    sh 'docker exec ever-nginx wget -qO /dev/null http://backend:8000/api/v1/health || exit 1'
+                }
+            }
+        }
+    }
+
+    post {
+        success {
+            echo 'Pipeline completed successfully'
+        }
+        failure {
+            echo 'Pipeline failed'
+        }
+        always {
+            sh 'docker image prune -f || true'
+        }
+    }
+}

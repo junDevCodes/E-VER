@@ -1,0 +1,12 @@
+# Backend 파이프라인 테스트
+# 이 파일을 수정하고 push하면 Build Backend + Deploy App + Health Check 스테이지가 트리거됩니다.
+#
+# 트리거 조건: tests/backend/ 또는 backend/ 변경 감지
+# 실행 내용:
+#   1) docker build --target prod --tag ever-backend:latest
+#   2) docker compose up -d (변경된 컨테이너만 재생성)
+#   3) Health Check (backend:8000/api/v1/health)
+#
+# 사용법:
+#   echo "$(date)" >> tests/backend/trigger.txt
+#   git add tests/backend/ && git commit -m "test: backend pipeline" && git push
