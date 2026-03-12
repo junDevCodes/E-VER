@@ -1,0 +1,50 @@
+# ─────────────────────────────────────────────────────────────────
+# Process Exporter 설정
+#
+# 마운트 경로: /config/config.yml (:ro)
+#   → 모니터링 대상 프로세스 정의
+#   → 프로세스 이름, CPU, 메모리, FD, 스레드 등 메트릭 수집
+#
+# 커스텀 그룹 추가 시 이 파일 수정 → 컨테이너 재시작
+# ─────────────────────────────────────────────────────────────────
+
+process_names:
+  # ── 앱 코어 프로세스 ──
+  - name: "{{.Matches}}"
+    cmdline:
+      - 'uvicorn'           # FastAPI (backend)
+
+  - name: "{{.Matches}}"
+    cmdline:
+      - 'nginx'             # Nginx (reverse proxy)
+
+  - name: "{{.Matches}}"
+    cmdline:
+      - 'postgres'          # PostgreSQL
+
+  - name: "{{.Matches}}"
+    cmdline:
+      - 'redis-server'      # Redis
+
+  # ── CI/CD ──
+  - name: "{{.Matches}}"
+    cmdline:
+      - 'java.*jenkins'     # Jenkins
+
+  # ── 모니터링 ──
+  - name: "{{.Matches}}"
+    cmdline:
+      - 'prometheus'        # Prometheus
+
+  - name: "{{.Matches}}"
+    cmdline:
+      - 'grafana'           # Grafana
+
+  # ── 시스템 ──
+  - name: "{{.Matches}}"
+    cmdline:
+      - 'dockerd'           # Docker 데몬
+
+  - name: "{{.Matches}}"
+    cmdline:
+      - 'containerd'        # containerd

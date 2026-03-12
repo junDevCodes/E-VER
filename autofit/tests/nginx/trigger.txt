@@ -1,0 +1,10 @@
+# Nginx 파이프라인 테스트
+# 이 파일을 수정하고 push하면 Reload Nginx 스테이지가 트리거됩니다.
+#
+# 트리거 조건: tests/nginx/ 또는 nginx/ 변경 감지
+# 실행 내용: nginx -t (문법 검사) && nginx -s reload (zero-downtime)
+# 주의: backend/compose 변경과 동시 발생 시 APP_REDEPLOY로 대체 (reload 생략)
+#
+# 사용법:
+#   echo "$(date)" >> tests/nginx/trigger.txt
+#   git add tests/nginx/ && git commit -m "test: nginx pipeline" && git push

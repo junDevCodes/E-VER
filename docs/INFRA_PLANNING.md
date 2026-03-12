@@ -48,7 +48,7 @@
 │                     사용자 브라우저                                │
 │                                                                  │
 │  ┌────────────┐  ┌──────────────┐  ┌──────────────────────────┐ │
-│  │ React SPA  │  │ MediaPipe    │  │ Three.js + R3F           │ │
+│  │ Next.js    │  │ MediaPipe    │  │ Three.js + R3F           │ │
 │  │ (카탈로그,  │  │ (바디트래킹,  │  │ (3D 렌더링, 가상 시착)    │ │
 │  │  관리 대시) │  │  클라이언트)  │  │                          │ │
 │  └─────┬──────┘  └──────────────┘  └──────────────────────────┘ │
@@ -62,7 +62,7 @@
 │  ┌ ─ ─ ─ ─ ─ ─ ─ ─ ─ app_frontend 네트워크 ─ ─ ─ ─ ─ ─ ─ ─ ┐  │
 │  │ ┌─────────────────────────────────────────────────────┐   │  │
 │  │ │              Nginx (단일 진입점 :80/:443)             │   │  │
-│  │ │  ├── /              → React SPA 서빙                 │   │  │
+│  │ │  ├── /              → Next.js 서빙                   │   │  │
 │  │ │  ├── /api/v1/*      → FastAPI 프록시                 │   │  │
 │  │ │  ├── /assets/*      → 에셋 파일 서빙 (GLB, 이미지)   │   │  │
 │  │ │  ├── /jenkins/*     → Jenkins 프록시 (127.0.0.1:8080)│   │  │
@@ -144,19 +144,19 @@
                                        → PostgreSQL (상태: ready)
 
 [소비자 시착 흐름]
-소비자 → React SPA → FastAPI (카탈로그 조회)
+소비자 → Next.js → FastAPI (카탈로그 조회)
                    → Nginx /assets/* (GLB 다운로드)
                    → 브라우저에서 MediaPipe + Three.js로 AR 시착
                      (서버 연산 없음, 전부 클라이언트)
 
 [핏 분석 + 이미지 생성 흐름]
-소비자 → React SPA → Colab Gradio API (전신 사진 + 상품 선택)
+소비자 → Next.js → Colab Gradio API (전신 사진 + 상품 선택)
                           │
                           ▼
                    Colab에서 핏 분석 + FLUX.2 이미지 생성
                           │
                           ▼
-                   결과 이미지 + 핏 데이터 → React SPA에 반환
+                   결과 이미지 + 핏 데이터 → Next.js에 반환
 ```
 
 ---
@@ -172,7 +172,6 @@
 | TLS | HTTPS 필수 (카메라 API 요구사항), Let's Encrypt 또는 자체 인증서 |
 | 캐싱 | GLB/이미지 에셋에 Cache-Control 헤더 설정 (max-age=86400) |
 | CORS | 프론트엔드 → API, Colab Gradio → API 허용 |
-| 보안 헤더 | HSTS, X-Content-Type-Options, X-Frame-Options |
 
 **라우팅 규칙:**
 
@@ -186,21 +185,20 @@ server {
     ssl_certificate_key /etc/letsencrypt/live/autofit.example.com/privkey.pem;
     ssl_protocols TLSv1.3;
 
-    # 보안 헤더
-    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
-    add_header X-Content-Type-Options "nosniff" always;
-    add_header X-Frame-Options "DENY" always;
-
-    # 프론트엔드 정적 파일
+    # 프론트엔드 (Next.js 프록시)
     location / {
-        root /usr/share/nginx/html;
-        try_files $uri $uri/ /index.html;
+        proxy_pass http://frontend:3000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
 
-        # SPA 라우팅: 모든 경로를 index.html로 폴백
-        location ~* \.(js|css|png|jpg|jpeg|gif|ico|svg|woff2?)$ {
-            expires 30d;
-            add_header Cache-Control "public, immutable";
-        }
+    # 정적 에셋 캐싱
+    location /_next/static/ {
+        proxy_pass http://frontend:3000;
+        expires 30d;
+        add_header Cache-Control "public, immutable";
     }
 
     # API 프록시
@@ -898,8 +896,8 @@ Colab에서 실행되는 AI 파이프라인과 인프라 간 데이터를 주고
 도입 시에도 브라우저가 공개 Colab URL을 직접 호출하지 않고, 반드시 FastAPI 프록시 뒤에서만 처리한다.
 
 ```
-1. 소비자 → React SPA에서 전신 사진 업로드 + 상품 선택
-2. React SPA → FastAPI experimental endpoint 호출
+1. 소비자 → Next.js에서 전신 사진 업로드 + 상품 선택
+2. Next.js → FastAPI experimental endpoint 호출
 3. FastAPI → 내부 GPU gateway / Colab proxy 호출
    (전신 사진 + 키/몸무게/성별 + 의류 사진 URL + 사이즈 차트)
 4. GPU runtime:
@@ -908,7 +906,7 @@ Colab에서 실행되는 AI 파이프라인과 인프라 간 데이터를 주고
    c. Phase 2: 신체 치수 추정
    d. Phase 3: Ease 기반 핏 분석
    e. Phase 4: FLUX.2 착장 이미지 생성
-5. FastAPI → React SPA에 결과 반환
+5. FastAPI → Next.js에 결과 반환
    (사이즈별 착장 이미지 + 핏 분석 결과)
 6. (선택) FastAPI → 결과 TTL 저장 + 삭제 정책 적용
 ```
@@ -942,7 +940,7 @@ Colab에서 실행되는 AI 파이프라인과 인프라 간 데이터를 주고
 │  app_frontend 네트워크                                       │
 │                                                             │
 │  Nginx (80/443) ←→ FastAPI (8000)                           │
-│  ├── / → React SPA (정적 파일)                               │
+│  ├── / → Next.js (프록시)                                    │
 │  ├── /api/v1/* → FastAPI 프록시                              │
 │  └── /assets/* → 에셋 스토리지 (로컬 볼륨)                    │
 └─────────────────────────────────────────────────────────────┘
@@ -979,7 +977,6 @@ Colab에서 실행되는 AI 파이프라인과 인프라 간 데이터를 주고
 | 항목 | 설정 |
 |------|------|
 | HTTPS | 필수 (카메라 API 요구사항), TLS 1.3 |
-| HSTS | max-age=31536000, includeSubDomains |
 | CORS | 프론트엔드 도메인만 허용 |
 | CSRF | Refresh Token 쿠키에 SameSite=Strict |
 | Rate Limiting | 분당 60회 (Redis 카운터) |
@@ -987,7 +984,7 @@ Colab에서 실행되는 AI 파이프라인과 인프라 간 데이터를 주고
 | Redis 접근 | `app_backend` 네트워크(internal)에서만 접근, 외부 포트 미개방, Jenkins/Nginx에서 접근 불가 |
 | 파일 업로드 | 확장자/MIME 검증 (이미지: JPEG/PNG/WEBP ≤ 10MB, GLB ≤ 50MB) |
 | SQL Injection | SQLAlchemy ORM 사용 (매개변수화 쿼리) |
-| XSS | React 자동 이스케이핑 + CSP 헤더 |
+| XSS | Next.js(React) 자동 이스케이핑 + CSP 헤더 |
 
 ### 6.3 개인정보 보호
 
@@ -1080,7 +1077,7 @@ certbot --nginx -d autofit.example.com
 
 ```
 autofit-v2/                          # 모노레포 루트
-├── frontend/                        # React + R3F 프론트엔드
+├── frontend/                        # Next.js + R3F 프론트엔드
 │   ├── src/
 │   ├── package.json
 │   ├── pnpm-lock.yaml

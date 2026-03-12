@@ -1,0 +1,43 @@
+# ─────────────────────────────────────────────────────────────────
+# Jenkins 플러그인 목록
+#
+# 이미지 빌드 시 jenkins-plugin-cli로 사전 설치됨
+# → /usr/share/jenkins/ref/plugins/ 에 설치
+# → 첫 기동 시 named volume(/var/jenkins_home)으로 복사
+#
+# ⚠ 플러그인 추가/업데이트 후 반드시 이미지 재빌드 필요:
+#    docker compose -f docker-compose.cicd.yml build --no-cache
+#
+# ⚠ 기존 볼륨에 이미 플러그인이 있으면 ref 재복사 안됨:
+#    볼륨 삭제 후 재기동 or Jenkins UI에서 수동 업데이트
+# ─────────────────────────────────────────────────────────────────
+
+# JCasC (Configuration as Code) — 초기 설정 자동화 핵심
+configuration-as-code
+
+# Git / SCM
+git
+workflow-aggregator
+
+# Pipeline
+pipeline-stage-view
+pipeline-utility-steps
+
+# Docker (이미지 빌드/배포)
+docker-workflow
+docker-plugin
+
+# 인증/보안
+credentials
+credentials-binding
+ssh-agent
+
+# GitLab 연동 (SSAFY GitLab 환경)
+gitlab-plugin
+generic-webhook-trigger
+
+# 빌드 유틸리티
+timestamper
+ws-cleanup
+locale
+antisamy-markup-formatter
