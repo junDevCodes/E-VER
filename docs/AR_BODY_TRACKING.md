@@ -832,7 +832,7 @@ function selectBestPreset(
 |---------|----------------|
 | premium (±1cm) | 가중 L2 최소화 |
 | standard (±2cm) | 가중 L2 + ±1 사이즈 허용 범위 |
-| estimate (±5cm) | M-M 기준 (남성) / F-M 기준 (여성) 고정 — 수동 변경 허용 |
+| estimate (±5cm) | `male_m_balanced_balanced` 기준 (남성) / `female_m_balanced_balanced` 기준 (여성) 고정 — 수동 변경 허용 |
 | 측정 불가 | UI에서 사용자 직접 선택 |
 
 ### 4.3 Depth 기반 정밀 신체 측정 알고리즘

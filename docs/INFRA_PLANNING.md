@@ -176,7 +176,7 @@
 | TLS | HTTPS 필수 (카메라 API 요구사항), Let's Encrypt 또는 자체 인증서 |
 | 캐싱 | GLB/이미지 에셋에 Cache-Control 헤더 설정 (`max-age=604800`, 해시 파일명 전제) |
 | CORS | 프론트엔드 → API, Colab Gradio → API 허용 |
-| 보안 헤더 | HSTS, X-Content-Type-Options, X-Frame-Options |
+| 보안 헤더 | HSTS, X-Content-Type-Options, X-Frame-Options, COOP, COEP |
 
 **라우팅 규칙:**
 
@@ -194,6 +194,8 @@ server {
     add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
     add_header X-Content-Type-Options "nosniff" always;
     add_header X-Frame-Options "DENY" always;
+    add_header Cross-Origin-Opener-Policy "same-origin" always;
+    add_header Cross-Origin-Embedder-Policy "require-corp" always;
 
     # 프론트엔드 정적 파일
     location / {
@@ -222,8 +224,8 @@ server {
     # 에셋 파일 서빙 (GLB, 이미지)
     location /assets/ {
         alias /data/assets/;
-        expires 1d;
-        add_header Cache-Control "public";
+        expires 7d;
+        add_header Cache-Control "public, max-age=604800, immutable";
 
         # CORS (브라우저에서 GLB 로드 시 필요)
         add_header Access-Control-Allow-Origin "*";

@@ -598,6 +598,7 @@ CREATE TABLE body_presets (
 > 한 사용자가 여러 프로필을 보유할 수 있으며(예: 시기별 측정), `is_default`로 기본 프로필을 지정한다.
 > 모든 길이 단위는 **cm**, 체중은 **kg**이다.
 > 향후 측정 항목 추가 시 컬럼을 확장한다 (NULL 허용 설계).
+> **Launch 범위 메모**: 테이블은 선행 설계에 포함하지만, 별도 `user_body_profiles` CRUD API는 Launch MVP에 포함하지 않는다. Launch에서는 `body_measurements`와 `body_preset_id` 중심으로 동작하고, `body_profile_id`는 Post-MVP 확장용 reserved FK로 둔다.
 
 | 컬럼 | 타입 | 제약조건 | 설명 |
 |------|------|----------|------|
