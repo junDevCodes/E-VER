@@ -30,7 +30,7 @@ TensorRT, CUDA-GL interop, Warp XPBD 등 네이티브 GPU 스택에 의존하여
 1. **라이선스**: MIT/Apache 2.0 우선, AGPL/상업용 라이선스 제외
 2. **성능**: 모바일 30fps 이상 렌더링 + 트래킹 동시 달성
 3. **생태계**: npm 주간 다운로드 수, GitHub 스타, 문서 품질, 커뮤니티 활성도
-4. **팀 역량**: React/TypeScript 경험 활용 극대화
+4. **팀 역량**: React/TypeScript + Next.js 경험 활용 극대화
 
 ---
 
@@ -322,7 +322,7 @@ TensorRT, CUDA-GL interop, Warp XPBD 등 네이티브 GPU 스택에 의존하여
 ### 2.6c SDK Architecture
 
 > **⚠️ Post-MVP 참고 설계**: SDK 모듈화(@autofit/* 패키지 분리)는 Launch MVP 구현 범위에 포함되지 않는다.
-> 현재 런칭 경로는 `frontend/` 단일 React + Vite SPA이며, 본 절은 후속 임베드 제품화를 위한 참고 설계다.
+> 현재 런칭 경로는 `frontend/` 단일 Next.js 앱이며, 본 절은 후속 임베드 제품화를 위한 참고 설계다.
 
 **개요**: AutoFit 가상 시착 기능을 외부 쇼핑몰에 통합할 수 있도록 모듈러 ES module SDK로 확장하는 경우의 설계 방향이다.
 
@@ -344,9 +344,9 @@ TensorRT, CUDA-GL interop, Warp XPBD 등 네이티브 GPU 스택에 의존하여
 
 | 항목 | 선택 | 근거 |
 |------|------|------|
-| 프레임워크 | React 18 SPA | SSR 필수 요구가 없고, 카메라/WebGL 제어 및 정적 배포 구성이 단순 |
+| 프레임워크 | Next.js 15 (App Router) | SSR/SSG 선택적 활용, AR 페이지는 클라이언트 렌더링 |
 | 언어 | TypeScript (strict) | 타입 안전성, 3D 좌표/본 타입 필수 |
-| 빌드 | Vite | HMR 속도, ESM 네이티브 |
+| 빌드 | Next.js (Turbopack dev) | 내장 번들러, HMR 지원 |
 | 상태 관리 | Zustand | 세밀한 상태 제어, 리렌더링 최적화 |
 | 서버 상태 관리 | TanStack Query 5.x | API 캐싱, 자동 리페치, 옵티미스틱 업데이트 |
 | 스타일 | Tailwind CSS 3 | 유틸리티 퍼스트, 반응형 |
@@ -359,7 +359,7 @@ NFR-001-10 "카탈로그 < 500KB, 피팅 추가 < 2.5MB" 요구사항 달성을 
 
 | 라우트 | 청크 구성 | 예상 크기 (gzip) | 로딩 시점 |
 |--------|----------|-----------------|----------|
-| `/catalog` | React + Tailwind + TanStack Query + UI | < 500KB | 즉시 |
+| `/catalog` | Next.js + Tailwind + TanStack Query + UI | < 500KB | 즉시 |
 | `/fitting` (lazy) | Three.js + R3F + three-vrm + PoseMapper | ~1.5MB | "가상 시착" 클릭 시 |
 | MediaPipe (lazy) | WASM + `pose_landmarker_lite.task` | ~10MB (캐시 후 0) | AR 진입 시 (카탈로그 진입 시 백그라운드 프리페치) |
 | ONNX Runtime (lazy, P2) | WASM + depth model FP16 | ~25MB (캐시 후 0) | 측정 모드 진입 시 |
@@ -375,7 +375,7 @@ NFR-001-10 "카탈로그 < 500KB, 피팅 추가 < 2.5MB" 요구사항 달성을 
 | @react-three/fiber | 8.18.x | Three.js 0.172 호환 ✓ |
 | three-vrm | 설치 확인 필요 | Three.js 0.172 호환 여부 확인 |
 | @mediapipe/tasks-vision | 설치 확인 필요 | v2 API 사용 |
-| Vite | **6.x** | 환경변수 처리 변경(`import.meta.env` 호환) |
+| Next.js | **15.x** | App Router, Turbopack dev mode |
 | Zustand | **5.x** | `create()` API 변경, persist middleware 호환 확인 |
 | TanStack Query | 5.x | 안정 |
 
@@ -462,7 +462,7 @@ NFR-001-10 "카탈로그 < 500KB, 피팅 추가 < 2.5MB" 요구사항 달성을 
 
 ```
 ┌─────────────────────────────────────────────────────────────────────┐
-│                        브라우저 (React + R3F)                        │
+│                        브라우저 (Next.js + R3F)                        │
 │                                                                     │
 │  ┌──────────┐    ┌───────────────┐                                  │
 │  │ 웹캠     │───▶│ MediaPipe     │                                  │
@@ -686,7 +686,7 @@ Launch 카탈로그 시착은 사전 등록된 3D 에셋을 사용하며, 본 �
 | CUDA-GL interop | WebGL/WebGPU | 브라우저 표준 그래픽 API |
 | Warp XPBD (NVIDIA) | SkinnedMesh + NormalMap + VAT | 본 바인딩 MVP, 런타임 물리 스코프 아웃 |
 | OpenGL + moderngl | Three.js + R3F | React 통합, 선언적 씬 그래프 |
-| PySide6 + QML | React + Tailwind | 웹 UI, 모바일 반응형 |
+| PySide6 + QML | Next.js + Tailwind | 웹 UI, 모바일 반응형 |
 | CUDA 스트림 파이프라이닝 | requestAnimationFrame 루프 | 브라우저 이벤트 루프 기반 |
 | systemd 서비스 | Nginx 정적 서빙 | 서버 배포 1회, CDN 가능 |
 
