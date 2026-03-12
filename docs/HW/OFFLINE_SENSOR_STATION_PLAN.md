@@ -2,7 +2,7 @@
 
 > **문서 버전**: 0.1 (초안)
 > **최종 갱신**: 2026-03-11
-> **프로젝트**: AutoFit v2 WebAR — Track S (오프라인 모드)
+> **프로젝트**: E-VER WebAR — Track S (오프라인 모드)
 > **관련 문서**: `FINAL_PLANNING_DOCUMENT.md`, `TECH_STACK_AND_ARCHITECTURE.md`, `REQUIREMENTS_SPECIFICATION.md`
 
 ---
@@ -19,7 +19,7 @@ RPi4 + 센서(HC-SR04, MPU6050)를 활용한 오프라인 센서 스테이션을
 
 ### 1.2 배경
 
-AutoFit v2는 이중 트랙으로 운영된다:
+E-VER는 이중 트랙으로 운영된다:
 
 | 트랙 | 환경 | 측정 방식 | 정확도 등급 |
 |------|------|----------|-----------|

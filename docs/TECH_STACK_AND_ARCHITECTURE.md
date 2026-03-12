@@ -321,20 +321,20 @@ TensorRT, CUDA-GL interop, Warp XPBD 등 네이티브 GPU 스택에 의존하여
 
 ### 2.6c SDK Architecture
 
-> **⚠️ Post-MVP 참고 설계**: SDK 모듈화(@autofit/* 패키지 분리)는 Launch MVP 구현 범위에 포함되지 않는다.
+> **⚠️ Post-MVP 참고 설계**: SDK 모듈화(@e-ver/* 패키지 분리)는 Launch MVP 구현 범위에 포함되지 않는다.
 > 현재 런칭 경로는 `frontend/` 단일 Next.js 앱이며, 본 절은 후속 임베드 제품화를 위한 참고 설계다.
 
-**개요**: AutoFit 가상 시착 기능을 외부 쇼핑몰에 통합할 수 있도록 모듈러 ES module SDK로 확장하는 경우의 설계 방향이다.
+**개요**: E-VER 가상 시착 기능을 외부 쇼핑몰에 통합할 수 있도록 모듈러 ES module SDK로 확장하는 경우의 설계 방향이다.
 
 **SDK 코어 모듈 구성**:
 
 | 모듈 | 설명 |
 |------|------|
-| `@autofit/core` | 초기화, 설정, 라이프사이클 관리 |
-| `@autofit/body-tracker` | MediaPipe + Depth Anything V2 통합 바디 트래킹 |
-| `@autofit/fit-evaluator` | 신체 측정 + 핏 평가 엔진 |
-| `@autofit/renderer` | Three.js + R3F 기반 3D 렌더링 |
-| `@autofit/ui` | 시착 UI 컴포넌트 (선택적) |
+| `@e-ver/core` | 초기화, 설정, 라이프사이클 관리 |
+| `@e-ver/body-tracker` | MediaPipe + Depth Anything V2 통합 바디 트래킹 |
+| `@e-ver/fit-evaluator` | 신체 측정 + 핏 평가 엔진 |
+| `@e-ver/renderer` | Three.js + R3F 기반 3D 렌더링 |
+| `@e-ver/ui` | 시착 UI 컴포넌트 (선택적) |
 
 **오프라인 지원 방향**: Service Worker + IndexedDB로 ONNX 모델과 GLB 에셋을 로컬 캐시하는 방식을 검토하되, Launch MVP에서는 미구현으로 둔다.
 
@@ -503,7 +503,7 @@ NFR-001-10 "카탈로그 < 500KB, 피팅 추가 < 2.5MB" 요구사항 달성을 
 │  └──────────────────────┘    └──────────────────────┘              │
 │                                                                     │
 │  ┌ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ┐              │
-│  │ Post-MVP SDK Layer (@autofit/*, 참고)             │              │
+│  │ Post-MVP SDK Layer (@e-ver/*, 참고)             │              │
 │  └ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ┘              │
 └────────────────────────────────────┬────────────────────────────────┘
                                      │ REST API (HTTPS)

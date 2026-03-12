@@ -1,6 +1,6 @@
 # REST API 명세서
 
-> AutoFit v2 WebAR — 백엔드 REST API 전체 명세
+> E-VER WebAR — 백엔드 REST API 전체 명세
 > **문서 버전**: 1.2 | **최종 갱신**: 2026-03-11
 > **적용 범위**: 1~15장은 Launch MVP 구현 계약, 16장은 Post-MVP 참고 부록
 > **스키마 기준**: DB 컬럼/관계/참조 무결성은 `ERD.md`를 단일 기준으로 한다
@@ -1774,7 +1774,7 @@ Origin: https://modernwear.co.kr
 # 1. 로그인 (관리자)
 TOKEN=$(curl -s -X POST /api/v1/auth/login \
   -H "Content-Type: application/json" \
-  -d '{"email":"admin@autofit.com","password":"admin123!"}' \
+  -d '{"email":"admin@e-ver.com","password":"admin123!"}' \
   | jq -r '.access_token')
 
 # 2. 브랜드 등록

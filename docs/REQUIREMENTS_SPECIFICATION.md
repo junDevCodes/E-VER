@@ -1,4 +1,4 @@
-# 요구사항 명세서 (SRS) — AutoFit v2 WebAR
+# 요구사항 명세서 (SRS) — E-VER WebAR
 
 > **문서 버전**: 1.2
 > **최종 갱신**: 2026-03-11
@@ -11,7 +11,7 @@
 
 ### 1.1 목적
 
-AutoFit v2는 웹 브라우저에서 실시간 바디 트래킹과 3D 의류 렌더링을 통해
+E-VER는 웹 브라우저에서 실시간 바디 트래킹과 3D 의류 렌더링을 통해
 사용자가 온라인으로 의류를 가상 시착할 수 있는 WebAR 애플리케이션이다.
 
 ### 1.2 타겟 사용자
@@ -273,7 +273,7 @@ AutoFit v2는 웹 브라우저에서 실시간 바디 트래킹과 3D 의류 렌
 
 | ID | 요구사항 | 수용 기준 |
 |----|---------|----------|
-| FR-010-01 | 가상 시착 기능을 모듈러 ES module SDK로 제공한다 | @autofit/core, @autofit/body-tracker, @autofit/fit-evaluator, @autofit/renderer |
+| FR-010-01 | 가상 시착 기능을 모듈러 ES module SDK로 제공한다 | @e-ver/core, @e-ver/body-tracker, @e-ver/fit-evaluator, @e-ver/renderer |
 | FR-010-02 | SDK API 키 기반 인증과 도메인 제한을 지원한다 | sdk_configs 테이블 관리, allowed_origins 검증 |
 | FR-010-03 | ONNX 모델과 GLB 에셋을 Service Worker + IndexedDB로 캐시하여 오프라인 시착을 지원한다 | 네트워크 없이 캐시된 에셋으로 시착 가능 |
 | FR-010-04 | SDK 사용량 통계(API 호출 수, 시착 횟수)를 대시보드에 제공한다 | rate_limit 적용, 사용량 모니터링 |
@@ -334,7 +334,7 @@ AutoFit v2는 웹 브라우저에서 실시간 바디 트래킹과 3D 의류 렌
 | NFR-001-19 | Depth 모델 초기화 시간 | Cold: < 8초, Warm(IndexedDB 캐시): < 3초 *(Python baseline 실측: ~8.9초)* | IndexedDB 모델 캐싱(idb-keyval) + 세션 warm-up 추론 1회. 측정 화면 진입 전 백그라운드 프리로드(prefetch). FP16 모델 ~25MB로 다운로드 시간 단축 |
 | NFR-001-15 | MediaPipe + Depth 결합 FPS (데스크톱) | Pose ≥ 45fps (Depth 무영향) | Depth는 Web Worker에서 독립 실행 → MediaPipe Pose FPS에 영향 없음. Depth 자체는 측정 캡처 시 1-10회 추론(temporal fusion용). 실시간 프레임 추론 아님 |
 | NFR-001-16 | MediaPipe + Depth 결합 FPS (모바일) | Pose ≥ 25fps (Depth 무영향) | 동일. Depth Worker 분리 전제. 모바일에서 Depth 추론 불가 시 고정 ratio 폴백 |
-| NFR-001-17 | SDK 번들 크기 (@autofit/core, gzip) | < 200KB | Vite tree-shaking 후 |
+| NFR-001-17 | SDK 번들 크기 (@e-ver/core, gzip) | < 200KB | Vite tree-shaking 후 |
 | NFR-001-18 | ONNX 모델 캐시 크기 | < 150MB | IndexedDB + Service Worker |
 
 ---
@@ -458,7 +458,7 @@ AutoFit v2는 웹 브라우저에서 실시간 바디 트래킹과 3D 의류 렌
 
 ```
 ┌─────────────────────────────────────────────────────┐
-│                    AutoFit v2 WebAR                  │
+│                    E-VER WebAR                  │
 │                                                     │
 │  ┌──────────┐                    ┌──────────────┐   │
 │  │ 가상시착  │◄──── 일반 사용자 ──▶│ 카탈로그 탐색│   │
