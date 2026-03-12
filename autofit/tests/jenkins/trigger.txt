@@ -1,0 +1,9 @@
+# Jenkins 파이프라인 테스트
+# 이 파일을 수정하고 push하면 Build Jenkins 스테이지가 트리거됩니다.
+#
+# 트리거 조건: tests/jenkins/ 또는 jenkins/ 변경 감지
+# 실행 내용: docker compose build --no-cache (이미지만 빌드, 재시작은 수동)
+#
+# 사용법:
+#   echo "$(date)" >> tests/jenkins/trigger.txt
+#   git add tests/jenkins/ && git commit -m "test: jenkins pipeline" && git push
