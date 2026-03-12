@@ -1,0 +1,273 @@
+"""백엔드 테스트 공용 fixture를 제공한다."""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import sys
+from collections.abc import AsyncIterator, Iterator
+from contextlib import AbstractAsyncContextManager
+from datetime import timedelta
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+import pytest_asyncio
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy import event
+from sqlalchemy.ext.asyncio import (
+    AsyncConnection,
+    AsyncEngine,
+    AsyncSession,
+    create_async_engine,
+)
+from sqlalchemy.pool import StaticPool
+
+import app.services.pipeline as pipeline_service
+from app.core.config import GLB_DIR, RIGGED_DIR, UPLOAD_DIR, settings
+from app.core.security import create_access_token
+from app.database import Base, get_db
+from app.main import app
+from app.models import *  # noqa: F401, F403 - ORM 모델 등록
+from app.models.garment import Garment
+from app.models.schemas import PipelineStage
+from app.models.user import User
+from app.services.auth import ensure_auth_schema, register_user, seed_admin_user
+from app.services.garment import seed_sample_garment
+
+BACKEND_ROOT = Path(__file__).resolve().parent.parent
+
+if str(BACKEND_ROOT) not in sys.path:
+    sys.path.insert(0, str(BACKEND_ROOT))
+
+
+class _공유_세션_컨텍스트(AbstractAsyncContextManager[AsyncSession]):
+    """별도 세션 팩토리 호출을 현재 테스트 세션으로 연결한다."""
+
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def __aenter__(self) -> AsyncSession:
+        return self._session
+
+    async def __aexit__(self, exc_type: Any, exc: Any, tb: Any) -> bool:
+        return False
+
+
+def _create_test_engine() -> AsyncEngine:
+    """환경 변수 기반 PostgreSQL 또는 SQLite 폴백 엔진을 생성한다."""
+    test_database_url = os.getenv('TEST_DATABASE_URL')
+    if test_database_url:
+        return create_async_engine(test_database_url, echo=False, future=True)
+
+    return create_async_engine(
+        'sqlite+aiosqlite:///:memory:',
+        echo=False,
+        future=True,
+        connect_args={'check_same_thread': False},
+        poolclass=StaticPool,
+    )
+
+
+def _build_access_token(user: User) -> str:
+    """테스트 사용자의 액세스 토큰을 생성한다."""
+    return create_access_token(
+        data={'sub': str(user.id), 'role': user.role},
+        expires_delta=timedelta(minutes=settings.access_token_expire_minutes),
+    )
+
+
+@pytest.fixture(scope='session')
+def event_loop() -> Iterator[asyncio.AbstractEventLoop]:
+    """세션 범위 asyncio 이벤트 루프를 제공한다."""
+    loop = asyncio.new_event_loop()
+    yield loop
+    loop.close()
+
+
+@pytest_asyncio.fixture(scope='session')
+async def test_engine() -> AsyncIterator[AsyncEngine]:
+    """테스트용 비동기 엔진을 준비한다."""
+    engine = _create_test_engine()
+
+    async with engine.begin() as connection:
+        await connection.run_sync(Base.metadata.create_all)
+        await connection.run_sync(ensure_auth_schema)
+
+    yield engine
+
+    async with engine.begin() as connection:
+        await connection.run_sync(Base.metadata.drop_all)
+
+    await engine.dispose()
+
+
+@pytest_asyncio.fixture
+async def db_connection(test_engine: AsyncEngine) -> AsyncIterator[AsyncConnection]:
+    """각 테스트 전용 DB 연결과 외부 트랜잭션을 제공한다."""
+    connection = await test_engine.connect()
+    transaction = await connection.begin()
+
+    try:
+        yield connection
+    finally:
+        if transaction.is_active:
+            await transaction.rollback()
+        await connection.close()
+
+
+@pytest_asyncio.fixture
+async def async_session(
+    db_connection: AsyncConnection,
+) -> AsyncIterator[AsyncSession]:
+    """각 테스트 후 롤백되는 비동기 세션을 제공한다."""
+    session = AsyncSession(bind=db_connection, expire_on_commit=False)
+    await session.begin_nested()
+
+    @event.listens_for(session.sync_session, 'after_transaction_end')
+    def _restart_savepoint(sync_session, transaction) -> None:  # type: ignore[no-untyped-def]
+        parent = getattr(transaction, '_parent', None)
+        if transaction.nested and parent is not None and not parent.nested:
+            sync_session.begin_nested()
+
+    try:
+        yield session
+    finally:
+        event.remove(
+            session.sync_session,
+            'after_transaction_end',
+            _restart_savepoint,
+        )
+        await session.close()
+
+
+@pytest_asyncio.fixture(autouse=True)
+async def _테스트_앱_오버라이드(
+    async_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> AsyncIterator[None]:
+    """앱 의존성과 파이프라인 세션 팩토리를 테스트 세션으로 고정한다."""
+
+    async def override_get_db() -> AsyncIterator[AsyncSession]:
+        yield async_session
+
+    def _shared_session_factory() -> _공유_세션_컨텍스트:
+        return _공유_세션_컨텍스트(async_session)
+
+    app.dependency_overrides[get_db] = override_get_db
+    app.state.skip_startup_bootstrap = True
+    monkeypatch.setattr(
+        pipeline_service.database,
+        'async_session_factory',
+        _shared_session_factory,
+    )
+
+    yield
+
+    app.dependency_overrides.clear()
+
+
+@pytest.fixture(autouse=True)
+def cleanup_files() -> Iterator[None]:
+    """테스트 중 생성된 파일을 정리한다."""
+    tracked_directories = (UPLOAD_DIR, GLB_DIR, RIGGED_DIR)
+    existing_files = {
+        directory: {path.name for path in directory.iterdir() if path.is_file()}
+        for directory in tracked_directories
+    }
+
+    yield
+
+    for directory, original_names in existing_files.items():
+        for path in directory.iterdir():
+            if path.is_file() and path.name not in original_names:
+                path.unlink()
+
+
+@pytest_asyncio.fixture
+async def async_client() -> AsyncIterator[AsyncClient]:
+    """httpx AsyncClient 기반 테스트 클라이언트를 제공한다."""
+    transport = ASGITransport(app=app)
+
+    async with AsyncClient(
+        transport=transport,
+        base_url='http://testserver',
+    ) as client:
+        yield client
+
+
+
+
+@pytest.fixture
+def client(
+    async_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> Iterator[TestClient]:
+    """동기 BDD용 TestClient를 제공한다."""
+
+    async def override_get_db() -> AsyncIterator[AsyncSession]:
+        yield async_session
+
+    def _shared_session_factory() -> _공유_세션_컨텍스트:
+        return _공유_세션_컨텍스트(async_session)
+
+    app.dependency_overrides[get_db] = override_get_db
+    app.state.skip_startup_bootstrap = True
+    monkeypatch.setattr(
+        pipeline_service.database,
+        'async_session_factory',
+        _shared_session_factory,
+    )
+
+    with TestClient(app, raise_server_exceptions=False) as test_client:
+        yield test_client
+
+    app.dependency_overrides.clear()
+
+
+@pytest_asyncio.fixture
+async def admin_user(async_session: AsyncSession) -> User:
+    """기본 관리자 사용자를 준비한다."""
+    return await seed_admin_user(async_session)
+
+
+@pytest_asyncio.fixture
+async def general_user(async_session: AsyncSession) -> User:
+    """일반 사용자 계정을 생성한다."""
+    return await register_user(
+        async_session,
+        email='member@example.com',
+        password='password1234',
+        nickname='일반회원',
+    )
+
+
+@pytest_asyncio.fixture
+async def admin_token(admin_user: User) -> str:
+    """관리자 액세스 토큰을 제공한다."""
+    return _build_access_token(admin_user)
+
+
+@pytest_asyncio.fixture
+async def user_token(general_user: User) -> str:
+    """일반 사용자 액세스 토큰을 제공한다."""
+    return _build_access_token(general_user)
+
+
+@pytest_asyncio.fixture
+async def sample_garment(async_session: AsyncSession) -> Garment:
+    """샘플 의류 데이터를 준비한다."""
+    garment = await seed_sample_garment(async_session)
+    if garment is None:
+        garment = Garment(
+            name='Sample T-Shirt',
+            description='샘플 GLB로 준비된 기본 의류입니다.',
+            stage=PipelineStage.READY,
+            glb_url='/static/glb/sample_garment.glb',
+            rigged_glb_url='/static/rigged/sample_garment_rigged.glb',
+        )
+        async_session.add(garment)
+        await async_session.flush()
+
+    return garment
