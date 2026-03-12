@@ -1,0 +1,30 @@
+import { describe, expect, it, vi } from 'vitest';
+import * as THREE from 'three';
+
+describe('garmentInstance runtime skinning', () => {
+  it('일반 메시에 런타임 스키닝을 적용해야 한다', async () => {
+    vi.resetModules();
+    vi.doMock('@/lib/rigging/simpleSkinning', () => ({
+      createSimpleSkinning: (mesh: THREE.Mesh) => {
+        const skinned = new THREE.SkinnedMesh(mesh.geometry, mesh.material);
+        const bone = new THREE.Bone();
+        bone.name = 'RightUpperArm';
+        skinned.add(bone);
+        skinned.bind(new THREE.Skeleton([bone]));
+        return skinned;
+      },
+    }));
+
+    const { createGarmentInstance } = await import('@/lib/garment/garmentInstance');
+    const scene = new THREE.Group();
+    scene.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial()));
+
+    const instance = createGarmentInstance(scene);
+
+    expect(instance.skinnedMeshes).toHaveLength(1);
+    expect(instance.bones.get('RightUpperArm')).toHaveLength(1);
+
+    vi.doUnmock('@/lib/rigging/simpleSkinning');
+    vi.resetModules();
+  });
+});
