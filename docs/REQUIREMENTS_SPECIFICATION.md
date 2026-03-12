@@ -393,9 +393,9 @@ AutoFit v2는 웹 브라우저에서 실시간 바디 트래킹과 3D 의류 렌
 | ID | 요구사항 | 목표 | 구현 방법 |
 |----|---------|------|----------|
 | NFR-003-01 | 인증 | JWT 기반 무상태 인증 | Access Token + Refresh Token |
-| NFR-003-02 | 전송 암호화 | HTTPS 필수 | TLS 1.3, HSTS 헤더 |
+| NFR-003-02 | 전송 암호화 | HTTPS 필수 | TLS 1.3 |
 | NFR-003-03 | CORS 정책 | 허용된 오리진만 API 접근 | FastAPI CORSMiddleware |
-| NFR-003-04 | XSS 방어 | 사용자 입력 이스케이핑 | React 자동 이스케이핑 + CSP 헤더 |
+| NFR-003-04 | XSS 방어 | 사용자 입력 이스케이핑 | Next.js(React) 자동 이스케이핑 + CSP 헤더 |
 | NFR-003-05 | CSRF 방어 | Refresh Token을 쿠키로 사용할 때 적용 | `/auth/refresh`, `/auth/logout` 등에 SameSite+CSRF 토큰(또는 Origin 검증) 적용 |
 | NFR-003-06 | 카메라 권한 | 명시적 사용자 동의 필수 | Permissions API, UI 안내 |
 | NFR-003-07 | 카메라 데이터 프라이버시 | 카메라 피드 서버 전송 금지 | 클라이언트 사이드 처리만 허용 |
@@ -426,7 +426,7 @@ AutoFit v2는 웹 브라우저에서 실시간 바디 트래킹과 3D 의류 렌
 | NFR-005-02 | 의류 카탈로그 규모 | 10,000개 이상 | DB 인덱싱 + 페이지네이션 |
 | NFR-005-03 | 에셋 스토리지 | 100GB 이상 | 오브젝트 스토리지 또는 CDN |
 | NFR-005-04 | 테스트 커버리지 | BE 90%+, FE 통합 테스트 | pytest + Vitest + Playwright |
-| NFR-005-05 | CI/CD | PR 자동 테스트 + 빌드 | GitHub Actions |
+| NFR-005-05 | CI/CD | PR 자동 테스트 + 빌드 | Jenkins |
 | NFR-005-06 | 모니터링 | API 레이턴시, 에러율 알림 | Prometheus + Grafana |
 
 ---
