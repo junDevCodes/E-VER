@@ -148,15 +148,15 @@ v1(매장 미러)은 NVIDIA GPU가 장착된 전용 디바이스를 전제로 �
 | FR-001-04 | 모바일 환경에서 30fps 이상 트래킹을 유지한다 | Android Chrome 기준 30fps 이상 |
 | FR-001-05 | 데스크톱 환경에서 60fps 이상 트래킹을 유지한다 | Chrome/Edge 기준 60fps 이상 |
 | FR-001-06 | 트래킹 결과에 스무딩 필터를 적용하여 떨림을 제거한다 | 1-Euro Filter 적응형 스무딩 (속도 기반 컷오프 조절, CHI 2012), 시각적 지터 최소화 |
-| FR-001-07 | 키포인트 오클루전 시 visibility 기반으로 처리한다 | visibility < 0.5인 키포인트는 이전 값 유지 또는 보간 |
+| FR-001-07 | 키포인트 오클루전 시 visibility 기반으로 처리한다 | 3단계 visibility 정책 적용: `visibility >= 0.5` 현재 값 사용, `0.3 <= visibility < 0.5` 이전 값과 블렌딩, `visibility < 0.3` 이전 값 유지 |
 | FR-001-08 | Depth Anything V2 Metric Depth(선택)로 사용자-카메라 거리를 추정한다 | ONNX Runtime Web 기반, 저주기(예: 1~5Hz) 추론 + 실패 시 자동 비활성화 |
-| FR-001-09 | depth(가능 시) + 세그멘테이션 마스크 + 키포인트를 결합하여 11개 신체 치수(cm)를 계산한다 | 3-Path 측정: Path1(실루엣+depth·premium), Path2(실루엣+BMI·standard), Path3(키포인트·estimate). 추가로 `user_input` fallback을 지원하며, standard 등급은 silhouette 또는 구조화된 user_input 경로로 도달 가능하다. 품질 게이트 통과 시에만 갱신 |
+| FR-001-09 | depth(가능 시) + 세그멘테이션 마스크 + 키포인트를 결합하여 11개 신체 치수(cm)를 계산한다 | 측정 방식 canonical 이름은 `silhouette_depth`(Path1·premium), `silhouette_bmi`(Path2·standard), `keypoint`(Path3·estimate), `user_input`이다. standard 등급은 silhouette 또는 구조화된 user_input 경로로 도달 가능하며, 품질 게이트 통과 시에만 갱신 |
 | FR-001-10 | 사용자 존재를 자동 감지한다 | depth 사용 시 거리(0.5~4m) 기반, 미사용 시 Pose 감지 기반으로 폴백 |
 | FR-001-11 | 다중 인원 환경에서 기준 사용자를 프레임 간 연속 추적한다 | IoU 기반 Person Lock, 프레임 간 대상 일관성 유지 (IoU > 0.5) |
 | FR-001-12 | 기준 사용자 소실 후 재등장 시 체형 특징 기반으로 재식별한다 | 얼굴 인식 미사용. 체형 벡터(어깨/힙 비율, 신장, 팔/다리 비율) + 상반신 ROI 의류 색상 히스토그램 기반 |
 | FR-001-13 | 3명 이상 감지 시 측정을 일시 중단하고 안내 메시지를 표시한다 | "1명만 화면에 서 주세요" 안내, 기준 사용자 소실 시 1.5초 유지 후 안내 |
-| FR-001-14 | 카메라 피드에서 조명 방향을 추정하여 역광 여부를 감지한다 | 얼굴 ROI luma / 배경 luma 비율 < 0.4 → 역광 판정, 1Hz 갱신 |
-| FR-001-15 | 역광 감지 시 사용자에게 조명 조정 안내 메시지를 표시한다 | "조명을 앞에서 비춰 주세요" 안내, 측정 confidence 0.85× 감쇠 |
+| FR-001-14 | 카메라 피드에서 역광 여부를 감지한다 | 얼굴 ROI luma / 배경 luma 비율 `0.4~0.6` → 약한 역광, `< 0.4` → 강한 역광, 1Hz 갱신 |
+| FR-001-15 | 역광 감지 시 사용자에게 안내하고 측정을 제한한다 | 약한 역광(`0.4~0.6`): 안내 + accuracy_grade 1단계 하향. 강한 역광(`< 0.4`): 안내 + 측정 reject |
 
 ---
 
@@ -180,7 +180,7 @@ v1(매장 미러)은 NVIDIA GPU가 장착된 전용 디바이스를 전제로 �
 | FR-002-06 | 상의+하의 동시 시착을 지원한다 | 최대 2개 의류 아이템 동시 렌더링 |
 | FR-002-07 | 핏 타입(슬림핏/레귤러핏/오버핏)을 실시간으로 전환하여 시착한다 | 사용자가 핏 타입 선택 시 해당 핏 메쉬 로드 및 표시 |
 | FR-002-08 | 실시간 핏 평가 결과(적합도%, accuracy_grade, 핏 타입)를 사이드바에 오버레이한다 | 핏 평가 UI가 3D 씬 위에 오버레이, 1초 간격 갱신 |
-| FR-002-09 | 백그라운드에서 주기적으로 신체 재측정하여 품질을 점진적으로 향상시킨다 | 최초 측정 후 5초 간격(품질 좋음일 때만) 재측정, 신뢰도(표시용) 상한 99 |
+| FR-002-09 | 백그라운드에서 주기적으로 신체 재측정하여 품질을 점진적으로 향상시킨다 | 최초 측정 후 5초 간격(품질 좋음일 때만) 재측정, 내부 `confidence_score` 상한 0.99, UI 표시값 최대 99% |
 | FR-002-10 | 다중 인원 상태(감지 수, 잠금 여부)를 시착 화면에 표시한다 | 기준 사용자 외 감지 시 "다른 사람이 화면에 보입니다" 경고 |
 | FR-002-11 | 추정된 조명 방향에 맞춰 3D 의류 렌더링 조명을 매칭한다 | **P0**: 고정 AmbientLight + DirectionalLight (기본 조명). **P2**: LightEstimator Luma 분석 → AmbientLight 강도 조절 + 방향 추정 → DirectionalLight 매칭. LightEstimator 전체 미구현 상태. |
 
@@ -222,7 +222,7 @@ v1(매장 미러)은 NVIDIA GPU가 장착된 전용 디바이스를 전제로 �
 | FR-004-01 | 업체가 상품 기본 정보를 등록한다 | 이름, 카테고리, 소재, 핏, 브랜드 입력 |
 | FR-004-02 | 업체가 상품 이미지를 다중 업로드한다 | **정면(front)+후면(back) 필수**, 디테일(detail) 선택, 최대 20장. 사람 착용샷은 제외하고 단일 의류 사진만 허용 |
 | FR-004-03 | 업체가 사이즈별 실측 치수를 입력한다 | 어깨너비/가슴둘레/총장/허리/힙/소매/인심/밑위, 카테고리별 필수 항목 구분 |
-| FR-004-04 | 업로드된 이미지 기반으로 3D 모델을 자동 생성한다 | Image-to-3D API 호출, 비동기 처리, 상태 추적 (`pending` → `generating` → `rigging` → `optimizing` → `ready`/`failed`) |
+| FR-004-04 | 업로드된 이미지 기반으로 3D 모델을 자동 생성한다 | Image-to-3D API 호출, 비동기 처리, 상태 추적 (`pending` → `processing` → `ready`/`failed`). `processing` 내부에서는 T-Pose 정규화, TRELLIS.2 생성, 리깅, 최적화가 순차 수행될 수 있다 |
 | FR-004-05 | 생성된 3D 모델을 후처리하여 최적화한다 | Blender 리토폴로지 + gltf-transform Draco 압축 |
 | FR-004-06 | 최종 3D 에셋을 상품에 연결한다 | model_url 설정, 시착 화면에서 로드 가능 |
 | FR-004-07 | 카메라 없이도 3D 모델 뷰어로 상품을 확인한다 | 마네킹 뷰, 360도 회전 |
@@ -549,7 +549,7 @@ v1(매장 미러)은 NVIDIA GPU가 장착된 전용 디바이스를 전제로 �
 3. 상품 이미지를 업로드한다 (정면/후면 필수, 디테일 선택)
 4. 사이즈별 실측 치수를 입력한다
 5. 3D 모델 자동 생성을 요청한다 (T-Pose 정규화 → TRELLIS.2 Image-to-3D → 후처리)
-6. 생성 상태(`pending → generating → rigging → optimizing → ready/failed`)를 모니터링한다
+6. 생성 상태(`pending → processing → ready/failed`)를 모니터링한다
 7. 완료된 3D 에셋을 미리보기로 확인한다
 8. 상품을 게시한다
 ```
@@ -1037,7 +1037,7 @@ PoseMapper는 MediaPipe Pose Landmarker v2의 33개 키포인트를 VRM 본 회�
 | 영역 | 1차 책임 | 핵심 산출물 | 비고 |
 |------|---------|-----------|------|
 | 카메라 입력, Pose, Person Lock, QualityGate | 임베디드 비전 | `BodyMeasurement`, `BodyShapeProfile`, `accuracy_grade`, `confidence` | 측정 성공률/지연/FPS 책임 |
-| 측정 결과 계약, 세션 저장, preset/garment 메타데이터 API | 백엔드 | REST API, preset 조회 API, fitting session 저장, asset 메타데이터 | AR 시각화 알고리즘 자체보다 인터페이스/오케스트레이션 책임 |
+| 측정 결과 계약, 세션 저장, 사용자 신체 프로필 저장, preset/garment 메타데이터 API | 백엔드 | REST API, preset 조회 API, fitting session 저장, 사용자 신체 프로필 저장, asset 메타데이터 | AR 시각화 알고리즘 자체보다 인터페이스/오케스트레이션 책임 |
 | preset taxonomy, body morph 규칙, garment adjustment 규칙, extreme preset 설계 | 데이터 | preset 정의표, morph coefficient 테이블, fit/ease allowance 룰셋 | taxonomy는 과도기 구조이며 장기적으로는 morph coefficient 중심으로 축소 가능 |
 | body mesh coarse morph, garment adjustment 런타임 적용 | 백엔드+데이터 협업 | `preset_id -> body morph params -> garment adjustment params` | 프론트 런타임 적용 기준 계약 우선 고정 |
 
@@ -1485,7 +1485,7 @@ gltf-transform (자동화)
 | 3D 출력 포맷 | GLB (Albedo + Normal + Roughness + Metallic PBR 맵 포함) |
 | GPU 요구 | T-Pose: VRAM 35GB+ / TRELLIS.2: VRAM 24GB+ |
 | 소요 시간 | T-Pose: 이미지 1장당 약 10~15초 / TRELLIS.2: 3초(512³) ~ 60초(1536³) |
-| 상태 추적 | `pending` → `generating` → `rigging` → `optimizing` → `ready` / `failed` |
+| 상태 추적 | `pending` → `processing` → `ready` / `failed` |
 | 서빙 구조 | T-Pose / TRELLIS.2 각각 Google Colab Gradio endpoint로 제공 |
 | 라이선스 | TRELLIS.2: MIT (상업 이용 가능) |
 

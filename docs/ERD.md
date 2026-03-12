@@ -597,16 +597,14 @@ CREATE TABLE body_presets (
 | weight_kg | NUMERIC(5,1) | CHECK (> 0) | 체중 (kg) |
 | shoulder_width_cm | NUMERIC(5,1) | - | 어깨너비 (cm) |
 | chest_circumference_cm | NUMERIC(5,1) | - | 가슴둘레 (cm) |
-| waist_width_cm | NUMERIC(5,1) | - | 허리너비 (cm) |
 | waist_circumference_cm | NUMERIC(5,1) | - | 허리둘레 (cm) |
 | hip_circumference_cm | NUMERIC(5,1) | - | 힙둘레 (cm, 핏 평가 연동) |
-| left_arm_length_cm | NUMERIC(5,1) | - | 왼팔 길이 (cm) |
-| right_arm_length_cm | NUMERIC(5,1) | - | 오른팔 길이 (cm) |
-| left_leg_length_cm | NUMERIC(5,1) | - | 왼다리 길이 (cm) |
-| right_leg_length_cm | NUMERIC(5,1) | - | 오른다리 길이 (cm) |
+| arm_length_left_cm | NUMERIC(5,1) | - | 왼팔 길이 (cm) |
+| arm_length_right_cm | NUMERIC(5,1) | - | 오른팔 길이 (cm) |
+| inseam_left_cm | NUMERIC(5,1) | - | 왼다리 인심 (cm) |
+| inseam_right_cm | NUMERIC(5,1) | - | 오른다리 인심 (cm) |
 | torso_length_cm | NUMERIC(5,1) | - | 몸통 길이 (cm) |
 | neck_to_hip_cm | NUMERIC(5,1) | - | 목-힙 길이 (cm) |
-| inseam_cm | NUMERIC(5,1) | - | 인심 (cm) |
 | is_default | BOOLEAN | NOT NULL, DEFAULT FALSE | 기본 프로필 여부 |
 | created_at | TIMESTAMPTZ | DEFAULT NOW() | 생성 일시 |
 | updated_at | TIMESTAMPTZ | DEFAULT NOW() | 수정 일시 |
@@ -620,16 +618,14 @@ CREATE TABLE user_body_profiles (
     weight_kg NUMERIC(5,1) CHECK (weight_kg IS NULL OR weight_kg > 0),
     shoulder_width_cm NUMERIC(5,1),
     chest_circumference_cm NUMERIC(5,1),
-    waist_width_cm NUMERIC(5,1),
     waist_circumference_cm NUMERIC(5,1),
     hip_circumference_cm NUMERIC(5,1),
-    left_arm_length_cm NUMERIC(5,1),
-    right_arm_length_cm NUMERIC(5,1),
-    left_leg_length_cm NUMERIC(5,1),
-    right_leg_length_cm NUMERIC(5,1),
+    arm_length_left_cm NUMERIC(5,1),
+    arm_length_right_cm NUMERIC(5,1),
+    inseam_left_cm NUMERIC(5,1),
+    inseam_right_cm NUMERIC(5,1),
     torso_length_cm NUMERIC(5,1),
     neck_to_hip_cm NUMERIC(5,1),
-    inseam_cm NUMERIC(5,1),
     is_default BOOLEAN NOT NULL DEFAULT FALSE,
     created_at TIMESTAMPTZ DEFAULT NOW(),
     updated_at TIMESTAMPTZ DEFAULT NOW(),
@@ -779,7 +775,7 @@ CREATE TABLE body_measurements (
     depth_model_version VARCHAR(50) DEFAULT 'v2-metric-small',
     created_at TIMESTAMPTZ DEFAULT NOW(),
     CONSTRAINT uq_body_measurements_session_id_id UNIQUE (session_id, id),
-    CONSTRAINT chk_depth_camera_required CHECK (measurement_method <> 'depth' OR camera_distance_m IS NOT NULL)
+    CONSTRAINT chk_depth_camera_required CHECK (measurement_method <> 'silhouette_depth' OR camera_distance_m IS NOT NULL)
 );
 
 -- 순환 참조 해결: body_measurements 생성 후 fitting_sessions에 FK 추가
@@ -1288,16 +1284,14 @@ erDiagram
         NUMERIC weight_kg
         NUMERIC shoulder_width_cm
         NUMERIC chest_circumference_cm
-        NUMERIC waist_width_cm
         NUMERIC waist_circumference_cm
         NUMERIC hip_circumference_cm
-        NUMERIC left_arm_length_cm
-        NUMERIC right_arm_length_cm
-        NUMERIC left_leg_length_cm
-        NUMERIC right_leg_length_cm
+        NUMERIC arm_length_left_cm
+        NUMERIC arm_length_right_cm
+        NUMERIC inseam_left_cm
+        NUMERIC inseam_right_cm
         NUMERIC torso_length_cm
         NUMERIC neck_to_hip_cm
-        NUMERIC inseam_cm
         BOOLEAN is_default "NOT NULL DEFAULT FALSE"
         TIMESTAMPTZ created_at
         TIMESTAMPTZ updated_at
