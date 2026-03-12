@@ -1036,7 +1036,7 @@ PoseMapper는 MediaPipe Pose Landmarker v2의 33개 키포인트를 VRM 본 회�
 
 | 영역 | 1차 책임 | 핵심 산출물 | 비고 |
 |------|---------|-----------|------|
-| 카메라 입력, Pose, Person Lock, QualityGate | 임베디드 비전 | `BodyMeasurement`, `BodyShapeProfile`, `accuracy_grade`, `confidence` | 측정 성공률/지연/FPS 책임 |
+| 카메라 입력, Pose, Person Lock, QualityGate | 임베디드 비전 | `BodyMeasurement`, `BodyShapeProfile`, `accuracy_grade`, `confidence_score` | 측정 성공률/지연/FPS 책임 |
 | 측정 결과 계약, 세션 저장, 사용자 신체 프로필 저장, preset/garment 메타데이터 API | 백엔드 | REST API, preset 조회 API, fitting session 저장, 사용자 신체 프로필 저장, asset 메타데이터 | AR 시각화 알고리즘 자체보다 인터페이스/오케스트레이션 책임 |
 | preset taxonomy, body morph 규칙, garment adjustment 규칙, extreme preset 설계 | 데이터 | preset 정의표, morph coefficient 테이블, fit/ease allowance 룰셋 | taxonomy는 과도기 구조이며 장기적으로는 morph coefficient 중심으로 축소 가능 |
 | body mesh coarse morph, garment adjustment 런타임 적용 | 백엔드+데이터 협업 | `preset_id -> body morph params -> garment adjustment params` | 프론트 런타임 적용 기준 계약 우선 고정 |
@@ -1059,7 +1059,7 @@ interface BodyMeasurement {
   torso_length_cm: number;
   neck_to_hip_cm: number;
   accuracy_grade: 'premium' | 'standard' | 'estimate';
-  confidence: number;
+  confidence_score: number;
 }
 
 interface BodyShapeProfile {

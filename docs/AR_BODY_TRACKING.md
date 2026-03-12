@@ -553,7 +553,7 @@ Tier 1: 역광 + 방향성 감지 ★P1
   │   ├─ 얼굴 영역 ROI (nose 키포인트 중심 ±50px) 평균 luma
   │   ├─ 배경 영역 (프레임 상단 20%) 평균 luma
   │   ├─ 비율 < 0.4 → backlit=true → "조명을 앞에서 비춰 주세요"
-  │   └─ 역광 시 측정 confidence 0.85× 감쇠
+  │   └─ 역광 시 측정 confidence_score 0.85× 감쇠
   │
   ├─ 조명 방향 추정:
   │   ├─ 프레임을 3×3 그리드로 분할 (9영역)
@@ -877,7 +877,7 @@ interface BodyMeasurement {
   torso_length_cm: number;            // 상체 길이
   neck_to_hip_cm: number;             // 넥-힙 길이
   accuracy_grade: 'premium' | 'standard' | 'estimate';  // 정확도 등급
-  confidence: number;                 // 신뢰도 (0~1)
+  confidence_score: number;           // 내부 신뢰도 점수 (0~1, 상한 0.99)
 }
 
 // Level 2 body parameter layer (3D 피팅용 보조 파라미터)
@@ -911,7 +911,7 @@ interface BodyShapeProfile {
 
 > API 저장 시 필드 매핑(예시):
 > - `accuracy` → `measurement_accuracy`
-> - `confidence` → `confidence_score`
+> - 내부 신뢰도 필드 canonical 이름은 `confidence_score`를 사용한다.
 
 function measureBody(
   landmarks: NormalizedLandmark[],
@@ -1008,7 +1008,7 @@ function measureBody(
 
   // 12. 정확도 등급 + 신뢰도 계산
   const accuracy_grade = determineGrade(silhouetteWidths, depthM);
-  const confidence = calculateConfidence(landmarks);
+  const confidence_score = calculateConfidence(landmarks);
 
   return {
     shoulder_width_cm, chest_circumference_cm, waist_circumference_cm,
@@ -1016,7 +1016,7 @@ function measureBody(
     arm_length_left_cm, arm_length_right_cm,
     inseam_left_cm, inseam_right_cm,
     torso_length_cm, neck_to_hip_cm,
-    accuracy_grade, confidence,
+    accuracy_grade, confidence_score,
   };
 }
 
