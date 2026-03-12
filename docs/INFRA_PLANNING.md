@@ -13,7 +13,9 @@
 
 ### 1.1 핵심 원칙
 
-본 인프라는 **최소한의 역할만 수행**하도록 설계한다.
+본 인프라는 **Launch 경로에서 최소한의 역할만 수행**하도록 설계한다.
+
+> 아래 Colab/GPU 항목은 `Post-Launch/internal` 경로 기준이며, Launch 카탈로그 시착은 사전 등록된 GLB/VRM 에셋만 사용한다.
 
 | 역할 | 인프라 담당 | Colab 담당 |
 |------|:---------:|:---------:|
@@ -21,19 +23,19 @@
 | 의류 데이터(사진, 사이즈 차트) 저장 | **O** | - |
 | 사용자 인증/세션 관리 | **O** | - |
 | REST API (카탈로그, 사용자, 세션) | **O** | - |
-| AI 이미지 생성 (FLUX.2) | - | **O** |
-| 3D 모델 생성 (TRELLIS.2) | - | **O** |
-| T-Pose 정규화 (FLUX.2 Klein) | - | **O** |
-| VLM 의류 분석 (Qwen2.5-VL) | - | **O** |
-| 핏 분석 파이프라인 | - | **O** |
+| AI 이미지 생성 (FLUX.2, Post-Launch/internal) | - | **O** |
+| 3D 모델 생성 (TRELLIS.2, Post-Launch/internal) | - | **O** |
+| T-Pose 정규화 (FLUX.2 Klein, Post-Launch/internal) | - | **O** |
+| VLM 의류 분석 (Qwen2.5-VL, Post-Launch/internal) | - | **O** |
+| 핏 분석 파이프라인 (Post-Launch/internal) | - | **O** |
 | AR 바디 트래킹 (MediaPipe) | - | 브라우저 클라이언트 |
 
 ### 1.2 설계 근거
 
-- **GPU 서버 불필요**: 모든 AI/ML 연산은 Google Colab (A100 80GB / Blackwell 102GB)에서 수행
+- **Launch 경로 GPU 서버 불필요**: 카탈로그 시착은 사전 등록 에셋만 사용하므로 런타임 GPU 서버가 필요 없다
 - **인프라 = 정적 서빙 + 데이터 저장소**: 프론트엔드 빌드 결과물 서빙 + 의류 메타데이터/이미지 저장
 - **AR은 클라이언트 사이드**: MediaPipe, Three.js, Kalidokit 등 모든 AR 처리는 사용자 브라우저에서 실행
-- **Colab ↔ 인프라 연동**: Colab에서 생성한 에셋(3D GLB, 착장 이미지)은 API를 통해 인프라에 업로드
+- **Post-Launch/internal GPU 경로 분리**: Colab 또는 전용 GPU gateway는 Launch 외부 경로로 분리하고, 생성 에셋만 검수 후 인프라에 반입한다
 - **`/home/` 기반 퍼미션 관리**: 제공 서버에서 시스템 디렉토리(`/data/`, `/mnt/`, `/opt/` 등) 권한을 임의로 변경할 수 없으므로, 모든 프로젝트 데이터와 볼륨은 `/home/ubuntu/autofit/` 하위에 배치한다. 별도 HDD 없이 루트 디스크(SSD 320GB) 단일 구성으로 운영한다
 - **네트워크 계층 격리**: 앱(프론트엔드 프록시), 백엔드(데이터), CI/CD, 모니터링을 각각 독립 Docker 네트워크로 분리하여 최소 권한 원칙을 적용한다
 
@@ -131,17 +133,19 @@
 ### 2.2 데이터 흐름
 
 ```
-[상품 등록 흐름]
-업체 → 관리 대시보드 → FastAPI → PostgreSQL (메타데이터 저장)
-                               → 에셋 스토리지 (이미지 저장)
-                               → Colab API 호출 (3D 생성 요청)
+[Launch 상품 등록 흐름]
+업체/운영자 → 관리 대시보드 → FastAPI → PostgreSQL (메타데이터 저장)
+                                      → 에셋 스토리지 (이미지/GLB 저장)
+                                      → PostgreSQL (상태: ready)
+
+[Post-Launch/internal 자동 생성 흐름]
+운영자 → 내부 GPU 파이프라인 트리거 → Colab/GPU gateway
                                      │
                                      ▼
-                               Colab에서 3D GLB 생성
+                              생성 완료 GLB 검수
                                      │
                                      ▼
-                               FastAPI → 에셋 스토리지 (GLB 저장)
-                                       → PostgreSQL (상태: ready)
+                              FastAPI → 에셋 스토리지 저장 + PostgreSQL 반영
 
 [소비자 시착 흐름]
 소비자 → React SPA → FastAPI (카탈로그 조회)
@@ -149,7 +153,7 @@
                    → 브라우저에서 MediaPipe + Three.js로 AR 시착
                      (서버 연산 없음, 전부 클라이언트)
 
-[핏 분석 + 이미지 생성 흐름]
+[핏 분석 + 이미지 생성 흐름 (Post-Launch 실험)]
 소비자 → React SPA → Colab Gradio API (전신 사진 + 상품 선택)
                           │
                           ▼
@@ -170,7 +174,7 @@
 | 역할 | 프론트엔드 정적 파일 서빙, API 리버스 프록시, 에셋 파일 서빙, Jenkins/Grafana 리버스 프록시 (단일 진입점) |
 | 버전 | Nginx 1.25+ |
 | TLS | HTTPS 필수 (카메라 API 요구사항), Let's Encrypt 또는 자체 인증서 |
-| 캐싱 | GLB/이미지 에셋에 Cache-Control 헤더 설정 (max-age=86400) |
+| 캐싱 | GLB/이미지 에셋에 Cache-Control 헤더 설정 (`max-age=604800`, 해시 파일명 전제) |
 | CORS | 프론트엔드 → API, Colab Gradio → API 허용 |
 | 보안 헤더 | HSTS, X-Content-Type-Options, X-Frame-Options |
 
@@ -267,13 +271,13 @@ server {
 | `POST /api/v1/auth/*` | 회원가입, 로그인, 토큰 갱신 | JWT 기반 |
 | `GET/POST /api/v1/garments/*` | 의류 카탈로그 CRUD | 메타데이터 + 이미지 경로 |
 | `POST /api/v1/garments/{id}/images` | 상품 이미지 업로드 | 에셋 스토리지에 저장 |
-| `GET/POST /api/v1/garment-sizes/*` | 사이즈별 실측 치수 관리 | 쇼핑몰 제공 데이터 적재 |
+| `POST /api/v1/garments/{garment_id}/variants` | 변형 + 사이즈 치수 등록 | 내부적으로 `garment_sizes` upsert |
 | `GET /api/v1/body-presets` | 바디 프리셋 목록 | taxonomy 기반 representative anchor 12종 |
 | `POST /api/v1/fitting-sessions` | 피팅 세션 기록 저장 | 사용자 시착 이력 |
 | `GET/POST /api/v1/fit-evaluations` | 핏 평가 결과 저장/조회 | 로그인 + 동의 세션만 저장 |
 | `GET /api/v1/favorites/*` | 즐겨찾기 관리 | 사용자별 |
-| `GET /api/v1/admin/stats/*` | 관리 대시보드 통계 | 시착 횟수, 인기 의류 |
-| `POST /api/v1/assets/upload` | 운영자/내부 파이프라인 에셋 수신 | GLB, 썸네일, 스크린샷 |
+| `GET /api/v1/stats/fitting-sessions` | 관리 대시보드 통계 | 시착 횟수, 인기 의류 |
+| `POST /api/v1/assets/upload` | 운영자/내부 파이프라인 에셋 수신 | GLB, body preset, 썸네일 |
 
 **인프라에서 담당하지 않는 것:**
 

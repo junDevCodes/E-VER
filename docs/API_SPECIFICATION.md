@@ -543,7 +543,7 @@ Refresh Token으로 Access Token을 재발급한다.
     {
       "id": "660e8400-e29b-41d4-a716-446655440010",
       "color": "white",
-      "pattern": null,
+      "pattern": "solid",
       "size": "M",
       "fit_type": "regular",
       "is_default": true,
@@ -560,7 +560,7 @@ Refresh Token으로 Access Token을 재발급한다.
     {
       "id": "660e8400-e29b-41d4-a716-446655440011",
       "color": "black",
-      "pattern": null,
+      "pattern": "solid",
       "size": "M",
       "fit_type": "regular",
       "is_default": false,
@@ -864,7 +864,7 @@ Launch에는 본 엔드포인트가 노출되지 않는다. Post-Launch 승격 �
     "id": "660e8400-e29b-41d4-a716-446655440010",
     "garment_size_id": "770e8400-e29b-41d4-a716-446655440010",
     "color": "white",
-    "pattern": null,
+    "pattern": "solid",
     "size": "M",
     "fit_type": "regular",
     "is_default": true,
@@ -882,7 +882,7 @@ Launch에는 본 엔드포인트가 노출되지 않는다. Post-Launch 승격 �
     "id": "660e8400-e29b-41d4-a716-446655440011",
     "garment_size_id": "770e8400-e29b-41d4-a716-446655440011",
     "color": "white",
-    "pattern": null,
+    "pattern": "solid",
     "size": "L",
     "fit_type": "regular",
     "is_default": false,
@@ -977,6 +977,7 @@ Launch에는 본 엔드포인트가 노출되지 않는다. Post-Launch 승격 �
 - **인증**: `(public)` 또는 JWT Bearer
 - 인증 없이 호출하면 `user_id = NULL`인 게스트 세션으로 생성된다.
 - `body_data_consent = true`는 **로그인 사용자만** 설정할 수 있다. 게스트 세션은 항상 `false`다.
+- 게스트 세션은 익명 운영 로그로만 저장되며, 사용자 이력/조회 기능에는 포함하지 않는다.
 
 **요청:**
 ```json
@@ -1016,16 +1017,15 @@ Launch에는 본 엔드포인트가 노출되지 않는다. Post-Launch 승격 �
 
 ### PUT /api/v1/fitting-sessions/{id}
 
-피팅 세션 업데이트. 세션 종료 시 소요 시간과 스크린샷을 기록한다.
+피팅 세션 업데이트. 세션 종료 시 소요 시간과 측정 연결 정보를 기록한다.
 
-> `screenshot_url`은 개인정보(배경/얼굴 등)를 포함할 수 있으므로, **공개 `/assets/*` 경로에 저장하지 않는 것을 권장**한다.
-> 운영에서는 private bucket + 단기 서명 URL 또는 인증이 필요한 다운로드 엔드포인트를 사용한다.
+> Launch MVP에서는 사용자 스크린샷 업로드/서버 저장을 지원하지 않는다.
+> 추후 도입 시에는 **공개 `/assets/*` 경로를 사용하지 않고**, private bucket + 단기 서명 URL 또는 인증이 필요한 다운로드 엔드포인트를 사용한다.
 
 **요청:**
 ```json
 {
   "duration_seconds": 45,
-  "screenshot_url": "/assets/screenshots/session_880e8400.jpg",
   "measurement_id": "990e8400-e29b-41d4-a716-446655440001",
   "body_data_consent": true
 }
@@ -1034,9 +1034,10 @@ Launch에는 본 엔드포인트가 노출되지 않는다. Post-Launch 승격 �
 | 필드 | 타입 | 필수 | 설명 |
 |------|------|------|------|
 | duration_seconds | integer | X | 피팅 소요 시간 (초) |
-| screenshot_url | string | X | 스크린샷 URL |
 | measurement_id | UUID | X | 연결할 신체 측정 ID |
 | body_data_consent | boolean | X | 서버 저장 동의 여부. `true`로 전환 시 서버가 `body_data_consented_at`를 기록 |
+
+> `screenshot_url` 필드는 Post-MVP reserved field이며, Launch 클라이언트는 전송하지 않는다.
 
 **응답 (200 OK):** 업데이트된 세션 객체 반환
 
@@ -1069,7 +1070,6 @@ Launch에는 본 엔드포인트가 노출되지 않는다. Post-Launch 승격 �
         "size": "M"
       },
       "duration_seconds": 45,
-      "screenshot_url": "/assets/screenshots/session_880e8400.jpg",
       "created_at": "2026-02-27T09:30:00Z"
     }
   ],
@@ -1209,14 +1209,14 @@ Launch에는 본 엔드포인트가 노출되지 않는다. Post-Launch 승격 �
 
 ### POST /api/v1/assets/upload (vendor|manager|admin)
 
-에셋 파일 직접 업로드. Blender 후처리 완료된 GLB 등을 직접 업로드하는 용도. 멀티파트 폼 데이터로 전송한다. vendor/manager/admin 권한 필요.
+에셋 파일 직접 업로드. Blender 후처리 완료된 GLB, body preset VRM, 썸네일 등을 직접 업로드하는 용도다. 멀티파트 폼 데이터로 전송한다. vendor/manager/admin 권한 필요.
 
 **요청:** `multipart/form-data`
 
 | 필드 | 타입 | 필수 | 설명 |
 |------|------|------|------|
 | file | file | O | 업로드할 파일 (GLB, PNG, JPG, WEBP) |
-| category | string | O | 에셋 카테고리 (`garment`, `body_preset`, `thumbnail`, `screenshot`) |
+| category | string | O | 에셋 카테고리 (`garment`, `body_preset`, `thumbnail`) |
 
 **파일 크기 제한:** 최대 50MB
 
@@ -1230,19 +1230,11 @@ Launch에는 본 엔드포인트가 노출되지 않는다. Post-Launch 승격 �
 }
 ```
 
+> Launch MVP에서는 standalone `asset_id` 리소스를 생성하지 않는다. 업로드 결과는 `asset_url`로만 참조하며, 파일 수명주기는 `garments`, `body_presets` 등 소유 리소스의 갱신/비활성화로 관리한다.
+
 **에러:**
 - `413 REQUEST_ENTITY_TOO_LARGE`: 파일 크기 초과
 - `415 UNSUPPORTED_MEDIA_TYPE`: 지원하지 않는 파일 형식
-
----
-
-### DELETE /api/v1/assets/{asset_id} (manager|admin)
-
-업로드된 에셋 파일을 삭제한다. 연결된 garment의 model_url이 자동으로 null로 업데이트된다.
-
-- **권한**: manager, admin
-- **응답**: 204 No Content
-- **에러**: 404 (에셋 미존재), 409 (활성 피팅 세션에서 사용 중)
 
 ---
 
@@ -1344,7 +1336,7 @@ Launch에는 본 엔드포인트가 노출되지 않는다. Post-Launch 승격 �
 | inseam_right_cm | float | X | 우측 인심 (cm) |
 | torso_length_cm | float | X | 몸통길이 (cm) |
 | neck_to_hip_cm | float | X | 목-엉덩이 길이 (cm) |
-| accuracy_grade | string | X | 측정 정확도 등급 (`premium`·±1cm, `standard`·±2cm, `estimate`·±5cm) |
+| accuracy_grade | string | O | 측정 정확도 등급 (`premium`·±1cm, `standard`·±2cm, `estimate`·±5cm) |
 | confidence_score | float | X | 신뢰도 점수 (0~1) |
 | depth_model_version | string | X | Depth 모델 버전 |
 
@@ -1765,7 +1757,7 @@ curl -s /api/v1/garments/550e8400.../variants \
   -H "Authorization: Bearer $TOKEN"
 
 # 4. 바디 프리셋 조회
-curl -s /api/v1/body-presets?gender=male \
+curl -s /api/v1/body-presets?base_gender=male \
   -H "Authorization: Bearer $TOKEN"
 
 # 5. 피팅 세션 시작
@@ -1779,7 +1771,7 @@ SESSION_ID=$(curl -s -X POST /api/v1/fitting-sessions \
 curl -s -X PUT /api/v1/fitting-sessions/$SESSION_ID \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{"duration_seconds":45,"screenshot_url":"/assets/screenshots/..."}'
+  -d '{"duration_seconds":45}'
 ```
 
 ---

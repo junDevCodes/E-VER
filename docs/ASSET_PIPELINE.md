@@ -5,9 +5,17 @@
 
 ## 1. 개요
 
-AutoFit v2의 3D 의류 에셋은 **업체 상품 등록**을 시작으로 다음 파이프라인을 거쳐 최종 런타임에 배포된다.
+AutoFit v2의 3D 의류 에셋 문서는 두 경로를 함께 다룬다.
+
+- **Launch 경로**: 사전 제작/검수된 GLB를 업로드해 카탈로그에 연결
+- **Post-Launch/internal 경로**: T-Pose + TRELLIS 기반 자동 생성 파이프라인
+
+아래 도식은 후자의 내부 GPU 파이프라인을 설명하며, Launch 공식 사용자 경로는 이 파이프라인에 의존하지 않는다.
 
 ```
+운영자 내부 에셋 생성 파이프라인 (Post-Launch/internal)
+    │ Launch 카탈로그는 이 파이프라인 결과 또는 사전 제작 GLB를 사용
+    ↓
 업체 상품 등록 (관리 대시보드)
     │ 상품 사진 업로드 (정면/후면 필수, 디테일 선택)
     │ 사이즈별 실측 치수 입력
@@ -74,9 +82,9 @@ gltf-transform (자동화)
 
 **사이즈**: XS, S, M, L, XL, XXL, FREE
 
-### Step 0.5: T-Pose 정규화 (FLUX.2 Klein 9B)
+### Step 0.5: T-Pose 정규화 (FLUX.2 Klein 9B, Post-Launch/internal)
 
-> **런타임**: Google Colab (NVIDIA Blackwell 102GB / A100 80GB)
+> **런타임**: Google Colab 또는 전용 GPU gateway (Post-Launch/internal)
 
 업체가 업로드한 단일 의류 사진(플랫레이, 행거샷 등)을 **T-Pose 정규화 이미지**로 변환하는 전처리 단계이다.
 
@@ -141,14 +149,14 @@ T-Pose 정규화 이미지 (정면 + 후면, 1536×1024 PNG)
 
 > **알려진 제한사항**: 후드 상태를 프롬프트로 제어 불가 (in-context 시각 조건이 텍스트 지시를 오버라이드). 정면/후면 후드 불일치가 하류 3D 메쉬 생성에 영향을 줄 수 있음.
 
-**서빙 인터페이스 (Gradio):**
+**서빙 인터페이스 (Post-Launch/internal 참고):**
 
 | 항목 | 설계 |
 |------|------|
-| 서빙 방식 | Google Colab Gradio endpoint |
+| 서빙 방식 | Google Colab Gradio endpoint 또는 내부 GPU gateway |
 | 입력 | 정면 이미지 1장 + 후면 이미지 1장 |
 | 반환 | 정면 T-Pose 이미지 + 후면 T-Pose 이미지 + 처리 로그 |
-| 호출 구조 | 백엔드가 동기식으로 호출 후 결과 파일 저장 |
+| 호출 구조 | 운영자 트리거 또는 async job으로 실행 후 결과 파일 저장 |
 
 **모델 상세:**
 

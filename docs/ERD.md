@@ -43,7 +43,7 @@
 | users.password_hash | users 테이블에 직접 포함 | `user_credentials` 테이블로 분리 | 인증 수단(이메일/OAuth)별 독립 관리 — 새 OAuth 공급자 추가 시 users 테이블 무변경 |
 | OAuth 지원 | 미지원 | `user_oauth_accounts` 테이블 추가 | Google OAuth 2.0 지원 + 향후 공급자(카카오, 네이버 등) 확장 용이 |
 | 사용자 신체 프로필 | 미지원 (세션별 측정만 존재) | `user_body_profiles` 테이블 추가 | 로그인 사용자의 신체 사이즈 영구 저장 (수동 입력/자동 측정) |
-| 게스트 사용자 | 암묵적 처리 | 설계 문서화 | 비로그인 사용자는 DB user 레코드 없이 `fitting_sessions.user_id = NULL`로 처리 |
+| 게스트 사용자 | 암묵적 처리 | 설계 문서화 | 비로그인 사용자는 DB user 레코드 없이 `fitting_sessions.user_id = NULL`로 처리한다. 단, 사용자 이력 기능은 제공하지 않고 익명 운영 로그로만 취급 |
 | fitting_sessions 참조 | body_preset_id만 참조 | `body_profile_id` FK 추가 | 저장된 신체 프로필 기반 피팅 세션 지원 |
 
 ### v1 → v2 변경 이력
@@ -549,14 +549,14 @@ CREATE TABLE favorites (
 | torso_or_pelvis_profile | VARCHAR(20) | NOT NULL, CHECK | 몸통/골반 프로파일 (tapered/balanced/full) |
 | model_url | VARCHAR(500) | NOT NULL | 3D 바디 모델 URL (.vrm) |
 | height_cm | NUMERIC(5,1) | NOT NULL | 키 (cm) |
-| chest | NUMERIC(5,1) | NOT NULL | 가슴둘레 (cm) |
-| waist | NUMERIC(5,1) | NOT NULL | 허리 둘레 (cm) |
-| hip | NUMERIC(5,1) | NOT NULL | 엉덩이 둘레 (cm) |
-| shoulder_width | NUMERIC(5,1) | NOT NULL | 어깨 너비 (cm) |
-| arm_length | NUMERIC(5,1) | NOT NULL | 팔길이 (cm) |
-| inseam | NUMERIC(5,1) | NOT NULL | 다리안쪽 길이 (cm) |
-| torso_length | NUMERIC(5,1) | NOT NULL | 몸통 길이 (cm) |
-| neck_to_hip | NUMERIC(5,1) | NOT NULL | 목-힙 길이 (cm) |
+| chest_cm | NUMERIC(5,1) | NOT NULL | 가슴둘레 (cm) |
+| waist_cm | NUMERIC(5,1) | NOT NULL | 허리 둘레 (cm) |
+| hip_cm | NUMERIC(5,1) | NOT NULL | 엉덩이 둘레 (cm) |
+| shoulder_width_cm | NUMERIC(5,1) | NOT NULL | 어깨 너비 (cm) |
+| arm_length_cm | NUMERIC(5,1) | NOT NULL | 팔길이 (cm) |
+| inseam_cm | NUMERIC(5,1) | NOT NULL | 다리안쪽 길이 (cm) |
+| torso_length_cm | NUMERIC(5,1) | NOT NULL | 몸통 길이 (cm) |
+| neck_to_hip_cm | NUMERIC(5,1) | NOT NULL | 목-힙 길이 (cm) |
 | created_at | TIMESTAMPTZ | DEFAULT NOW() | 생성 일시 |
 | updated_at | TIMESTAMPTZ | DEFAULT NOW() | 수정 일시 |
 
@@ -570,14 +570,14 @@ CREATE TABLE body_presets (
     torso_or_pelvis_profile VARCHAR(20) NOT NULL CHECK (torso_or_pelvis_profile IN ('tapered', 'balanced', 'full')),
     model_url VARCHAR(500) NOT NULL,
     height_cm NUMERIC(5,1) NOT NULL,
-    chest NUMERIC(5,1) NOT NULL,
-    waist NUMERIC(5,1) NOT NULL,
-    hip NUMERIC(5,1) NOT NULL,
-    shoulder_width NUMERIC(5,1) NOT NULL,
-    arm_length NUMERIC(5,1) NOT NULL,
-    inseam NUMERIC(5,1) NOT NULL,
-    torso_length NUMERIC(5,1) NOT NULL,
-    neck_to_hip NUMERIC(5,1) NOT NULL,
+    chest_cm NUMERIC(5,1) NOT NULL,
+    waist_cm NUMERIC(5,1) NOT NULL,
+    hip_cm NUMERIC(5,1) NOT NULL,
+    shoulder_width_cm NUMERIC(5,1) NOT NULL,
+    arm_length_cm NUMERIC(5,1) NOT NULL,
+    inseam_cm NUMERIC(5,1) NOT NULL,
+    torso_length_cm NUMERIC(5,1) NOT NULL,
+    neck_to_hip_cm NUMERIC(5,1) NOT NULL,
     created_at TIMESTAMPTZ DEFAULT NOW(),
     updated_at TIMESTAMPTZ DEFAULT NOW(),
     CONSTRAINT uq_body_preset_taxonomy UNIQUE (
@@ -709,7 +709,7 @@ CREATE TABLE sdk_configs (
 | body_data_consent | BOOLEAN | NOT NULL, DEFAULT FALSE | 신체 측정/핏 평가 서버 저장 동의 여부 |
 | body_data_consented_at | TIMESTAMPTZ | - | 동의 시각 |
 | duration_seconds | INTEGER | CHECK (>= 0) | 피팅 소요 시간 (초) |
-| screenshot_url | VARCHAR(500) | - | 스크린샷 URL (비공개 저장소 권장) |
+| screenshot_url | VARCHAR(500) | - | 스크린샷 URL (Post-MVP private storage 전용, Launch 미지원) |
 | created_at | TIMESTAMPTZ | DEFAULT NOW() | 세션 생성 일시 |
 | updated_at | TIMESTAMPTZ | DEFAULT NOW() | 수정 일시 |
 
@@ -835,6 +835,7 @@ ALTER TABLE fitting_sessions
 | id | UUID | PK, DEFAULT gen_random_uuid() | 평가 고유 ID |
 | measurement_id | UUID | FK → body_measurements(id) ON DELETE CASCADE, NOT NULL | 신체 측정 ID |
 | garment_size_id | UUID | FK → garment_sizes(id) ON DELETE CASCADE, NOT NULL | 의류 사이즈 ID (치수 비교 대상) |
+| fit_type | VARCHAR(20) | NOT NULL, CHECK | 핏 타입 (`slim`/`regular`/`oversize`) |
 | suitability_pct | FLOAT | NOT NULL, CHECK (0~100) | 종합 적합도 (%) |
 | accuracy_grade | VARCHAR(20) | NOT NULL, CHECK | 측정 등급 (premium/standard/estimate) |
 | shoulder_diff_cm | NUMERIC(5,1) | - | 어깨 차이 (cm, 양수=여유/음수=타이트) |
@@ -849,6 +850,9 @@ CREATE TABLE fit_evaluations (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     measurement_id UUID NOT NULL REFERENCES body_measurements(id) ON DELETE CASCADE,
     garment_size_id UUID NOT NULL REFERENCES garment_sizes(id) ON DELETE CASCADE,
+    fit_type VARCHAR(20) NOT NULL CHECK (
+        fit_type IN ('slim', 'regular', 'oversize')
+    ),
     suitability_pct FLOAT NOT NULL CHECK (suitability_pct >= 0 AND suitability_pct <= 100),
     accuracy_grade VARCHAR(20) NOT NULL CHECK (
         accuracy_grade IN ('premium', 'standard', 'estimate')
@@ -1114,14 +1118,14 @@ INSERT INTO body_presets (
     torso_or_pelvis_profile,
     model_url,
     height_cm,
-    chest,
-    waist,
-    hip,
-    shoulder_width,
-    arm_length,
-    inseam,
-    torso_length,
-    neck_to_hip
+    chest_cm,
+    waist_cm,
+    hip_cm,
+    shoulder_width_cm,
+    arm_length_cm,
+    inseam_cm,
+    torso_length_cm,
+    neck_to_hip_cm
 ) VALUES
     ('male_xs_narrow_balanced',    'male',   'XS',  'narrow',   'balanced', '/assets/body-presets/body_male_xs_narrow_balanced.vrm',    165.0,  86.0, 72.0,  90.0, 40.0, 57.0, 75.0, 44.0, 52.0),
     ('male_s_narrow_tapered',      'male',   'S',   'narrow',   'tapered',  '/assets/body-presets/body_male_s_narrow_tapered.vrm',      170.0,  88.0, 74.0,  92.0, 41.5, 58.0, 76.0, 44.5, 53.0),
@@ -1303,14 +1307,14 @@ erDiagram
         VARCHAR torso_or_pelvis_profile "NOT NULL"
         VARCHAR model_url "NOT NULL"
         NUMERIC height_cm "NOT NULL"
-        NUMERIC chest "NOT NULL"
-        NUMERIC waist "NOT NULL"
-        NUMERIC hip "NOT NULL"
-        NUMERIC shoulder_width "NOT NULL"
-        NUMERIC arm_length "NOT NULL"
-        NUMERIC inseam "NOT NULL"
-        NUMERIC torso_length "NOT NULL"
-        NUMERIC neck_to_hip "NOT NULL"
+        NUMERIC chest_cm "NOT NULL"
+        NUMERIC waist_cm "NOT NULL"
+        NUMERIC hip_cm "NOT NULL"
+        NUMERIC shoulder_width_cm "NOT NULL"
+        NUMERIC arm_length_cm "NOT NULL"
+        NUMERIC inseam_cm "NOT NULL"
+        NUMERIC torso_length_cm "NOT NULL"
+        NUMERIC neck_to_hip_cm "NOT NULL"
         TIMESTAMPTZ created_at
         TIMESTAMPTZ updated_at
     }
@@ -1396,6 +1400,7 @@ erDiagram
         UUID id PK
         UUID measurement_id FK "NOT NULL"
         UUID garment_size_id FK "NOT NULL"
+        VARCHAR fit_type "NOT NULL slim/regular/oversize"
         FLOAT suitability_pct "NOT NULL 0~100"
         VARCHAR accuracy_grade "NOT NULL premium/standard/estimate"
         NUMERIC shoulder_diff_cm

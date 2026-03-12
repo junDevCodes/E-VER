@@ -404,7 +404,7 @@ backend/
 # docker-compose.yml 서비스 구성
 services:
   nginx:        # 리버스 프록시 + 정적 서빙 (80, 443)
-  api:          # FastAPI (8000)
+  backend:      # FastAPI (8000)
   postgres:     # PostgreSQL 16 (5432)
   redis:        # Redis 7 (6379)
   prometheus:   # 메트릭 수집 (9090)
@@ -526,7 +526,7 @@ Launch에서는 이 경로를 노출하지 않고, 카탈로그 의류는 사전
 | 인증 | JWT (HS256, 15분 만료) + Refresh Token(7일, HttpOnly 쿠키 권장) |
 | 비밀번호 | bcrypt 해싱 (cost factor 12) |
 | CORS | 허용 오리진 화이트리스트 |
-| Rate Limiting | API 요청 제한 (100req/min per IP) |
+| Rate Limiting | API 요청 제한 (60req/min per IP) |
 | 파일 업로드 | 확장자/MIME 검증, 최대 50MB |
 | HTTPS | TLS 1.3 (Let's Encrypt) |
 | XSS | Content-Security-Policy 헤더 |
