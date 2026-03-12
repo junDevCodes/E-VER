@@ -107,7 +107,7 @@ v1(매장 미러)은 NVIDIA GPU가 장착된 전용 디바이스를 전제로 �
 - 실시간 바디 트래킹 (웹캠 기반 33개 키포인트 추적)
 - 3D 의류 가상 시착 (카메라 피드 위 3D 오버레이)
 - 의류 카탈로그 (카테고리별 의류 목록, 검색, 페이지네이션)
-- 에셋 관리 (상품 이미지 기반 3D 모델 자동 생성)
+- 에셋 관리 (사전 제작된 3D 에셋 업로드/연결 및 검수)
 - 사용자 관리 (회원가입, 로그인, 역할 기반 권한)
 - 관리 대시보드 (카탈로그 CRUD, 통계, 모니터링)
 - 핏 기반 사이즈 추천 (신체 치수 vs 의류 치수 비교)
@@ -118,6 +118,7 @@ v1(매장 미러)은 NVIDIA GPU가 장착된 전용 디바이스를 전제로 �
 - 결제 시스템
 - 재고 관리
 - 배송 추적 (외부 쇼핑몰 시스템 연동)
+- 개인 사용자의 의류 사진 업로드 기반 3D 생성/시착 (`generate-3d`, Post-Launch 실험 범위)
 - 전신 사진 업로드 기반 2D 착장 이미지 생성 기능 (`IMAGE_PIPELINE.md` 실험 범위)
 - SDK 모듈화 및 오프라인 지원 (P3 스코프 아웃)
 
@@ -213,7 +214,7 @@ v1(매장 미러)은 NVIDIA GPU가 장착된 전용 디바이스를 전제로 �
 |------|------|
 | **ID** | FR-004 |
 | **우선순위** | 필수 (P1) |
-| **설명** | 업체가 상품을 등록하고, 이미지 기반 3D 에셋을 생성/관리한다 |
+| **설명** | 업체가 상품을 등록하고, 사전 제작되거나 내부 생성된 3D 에셋을 연결/관리한다 |
 
 **세부 요구사항**:
 
@@ -222,11 +223,13 @@ v1(매장 미러)은 NVIDIA GPU가 장착된 전용 디바이스를 전제로 �
 | FR-004-01 | 업체가 상품 기본 정보를 등록한다 | 이름, 카테고리, 소재, 핏, 브랜드 입력 |
 | FR-004-02 | 업체가 상품 이미지를 다중 업로드한다 | **정면(front)+후면(back) 필수**, 디테일(detail) 선택, 최대 20장. 사람 착용샷은 제외하고 단일 의류 사진만 허용 |
 | FR-004-03 | 업체가 사이즈별 실측 치수를 입력한다 | 어깨너비/가슴둘레/총장/허리/힙/소매/인심/밑위, 카테고리별 필수 항목 구분 |
-| FR-004-04 | 업로드된 이미지 기반으로 3D 모델을 자동 생성한다 | Image-to-3D API 호출, 비동기 처리, 상태 추적 (`pending` → `generating` → `rigging` → `optimizing` → `ready`/`failed`) |
-| FR-004-05 | 생성된 3D 모델을 후처리하여 최적화한다 | Blender 리토폴로지 + gltf-transform Draco 압축 |
+| FR-004-04 | 업체 또는 운영자가 사전 제작된 3D 모델을 업로드하거나 내부 생성 결과를 연결한다 | Launch 공식 경로는 direct upload/asset linkage. `asset_status`는 `pending` → `processing` → `ready`/`failed` 4단계로 관리 |
+| FR-004-05 | 업로드된 3D 모델을 검수·최적화한다 | Blender 검수 또는 gltf-transform Draco/KTX2 최적화 후 시착 가능 상태로 전환 |
 | FR-004-06 | 최종 3D 에셋을 상품에 연결한다 | model_url 설정, 시착 화면에서 로드 가능 |
 | FR-004-07 | 카메라 없이도 3D 모델 뷰어로 상품을 확인한다 | 마네킹 뷰, 360도 회전 |
-| FR-004-08 | 의류 이미지(앞/뒤) + 실측 치수를 결합하여 3D 메쉬를 보정·검증한다 | 실측 치수는 TRELLIS.2 직접 입력이 아니라 Blender 후처리의 스케일 보정·검수 기준으로 사용한다. MVP는 regular 기본 메쉬 1종 우선 생성 |
+| FR-004-08 | 의류 이미지(앞/뒤) + 실측 치수를 에셋 검수 기준으로 유지한다 | Launch에서는 이미지/실측 치수를 사전 제작 에셋의 품질 검수 기준으로 사용한다. 자동 `generate-3d` 경로는 Post-Launch 승격 후보로 별도 관리 |
+
+> **Launch 경계**: 카탈로그용 의류는 Launch 전에 `상품 + 이미지 + 3D 에셋`을 사전 등록한다. 개인 사용자의 의류 사진 업로드 기반 `generate-3d`는 Launch 범위에서 제외하며, 안정 GPU gateway와 async job/status 인프라 확보 후 승격한다.
 
 ---
 
@@ -340,7 +343,7 @@ v1(매장 미러)은 NVIDIA GPU가 장착된 전용 디바이스를 전제로 �
 | FR-009-02 | 항목별(어깨/가슴/허리/힙) 적합도(%)를 산출한다 | 각 항목의 여유량이 해당 핏 타입 적정 범위 내 → 100%, 벗어난 정도에 비례하여 감소 |
 | FR-009-03 | 종합 적합도(%)와 accuracy_grade(premium·standard·estimate)를 시착 화면에 실시간 표시한다 | 사이드바 오버레이, 1초 간격 갱신 |
 | FR-009-04 | 핏 평가 상세 결과(항목별 차이cm, 핏 타입별 비교)를 확장 패널로 제공한다 | 확장 패널 클릭 시 상세 표 표시 |
-| FR-009-05 | 핏 평가 결과를 서버에 저장하여 이력 조회를 지원한다 | 피팅 세션에 핏 평가 결과 연동 저장 |
+| FR-009-05 | 핏 평가 결과를 서버에 저장하여 이력 조회를 지원한다 | 로그인 + 옵트인 세션에서만 피팅 세션에 핏 평가 결과 연동 저장 |
 
 ---
 
@@ -548,8 +551,8 @@ v1(매장 미러)은 NVIDIA GPU가 장착된 전용 디바이스를 전제로 �
 2. 상품 기본 정보(이름, 카테고리, 소재, 핏)를 입력한다
 3. 상품 이미지를 업로드한다 (정면/후면 필수, 디테일 선택)
 4. 사이즈별 실측 치수를 입력한다
-5. 3D 모델 자동 생성을 요청한다 (T-Pose 정규화 → TRELLIS.2 Image-to-3D → 후처리)
-6. 생성 상태(`pending → generating → rigging → optimizing → ready/failed`)를 모니터링한다
+5. 사전 제작된 GLB를 업로드하거나 내부 생성 파이프라인 결과를 연결한다
+6. 에셋 상태(`pending → processing → ready/failed`)를 확인한다
 7. 완료된 3D 에셋을 미리보기로 확인한다
 8. 상품을 게시한다
 ```
@@ -753,7 +756,7 @@ Three.js = 최종 3D 의류를 카메라 배경 위에 합성
 | 백엔드 | Python 3.11+ / FastAPI / SQLAlchemy 2.0 + Alembic | MIT |
 | 데이터베이스 | PostgreSQL 16 + Redis 7 | PostgreSQL License / BSD-3 |
 | 에셋 전처리 | FLUX.2 Klein 9B T-Pose 정규화 + Qwen2.5-VL-3B VLM | 확인 필요 / Apache 2.0 |
-| 에셋 생성 | TRELLIS.2 4B Image-to-3D (Google Colab + Gradio) | MIT |
+| 에셋 생성 (Post-Launch/internal) | TRELLIS.2 4B Image-to-3D (Google Colab + Gradio 또는 전용 GPU gateway) | MIT |
 | 텍스처 생성 | TRELLIS.2 direct PBR / 폴백: xatlas UV + ambientCG/FashionCLIP 또는 StableMaterials + 로고 프로젝션 | MIT / 확인 필요 |
 | 자동 리깅 | Proxy Body + Blender DATA_TRANSFER / KD-Tree 웨이트 전사 | - (자체 구현) |
 | 에셋 포맷 | glTF/GLB + Draco 압축 + KTX2 텍스처 | Apache 2.0 |
@@ -966,24 +969,26 @@ PoseMapper는 MediaPipe Pose Landmarker v2의 33개 키포인트를 VRM 본 회�
 - 풀바디 리깅 + 표정(BlendShape) + 시선(LookAt) 내장
 - three-vrm은 Three.js 공식 생태계, R3F에서 바로 사용 가능
 
-#### 바디 프리셋 구성 (12종)
+#### 바디 프리셋 구성 (대표 anchor 12종)
 
-| 프리셋 ID | 성별 | 사이즈 | 어깨폭(cm) | 가슴(cm) | 허리(cm) | 힙(cm) | 팔길이(cm) | 인심(cm) | 키(cm) |
-|----------|------|--------|-----------|---------|---------|--------|-----------|--------|--------|
-| M-XS | 남성 | XS | 40 | 86 | 72 | 90 | 57 | 75 | 165 |
-| M-S | 남성 | S | 42 | 89 | 76 | 93 | 58 | 76 | 170 |
-| M-M | 남성 | M | 44 | 92 | 80 | 96 | 60 | 78 | 175 |
-| M-L | 남성 | L | 46 | 98 | 86 | 100 | 62 | 80 | 178 |
-| M-XL | 남성 | XL | 48 | 104 | 92 | 104 | 63 | 81 | 180 |
-| M-XXL | 남성 | XXL | 50 | 110 | 98 | 108 | 64 | 82 | 183 |
-| F-XS | 여성 | XS | 36 | 78 | 60 | 84 | 54 | 72 | 155 |
-| F-S | 여성 | S | 38 | 82 | 64 | 88 | 55 | 73 | 158 |
-| F-M | 여성 | M | 40 | 86 | 68 | 92 | 57 | 75 | 163 |
-| F-L | 여성 | L | 42 | 92 | 74 | 96 | 58 | 76 | 165 |
-| F-XL | 여성 | XL | 44 | 98 | 80 | 100 | 59 | 77 | 168 |
-| F-XXL | 여성 | XXL | 46 | 104 | 86 | 104 | 60 | 78 | 170 |
+> **원칙**: 12개는 `gender x size` 전체 격자가 아니라, Level 2를 빠르게 시작하기 위한 **taxonomy 기반 대표 anchor preset**이다.
 
-**기준값**: M 남성 프리셋 = 키 175, 가슴 92, 허리 80, 힙 96, 어깨 44, 팔길이 60, 인심 78
+| preset_id | base_gender | size_band | upper_body_silhouette | torso_or_pelvis_profile | 용도 |
+|-----------|-------------|-----------|------------------------|--------------------------|------|
+| `male_xs_narrow_balanced` | male | XS | narrow | balanced | 소형 남성 기준형 |
+| `male_s_narrow_tapered` | male | S | narrow | tapered | 슬림 상체형 |
+| `male_m_balanced_balanced` | male | M | balanced | balanced | 남성 기본 기준형 |
+| `male_m_broad_balanced` | male | M | broad | balanced | 어깨 넓은 M형 |
+| `male_l_broad_full` | male | L | broad | full | 상체/몸통 볼륨형 |
+| `male_xxl_balanced_full` | male | XXL | balanced | full | 대형 몸통형 |
+| `female_xs_narrow_balanced` | female | XS | narrow | balanced | 소형 여성 기준형 |
+| `female_s_narrow_tapered` | female | S | narrow | tapered | 슬림 상체형 |
+| `female_m_balanced_balanced` | female | M | balanced | balanced | 여성 기본 기준형 |
+| `female_m_broad_balanced` | female | M | broad | balanced | 어깨 넓은 M형 |
+| `female_l_broad_full` | female | L | broad | full | 상체/몸통 볼륨형 |
+| `female_xxl_balanced_full` | female | XXL | balanced | full | 대형 몸통형 |
+
+**핵심 해석**: 동일 `base_gender + size_band` 안에서도 silhouette/profile이 다른 복수 preset이 존재할 수 있으며, 최종 선택 키는 `preset_id`다.
 
 ---
 
@@ -1422,6 +1427,10 @@ SkinnedMesh만              SkinnedMesh만
 #### 전체 워크플로우
 
 ```
+내부/후속 에셋 생성 파이프라인 (Launch 공식 사용자 경로 아님)
+    │ Launch 카탈로그는 이 파이프라인으로 미리 생성한 결과 또는 사전 제작 GLB를 사용
+    │ 개인 사용자 의류 업로드 기반 `generate-3d`는 Post-Launch 실험 범위
+    ↓
 업체 상품 등록 (관리 대시보드)
     │ 상품 사진 업로드 (정면/후면 필수, 디테일 선택)
     │ 사이즈별 실측 치수 입력
@@ -1485,8 +1494,8 @@ gltf-transform (자동화)
 | 3D 출력 포맷 | GLB (Albedo + Normal + Roughness + Metallic PBR 맵 포함) |
 | GPU 요구 | T-Pose: VRAM 35GB+ / TRELLIS.2: VRAM 24GB+ |
 | 소요 시간 | T-Pose: 이미지 1장당 약 10~15초 / TRELLIS.2: 3초(512³) ~ 60초(1536³) |
-| 상태 추적 | `pending` → `generating` → `rigging` → `optimizing` → `ready` / `failed` |
-| 서빙 구조 | T-Pose / TRELLIS.2 각각 Google Colab Gradio endpoint로 제공 |
+| 상태 추적 | 공개 상태값은 `pending` → `processing` → `ready` / `failed` 4단계만 사용. 세부 단계는 내부 trace로 관리 |
+| 서빙 구조 | Post-Launch/internal 실험 경로에서만 T-Pose / TRELLIS.2 GPU endpoint 사용 |
 | 라이선스 | TRELLIS.2: MIT (상업 이용 가능) |
 
 > 상세: `docs/ASSET_PIPELINE.md` Step 0.5, `docs/AI_VTON_PROTOTYPE.md` §2
@@ -1500,7 +1509,7 @@ gltf-transform (자동화)
 | 입력 | cutout/RGBA 단일 이미지 1장. MVP에서는 **정면 T-Pose 이미지**를 주 shape 입력으로 사용하고, 후면 이미지는 후처리/QA 참조로 유지 |
 | 출력 포맷 | GLB with PBR (Albedo + Normal + Roughness + Metallic) / OBJ 메쉬 형상만 (Hunyuan3D 폴백 시) |
 | GPU 요구 | 24GB+ VRAM (TRELLIS.2) / ~5GB (Hunyuan3D 폴백) |
-| 처리 방식 | 비동기 처리. Colab Gradio endpoint 호출 |
+| 처리 방식 | Post-Launch/internal 실험 경로에서 async job 또는 운영자 트리거 파이프라인으로 처리 |
 
 #### Step 2: 후처리 자동화 (Blender 헤드리스 + Python)
 
@@ -1578,7 +1587,7 @@ assets/
 |------|------|
 | 용도 | 의류 사진 → T-Pose 정규화 (TRELLIS.2 입력 품질 표준화) |
 | 핵심 모델 | FLUX.2 Klein 9B + Qwen2.5-VL-3B-Instruct |
-| 처리 구조 | Google Colab + Gradio endpoint 기반 동기식 호출 |
+| 처리 구조 | Post-Launch/internal GPU pipeline 기준. Launch 공식 사용자 경로에는 포함하지 않음 |
 
 ---
 
@@ -1637,7 +1646,7 @@ assets/
 | garment_images | 상품 이미지 (다각도: front/back/side 등) |
 | garment_sizes | 의류 사이즈별 실측 치수 (어깨, 가슴, 허리, 힙 등) |
 | garment_variants | 의류 변형 (색상, 핏 타입, garment_sizes 참조) |
-| body_presets | 바디 프리셋 (성별+사이즈별 VRM 모델) |
+| body_presets | 바디 프리셋 (taxonomy 기반 representative anchor VRM 모델) |
 | fitting_sessions | 피팅 세션 로그 |
 | body_measurements | 신체 측정 결과 (11개 치수, 측정 방식, accuracy_grade) |
 | fit_evaluations | 핏 평가 결과 (핏 타입, 적합도, 항목별 차이) |
@@ -1780,7 +1789,7 @@ brands ──< sdk_configs ──< fitting_sessions (선택)
 | 팀 규모 | 6명 |
 | 라이선스 | 런타임 의존성은 MIT/Apache 2.0/BSD 계열 우선. 상용 도구는 약관 검토 후 사용 |
 | 카메라 프라이버시 | 카메라 영상 서버 전송 금지 (클라이언트 사이드 처리) |
-| GPU 서버 | TRELLIS.2 3D 생성은 Colab A100 또는 VRAM 24GB+급 GPU가 필요하다. 초기 운영 경로는 Colab으로 설정한다 |
+| GPU 서버 | TRELLIS.2 3D 생성은 Colab A100 또는 VRAM 24GB+급 GPU가 필요하다. Launch 공식 경로는 아니며, Post-Launch/internal 파이프라인에서만 사용한다 |
 
 ---
 

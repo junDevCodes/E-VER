@@ -910,7 +910,7 @@ interface BodyShapeProfile {
 > - `preset 선택`, `body mesh morph`, `garment adjustment`는 후속 파이프라인 계약만 정의하고, 소유권은 백엔드/데이터 측으로 분리한다.
 
 > API 저장 시 필드 매핑(예시):
-> - `accuracy` → `measurement_accuracy`
+> - `accuracyGrade` → `accuracy_grade`
 > - `confidence` → `confidence_score`
 
 function measureBody(

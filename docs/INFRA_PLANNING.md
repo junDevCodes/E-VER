@@ -268,12 +268,12 @@ server {
 | `GET/POST /api/v1/garments/*` | 의류 카탈로그 CRUD | 메타데이터 + 이미지 경로 |
 | `POST /api/v1/garments/{id}/images` | 상품 이미지 업로드 | 에셋 스토리지에 저장 |
 | `GET/POST /api/v1/garment-sizes/*` | 사이즈별 실측 치수 관리 | 쇼핑몰 제공 데이터 적재 |
-| `GET /api/v1/body-presets` | 바디 프리셋 목록 | 남녀 각 6종, 총 12종 |
+| `GET /api/v1/body-presets` | 바디 프리셋 목록 | taxonomy 기반 representative anchor 12종 |
 | `POST /api/v1/fitting-sessions` | 피팅 세션 기록 저장 | 사용자 시착 이력 |
-| `GET/POST /api/v1/fit-evaluations` | 핏 평가 결과 저장/조회 | 적합도, 핏 타입 |
+| `GET/POST /api/v1/fit-evaluations` | 핏 평가 결과 저장/조회 | 로그인 + 동의 세션만 저장 |
 | `GET /api/v1/favorites/*` | 즐겨찾기 관리 | 사용자별 |
 | `GET /api/v1/admin/stats/*` | 관리 대시보드 통계 | 시착 횟수, 인기 의류 |
-| `POST /api/v1/assets/upload` | Colab에서 생성된 에셋 수신 | GLB, 착장 이미지 |
+| `POST /api/v1/assets/upload` | 운영자/내부 파이프라인 에셋 수신 | GLB, 썸네일, 스크린샷 |
 
 **인프라에서 담당하지 않는 것:**
 
@@ -307,9 +307,9 @@ server {
 | `garment_images` | 상품 이미지 경로 (정면/후면/측면/디테일) | 상품당 3~20장 |
 | `garment_variants` | 사이즈×색상 조합 (SKU, 재고, 3D 모델 URL) | 상품당 7~21개 |
 | `garment_sizes` | 사이즈별 실측 치수 (어깨, 가슴, 허리 등 cm) | 상품당 7개 |
-| `body_presets` | 바디 프리셋 (남녀 각 6종) | 12건 (고정) |
+| `body_presets` | 바디 프리셋 (taxonomy 기반 representative anchor) | 12건 (초기 anchor) |
 | `fitting_sessions` | 피팅 세션 기록 | 증가 |
-| `body_measurements` | 신체 측정 결과 (7개 치수) | 세션당 1건 |
+| `body_measurements` | 신체 측정 결과 (11개 치수 + measurement_method + accuracy_grade) | 세션당 1건 |
 | `fit_evaluations` | 핏 평가 결과 (적합도, 핏 타입) | 세션당 1건 |
 | `favorites` | 즐겨찾기 | 사용자당 N건 |
 | `tags`, `garment_tags` | 태그 기반 검색 | 상품당 N개 |
@@ -364,9 +364,9 @@ server {
 │   │   │       └── {variant_id}.glb     # Draco 압축 + KTX2 텍스처
 │   │   │
 │   │   ├── body-presets/                # 바디 프리셋 VRM (사전 배포)
-│   │   │   ├── body_male_XS.vrm
+│   │   │   ├── body_male_xs_narrow_balanced.vrm
 │   │   │   ├── ...
-│   │   │   └── body_female_XXL.vrm      # 총 12종
+│   │   │   └── body_female_xxl_balanced_full.vrm   # representative anchor 12종
 │   │   │
 │   │   ├── generated/                   # AI 생성 착장 이미지 (Colab에서 생성)
 │   │   │   └── {session_id}/
@@ -413,7 +413,7 @@ server {
 |----------|----------|------|
 | 의류 GLB (모바일) | < 2MB | Draco + KTX2 압축 후 |
 | 의류 GLB (데스크톱) | < 5MB | Draco + KTX2 압축 후 |
-| 바디 프리셋 VRM | < 3MB | 남녀 각 6종, 총 12종 |
+| 바디 프리셋 VRM | < 3MB | taxonomy 기반 representative anchor 12종 |
 | 상품 이미지 | < 10MB/장 | JPEG/PNG/WEBP |
 | 착장 이미지 | ~500KB/장 | 1024×768 PNG |
 
@@ -843,11 +843,11 @@ docker compose -f docker-compose.monitoring.yml down
 
 ---
 
-## 5. Colab ↔ 인프라 연동
+## 5. Colab ↔ 인프라 연동 (Post-Launch/internal)
 
 ### 5.1 연동 구조
 
-Colab에서 실행되는 AI 파이프라인과 인프라 간 데이터를 주고받는 방식이다.
+Colab 또는 전용 GPU gateway에서 실행되는 AI 파이프라인과 인프라 간 데이터를 주고받는 방식이다. Launch 공식 카탈로그 시착 경로에는 포함되지 않는다.
 
 ```
 ┌─────────────────┐                    ┌─────────────────┐
@@ -862,9 +862,9 @@ Colab에서 실행되는 AI 파이프라인과 인프라 간 데이터를 주고
 └─────────────────┘                    └─────────────────┘
 ```
 
-### 5.2 에셋 생성 연동 (상품 등록 시)
+### 5.2 에셋 생성 연동 (Post-Launch/internal `generate-3d`)
 
-업체가 상품을 등록하면, 인프라에서 Colab으로 3D 생성을 요청하고 결과를 수신한다.
+Launch에서는 이 경로를 vendor self-service로 노출하지 않는다. 카탈로그 의류는 Launch 전에 `상품 + 이미지 + 3D 에셋`을 사전 등록하며, 아래 흐름은 Post-Launch/internal 자동 생성 참고안이다.
 
 ```
 1. 업체 → 관리 대시보드에서 상품 사진 + 치수 업로드
@@ -885,7 +885,7 @@ Colab에서 실행되는 AI 파이프라인과 인프라 간 데이터를 주고
 | 상태 | 설명 |
 |------|------|
 | `pending` | 이미지만 업로드됨, 생성 대기 |
-| `processing` | 동기식 생성 요청 수행 중 |
+| `processing` | 에셋 처리 중 |
 | `ready` | 생성 완료, 시착 가능 |
 | `failed` | 생성 실패 |
 
@@ -913,7 +913,7 @@ Colab에서 실행되는 AI 파이프라인과 인프라 간 데이터를 주고
 6. (선택) FastAPI → 결과 TTL 저장 + 삭제 정책 적용
 ```
 
-### 5.4 Colab Gradio API 엔드포인트
+### 5.4 Colab Gradio API 엔드포인트 (Post-Launch/internal)
 
 | 엔드포인트 | 기능 | 입력 | 출력 |
 |-----------|------|------|------|
@@ -1061,7 +1061,7 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
 # 7. DB 마이그레이션
 docker compose exec backend alembic upgrade head
 
-# 8. 바디 프리셋 배포 (사전 제작된 12종 VRM)
+# 8. 바디 프리셋 배포 (사전 제작된 representative anchor 12종 VRM)
 cp assets/body-presets/*.vrm /home/ubuntu/autofit/data/assets/body-presets/
 
 # 9. CI/CD 서비스 시작 (독립 매니페스트)
