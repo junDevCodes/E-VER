@@ -118,9 +118,9 @@ TensorRT, CUDA-GL interop, Warp XPBD 등 네이티브 GPU 스택에 의존하여
 ### 2.2b Depth Sensing: Depth Anything V2 Metric Depth
 
 > **스코프 조정**: Depth Anything V2 통합은 MVP에서 P2로 하향하며, 신체 측정은
-> `silhouette_bmi` 우선 경로와 `keypoint`/`user_input` 폴백으로 운영한다.
+> `silhouette_bmi`, `keypoint`, `user_input` 경로로 폴백한다.
 > **현황 업데이트 (2026-03)**: Python baseline(`webcam-baseline`)에서 Depth Anything V2 Small ONNX 통합이
-> 완료되었으며(WASM ~8.9초 초기화, 추론 ~15-50ms, 비동기 비차단), 3-Path 측정(실루엣+depth/실루엣/keypoint)
+> 완료되었으며(WASM ~8.9초 초기화, 추론 ~15-50ms, 비동기 비차단), 4경로 측정(`silhouette_depth`/`silhouette_bmi`/`keypoint`/`user_input`)
 > 및 BMI 연속 보간 캘리브레이션이 검증되었다. 웹 포팅(TypeScript) 시 기술 불확실성은 해소된 상태이며,
 > P2 분류는 일정 우선순위 기준으로 유지한다.
 
@@ -212,14 +212,14 @@ TensorRT, CUDA-GL interop, Warp XPBD 등 네이티브 GPU 스택에 의존하여
 | Tier | 기능 | 비용 | 갱신 주기 | 현 구현 |
 |------|------|------|----------|--------|
 | Tier 0 | 고정 조명 (P0) | 0ms | — | **미구현** (SRS FR-002-11 P0: AmbientLight 0.6 + DirectionalLight 0.4 고정값 → 우선 구현 대상) |
-| Tier 1 | 역광 감지 + 방향 추정 | < 0.3ms | 1Hz | **미구현**, P1 |
-| Tier 2 | SH L1 환경 조명 | < 0.5ms | 0.5Hz | **미구현**, P2 |
+| Tier 1 | 역광 감지 (약한/강한 2단계) | < 0.3ms | 1Hz | **미구현**, MVP(P0) |
+| Tier 2 | 방향 추정 + SH L1 환경 조명 | < 0.5ms | 0.5Hz | **미구현**, P2 |
 | Tier 3 | 색온도 매칭 | < 0.1ms | 0.2Hz | **미구현**, P2 |
 
 - 구현 파일: `src/ar/LightEstimator.ts` (현재 `throw Error` 셸 상태), `src/scene/LightingSetup.tsx`
 - 재활용: webcam-baseline Luma/Blur 측정 로직 → **미포팅**
 - Three.js 연동: DirectionalLight + AmbientLight + LightProbe(Tier 2)
-- **현재 상태**: LightEstimator 전체 Tier가 미구현(셸). Tier 0 고정 조명은 씬에서 직접 설정으로 대체 가능
+- **현재 상태**: LightEstimator 전체 Tier가 미구현(셸). Tier 0 고정 조명과 Tier 1 역광 감지는 MVP 대상이며, 방향 추정은 P2에서 활성화한다
 
 ---
 

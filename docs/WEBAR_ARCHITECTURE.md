@@ -303,7 +303,7 @@ MediaPipe Pose는 브라우저에서 WASM으로 실행되며, 33개 신체 랜�
 
 병렬 개발을 위해 아래 계약은 우선 고정한다.
 
-- `BodyMeasurement`: 11개 치수 + `accuracy_grade` + `confidence`
+- `BodyMeasurement`: 11개 치수 + `accuracy_grade` + `confidence_score`
 - `BodyShapeProfile`: `shoulder_slope`, `torso_profile`, `pelvis_profile`, `posture_class`
 - `PresetSelectorOutput`: `preset_id`, `preset_score`, `size_band`
 - `BodyMorphResult`: torso/chest/waist/hip/shoulder/posture 보정값

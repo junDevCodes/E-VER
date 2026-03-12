@@ -253,6 +253,98 @@ Refresh Token으로 Access Token을 재발급한다.
 
 ---
 
+### GET /api/v1/users/me/body-profiles
+
+현재 로그인 사용자의 신체 프로필 목록을 조회한다.
+
+- **인증**: JWT Bearer
+
+**응답 (200 OK):**
+```json
+[
+  {
+    "id": "771e8400-e29b-41d4-a716-446655440001",
+    "profile_name": "기본 프로필",
+    "height_cm": 175.5,
+    "weight_kg": 68.0,
+    "shoulder_width_cm": 44.2,
+    "chest_circumference_cm": 96.5,
+    "waist_circumference_cm": 80.3,
+    "hip_circumference_cm": 95.8,
+    "arm_length_left_cm": 60.2,
+    "arm_length_right_cm": 60.5,
+    "inseam_left_cm": 78.5,
+    "inseam_right_cm": 78.3,
+    "torso_length_cm": 42.8,
+    "neck_to_hip_cm": 58.1,
+    "is_default": true,
+    "created_at": "2026-03-01T10:00:00Z",
+    "updated_at": "2026-03-01T10:00:00Z"
+  }
+]
+```
+
+---
+
+### POST /api/v1/users/me/body-profiles
+
+현재 로그인 사용자의 신체 프로필을 생성한다.
+
+- **인증**: JWT Bearer
+
+**요청:**
+```json
+{
+  "profile_name": "기본 프로필",
+  "height_cm": 175.5,
+  "weight_kg": 68.0,
+  "shoulder_width_cm": 44.2,
+  "chest_circumference_cm": 96.5,
+  "waist_circumference_cm": 80.3,
+  "hip_circumference_cm": 95.8,
+  "arm_length_left_cm": 60.2,
+  "arm_length_right_cm": 60.5,
+  "inseam_left_cm": 78.5,
+  "inseam_right_cm": 78.3,
+  "torso_length_cm": 42.8,
+  "neck_to_hip_cm": 58.1,
+  "is_default": true
+}
+```
+
+| 필드 | 타입 | 필수 | 설명 |
+|------|------|------|------|
+| profile_name | string | O | 프로필 이름 (1~100자) |
+| height_cm | float | X | 키 (cm) |
+| weight_kg | float | X | 체중 (kg) |
+| shoulder_width_cm | float | X | 어깨너비 (cm) |
+| chest_circumference_cm | float | X | 가슴둘레 (cm) |
+| waist_circumference_cm | float | X | 허리둘레 (cm) |
+| hip_circumference_cm | float | X | 힙둘레 (cm) |
+| arm_length_left_cm | float | X | 왼팔 길이 (cm) |
+| arm_length_right_cm | float | X | 오른팔 길이 (cm) |
+| inseam_left_cm | float | X | 왼다리 인심 (cm) |
+| inseam_right_cm | float | X | 오른다리 인심 (cm) |
+| torso_length_cm | float | X | 몸통 길이 (cm) |
+| neck_to_hip_cm | float | X | 목-힙 길이 (cm) |
+| is_default | boolean | X | 기본 프로필 여부 |
+
+**응답 (201 Created):** 생성된 프로필 객체 반환
+
+> 로그인 사용자가 자동 측정 결과를 영구 저장하려면 `body_measurements` 값을 클라이언트에서 본 엔드포인트 형식으로 매핑해 저장한다.
+
+---
+
+### PUT /api/v1/users/me/body-profiles/{id}
+
+현재 로그인 사용자의 신체 프로필을 수정한다.
+
+- **인증**: JWT Bearer
+- **응답 (200 OK):** 수정된 프로필 객체 반환
+- **에러:** `404 NOT_FOUND` (본인 소유 프로필이 아님 또는 없음)
+
+---
+
 ### GET /api/v1/users (manager|admin)
 
 사용자 목록을 조회한다.
@@ -985,8 +1077,8 @@ Launch에는 본 엔드포인트가 노출되지 않는다. Post-Launch 승격 �
   "garment_id": "550e8400-e29b-41d4-a716-446655440001",
   "variant_id": "660e8400-e29b-41d4-a716-446655440010",
   "body_preset_id": "770e8400-e29b-41d4-a716-446655440002",
-  "depth_distance_m": 1.85,
-  "body_data_consent": false
+  "body_profile_id": "771e8400-e29b-41d4-a716-446655440001",
+  "depth_distance_m": 1.85
 }
 ```
 
@@ -995,8 +1087,11 @@ Launch에는 본 엔드포인트가 노출되지 않는다. Post-Launch 승격 �
 | garment_id | UUID | O | 피팅할 의류 ID |
 | variant_id | UUID | X | 변형 ID (미지정 시 기본 변형) |
 | body_preset_id | UUID | X | 바디 프리셋 ID |
+| body_profile_id | UUID | X | 저장된 사용자 신체 프로필 ID (로그인 사용자 전용, 본인 소유만 허용) |
 | depth_distance_m | float | X | 카메라-사용자 거리 (m, Depth Anything V2 측정) |
 | body_data_consent | boolean | X | 신체 측정/핏 평가 서버 저장에 대한 명시적 동의 여부. 로그인 사용자만 `true` 가능 |
+
+> `body_profile_id`는 영구 저장된 사용자 신체 프로필을 가리키고, `body_preset_id`는 런타임 렌더링용 preset snapshot을 가리킨다. 둘은 함께 존재할 수 있다.
 
 **응답 (201 Created):**
 ```json
@@ -1005,6 +1100,7 @@ Launch에는 본 엔드포인트가 노출되지 않는다. Post-Launch 승격 �
   "garment_id": "550e8400-e29b-41d4-a716-446655440001",
   "variant_id": "660e8400-e29b-41d4-a716-446655440010",
   "body_preset_id": "770e8400-e29b-41d4-a716-446655440002",
+  "body_profile_id": "771e8400-e29b-41d4-a716-446655440001",
   "depth_distance_m": 1.85,
   "body_data_consent": false,
   "body_data_consented_at": null,
@@ -1336,15 +1432,14 @@ Launch에는 본 엔드포인트가 노출되지 않는다. Post-Launch 승격 �
 | inseam_right_cm | float | X | 우측 인심 (cm) |
 | torso_length_cm | float | X | 몸통길이 (cm) |
 | neck_to_hip_cm | float | X | 목-엉덩이 길이 (cm) |
-| accuracy_grade | string | O | 측정 정확도 등급 (`premium`·±1cm, `standard`·±2cm, `estimate`·±5cm) |
-| confidence_score | float | X | 신뢰도 점수 (0~1) |
+| accuracy_grade | string | X | 측정 정확도 등급 (`premium`·±1cm, `standard`·±2cm, `estimate`·±5cm) |
+| confidence_score | float | X | 내부 신뢰도 점수 (0~1, 상한 `0.99`) |
 | depth_model_version | string | X | Depth 모델 버전 |
-
-> `person_locked`, `persons_detected`, `person_reidentified`, `backlit`, `light_direction`, `light_confidence`는 Launch에서는 **런타임 UI/관측용 클라이언트 상태**로 취급하며 `body_measurements` 영속 스키마에는 저장하지 않는다.
 
 > **연계 계약 (Level 2)**:
 > - 본 엔드포인트가 저장하는 측정 레코드는 `BodyMeasurement`에 해당한다.
 > - `BodyShapeProfile`, `PresetSelectorOutput`, `BodyMorphResult`, `GarmentAdjustmentInput`은 후속 AR fitting 파이프라인 계약으로 사용되며, 세션 API 또는 preset/garment metadata API에서 별도 전달한다.
+> - PersonLock/다중 인원/역광/조명 방향 같은 런타임 품질 신호는 Launch MVP에서 개별 컬럼으로 저장하지 않고, `accuracy_grade`/`confidence_score` 및 UI 안내에 반영한다.
 > - `preset_id`는 Level 2와 초기 Level 3에서 초기 바디 선택용 키로 사용하며, 장기적으로는 continuous body parameter 기반 morph의 초기화값 역할로 축소될 수 있다.
 > - Level 2 preset taxonomy는 `base_gender(2: female/male)`를 기본 분기축으로 두고, 최소 3축(`size_band`, `upper_body_silhouette`, `torso_or_pelvis_profile`) 조합을 사용한다.
 > - 초기 preset metadata는 전체 조합이 아니라 대표 조합 우선 제공을 원칙으로 하며, API는 이후 조합 수 확장에도 동일한 `preset_id` 계약을 유지한다.

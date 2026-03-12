@@ -42,7 +42,7 @@
 ### 3.1 1단계: 사용자 신체 측정
 
 - MediaPipe Pose + PersonTracker + QualityGate로 신체 데이터를 산출한다.
-- 산출물은 `BodyMeasurement`, `BodyShapeProfile`, `accuracy_grade`, `confidence`이다.
+- 산출물은 `BodyMeasurement`, `BodyShapeProfile`, `accuracy_grade`, `confidence_score`이다.
 - MVP 모델 전략은 Lite 단일 추적이다.
 - P1에서는 상시 추적은 Lite로 유지하고, 측정 캡처 구간에서만 Heavy를 선택적으로 사용한다.
 - YOLO detector 전환은 운영 경로에 포함하지 않고, 기존 자산은 IoU 후보 선택 로직 재활용 범위로 제한한다.
