@@ -2,7 +2,9 @@
 # 이 파일을 수정하고 push하면 Reload Nginx 스테이지가 트리거됩니다.
 #
 # 트리거 조건: tests/nginx/ 또는 nginx/ 변경 감지
-# 실행 내용: nginx -t (문법 검사) && nginx -s reload (zero-downtime)
+# 실행 내용:
+#   1) $HOST_PROJECT_DIR에 nginx 설정 동기화 (bind mount 반영)
+#   2) nginx -t (문법 검사) && nginx -s reload (zero-downtime)
 # 주의: backend/compose 변경과 동시 발생 시 APP_REDEPLOY로 대체 (reload 생략)
 #
 # 사용법:

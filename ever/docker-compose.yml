@@ -11,8 +11,6 @@ services:
   nginx:
     image: nginx:1.25-alpine
     container_name: ever-nginx
-    ports:
-      - "80:80"
     volumes:
       - frontend_build:/usr/share/nginx/html:ro
       - /home/ubuntu/ever/data/assets:/data/assets:ro

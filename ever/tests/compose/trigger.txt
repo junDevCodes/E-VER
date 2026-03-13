@@ -3,8 +3,9 @@
 #
 # 트리거 조건: tests/compose/ 또는 docker-compose* 파일 변경 감지
 # 실행 내용:
-#   1) docker compose up -d (변경된 컨테이너만 재생성)
-#   2) Health Check
+#   1) $HOST_PROJECT_DIR에 compose/nginx 파일 동기화
+#   2) docker compose up -d (변경된 컨테이너만 재생성)
+#   3) Health Check (backend:8000/health)
 #
 # 사용법:
 #   echo "$(date)" >> tests/compose/trigger.txt

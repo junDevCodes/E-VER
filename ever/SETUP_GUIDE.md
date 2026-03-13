@@ -81,6 +81,7 @@ vim .env
 | `GRAFANA_PASSWORD` | Grafana 관리자 비밀번호 | 직접 지정 |
 | `REDIS_PASSWORD` | Redis 인증 비밀번호 | 직접 지정 |
 | `DOCKER_GID` | 호스트 docker 그룹 GID | `stat -c '%g' /var/run/docker.sock` |
+| `HOST_PROJECT_DIR` | 호스트 프로젝트 경로 (DooD 배포용) | 기본값: `/home/ubuntu/ever` |
 
 > `.env` 파일은 `.gitignore`에 포함되어 있으며 절대 커밋하지 않습니다.
 
@@ -199,35 +200,29 @@ docker compose -p ever-mon -f docker-compose.monitoring.yml down
 ### 실행
 
 ```bash
-# 1) 에이전트 워크스페이스 디렉토리 생성 (최초 1회)
-sudo mkdir -p /opt/jenkins-agent
-sudo chown 1000:1000 /opt/jenkins-agent
+# Jenkins 이미지 빌드 + 기동
+docker compose -p ever-cicd -f docker-compose.cicd.yml up -d --build
 
-# 2) 에이전트 이미지 빌드 (Docker Cloud가 빌드용 컨테이너 생성 시 사용)
-docker compose -f docker-compose.cicd.yml --profile agent-build build jenkins-agent
-
-# 3) Jenkins 이미지 빌드 + 기동
-docker compose -p ever-cicd -f docker-compose.cicd.yml up -d
-
-# 이미지만 재빌드 (플러그인 변경 후)
+# 이미지만 재빌드 (플러그인 변경 또는 Dockerfile 수정 후)
 docker compose -p ever-cicd -f docker-compose.cicd.yml build --no-cache
+docker compose -p ever-cicd -f docker-compose.cicd.yml up -d
 ```
 
 > 앱 코어와 독립된 `cicd` 네트워크에서 동작합니다.
-> Built-in 노드(컨트롤러)는 `numExecutors: 0`으로 빌드를 실행하지 않습니다.
-> 빌드 요청 시 Docker Cloud가 에이전트 컨테이너를 자동 생성하여 실행합니다.
+> Built-in 노드(컨트롤러)에서 빌드를 직접 실행합니다 (`numExecutors: 2`).
+> DooD (Docker-outside-of-Docker): 호스트 docker.sock을 공유하여 docker/compose 명령 실행.
 
 ### 구성
 
 | 항목 | 상세 |
 |------|------|
 | 베이스 이미지 | `jenkins/jenkins:lts-jdk21` |
-| 빌드 에이전트 | Docker Cloud — `ever-jenkins-agent:latest` 컨테이너 자동 생성 |
-| 컨트롤러 보안 | `numExecutors: 0` — Built-in 노드에서 빌드 비활성화 |
+| 빌드 실행 | Built-in 노드에서 직접 실행 (`numExecutors: 2`, `label: ever`) |
 | CSP | `DirectoryBrowserSupport.CSP` 활성화 — XSS 방지 |
 | 플러그인 사전 설치 | `jenkins/plugins.txt` — 빌드 시 설치됨 |
 | 설정 자동화 | JCasC `jenkins/casc/jenkins.yaml` — Setup Wizard 비활성화 |
-| Docker 빌드 | 호스트 `docker.sock` 마운트 (DinD 불필요) |
+| Docker 빌드 | 호스트 `docker.sock` 마운트 — DooD (docker-ce-cli + docker-compose-plugin) |
+| 호스트 프로젝트 마운트 | `$HOST_PROJECT_DIR` → 동일 경로로 컨테이너에 마운트 (bind mount 경로 해석) |
 | GitLab 연동 | SSAFY GitLab (`lab.ssafy.com`) + webhook |
 
 ### 사전 설치 플러그인
@@ -251,10 +246,11 @@ docker compose -p ever-cicd -f docker-compose.cicd.yml build --no-cache
 
 ### 주의사항
 
-- **Docker Cloud 에이전트**: 빌드는 `ever-jenkins-agent` 컨테이너에서 실행됨
-  - 에이전트 이미지가 로컬에 반드시 존재해야 함 (`docker compose ... --profile agent-build build jenkins-agent`)
-  - 워크스페이스 `/opt/jenkins-agent`는 호스트에 사전 생성 필요 (`mkdir -p`, `chown 1000:1000`)
-  - 호스트와 에이전트의 워크스페이스 경로가 동일해야 `docker compose` bind mount가 정상 작동
+- **DooD (Docker-outside-of-Docker)**: Jenkins 컨테이너가 호스트 Docker 데몬을 공유
+  - Jenkins workspace는 named volume(`ever_jenkins_data`) 내부에 위치
+  - 호스트 Docker 데몬은 named volume 내부 경로를 bind mount 소스로 사용 불가
+  - 해결: 빌드 시 named volume 직접 마운트, 배포 시 `$HOST_PROJECT_DIR`에서 compose 실행
+  - `HOST_PROJECT_DIR` 기본값: `/home/ubuntu/ever` (`.env`에서 변경 가능)
 - **DOCKER_GID**: 반드시 `stat -c '%g' /var/run/docker.sock` 결과를 `.env`에 설정
 - **GitLab API 토큰**: Jenkins Credentials에 `gitlab-api-token` ID로 수동 등록 필요
 - **플러그인 업데이트 시**: 이미지 재빌드 + 기존 볼륨 삭제 필요
@@ -447,15 +443,10 @@ vim .env
 # 2) 모니터링 (Nginx가 참여할 monitoring 네트워크 생성)
 docker compose -p ever-mon -f docker-compose.monitoring.yml up -d
 
-# 3) CI/CD 에이전트 초기 설정 (최초 1회)
-sudo mkdir -p /opt/jenkins-agent
-sudo chown 1000:1000 /opt/jenkins-agent
-docker compose -f docker-compose.cicd.yml --profile agent-build build jenkins-agent
+# 3) CI/CD (Nginx가 참여할 cicd 네트워크 생성)
+docker compose -p ever-cicd -f docker-compose.cicd.yml up -d --build
 
-# 4) CI/CD (Nginx가 참여할 cicd 네트워크 생성)
-docker compose -p ever-cicd -f docker-compose.cicd.yml up -d
-
-# 5) 앱 코어 (프로덕션) — 반드시 마지막
+# 4) 앱 코어 (프로덕션) — 반드시 마지막
 docker compose -p ever-app -f docker-compose.yml -f docker-compose.prod.yml up -d --build
 ```
 
@@ -567,9 +558,6 @@ docker exec ever-nginx nginx -s reload
 
 # ── Jenkins 이미지 재빌드 (플러그인 변경 시) ──
 docker compose -p ever-cicd -f docker-compose.cicd.yml build --no-cache
-
-# ── Jenkins 에이전트 이미지 빌드 ──
-docker compose -f docker-compose.cicd.yml --profile agent-build build jenkins-agent
 
 # ── 로그 확인 ──
 docker logs ever-backend -f

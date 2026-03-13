@@ -64,6 +64,12 @@ services:
       # 호스트 Docker CLI 공유 — DinD 불필요
       - /var/run/docker.sock:/var/run/docker.sock
 
+      # ── [bind mount] 호스트 프로젝트 디렉토리 ──
+      # DooD 환경에서 docker compose의 bind mount 경로가
+      # 호스트 파일시스템에서 정상 해석되도록 프로젝트 루트를 동일 경로에 마운트
+      # ⚠ HOST_PROJECT_DIR을 .env에 설정하거나 기본값 사용
+      - ${HOST_PROJECT_DIR:-/home/ubuntu/ever}:${HOST_PROJECT_DIR:-/home/ubuntu/ever}
+
     environment:
       # CSP 활성화: 아카이브/워크스페이스 파일 열람 시 XSS 방지
       # jenkins.sh가 xargs로 파싱하므로 따옴표로 묶인 값은 하나의 인자로 처리됨
@@ -71,6 +77,8 @@ services:
       - JENKINS_OPTS=--prefix=/jenkins
       - CASC_JENKINS_CONFIG=/var/jenkins_casc
       - JENKINS_ADMIN_PASSWORD=${JENKINS_ADMIN_PASSWORD:-admin}
+      # DooD 배포 시 호스트 프로젝트 경로 (파이프라인에서 참조)
+      - HOST_PROJECT_DIR=${HOST_PROJECT_DIR:-/home/ubuntu/ever}
 
     # Docker 소켓 접근을 위한 호스트 docker GID 매핑
     # 서버에서 확인: stat -c '%g' /var/run/docker.sock

@@ -6,6 +6,19 @@
 # ═══════════════════════════════════════════════════════════════
 
 services:
+  # ─── Frontend: next dev + 핫 리로드 ───
+  frontend:
+    build:
+      context: ./frontend
+      target: dev
+    container_name: ever-frontend
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules          # 호스트 node_modules 격리
+      - /app/.next                 # 빌드 캐시 격리
+    networks:
+      - app_frontend
+
   backend:
     build:
       context: ./backend
@@ -21,6 +34,9 @@ services:
       - "127.0.0.1:80:80"                   # 개발: 로컬에서만 접근
     volumes:
       - ./nginx/conf.d/dev.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - backend
+      - frontend
 
   db:
     ports:

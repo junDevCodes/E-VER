@@ -68,16 +68,15 @@ pipeline {
             steps {
                 script {
                     def changes = []
-                    if (currentBuild.previousSuccessfulBuild) {
-                        def prevCommit = sh(
-                            script: "git rev-parse HEAD~1",
+                    def prevCommit = env.GIT_PREVIOUS_SUCCESSFUL_COMMIT
+                    if (prevCommit) {
+                        def diffOutput = sh(
+                            script: "git diff --name-only ${env.GIT_COMMIT} ${prevCommit}",
                             returnStdout: true
                         ).trim()
-                        changes = sh(
-                            script: "git diff --name-only HEAD ${prevCommit}",
-                            returnStdout: true
-                        ).trim().split('\n').toList()
+                        changes = diffOutput ? diffOutput.split('\n').toList() : []
                     } else {
+                        // 최초 빌드: 모든 스테이지 실행
                         changes = ['ALL']
                     }
 
@@ -111,9 +110,9 @@ pipeline {
         }
 
         // ── 프론트엔드 빌드 ──
-        // frontend_build 볼륨에 빌드 결과물을 주입
-        // Nginx는 이 볼륨을 /usr/share/nginx/html 로 마운트하므로
-        // 컨테이너 재시작 없이 즉시 반영됨
+        // DooD: workspace가 named volume 내부이므로 호스트 경로 bind mount 불가
+        // → ever_jenkins_data 볼륨을 직접 마운트하여 소스 접근
+        // 빌드 결과는 frontend_build 볼륨에 주입 → Nginx 즉시 반영
         stage('Build Frontend') {
             when {
                 expression { env.FRONTEND_CHANGED == 'true' }
@@ -121,11 +120,11 @@ pipeline {
             steps {
                 sh """
                     docker run --rm \
-                        -v \$(pwd)/frontend:/app \
+                        -v ever_jenkins_data:/var/jenkins_home \
                         -v ever-app_frontend_build:/output \
-                        -w /app \
+                        -w \$(pwd)/frontend \
                         node:20-alpine \
-                        sh -c "npm ci && npm run build && rm -rf /output/* && cp -r out/* /output/"
+                        sh -c "npm install && npm run build && rm -rf /output/* && cp -r out/* /output/"
                 """
             }
         }
@@ -148,13 +147,18 @@ pipeline {
         }
 
         // ── 앱 코어 배포 ──
-        // backend 또는 compose 설정 변경 시 컨테이너 재생성
+        // DooD: compose bind mount가 호스트에서 해석되도록
+        // 호스트 프로젝트 디렉토리에 파일 동기화 후 실행
         stage('Deploy App') {
             when {
                 expression { env.APP_REDEPLOY == 'true' }
             }
             steps {
                 sh """
+                    cp -f docker-compose.yml docker-compose.prod.yml \$HOST_PROJECT_DIR/
+                    cp -rf nginx/ \$HOST_PROJECT_DIR/nginx/
+
+                    cd \$HOST_PROJECT_DIR && \
                     docker compose \
                         -p ${COMPOSE_PROJECT} \
                         -f docker-compose.yml \
@@ -165,9 +169,8 @@ pipeline {
         }
 
         // ── Nginx 설정 리로드 ──
-        // nginx/conf.d/ 변경 시 reload만 수행 (zero-downtime)
-        // bind mount이므로 파일은 이미 컨테이너에 반영됨
-        // 컨테이너 재시작(compose up -d)은 불필요
+        // nginx/conf.d/ 변경 시 호스트에 동기화 후 reload (zero-downtime)
+        // bind mount 소스가 호스트 프로젝트이므로 먼저 파일 복사 필요
         stage('Reload Nginx') {
             when {
                 expression {
@@ -175,17 +178,25 @@ pipeline {
                 }
             }
             steps {
-                sh 'docker exec ever-nginx nginx -t && docker exec ever-nginx nginx -s reload'
+                sh """
+                    cp -rf nginx/ \$HOST_PROJECT_DIR/nginx/
+                    docker exec ever-nginx nginx -t && docker exec ever-nginx nginx -s reload
+                """
             }
         }
 
         // ── 모니터링 스택 재배포 ──
+        // 호스트 프로젝트 디렉토리에서 실행 (bind mount 경로 해석 보장)
         stage('Deploy Monitoring') {
             when {
                 expression { env.MONITORING_CHANGED == 'true' }
             }
             steps {
                 sh """
+                    cp -f docker-compose.monitoring.yml \$HOST_PROJECT_DIR/
+                    cp -rf monitoring/ \$HOST_PROJECT_DIR/monitoring/
+
+                    cd \$HOST_PROJECT_DIR && \
                     docker compose \
                         -p ever-mon \
                         -f docker-compose.monitoring.yml \
@@ -220,7 +231,7 @@ pipeline {
                     sleep(time: 5, unit: 'SECONDS')
                     // Jenkins(cicd 네트워크)에서 backend(app_frontend)에 직접 접근 불가
                     // → Nginx 컨테이너 내부에서 backend:8000으로 체크
-                    sh 'docker exec ever-nginx wget -qO /dev/null http://backend:8000/api/v1/health || exit 1'
+                    sh 'docker exec ever-nginx wget -qO /dev/null http://backend:8000/health || exit 1'
                 }
             }
         }
