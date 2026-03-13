@@ -197,6 +197,38 @@ function buildAdjacency(vertexCount, faces) {
   return nbr.map(s => Array.from(s));
 }
 
+// ★ Dihedral angle computation — armhole crease 감지용
+function computeDihedralAngles(vertices, faces) {
+  const edgeFaces = new Map();
+  const ky = (i, j) => i < j ? `${i},${j}` : `${j},${i}`;
+  for (let fi = 0; fi < faces.length; fi++) {
+    const [a, b, c] = faces[fi];
+    for (const [u, v] of [[a,b],[b,c],[c,a]]) {
+      const k = ky(u, v);
+      if (!edgeFaces.has(k)) edgeFaces.set(k, []);
+      edgeFaces.get(k).push(fi);
+    }
+  }
+  const dihedrals = new Map();
+  const _ab = new THREE.Vector3(), _ac = new THREE.Vector3();
+  function faceNormal(fi) {
+    const [a, b, c] = faces[fi];
+    _ab.subVectors(vertices[b], vertices[a]);
+    _ac.subVectors(vertices[c], vertices[a]);
+    const n = new THREE.Vector3().crossVectors(_ab, _ac);
+    const len = n.length();
+    return len > 1e-10 ? n.divideScalar(len) : n.set(0, 1, 0);
+  }
+  for (const [k, fList] of edgeFaces) {
+    if (fList.length !== 2) continue;
+    const n1 = faceNormal(fList[0]);
+    const n2 = faceNormal(fList[1]);
+    const dot = THREE.MathUtils.clamp(n1.dot(n2), -1, 1);
+    dihedrals.set(k, Math.acos(dot)); // 0=flat, π=sharp fold
+  }
+  return dihedrals;
+}
+
 function buildBoneSegments(bones, boneWP) {
   const childMap = new Map();
   VRM_BONES.forEach((def, i) => {
@@ -344,29 +376,40 @@ const BONE_GROUPS = {
   hood:  [[4,5]],                    // neck→head
 };
 
-function edgePenalty(label, a, b, info) {
+function edgePenalty(label, a, b, info, aIdx, bIdx) {
   const mx = 0.5 * (a.x + b.x), my = 0.5 * (a.y + b.y);
   let p = a.distanceTo(b);
-  const bhw = info.bodyHalfWidth;
-  const aY = info.armpitY || (info.waistY + 0.40 * info.H); // fallback
+  const aY = info.armpitY || (info.waistY + 0.40 * info.H);
+  // ★ shoulder X 기반 threshold (bhw 기반은 와이드 가먼트에서 깨짐)
+  const lsx = info.leftShoulderX || -0.15;   // negative
+  const rsx = info.rightShoulderX || 0.15;   // positive
+
+  // ★ Global dihedral barrier — mesh constriction을 ALL labels에 대해 감속
+  // armhole zone 제한 없이 전역 적용 → 토폴로지 기반 경계 형성
+  if (info.dihedrals && aIdx !== undefined) {
+    const k = aIdx < bIdx ? `${aIdx},${bIdx}` : `${bIdx},${aIdx}`;
+    const dih = info.dihedrals.get(k);
+    if (dih !== undefined && dih > 0.3) {
+      p *= 1 + 8.0 * Math.pow(dih / Math.PI, 2);
+    }
+  }
 
   if (label === LABEL.LEFT) {
-    if (mx > 0) p *= 50;                        // 반대쪽 침범 차단
-    if (my < info.waistY) p *= 12;              // 허리 아래 차단
-    // ★ armpit 아래 body panel 침범 차단
-    if (my < aY && Math.abs(mx) < bhw * 1.2) p *= 12;
+    if (mx > 0) p *= 30;                    // 반대편 침범
+    if (my < info.waistY) p *= 10;          // 허리 아래
+    // body panel 보호: shoulder X보다 center쪽이면 감속
+    // (bhw가 아닌 shoulder bone 위치 기준 → 와이드 가먼트에서도 정상)
+    if (my < aY && mx > lsx * 0.8) p *= 8;
   } else if (label === LABEL.RIGHT) {
-    if (mx < 0) p *= 50;
-    if (my < info.waistY) p *= 12;
-    if (my < aY && Math.abs(mx) < bhw * 1.2) p *= 12;
+    if (mx < 0) p *= 30;
+    if (my < info.waistY) p *= 10;
+    if (my < aY && mx < rsx * 0.8) p *= 8;
   } else if (label === LABEL.TORSO) {
-    if (Math.abs(mx) > bhw) {
-      if (my >= aY) p *= 20;  // armpit 위: 강하게 (sleeve tube 보호)
-      else p *= 4;             // armpit 아래: 약하게 (body panel 경쟁력 유지)
-    }
-    if (Math.abs(mx) > bhw * 1.8) p *= 15;
+    // armpit 위에서만: body 밖으로 너무 나가면 감속 (sleeve 영역 침범 방지)
+    if (my >= aY && Math.abs(mx) > (info.bodyHalfWidth || 0.18) * 1.2) p *= 10;
+    // armpit 아래: TORSO는 자유 확장 (body panel은 torso 영역)
   } else if (label === LABEL.HOOD) {
-    if (my < info.neckY) p *= 15;
+    if (my < info.neckY) p *= 10;
   }
 
   return p;
@@ -386,8 +429,13 @@ function segmentGarment(vertices, adjacency, info, boneWP) {
   info.bodyHalfWidth = Math.max(measuredBHW * 0.85, Math.abs(boneWP[6].x) + 0.02);
   const bodyRadius = 0.08;
 
-  // armpitY: edgePenalty에서도 사용
+  // armpitY + shoulder X: edgePenalty에서도 사용
   info.armpitY = boneWP[2].y;  // chest Y ≈ 1.20
+  info.leftShoulderX = boneWP[6].x;    // negative (leftUpperArm)
+  info.rightShoulderX = boneWP[9].x;   // positive (rightUpperArm)
+
+  // ★ 가상 hips 연장: 긴 가먼트 하단이 torso로 시드되도록
+  const hipsDown = new THREE.Vector3(0, Math.max(info.yMin - 0.02, 0.40), 0);
 
   // ★ 가상 armhole 세그먼트: 어깨에서 아래+바깥 대각선
   const armholeDrop = 0.12;
@@ -399,8 +447,8 @@ function segmentGarment(vertices, adjacency, info, boneWP) {
   const rightArmhole = new THREE.Vector3(
     rightShoulder.x + armholeOffset, rightShoulder.y - armholeDrop, rightShoulder.z);
 
-  // X-제한 armpit 페널티
-  const armpitXLimit = info.bodyHalfWidth + 0.03;
+  // X-제한 armpit 페널티 — shoulder bone X 기반 (bhw 기반은 와이드 가먼트에서 소매 영역까지 침범)
+  const armpitXLimit = Math.abs(boneWP[6].x) + 0.08;
   const dropRate = 3.0;
 
   console.log(`  measuredBHW: ${measuredBHW.toFixed(3)}, bodyHalfWidth: ${info.bodyHalfWidth.toFixed(3)}, armpitY: ${info.armpitY.toFixed(3)}, armpitXLimit: ${armpitXLimit.toFixed(3)}`);
@@ -432,16 +480,19 @@ function segmentGarment(vertices, adjacency, info, boneWP) {
     const v = vertices[i];
 
     // 몸통: bodyRadius만큼 감산 (실제 몸통은 원통이므로 spine 선보다 넓음)
-    const dT = Math.max(0, distToSegGroup(v, BONE_GROUPS.torso, boneWP) - bodyRadius);
+    // ★ hips 아래 가상 연장 — 긴 가먼트(후드티 등)의 하단이 TORSO로 확실히 시드
+    const dSpine = distToSegGroup(v, BONE_GROUPS.torso, boneWP);
+    const dHipsDown = distPointToSeg(v, boneWP[0], hipsDown);
+    const dT = Math.max(0, Math.min(dSpine, dHipsDown) - bodyRadius);
     // 팔: 본 세그먼트 거리 + 가상 armhole 세그먼트 (소매 아랫면 커버)
-    let dL = Math.min(
-      distToSegGroup(v, BONE_GROUPS.left, boneWP),
-      distPointToSeg(v, leftShoulder, leftArmhole)
-    );
-    let dR = Math.min(
-      distToSegGroup(v, BONE_GROUPS.right, boneWP),
-      distPointToSeg(v, rightShoulder, rightArmhole)
-    );
+    // ★ armhole virtual segment는 body panel 밖 정점에만 적용
+    // body panel 안에서 적용하면 dL이 dT와 경쟁 → contested → SLEEVE 침범
+    let dL = distToSegGroup(v, BONE_GROUPS.left, boneWP);
+    if (v.x < -(info.bodyHalfWidth * 0.9) || v.y >= info.armpitY)
+      dL = Math.min(dL, distPointToSeg(v, leftShoulder, leftArmhole));
+    let dR = distToSegGroup(v, BONE_GROUPS.right, boneWP);
+    if (v.x > info.bodyHalfWidth * 0.9 || v.y >= info.armpitY)
+      dR = Math.min(dR, distPointToSeg(v, rightShoulder, rightArmhole));
     const dH = distToSegGroup(v, BONE_GROUPS.hood, boneWP);
 
     // X-제한 armpit 페널티: body panel 안쪽(|x| < armpitXLimit)만 보호
@@ -485,9 +536,44 @@ function segmentGarment(vertices, adjacency, info, boneWP) {
     if (cur.d !== dist[cur.v] || cur.lab !== labels[cur.v]) continue;
     const p = vertices[cur.v];
     for (const nb of adjacency[cur.v]) {
-      const nd = cur.d + edgePenalty(cur.lab, p, vertices[nb], info);
+      const nd = cur.d + edgePenalty(cur.lab, p, vertices[nb], info, cur.v, nb);
       if (nd < dist[nb]) { dist[nb] = nd; labels[nb] = cur.lab; push({ v: nb, d: nd, lab: cur.lab }); }
     }
+  }
+
+  // ── Phase 4: Geometric torso override ──
+  // Dijkstra 경쟁에서 SLEEVE가 body panel을 침범한 경우를 후처리로 교정.
+  // 기준: spine 거리 < arm bone 거리 → TORSO (margin 1.1 = torso 10% 우대).
+  // armpit 위/아래 모두 적용 (shoulder 근방 제외).
+  {
+    let overrides = 0;
+    for (let i = 0; i < N; i++) {
+      const v = vertices[i];
+      if (labels[i] !== LABEL.LEFT && labels[i] !== LABEL.RIGHT) continue;
+
+      const dSpineP4 = distToSegGroup(v, BONE_GROUPS.torso, boneWP);
+      const dHipsDownP4 = distPointToSeg(v, boneWP[0], hipsDown);
+      const dT = Math.max(0, Math.min(dSpineP4, dHipsDownP4) - bodyRadius);
+      const dArm = (labels[i] === LABEL.LEFT)
+        ? distToSegGroup(v, BONE_GROUPS.left, boneWP)
+        : distToSegGroup(v, BONE_GROUPS.right, boneWP);
+
+      // shoulder X 기반 차등 margin (bhw 기반은 와이드 가먼트에서 소매 아래면을 TORSO로 밀어냄)
+      // inside shoulder → 강한 override (body panel 보호)
+      // outside shoulder → 약한 override (소매 아래면 보존)
+      let margin;
+      if (v.y < info.armpitY) {
+        const shoulderAbs = Math.abs(labels[i] === LABEL.LEFT ? info.leftShoulderX : info.rightShoulderX);
+        margin = Math.abs(v.x) < shoulderAbs ? 1.3 : 0.95;
+      } else {
+        margin = 0.85;
+      }
+      if (dT < dArm * margin) {
+        labels[i] = LABEL.TORSO;
+        overrides++;
+      }
+    }
+    console.log(`  Phase 4 geometric override: ${overrides} sleeve→torso`);
   }
 
   const cnt = [0,0,0,0];
@@ -524,7 +610,7 @@ function cotangent(pa, pb, pc) {
   const cr = new THREE.Vector3().crossVectors(ab, ac).length();
   if (cr < 1e-12) return 0;
   const cot = ab.dot(ac) / cr;
-  return Math.max(-1e4, Math.min(1e4, cot)); // 퇴화 삼각형 안전장치
+  return Math.max(-100, Math.min(100, cot)); // 퇴화 삼각형 안전장치 (tighter clamp)
 }
 
 function buildConductance(vertices, faces, labels, seamL, seamR, info) {
@@ -652,7 +738,9 @@ function solveHeatWeights(vertices, faces, labels, seamL, seamR, boneSegs, info)
       if (sc < best) { best = sc; bestBone = bi; }
     }
     nearest[vi] = bestBone;
-    Hdiag[vi] = 0.12 / Math.max(best * best, 1e-6);
+    // 최소 binding: 먼 정점도 CG 수렴하도록 거리 상한 (0.25 이상이면 동일 강도)
+    const cappedDist = Math.min(best, 0.25);
+    Hdiag[vi] = 0.12 / Math.max(cappedDist * cappedDist, 1e-6);
   }
 
   const weights = Array.from({ length: B }, () => new Float32Array(n));
@@ -663,7 +751,7 @@ function solveHeatWeights(vertices, faces, labels, seamL, seamR, boneSegs, info)
   for (const bi of usedBones) {
     const rhs = new Float32Array(n);
     for (let i = 0; i < n; i++) if (nearest[i] === bi) rhs[i] = Hdiag[i];
-    weights[bi] = cgSolve(L, Hdiag, rhs, 150, 1e-5);
+    weights[bi] = cgSolve(L, Hdiag, rhs, 300, 1e-5);
   }
   return weights;
 }
@@ -764,6 +852,8 @@ function autoRig(garmentScene) {
       console.log('Step 2: Segmenting...');
       const adjacency = buildAdjacency(N, faces);
       const sliceInfo = estimateGarmentSlices(vertices);
+      console.log('Step 2a: Computing dihedral angles...');
+      sliceInfo.dihedrals = computeDihedralAngles(vertices, faces);
       const labels = segmentGarment(vertices, adjacency, sliceInfo, boneWP);
       lastSegLabels = labels; // 디버그 시각화용
 
