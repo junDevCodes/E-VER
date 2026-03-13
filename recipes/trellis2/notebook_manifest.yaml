@@ -1591,3 +1591,158 @@ cells:
       from google.colab import files
       print(f"Downloading: {out_path}")
       files.download(out_path)
+
+  # ================================================================
+  # K) Gradio API
+  # ================================================================
+  - type: markdown
+    source: |
+      ## K) Gradio API Endpoint
+
+      이미지를 업로드하면 GLB 파일을 반환하는 API 엔드포인트를 실행합니다.
+      `share=True`로 외부 접속 가능한 공개 URL이 생성됩니다.
+
+  - type: code
+    source: |
+      #@title K) Gradio API Server { run: "auto" }
+      import subprocess, sys
+      subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", "gradio"], stdout=subprocess.DEVNULL)
+
+      import gradio as gr
+      import os, time, random, torch, numpy as np, importlib
+      from PIL import Image
+
+      # rembg session (reuse across requests)
+      _rembg_session = None
+      try:
+          from rembg import remove, new_session
+          _rembg_session = new_session("u2net")
+          print("rembg session ready (u2net)")
+      except Exception as e:
+          print(f"rembg not available ({e}), images must have transparent background")
+
+      def image_to_glb(
+          input_image,
+          seed=0,
+          randomize_seed=True,
+          ss_guidance=7.5,
+          slat_guidance=7.5,
+          tex_guidance=1.0,
+          decimation_target=300000,
+          texture_size=2048,
+      ):
+          """Single image → GLB file"""
+          global _rembg_session
+
+          if input_image is None:
+              raise gr.Error("No image provided")
+
+          t_total = time.time()
+
+          # --- Preprocess ---
+          img = Image.fromarray(input_image) if isinstance(input_image, np.ndarray) else input_image
+          if img.mode != "RGBA":
+              img = img.convert("RGBA")
+
+          # Background removal
+          if _rembg_session is not None:
+              try:
+                  from rembg import remove
+                  img = remove(img, session=_rembg_session)
+                  alpha = np.array(img)[:, :, 3]
+                  print(f"  rembg: {int((alpha > 0).sum())} fg pixels")
+              except Exception as e:
+                  print(f"  rembg failed: {e}")
+
+          torch.cuda.empty_cache()
+
+          # --- Inference ---
+          if randomize_seed:
+              seed = random.randint(0, 2147483647)
+          print(f"Seed: {seed}")
+
+          t0 = time.time()
+          raw_output = pipeline.run(
+              img,
+              seed=seed,
+              preprocess_image=False,
+              sparse_structure_sampler_params={
+                  "steps": 12,
+                  "guidance_strength": ss_guidance,
+                  "guidance_rescale": 0.7,
+                  "rescale_t": 5,
+              },
+              shape_slat_sampler_params={
+                  "steps": 12,
+                  "guidance_strength": slat_guidance,
+                  "guidance_rescale": 0.5,
+                  "rescale_t": 3,
+              },
+              tex_slat_sampler_params={
+                  "steps": 12,
+                  "guidance_strength": tex_guidance,
+                  "guidance_rescale": 0,
+                  "rescale_t": 3,
+              },
+              pipeline_type="1024_cascade",
+          )
+          result = raw_output[0] if isinstance(raw_output, list) else raw_output
+          print(f"Inference: {time.time()-t0:.1f}s, {len(result.vertices)} verts, {len(result.faces)} faces")
+
+          # --- GLB Export ---
+          import o_voxel
+          t0 = time.time()
+          glb = o_voxel.postprocess.to_glb(
+              vertices          = result.vertices,
+              faces             = result.faces,
+              attr_volume       = result.attrs,
+              coords            = result.coords,
+              attr_layout       = result.layout,
+              voxel_size        = result.voxel_size,
+              aabb              = [[-0.5, -0.5, -0.5], [0.5, 0.5, 0.5]],
+              decimation_target = decimation_target,
+              texture_size      = texture_size,
+              remesh            = True,
+              remesh_band       = 1,
+              remesh_project    = 0,
+              verbose           = True,
+          )
+          out_path = f"/content/trellis2_{int(time.time())}.glb"
+          glb.export(out_path)
+          print(f"Export: {out_path} ({os.path.getsize(out_path)/1e6:.1f} MB, {time.time()-t0:.0f}s)")
+          print(f"Total: {time.time()-t_total:.1f}s")
+
+          torch.cuda.empty_cache()
+          return out_path
+
+      # --- Gradio UI ---
+      with gr.Blocks(title="TRELLIS.2 — Image to 3D") as demo:
+          gr.Markdown("# TRELLIS.2 — Image to 3D GLB")
+          with gr.Row():
+              with gr.Column():
+                  img_input = gr.Image(label="Input Image", type="pil")
+                  with gr.Accordion("Advanced Settings", open=False):
+                      seed = gr.Number(label="Seed", value=0, precision=0)
+                      randomize = gr.Checkbox(label="Randomize Seed", value=True)
+                      ss_guide = gr.Slider(1, 15, value=7.5, step=0.5, label="Structure Guidance")
+                      slat_guide = gr.Slider(1, 15, value=7.5, step=0.5, label="Shape Guidance")
+                      tex_guide = gr.Slider(0, 5, value=1.0, step=0.5, label="Texture Guidance")
+                      decimate = gr.Number(label="Decimation Target", value=300000, precision=0)
+                      tex_size = gr.Dropdown([1024, 2048, 4096], value=2048, label="Texture Size")
+                  run_btn = gr.Button("Generate 3D", variant="primary")
+              with gr.Column():
+                  glb_output = gr.File(label="GLB Output")
+                  model_3d = gr.Model3D(label="3D Preview")
+
+          run_btn.click(
+              fn=image_to_glb,
+              inputs=[img_input, seed, randomize, ss_guide, slat_guide, tex_guide, decimate, tex_size],
+              outputs=[glb_output],
+          ).then(
+              fn=lambda x: x,
+              inputs=[glb_output],
+              outputs=[model_3d],
+          )
+
+      demo.queue(max_size=1)
+      demo.launch(share=True, show_error=True)
