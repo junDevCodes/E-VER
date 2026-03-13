@@ -371,7 +371,7 @@ cells:
           "numpy", "scipy", "pillow", "scikit-learn",
           "transformers>=4.45.0,<6.0.0", "huggingface_hub>=0.20.0", "safetensors",
           "accelerate", "einops", "easydict", "omegaconf",
-          "imageio[ffmpeg]", "trimesh", "plyfile", "PyMCubes",
+          "imageio[ffmpeg]", "trimesh", "plyfile",
           "tqdm", "pyyaml",
           # From upstream setup.sh (previously missing)
           "kornia", "timm",
@@ -1541,230 +1541,53 @@ cells:
 
   - type: code
     source: |
-      #@title J) Mesh Export — Python Marching Cubes (bypass CUDA) { run: "auto" }
+      #@title J) GLB Export { run: "auto" }
       import os, time, torch
-      import numpy as np
 
       if 'output' not in dir():
           raise RuntimeError("Run Cell I first.")
-
-      # ================================================================
-      # Step 1: Python Marching Cubes on voxel grid (NO CUDA extensions)
-      # ================================================================
-      print("=" * 60)
-      print("STEP 1: Python Marching Cubes (scikit-image, bypasses o_voxel/CuMesh)")
-      print("=" * 60)
-
-      coords = output.coords
-      if hasattr(coords, 'cpu'):
-          coords_np = coords.cpu().numpy()
-      else:
-          coords_np = np.asarray(coords)
-
-      print(f"Voxels: {len(coords_np)}")
-      cmin = coords_np.min(axis=0)
-      cmax = coords_np.max(axis=0)
-      span = cmax - cmin + 1
-      print(f"Coord range: {cmin} to {cmax}, span={span}")
-
-      # Build dense binary volume (padded by 1 for marching cubes boundary)
-      pad = 2
-      grid = np.zeros(span + 2 * pad, dtype=np.float32)
-      shifted = coords_np - cmin + pad
-      grid[shifted[:, 0], shifted[:, 1], shifted[:, 2]] = 1.0
-      print(f"Dense grid shape: {grid.shape}, occupied={grid.sum():.0f}/{grid.size} ({grid.sum()/grid.size*100:.3f}%)")
-
-      # Thicken the thin voxel shell so marching cubes can form a solid surface
-      from scipy import ndimage
-      from scipy.ndimage import gaussian_filter
-
-      # Step A: Dilate to thicken 1-voxel shell → 3-voxel thick
-      grid_dilated = ndimage.binary_dilation(grid, iterations=2).astype(np.float32)
-      print(f"After dilation(2): occupied={grid_dilated.sum():.0f} (was {grid.sum():.0f}, x{grid_dilated.sum()/max(1,grid.sum()):.1f})")
-
-      # Step B: Close small holes
-      grid_closed = ndimage.binary_closing(grid_dilated, iterations=1).astype(np.float32)
-      print(f"After closing: occupied={grid_closed.sum():.0f}")
-
-      # Step C: Gaussian smooth for clean isosurface
-      grid_smooth = gaussian_filter(grid_closed, sigma=1.5)
-      print(f"Smoothed grid range: [{grid_smooth.min():.4f}, {grid_smooth.max():.4f}]")
-
-      # Marching cubes with lower threshold for solid surface
-      from skimage.measure import marching_cubes
-      t0 = time.time()
-      mc_verts, mc_faces, mc_normals, mc_values = marching_cubes(
-          grid_smooth, level=0.15, spacing=(1, 1, 1)
-      )
-      print(f"Marching cubes: {len(mc_verts)} verts, {len(mc_faces)} faces ({time.time()-t0:.1f}s)")
-      print(f"  Face/Vert ratio: {len(mc_faces)/max(1,len(mc_verts)):.2f} (should be ~2.0)")
-
-      # Transform back to world coordinates
-      voxel_size = output.voxel_size  # 1/1024 for 1024 resolution
-      origin = np.array([-0.5, -0.5, -0.5])
-      mc_verts_world = (mc_verts - pad + cmin) * voxel_size + origin
-
-      print(f"  World X: [{mc_verts_world[:,0].min():.3f}, {mc_verts_world[:,0].max():.3f}]")
-      print(f"  World Y: [{mc_verts_world[:,1].min():.3f}, {mc_verts_world[:,1].max():.3f}]")
-      print(f"  World Z: [{mc_verts_world[:,2].min():.3f}, {mc_verts_world[:,2].max():.3f}]")
-
-      # Check connectivity
-      from collections import defaultdict
-      adj = defaultdict(set)
-      for f in mc_faces[:50000]:
-          adj[f[0]].add(f[1]); adj[f[0]].add(f[2])
-          adj[f[1]].add(f[0]); adj[f[1]].add(f[2])
-          adj[f[2]].add(f[0]); adj[f[2]].add(f[1])
-      visited = set()
-      components = 0
-      for start in adj:
-          if start not in visited:
-              components += 1
-              stack = [start]
-              while stack:
-                  n = stack.pop()
-                  if n not in visited:
-                      visited.add(n)
-                      stack.extend(adj[n] - visited)
-      print(f"  Connected components: {components}")
-
-      # ================================================================
-      # Step 2: Export marching cubes mesh as GLB (via trimesh)
-      # ================================================================
-      print(f"\n{'=' * 60}")
-      print("STEP 2: Export Python MC mesh as GLB")
-      print("=" * 60)
-
-      import trimesh
-
-      # Sample vertex colors from voxel attributes
-      attrs = output.attrs
-      if hasattr(attrs, 'cpu'):
-          attrs_np = attrs.cpu().numpy()
-      else:
-          attrs_np = np.asarray(attrs)
-      layout = output.layout
-      print(f"Attribute layout: {layout}")
-      print(f"Attrs shape: {attrs_np.shape}")
-
-      # Try to get base_color from layout
-      vertex_colors = None
-      try:
-          # Query vertex attributes by nearest voxel
-          vert_grid = (mc_verts_world - origin) / voxel_size  # back to grid coords
-          # Find nearest voxel for each vertex
-          from scipy.spatial import cKDTree
-          tree = cKDTree(coords_np.astype(np.float32))
-          _, nearest_idx = tree.query(vert_grid, k=1)
-
-          # Extract base_color (first 3 channels typically)
-          if 'base_color' in layout:
-              bc_slice = layout['base_color']
-              base_color = attrs_np[nearest_idx, bc_slice]
-              # Clamp to [0,1] and convert to uint8
-              base_color = np.clip(base_color, 0, 1)
-              alpha = np.ones((len(base_color), 1), dtype=np.float32)
-              rgba = np.concatenate([base_color, alpha], axis=1)
-              vertex_colors = (rgba * 255).astype(np.uint8)
-              print(f"Vertex colors: base_color range [{base_color.min():.3f}, {base_color.max():.3f}]")
-          else:
-              print(f"No 'base_color' in layout, trying first 3 channels")
-              base_color = attrs_np[nearest_idx, :3]
-              base_color = np.clip(base_color, 0, 1)
-              alpha = np.ones((len(base_color), 1), dtype=np.float32)
-              rgba = np.concatenate([base_color, alpha], axis=1)
-              vertex_colors = (rgba * 255).astype(np.uint8)
-      except Exception as e:
-          print(f"Vertex color extraction failed: {e}")
-
-      mc_mesh = trimesh.Trimesh(
-          vertices=mc_verts_world,
-          faces=mc_faces,
-          vertex_normals=mc_normals,
-          vertex_colors=vertex_colors,
-          process=False,
-      )
-      print(f"Trimesh: {len(mc_mesh.vertices)} verts, {len(mc_mesh.faces)} faces, watertight={mc_mesh.is_watertight}")
-
-      # Simplify if too many faces
-      target_faces = 300000
-      if len(mc_mesh.faces) > target_faces:
-          print(f"Simplifying from {len(mc_mesh.faces)} to {target_faces} faces...")
-          try:
-              import subprocess, sys
-              subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", "fast_simplification"], stdout=subprocess.DEVNULL)
-              mc_mesh = mc_mesh.simplify_quadric_decimation(target_faces)
-              print(f"  After: {len(mc_mesh.vertices)} verts, {len(mc_mesh.faces)} faces")
-          except Exception as _e:
-              print(f"  Decimation failed ({_e}), exporting full mesh (may be large)")
-
-      mc_path = "/content/trellis2_python_mc.glb"
-      mc_mesh.export(mc_path)
-      print(f"Exported: {mc_path} ({os.path.getsize(mc_path)/1e6:.1f} MB)")
-
-      # ================================================================
-      # Step 3: Also export OBJ (pure geometry, no deps)
-      # ================================================================
-      obj_path = "/content/trellis2_python_mc.obj"
-      with open(obj_path, 'w') as f:
-          f.write(f"# Python marching cubes: {len(mc_verts_world)} verts, {len(mc_faces)} faces\n")
-          for v in mc_verts_world:
-              f.write(f"v {v[0]:.6f} {v[1]:.6f} {v[2]:.6f}\n")
-          for face in mc_faces:
-              f.write(f"f {face[0]+1} {face[1]+1} {face[2]+1}\n")
-      print(f"Exported: {obj_path} ({os.path.getsize(obj_path)/1e6:.1f} MB)")
-
-      # ================================================================
-      # Step 4: o_voxel to_glb (for comparison)
-      # ================================================================
-      print(f"\n{'=' * 60}")
-      print("STEP 4: o_voxel.postprocess.to_glb (for comparison)")
-      print("=" * 60)
 
       #@markdown ### Export Settings
       DECIMATION_TARGET = 300000   #@param {type:"integer"}
       TEXTURE_SIZE = 2048          #@param [1024, 2048, 4096] {type:"raw"}
 
+      # ================================================================
+      # o_voxel to_glb (PBR textured mesh)
+      # ================================================================
+      print("=" * 60)
+      print("GLB Export via o_voxel.postprocess.to_glb")
+      print("=" * 60)
+
       required = ["nvdiffrast", "cumesh", "o_voxel"]
       missing = [e for e in required if not NATIVE_EXT_STATUS.get(e)]
 
       if missing:
-          print(f"SKIP: missing native extensions {missing}")
-      else:
-          import o_voxel
-          t0 = time.time()
-          try:
-              glb = o_voxel.postprocess.to_glb(
-                  vertices          = output.vertices,
-                  faces             = output.faces,
-                  attr_volume       = output.attrs,
-                  coords            = output.coords,
-                  attr_layout       = output.layout,
-                  voxel_size        = output.voxel_size,
-                  aabb              = [[-0.5, -0.5, -0.5], [0.5, 0.5, 0.5]],
-                  decimation_target = DECIMATION_TARGET,
-                  texture_size      = TEXTURE_SIZE,
-                  remesh            = True,
-                  remesh_band       = 1,
-                  remesh_project    = 0,
-                  verbose           = True,
-              )
-              out_path = "/content/trellis2_output.glb"
-              glb.export(out_path)
-              print(f"Exported: {out_path} ({os.path.getsize(out_path)/1e6:.1f} MB, {time.time()-t0:.0f}s)")
-          except Exception as e:
-              import traceback
-              print(f"Export failed: {e}")
-              traceback.print_exc()
+          raise RuntimeError(f"Missing native extensions: {missing}. Re-run Cell E.")
+
+      import o_voxel
+      t0 = time.time()
+      glb = o_voxel.postprocess.to_glb(
+          vertices          = output.vertices,
+          faces             = output.faces,
+          attr_volume       = output.attrs,
+          coords            = output.coords,
+          attr_layout       = output.layout,
+          voxel_size        = output.voxel_size,
+          aabb              = [[-0.5, -0.5, -0.5], [0.5, 0.5, 0.5]],
+          decimation_target = DECIMATION_TARGET,
+          texture_size      = TEXTURE_SIZE,
+          remesh            = True,
+          remesh_band       = 1,
+          remesh_project    = 0,
+          verbose           = True,
+      )
+      out_path = "/content/trellis2_output.glb"
+      glb.export(out_path)
+      print(f"\nExported: {out_path} ({os.path.getsize(out_path)/1e6:.1f} MB, {time.time()-t0:.0f}s)")
 
       # ================================================================
       # Download
       # ================================================================
-      print(f"\n{'=' * 60}")
-      print("DOWNLOADS — check trellis2_python_mc.glb FIRST!")
-      print("=" * 60)
       from google.colab import files
-      for p in ["/content/trellis2_python_mc.glb", "/content/trellis2_python_mc.obj", "/content/trellis2_output.glb"]:
-          if os.path.exists(p):
-              print(f"Downloading: {p}")
-              files.download(p)
+      print(f"Downloading: {out_path}")
+      files.download(out_path)
