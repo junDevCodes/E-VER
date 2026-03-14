@@ -5,9 +5,17 @@
 
 ## 1. 개요
 
-E-VER의 3D 의류 에셋은 **업체 상품 등록**을 시작으로 다음 파이프라인을 거쳐 최종 런타임에 배포된다.
+E-VER의 3D 의류 에셋 문서는 두 경로를 함께 다룬다.
+
+- **Launch 경로**: 사전 제작/검수된 GLB를 업로드해 카탈로그에 연결
+- **Post-Launch/internal 경로**: T-Pose + TRELLIS 기반 자동 생성 파이프라인
+
+아래 도식은 후자의 내부 GPU 파이프라인을 설명하며, Launch 공식 사용자 경로는 이 파이프라인에 의존하지 않는다.
 
 ```
+운영자 내부 에셋 생성 파이프라인 (Post-Launch/internal)
+    │ Launch 카탈로그는 이 파이프라인 결과 또는 사전 제작 GLB를 사용
+    ↓
 업체 상품 등록 (관리 대시보드)
     │ 상품 사진 업로드 (정면/후면 필수, 디테일 선택)
     │ 사이즈별 실측 치수 입력
@@ -74,9 +82,9 @@ gltf-transform (자동화)
 
 **사이즈**: XS, S, M, L, XL, XXL, FREE
 
-### Step 0.5: T-Pose 정규화 (FLUX.2 Klein 9B)
+### Step 0.5: T-Pose 정규화 (FLUX.2 Klein 9B, Post-Launch/internal)
 
-> **런타임**: Google Colab (NVIDIA Blackwell 102GB / A100 80GB)
+> **런타임**: Google Colab 또는 전용 GPU gateway (Post-Launch/internal)
 
 업체가 업로드한 단일 의류 사진(플랫레이, 행거샷 등)을 **T-Pose 정규화 이미지**로 변환하는 전처리 단계이다.
 
@@ -95,7 +103,7 @@ gltf-transform (자동화)
 | 처리 방식 | In-context conditioned generation (8 스텝, bfloat16) |
 | GPU 요구 | VRAM 35GB+ (FLUX.2 9B: ~29GB + Qwen2.5-VL: ~6GB) |
 | 소요 시간 | 이미지 1장당 약 10~15초 (Blackwell 기준) |
-| 상태 추적 | `pending` → `generating` → `rigging` → `optimizing` → `ready` / `failed` |
+| 상태 추적 | 공개 상태값은 `pending` → `processing` → `ready` / `failed` 4단계만 사용. 세부 단계는 내부 trace로 관리 |
 
 **파이프라인 흐름:**
 
@@ -141,14 +149,14 @@ T-Pose 정규화 이미지 (정면 + 후면, 1536×1024 PNG)
 
 > **알려진 제한사항**: 후드 상태를 프롬프트로 제어 불가 (in-context 시각 조건이 텍스트 지시를 오버라이드). 정면/후면 후드 불일치가 하류 3D 메쉬 생성에 영향을 줄 수 있음.
 
-**서빙 인터페이스 (Gradio):**
+**서빙 인터페이스 (Post-Launch/internal 참고):**
 
 | 항목 | 설계 |
 |------|------|
-| 서빙 방식 | Google Colab Gradio endpoint |
+| 서빙 방식 | Google Colab Gradio endpoint 또는 내부 GPU gateway |
 | 입력 | 정면 이미지 1장 + 후면 이미지 1장 |
 | 반환 | 정면 T-Pose 이미지 + 후면 T-Pose 이미지 + 처리 로그 |
-| 호출 구조 | 백엔드가 동기식으로 호출 후 결과 파일 저장 |
+| 호출 구조 | 운영자 트리거 또는 async job으로 실행 후 결과 파일 저장 |
 
 **모델 상세:**
 
@@ -168,11 +176,11 @@ T-Pose 정규화 이미지 (정면 + 후면, 1536×1024 PNG)
 
 | 항목 | 설명 |
 |------|------|
-| 생성 방식 | Google Colab A100 Gradio endpoint 기반 TRELLIS.2 Image-to-3D |
+| 생성 방식 | Post-Launch/internal GPU pipeline 기반 TRELLIS.2 Image-to-3D |
 | 입력 | cutout/RGBA 단일 이미지 1장. MVP에서는 **Step 0.5의 정면 T-Pose 이미지**를 주 shape 입력으로 사용하고, 후면 이미지는 texture/QA 참조로 유지 |
 | 출력 포맷 | GLB with PBR (Albedo + Normal + Roughness + Metallic). 폴백 경로에서는 OBJ 메쉬 형상만 허용 |
-| 처리 방식 | 백엔드가 T-Pose endpoint와 TRELLIS.2 endpoint를 순차 동기 호출하는 구조 |
-| 상태 추적 | 별도 job queue 없음. 동일 요청 안에서 processing → ready / failed 처리 |
+| 처리 방식 | Launch 공식 사용자 경로에는 미노출. Post-Launch/internal async job 또는 운영자 트리거 파이프라인 |
+| 상태 추적 | 공개 상태값은 `processing` → `ready` / `failed`만 사용 |
 
 > **기본 모델**: TRELLIS.2 4B (Microsoft, MIT)
 >
@@ -485,19 +493,19 @@ npx gltf-transform inspect output.glb
 
 ### 에셋 생성 실패 복구 전략
 
-각 단계별 실패 시 `asset_status` 필드를 갱신하고 복구/재시도 전략을 적용한다.
+각 단계별 실패 시 공개 `asset_status`는 `processing` 또는 `failed`로 유지하고, 세부 단계명은 내부 trace 필드에서 관리한다.
 
-| 단계 | 실패 유형 | asset_status | 복구 전략 | 재시도 |
-|------|----------|-------------|----------|--------|
+| 단계 | 실패 유형 | 공개 asset_status | 복구 전략 | 재시도 |
+|------|----------|-------------------|----------|--------|
 | Step 1 (TRELLIS.2) | GPU OOM / 추론 실패 | `failed` | 해상도 512³로 다운그레이드 재시도 → 재실패 시 수동 검토 | 최대 2회 |
 | Step 1 (TRELLIS.2) | 입력 이미지 품질 부족 | `failed` | 업체에 재업로드 요청 (구체적 가이드라인 안내) | — |
-| Step 2 (리토폴로지) | 메쉬 방향 오류 | `rigging` | `Recalculate Outside` 자동 적용 후 재시도 | 자동 1회 |
-| Step 2 (리깅) | RWT 실패 | `rigging` | 폴백 결정 트리 자동 진행 (폴백 1→2→3) | 자동 3단계 |
-| Step 2 (사이즈 검증) | ±2cm 초과 | `rigging` | Blender 스케일 자동 보정 후 동일 단계에서 재검증 | 자동 1회 |
-| Step 3 (압축) | gltf-transform 오류 | `optimizing` | 압축 없이 원본 GLB 서빙 (임시) + 수동 재처리 큐 | — |
+| Step 2 (리토폴로지) | 메쉬 방향 오류 | `processing` | `Recalculate Outside` 자동 적용 후 재시도 | 자동 1회 |
+| Step 2 (리깅) | RWT 실패 | `processing` | 폴백 결정 트리 자동 진행 (폴백 1→2→3) | 자동 3단계 |
+| Step 2 (사이즈 검증) | ±2cm 초과 | `processing` | Blender 스케일 자동 보정 후 동일 단계에서 재검증 | 자동 1회 |
+| Step 3 (압축) | gltf-transform 오류 | `processing` | 압축 없이 원본 GLB 서빙 (임시) + 수동 재처리 큐 | — |
 | 전체 | 30분 타임아웃 | `failed` | 운영자 알림 + 수동 재시도 버튼 | 수동 |
 
-> **상태 전이**: `pending` → `generating` → `rigging` → `optimizing` → `ready` | `failed`
+> **공개 상태 전이**: `pending` → `processing` → `ready` | `failed`
 
 ---
 
@@ -594,22 +602,22 @@ assets/optimized/garments/<garment_id>/<variant_id>.glb
 
 ### 프리셋 목록
 
-경로: `assets/optimized/body-presets/body_{gender}_{size}.vrm`
+경로: `assets/optimized/body-presets/body_{preset_id}.vrm`
 
-| 프리셋 ID | 파일명 | 성별 | 사이즈 |
-|-----------|--------|------|--------|
-| 1 | `body_male_XS.vrm` | 남성 | XS |
-| 2 | `body_male_S.vrm` | 남성 | S |
-| 3 | `body_male_M.vrm` | 남성 | M |
-| 4 | `body_male_L.vrm` | 남성 | L |
-| 5 | `body_male_XL.vrm` | 남성 | XL |
-| 6 | `body_male_XXL.vrm` | 남성 | XXL |
-| 7 | `body_female_XS.vrm` | 여성 | XS |
-| 8 | `body_female_S.vrm` | 여성 | S |
-| 9 | `body_female_M.vrm` | 여성 | M |
-| 10 | `body_female_L.vrm` | 여성 | L |
-| 11 | `body_female_XL.vrm` | 여성 | XL |
-| 12 | `body_female_XXL.vrm` | 여성 | XXL |
+| preset_id | 파일명 | base_gender | size_band |
+|-----------|--------|-------------|-----------|
+| `male_xs_narrow_balanced` | `body_male_xs_narrow_balanced.vrm` | male | XS |
+| `male_s_narrow_tapered` | `body_male_s_narrow_tapered.vrm` | male | S |
+| `male_m_balanced_balanced` | `body_male_m_balanced_balanced.vrm` | male | M |
+| `male_m_broad_balanced` | `body_male_m_broad_balanced.vrm` | male | M |
+| `male_l_broad_full` | `body_male_l_broad_full.vrm` | male | L |
+| `male_xxl_balanced_full` | `body_male_xxl_balanced_full.vrm` | male | XXL |
+| `female_xs_narrow_balanced` | `body_female_xs_narrow_balanced.vrm` | female | XS |
+| `female_s_narrow_tapered` | `body_female_s_narrow_tapered.vrm` | female | S |
+| `female_m_balanced_balanced` | `body_female_m_balanced_balanced.vrm` | female | M |
+| `female_m_broad_balanced` | `body_female_m_broad_balanced.vrm` | female | M |
+| `female_l_broad_full` | `body_female_l_broad_full.vrm` | female | L |
+| `female_xxl_balanced_full` | `body_female_xxl_balanced_full.vrm` | female | XXL |
 
 **사이즈 범위**: XS, S, M, L, XL, XXL, FREE
 

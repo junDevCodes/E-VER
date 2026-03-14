@@ -626,15 +626,15 @@ function detectRenderTier(): 'full' | 'skinned-normalmap' | 'skinned-only' {
 
 ---
 
-## 5. 에셋 생성 기술 스택 (GPU 서버 사이드)
+## 5. 에셋 생성 기술 스택 (GPU 서버 사이드, Post-Launch/internal)
 
 > **런타임 환경**: Google Colab (NVIDIA Blackwell 102GB / A100 80GB)
 > **서빙 구조**: T-Pose / TRELLIS.2 각각 Gradio endpoint 제공
-> **호출 방식**: 백엔드 동기식 proxy orchestration
+> **호출 방식**: Launch 공식 사용자 경로에는 미노출. Post-Launch/internal 파이프라인에서 async job 또는 운영자 트리거 방식으로 사용한다.
 
 에셋 생성 파이프라인에 적용하는 외부 GPU 런타임용 AI 모델 및 라이브러리이다.
-이들은 클라이언트(브라우저)가 아닌 **Colab / 외부 GPU 런타임**에서 실행되며,
-현재 MVP 문서 기준으로는 백엔드가 이들을 **동기식 Gradio 호출**로 오케스트레이션한다.
+이들은 클라이언트(브라우저)가 아닌 **Colab / 외부 GPU 런타임**에서 실행된다.
+Launch 카탈로그 시착은 사전 등록된 3D 에셋을 사용하며, 본 절은 Post-Launch/internal `generate-3d` 파이프라인의 참고 기술 스택이다.
 
 ### 5.1 T-Pose 정규화 모델
 
@@ -660,12 +660,12 @@ function detectRenderTier(): 'full' | 'skinned-normalmap' | 'skinned-only' {
 | 런타임 | Google Colab (Blackwell 102GB / A100 80GB) | GPU VRAM 충분, 빠른 실험 반복 |
 | 코드 관리 | Notebook/Recipe 기반 관리 | Colab 환경에서 반복 배포·수정 용이 |
 | API 서빙 | Gradio | 공개 URL 즉시 생성, AI endpoint와 데모를 동일 구조로 운영 가능 |
-| 호출 방식 | 백엔드 동기식 endpoint 호출 | 동일 요청 안에서 결과 파일을 직접 수신 |
+| 호출 방식 | 운영자 트리거 또는 async job | Launch 사용자 경로에는 노출하지 않음 |
 | 운영 방식 | 외부 GPU 런타임 오케스트레이션 | 초기 MVP에서 셀프호스트 GPU 운영 부담 축소 |
 | 의존성 | diffusers (git HEAD), transformers ≥5.0, accelerate ≥1.12 | 최신 모델 파이프라인 호환 |
 
-> MVP에서는 T-Pose와 TRELLIS.2를 모두 Google Colab Gradio endpoint로 서빙한다.
-> 백엔드는 두 endpoint를 순차 호출하여 이미지 전처리부터 GLB 생성까지 하나의 요청 흐름으로 묶는다.
+> Launch에서는 카탈로그용 3D 에셋을 사전 등록한다.
+> T-Pose/TRELLIS.2 경로는 Post-Launch/internal `generate-3d` 승격 후보로 유지한다.
 
 ### 5.3 TRELLIS.2 포팅 상태
 

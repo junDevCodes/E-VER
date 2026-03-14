@@ -302,7 +302,7 @@ SRS (요구사항 원천)
 | 라이센스 | AP-04 | 폴백 트리(RWT/UniRig/CLO3D) 라이센스 명시 |
 | 본 매핑 neck | AP-05 | 본 매핑 테이블에 `neck` 행 추가 |
 | wrinkle-maps | AP-06 | 디렉토리 구조에 `wrinkle-maps/` 경로 추가 |
-| 이슈 없음 | AP-07 | 바디 프리셋 12종 + ERD 정합 OK |
+| taxonomy 정합 | AP-07 | 바디 프리셋을 representative anchor 12종 + taxonomy schema로 정렬 |
 | 고도화 | PIPE-04, OPT-05 | 에셋 생성 실패 복구 전략, 네트워크 적응 에셋 |
 
 ### 검증 체크리스트
@@ -370,7 +370,7 @@ SRS (요구사항 원천)
 | Material Anything | API-03 | generate-3d 설명 "[선택] PBR 보정" 통일 |
 | arm_length | API-04 | body-presets `arm_length` 단일 필드 (좌우 대칭 전제) |
 | 좌우 분리 | API-05 | body_measurements left/right 현 구현(평균) 상태 반영 |
-| 이슈 없음 | API-06 | asset_status 6개 상태 일관 OK |
+| Launch 범위 조정 | API-06 | `generate-3d`를 Post-Launch/internal로 내리고 공개 `asset_status`는 4개(`pending/processing/ready/failed`)로 통일 |
 | variant 응답 | API-07 | size 필드 플래트닝 현행 유지 (기능적 문제 아님, 향후 개선 검토) |
 | 고도화 | PIPE-04 | 에셋 상태 전이에 재시도/폴백 흐름 추가 |
 
@@ -381,7 +381,7 @@ SRS (요구사항 원천)
 - [ ] VER-65: generate-3d Material Anything "[선택]" — 교차참조: AP Section 1
 - [ ] VER-66: body-presets `arm_length` 단일 필드 — 교차참조: ERD body_presets
 - [ ] VER-67: body_measurements 좌우 필드 구현 상태 주석 — 교차참조: `BodyMeasurer.ts` MeasurementResult
-- [ ] VER-68: generate-3d 상태 전이에 실패 복구 흐름 — PIPE-04
+- [ ] VER-68: `generate-3d`가 Post-Launch/internal로 격리되고 공개 상태값이 4개로 통일됨 — PIPE-04
 
 ### 잔여 Gap
 
@@ -402,8 +402,8 @@ SRS (요구사항 원천)
 | 이슈 없음 | ERD-01 | body_measurements 11개 항목 + API 정합 OK |
 | 이슈 없음 | ERD-02 | user_body_profiles 이중 허리(너비+둘레) 설계 OK |
 | 이슈 없음 | ERD-03 | fit_evaluations garment_size_id 참조 OK |
-| ORM 괴리 | ERD-04 | "현재 ORM 구현 상태" 섹션 추가 — 16개 중 13개 미구현, PK int→UUID 전환 필요 |
-| leg_length | ERD-05 | body_measurements에 leg_length 컬럼 추가 검토 결과 기재 |
+| ORM 괴리 | ERD-04 | "현재 ORM 구현 상태" 섹션 추가 — PK int→UUID 전환을 Launch 전 필수 선행 작업으로 명시 |
+| preset taxonomy | ERD-05 | body_presets를 taxonomy 기반 representative anchor 12종으로 재설계 |
 
 ### 검증 체크리스트
 
@@ -411,7 +411,7 @@ SRS (요구사항 원천)
 - [ ] VER-70: body_measurements 측정 항목 11개 매칭 — 교차참조: `BodyMeasurer.ts` MeasurementResult
 - [ ] VER-71: enum 일치 (accuracy_grade: premium/standard/estimate, measurement_method: 4종) — 교차참조: `contracts.py`
 - [ ] VER-72: leg_length 컬럼 결정 기재 (추가 or inseam 대체)
-- [ ] VER-73: body_presets gender × size(XS~XXL) UNIQUE — 교차참조: AP Section 6
+- [ ] VER-73: body_presets가 `preset_id` + taxonomy UNIQUE를 사용 — 교차참조: AP Section 6
 
 ### 잔여 Gap
 
@@ -574,7 +574,7 @@ SRS (요구사항 원천)
 | API-03 | API | L | Material Anything "[선택]" | ✅ |
 | API-04 | API | L | body-presets arm_length 단일 | ✅ |
 | API-05 | API | M | 좌우 분리 구현 상태 반영 | ✅ |
-| API-06 | API | OK | asset_status 6상태 | — |
+| API-06 | API | M | asset_status 공개 4상태 | ✅ |
 | API-07 | API | L | variant size 플래트닝 유지 | 📋 |
 | ERD-01 | ERD | OK | body_measurements 정합 | — |
 | ERD-02 | ERD | OK | 이중 허리 설계 | — |
