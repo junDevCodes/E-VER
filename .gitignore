@@ -215,5 +215,10 @@ pyrightconfig.json
 # End of https://www.toptal.com/developers/gitignore/api/nextjs,python
 
 ### Custom ###
-docs/plans/
+autofit/frontend/.next/
+autofit/frontend/node_modules/
+autofit/frontend/out/
+!autofit/frontend/lib/
+!autofit/frontend/lib/vision/
+!autofit/frontend/lib/vision/*.js
 .claude/

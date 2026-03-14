@@ -1,0 +1,566 @@
+.page {
+  min-height: 100vh;
+  padding: 48px 24px 80px;
+  color: #17212b;
+  background:
+    radial-gradient(circle at 12% 10%, rgba(105, 164, 122, 0.28), transparent 26%),
+    radial-gradient(circle at 88% 16%, rgba(228, 184, 120, 0.24), transparent 24%),
+    linear-gradient(180deg, #f4ecde 0%, #eadfcb 100%);
+  font-family: 'Pretendard', 'Noto Sans KR', 'Segoe UI', sans-serif;
+}
+
+.shell {
+  max-width: 1180px;
+  margin: 0 auto;
+  display: grid;
+  gap: 24px;
+}
+
+.hero,
+.panel,
+.logPanel {
+  border: 1px solid rgba(23, 33, 43, 0.08);
+  border-radius: 28px;
+  background: rgba(255, 253, 248, 0.82);
+  box-shadow: 0 18px 48px rgba(92, 74, 39, 0.12);
+  backdrop-filter: blur(18px);
+}
+
+.hero {
+  padding: 32px;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 20px;
+}
+
+.heroControls {
+  display: grid;
+  gap: 12px;
+  justify-items: flex-end;
+  min-width: 280px;
+}
+
+.profileSelector {
+  display: grid;
+  gap: 8px;
+  justify-items: flex-end;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.66);
+  box-shadow: inset 0 0 0 1px rgba(23, 33, 43, 0.08);
+}
+
+.profileLabel {
+  margin: 0;
+  font-size: 0.74rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #51606d;
+}
+
+.profileButtons {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.profileButton {
+  border: none;
+  border-radius: 999px;
+  padding: 8px 12px;
+  font: inherit;
+  font-size: 0.76rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #24333f;
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: inset 0 0 0 1px rgba(23, 33, 43, 0.12);
+  cursor: pointer;
+  transition:
+    transform 120ms ease,
+    box-shadow 120ms ease,
+    opacity 120ms ease;
+}
+
+.profileButton:hover {
+  transform: translateY(-1px);
+}
+
+.profileButton:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.profileButtonActive {
+  color: #f6fbff;
+  background: linear-gradient(135deg, #2c5f73, #356c57);
+  box-shadow: 0 10px 22px rgba(44, 95, 115, 0.28);
+}
+
+.profileHint {
+  margin: 0;
+  font-size: 0.78rem;
+  color: #5b6874;
+}
+
+.eyebrow {
+  font-size: 0.78rem;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: #6f7c61;
+  margin-bottom: 10px;
+}
+
+.title {
+  font-size: clamp(2rem, 4vw, 3.4rem);
+  line-height: 1;
+  margin-bottom: 14px;
+  max-width: 10ch;
+}
+
+.description {
+  max-width: 62ch;
+  line-height: 1.65;
+  color: #495869;
+}
+
+.actions {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.primaryButton,
+.secondaryButton {
+  border: none;
+  border-radius: 999px;
+  padding: 14px 20px;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    transform 140ms ease,
+    opacity 140ms ease,
+    box-shadow 140ms ease;
+}
+
+.primaryButton {
+  color: #fff8ef;
+  background: linear-gradient(135deg, #1f5b5f, #347a64);
+  box-shadow: 0 14px 30px rgba(31, 91, 95, 0.24);
+}
+
+.secondaryButton {
+  color: #1b2833;
+  background: rgba(255, 255, 255, 0.74);
+  box-shadow: inset 0 0 0 1px rgba(23, 33, 43, 0.08);
+}
+
+.primaryButton:hover,
+.secondaryButton:hover {
+  transform: translateY(-1px);
+}
+
+.primaryButton:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+.grid {
+  display: grid;
+  gap: 24px;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+}
+
+.panel,
+.logPanel {
+  padding: 24px;
+}
+
+.panelHeader {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.panelHeader h2 {
+  font-size: 1.15rem;
+}
+
+.badge {
+  border-radius: 999px;
+  padding: 7px 12px;
+  font-size: 0.78rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #25564d;
+  background: rgba(106, 168, 126, 0.16);
+}
+
+.previewFrame {
+  position: relative;
+  overflow: hidden;
+  aspect-ratio: 16 / 10;
+  border-radius: 22px;
+  background:
+    linear-gradient(180deg, rgba(18, 31, 43, 0.14), rgba(18, 31, 43, 0.4)),
+    linear-gradient(135deg, #99b59e, #445761 60%, #1d2732);
+}
+
+.video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.overlayCanvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.previewOverlay {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: 16px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 14px 16px;
+  border-radius: 18px;
+  background: rgba(17, 25, 35, 0.52);
+  color: #f8f2e8;
+}
+
+.overlayControls {
+  margin-top: 12px;
+  display: grid;
+  gap: 8px;
+}
+
+.overlayToggle {
+  border: none;
+  border-radius: 12px;
+  padding: 10px 14px;
+  font: inherit;
+  font-weight: 600;
+  color: #1e2d38;
+  background: rgba(255, 255, 255, 0.8);
+  box-shadow: inset 0 0 0 1px rgba(23, 33, 43, 0.14);
+  cursor: pointer;
+  transition:
+    transform 120ms ease,
+    box-shadow 120ms ease,
+    background-color 120ms ease;
+}
+
+.overlayToggle:hover {
+  transform: translateY(-1px);
+}
+
+.overlayToggleActive {
+  color: #f8fbff;
+  background: linear-gradient(135deg, #26606e, #3d7d67);
+  box-shadow: 0 10px 24px rgba(38, 96, 110, 0.3);
+}
+
+.overlayHint {
+  margin: 0;
+  color: #617080;
+  line-height: 1.5;
+  font-size: 0.86rem;
+}
+
+.previewOverlay strong {
+  font-size: 1rem;
+}
+
+.error {
+  margin-top: 14px;
+  color: #ad3d28;
+  line-height: 1.5;
+}
+
+.metricGrid {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.metricCard {
+  padding: 16px;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.72);
+  box-shadow: inset 0 0 0 1px rgba(23, 33, 43, 0.06);
+}
+
+.metricCard span {
+  display: block;
+  font-size: 0.82rem;
+  color: #6a7480;
+  margin-bottom: 8px;
+}
+
+.metricCard strong {
+  font-size: 1.05rem;
+}
+
+.statusMessage {
+  margin: 18px 0 16px;
+  line-height: 1.6;
+  color: #3b4956;
+}
+
+.readinessList {
+  display: grid;
+  gap: 10px;
+}
+
+.readinessRow {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.62);
+}
+
+.ready {
+  color: #267150;
+}
+
+.notReady {
+  color: #9f5f2e;
+}
+
+.contractPanel {
+  margin-top: 16px;
+  border-radius: 18px;
+  padding: 14px;
+  background: rgba(250, 249, 244, 0.85);
+  box-shadow: inset 0 0 0 1px rgba(23, 33, 43, 0.08);
+}
+
+.contractHeader {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+  font-size: 0.84rem;
+  color: #54626f;
+}
+
+.contractHeader strong {
+  color: #2f5f55;
+}
+
+.contractCode {
+  margin: 0;
+  padding: 12px;
+  border-radius: 14px;
+  max-height: 180px;
+  overflow: auto;
+  background: rgba(17, 25, 35, 0.92);
+  color: #eef4ff;
+  font-family: 'Fira Code', 'Consolas', monospace;
+  font-size: 0.78rem;
+  line-height: 1.45;
+}
+
+.footnote {
+  margin-top: 16px;
+  line-height: 1.6;
+  color: #556574;
+}
+
+.logList {
+  display: grid;
+  gap: 12px;
+}
+
+.logEmpty {
+  color: #6a7480;
+}
+
+.logRow {
+  display: grid;
+  gap: 8px;
+  padding: 14px 16px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.68);
+  box-shadow: inset 0 0 0 1px rgba(23, 33, 43, 0.05);
+}
+
+.logRow div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: center;
+}
+
+.logRow span,
+.logRow p {
+  color: #65707b;
+  font-size: 0.92rem;
+}
+
+.exportPanel {
+  margin-top: 16px;
+  padding: 14px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.62);
+  box-shadow: inset 0 0 0 1px rgba(23, 33, 43, 0.07);
+}
+
+.exportHeader {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.exportHeader strong {
+  font-size: 0.9rem;
+  color: #3f4f5f;
+}
+
+.exportActions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.exportButton {
+  border: none;
+  border-radius: 999px;
+  padding: 8px 14px;
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  color: #1d2933;
+  background: rgba(255, 255, 255, 0.86);
+  box-shadow: inset 0 0 0 1px rgba(23, 33, 43, 0.12);
+}
+
+.exportMeta {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.exportLabel {
+  display: grid;
+  gap: 6px;
+  font-size: 0.78rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #5a6774;
+}
+
+.exportInput {
+  width: 100%;
+  border: none;
+  border-radius: 12px;
+  padding: 9px 12px;
+  font: inherit;
+  font-size: 0.9rem;
+  color: #22303d;
+  background: rgba(255, 255, 255, 0.86);
+  box-shadow: inset 0 0 0 1px rgba(23, 33, 43, 0.12);
+}
+
+.exportPath {
+  margin: 0;
+  color: #5b6874;
+  font-size: 0.82rem;
+}
+
+.exportTextarea {
+  width: 100%;
+  min-height: 220px;
+  resize: vertical;
+  border: none;
+  border-radius: 14px;
+  padding: 12px;
+  margin: 0;
+  background: rgba(17, 25, 35, 0.94);
+  color: #edf4ff;
+  font-family: 'Fira Code', 'Consolas', monospace;
+  font-size: 0.78rem;
+  line-height: 1.45;
+}
+
+.exportHint {
+  margin: 10px 2px 0;
+  color: #5d6b79;
+  font-size: 0.85rem;
+}
+
+@media (max-width: 960px) {
+  .hero,
+  .grid {
+    grid-template-columns: 1fr;
+  }
+
+  .hero {
+    align-items: flex-start;
+  }
+
+  .heroControls,
+  .profileSelector {
+    width: 100%;
+    justify-items: flex-start;
+  }
+
+  .actions {
+    justify-content: flex-start;
+  }
+}
+
+@media (max-width: 640px) {
+  .page {
+    padding: 24px 16px 48px;
+  }
+
+  .hero,
+  .panel,
+  .logPanel {
+    border-radius: 22px;
+  }
+
+  .hero {
+    padding: 24px;
+  }
+
+  .metricGrid {
+    grid-template-columns: 1fr;
+  }
+
+  .previewOverlay,
+  .logRow div,
+  .exportHeader,
+  .readinessRow {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .exportActions {
+    width: 100%;
+  }
+
+  .exportTextarea {
+    min-height: 180px;
+  }
+}
