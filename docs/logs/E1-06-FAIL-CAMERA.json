@@ -1,0 +1,121 @@
+{
+  "schemaVersion": "VISION_TASK_LOG_V1",
+  "taskId": "E1-06-FAIL-CAMERA",
+  "exportedAt": "2026-03-14T07:12:31.479Z",
+  "route": "/vision-bootstrap",
+  "eventCount": 9,
+  "trackingProfile": {
+    "id": "LITE_LIVE",
+    "label": "Lite Live",
+    "overlayLandmarkSource": "raw",
+    "landmarkFilterEnabled": false
+  },
+  "metrics": null,
+  "performanceDiagnostics": {
+    "runtimeClass": "unknown",
+    "trackingProfile": {
+      "id": "LITE_LIVE",
+      "label": "Lite Live",
+      "overlayLandmarkSource": "raw",
+      "landmarkFilterEnabled": false
+    },
+    "inferenceFailedFrames": 0,
+    "retryCount": 0,
+    "initDurationPass": null,
+    "mobileFpsPass": null,
+    "desktopFpsPass": null,
+    "activeFpsTarget": null,
+    "activeFpsPass": null
+  },
+  "loopSnapshot": null,
+  "latestFrameContract": null,
+  "overlayEnabled": true,
+  "overlayStats": {
+    "frameIndex": null,
+    "renderedLandmarkCount": 0,
+    "renderedSegmentCount": 0,
+    "renderDurationMs": 0
+  },
+  "events": [
+    {
+      "type": "event",
+      "event": "CAMERA_REQUEST_STARTED",
+      "ts": "2026-03-14T07:12:27.176Z",
+      "trigger": "INIT",
+      "trackingProfileId": "LITE_LIVE",
+      "trackingProfileLabel": "Lite Live",
+      "stateBefore": "stopped",
+      "stateAfter": "requesting"
+    },
+    {
+      "type": "event",
+      "event": "TRACKING_PROFILE_SELECTED",
+      "ts": "2026-03-14T07:12:27.176Z",
+      "profileId": "LITE_LIVE",
+      "profileLabel": "Lite Live",
+      "overlayLandmarkSource": "raw",
+      "landmarkFilterEnabled": false
+    },
+    {
+      "type": "event",
+      "event": "RESOLUTION_NEGOTIATION_ATTEMPT",
+      "ts": "2026-03-14T07:12:27.203Z",
+      "attempt": 1,
+      "requested": "1280x720",
+      "frameRate": 30
+    },
+    {
+      "type": "event",
+      "event": "RESOLUTION_NEGOTIATION_FALLBACK",
+      "ts": "2026-03-14T07:12:27.204Z",
+      "attempt": 1,
+      "requested": "1280x720",
+      "errorCode": "CONSTRAINT_FAILED",
+      "errorName": "OverconstrainedError"
+    },
+    {
+      "type": "event",
+      "event": "RESOLUTION_NEGOTIATION_ATTEMPT",
+      "ts": "2026-03-14T07:12:27.204Z",
+      "attempt": 2,
+      "requested": "960x540",
+      "frameRate": 30
+    },
+    {
+      "type": "event",
+      "event": "RESOLUTION_NEGOTIATION_FALLBACK",
+      "ts": "2026-03-14T07:12:27.204Z",
+      "attempt": 2,
+      "requested": "960x540",
+      "errorCode": "CONSTRAINT_FAILED",
+      "errorName": "OverconstrainedError"
+    },
+    {
+      "type": "event",
+      "event": "RESOLUTION_NEGOTIATION_ATTEMPT",
+      "ts": "2026-03-14T07:12:27.204Z",
+      "attempt": 3,
+      "requested": "640x480",
+      "frameRate": 30
+    },
+    {
+      "type": "event",
+      "event": "RESOLUTION_NEGOTIATION_FALLBACK",
+      "ts": "2026-03-14T07:12:27.204Z",
+      "attempt": 3,
+      "requested": "640x480",
+      "errorCode": "CONSTRAINT_FAILED",
+      "errorName": "OverconstrainedError"
+    },
+    {
+      "type": "event",
+      "event": "CAMERA_REQUEST_FAILED",
+      "ts": "2026-03-14T07:12:27.204Z",
+      "trigger": "INIT",
+      "errorCode": "CONSTRAINT_FAILED",
+      "errorName": "CameraBootstrapError",
+      "stateBefore": "requesting",
+      "stateAfter": "failed"
+    }
+  ]
+}

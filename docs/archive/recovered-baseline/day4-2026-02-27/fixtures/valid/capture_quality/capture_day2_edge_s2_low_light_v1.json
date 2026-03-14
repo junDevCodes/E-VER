@@ -1,0 +1,30 @@
+{
+  "contract_version": "v1",
+  "gate": {
+    "status": "reject",
+    "reject_code": "LOW_LIGHT",
+    "stable_pass_count": 0,
+    "threshold_n": 10
+  },
+  "quality": {
+    "kp_conf_mean": 0.261456,
+    "motion_score": 0.155281,
+    "luma_mean": 54.673047,
+    "blur_score": 395.739463
+  },
+  "trigger": {
+    "fired": false,
+    "trigger_type": null,
+    "fired_at": null
+  },
+  "metadata": {
+    "source_log": "docs/archive/day2-2026-02-27/logs/day2_edge_s2_low_light.json",
+    "exported_at": "2026-02-27T00:39:29.421Z",
+    "observed_at": "2026-02-27T00:39:22.191Z",
+    "browser_label": "Edge Desktop",
+    "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36 Edg/145.0.0.0",
+    "resolution": "1280x720",
+    "runtime_schema_version": "capture-runtime-v3",
+    "scenario": "s2_low_light"
+  }
+}

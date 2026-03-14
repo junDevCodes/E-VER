@@ -1,0 +1,21 @@
+{
+  "contract_version": "v2",
+  "sample_id": "day6_invalid_version_001",
+  "observed_at": "2026-03-02T10:10:00.000Z",
+  "frame_ts_ms": 1709374200000,
+  "alignment": {
+    "head_y_ratio": 0.05,
+    "foot_y_ratio": 0.95,
+    "pixel_height_px": 830.0,
+    "stable_pass_count": 15
+  },
+  "sensor": {
+    "ts_ms": 1709374199700,
+    "distance_mm": 1850,
+    "quality": 0.9,
+    "status": "OK"
+  },
+  "calibration": {
+    "focal_px": 910.0
+  }
+}

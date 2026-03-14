@@ -1,0 +1,11 @@
+{
+  "contract_version": "v1",
+  "fallback": true,
+  "rule_hits": [
+    "R2"
+  ],
+  "reason_codes": [
+    "RULE_R2"
+  ],
+  "confidence": 0.65
+}

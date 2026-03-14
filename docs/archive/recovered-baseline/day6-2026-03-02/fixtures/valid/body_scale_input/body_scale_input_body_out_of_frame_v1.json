@@ -1,0 +1,21 @@
+{
+  "contract_version": "v1",
+  "sample_id": "day6_body_out_of_frame_001",
+  "observed_at": "2026-03-02T10:00:05.000Z",
+  "frame_ts_ms": 1709373605000,
+  "alignment": {
+    "head_y_ratio": 0.132,
+    "foot_y_ratio": 0.888,
+    "pixel_height_px": 828.0,
+    "stable_pass_count": 6
+  },
+  "sensor": {
+    "ts_ms": 1709373604600,
+    "distance_mm": 1820,
+    "quality": 0.91,
+    "status": "OK"
+  },
+  "calibration": {
+    "focal_px": 910.0
+  }
+}

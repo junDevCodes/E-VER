@@ -1,0 +1,21 @@
+{
+  "contract_version": "v1",
+  "sample_id": "day6_pass_case_001",
+  "observed_at": "2026-03-02T10:00:00.000Z",
+  "frame_ts_ms": 1709373600000,
+  "alignment": {
+    "head_y_ratio": 0.052,
+    "foot_y_ratio": 0.958,
+    "pixel_height_px": 830.0,
+    "stable_pass_count": 16
+  },
+  "sensor": {
+    "ts_ms": 1709373599500,
+    "distance_mm": 1850,
+    "quality": 0.92,
+    "status": "OK"
+  },
+  "calibration": {
+    "focal_px": 910.0
+  }
+}

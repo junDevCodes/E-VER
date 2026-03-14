@@ -1,0 +1,96 @@
+{
+  "schemaVersion": "VISION_TASK_LOG_V1",
+  "taskId": "E1-02-LADDER-C",
+  "exportedAt": "2026-03-13T07:16:58.239Z",
+  "route": "/vision-bootstrap",
+  "eventCount": 9,
+  "metrics": null,
+  "loopSnapshot": null,
+  "latestFrameContract": null,
+  "overlayEnabled": false,
+  "overlayStats": {
+    "frameIndex": null,
+    "renderedLandmarkCount": 0,
+    "renderedSegmentCount": 0,
+    "renderDurationMs": 0
+  },
+  "events": [
+    {
+      "type": "event",
+      "event": "RETRY_REQUESTED",
+      "ts": "2026-03-13T07:16:46.924Z",
+      "reason": "USER_ACTION",
+      "stateBefore": "failed",
+      "stateAfter": "requesting"
+    },
+    {
+      "type": "event",
+      "event": "CAMERA_REQUEST_STARTED",
+      "ts": "2026-03-13T07:16:46.924Z",
+      "trigger": "RETRY_BUTTON",
+      "stateBefore": "failed",
+      "stateAfter": "requesting"
+    },
+    {
+      "type": "event",
+      "event": "RESOLUTION_NEGOTIATION_ATTEMPT",
+      "ts": "2026-03-13T07:16:46.935Z",
+      "attempt": 1,
+      "requested": "1280x720",
+      "frameRate": 30
+    },
+    {
+      "type": "event",
+      "event": "RESOLUTION_NEGOTIATION_FALLBACK",
+      "ts": "2026-03-13T07:16:46.935Z",
+      "attempt": 1,
+      "requested": "1280x720",
+      "errorCode": "CONSTRAINT_FAILED",
+      "errorName": "OverconstrainedError"
+    },
+    {
+      "type": "event",
+      "event": "RESOLUTION_NEGOTIATION_ATTEMPT",
+      "ts": "2026-03-13T07:16:46.935Z",
+      "attempt": 2,
+      "requested": "960x540",
+      "frameRate": 30
+    },
+    {
+      "type": "event",
+      "event": "RESOLUTION_NEGOTIATION_FALLBACK",
+      "ts": "2026-03-13T07:16:46.935Z",
+      "attempt": 2,
+      "requested": "960x540",
+      "errorCode": "CONSTRAINT_FAILED",
+      "errorName": "OverconstrainedError"
+    },
+    {
+      "type": "event",
+      "event": "RESOLUTION_NEGOTIATION_ATTEMPT",
+      "ts": "2026-03-13T07:16:46.935Z",
+      "attempt": 3,
+      "requested": "640x480",
+      "frameRate": 30
+    },
+    {
+      "type": "event",
+      "event": "RESOLUTION_NEGOTIATION_FALLBACK",
+      "ts": "2026-03-13T07:16:46.935Z",
+      "attempt": 3,
+      "requested": "640x480",
+      "errorCode": "CONSTRAINT_FAILED",
+      "errorName": "OverconstrainedError"
+    },
+    {
+      "type": "event",
+      "event": "CAMERA_REQUEST_FAILED",
+      "ts": "2026-03-13T07:16:46.936Z",
+      "trigger": "RETRY_BUTTON",
+      "errorCode": "CONSTRAINT_FAILED",
+      "errorName": "CameraBootstrapError",
+      "stateBefore": "requesting",
+      "stateAfter": "failed"
+    }
+  ]
+}

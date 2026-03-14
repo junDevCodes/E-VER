@@ -1,0 +1,167 @@
+{
+  "exportedAt": "2026-02-26T15:14:11.436Z",
+  "app": "webcam-baseline",
+  "schemaVersion": "capture-runtime-v2",
+  "environment": {
+    "browserLabel": "Chrome Desktop",
+    "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36",
+    "secureContext": true
+  },
+  "latest": {
+    "windowFps": 0,
+    "windowDropRate": 0,
+    "cumulativeDropRate": 0,
+    "stallCount": 0,
+    "resolution": "1280x720"
+  },
+  "logs": [
+    {
+      "type": "event",
+      "event": "CAMERA_REQUEST_STARTED",
+      "ts": "2026-02-26T15:13:38.910Z",
+      "trigger": "INIT",
+      "stateBefore": "retrying",
+      "stateAfter": "retrying"
+    },
+    {
+      "type": "event",
+      "event": "CAMERA_REQUEST_FAILED",
+      "ts": "2026-02-26T15:13:38.948Z",
+      "trigger": "INIT",
+      "errorCode": "PERMISSION_DENIED",
+      "errorName": null,
+      "stateBefore": "retrying",
+      "stateAfter": "error"
+    },
+    {
+      "type": "event",
+      "event": "VISIBILITY_STATE_CHANGED",
+      "ts": "2026-02-26T15:13:43.890Z",
+      "hidden": true,
+      "stateBefore": "error",
+      "stateAfter": "error"
+    },
+    {
+      "type": "event",
+      "event": "VISIBILITY_STATE_CHANGED",
+      "ts": "2026-02-26T15:13:46.174Z",
+      "hidden": false,
+      "stateBefore": "error",
+      "stateAfter": "error"
+    },
+    {
+      "type": "event",
+      "event": "VISIBILITY_RESUMED",
+      "ts": "2026-02-26T15:13:46.174Z",
+      "resumePath": "NO_ACTIVE_RUN",
+      "stateBefore": "error",
+      "stateAfter": "error"
+    },
+    {
+      "type": "event",
+      "event": "VISIBILITY_STATE_CHANGED",
+      "ts": "2026-02-26T15:13:46.863Z",
+      "hidden": true,
+      "stateBefore": "error",
+      "stateAfter": "error"
+    },
+    {
+      "type": "event",
+      "event": "SESSION_RESTORED",
+      "ts": "2026-02-26T15:13:46.889Z",
+      "restoredLogCount": 6
+    },
+    {
+      "type": "event",
+      "event": "CAMERA_REQUEST_STARTED",
+      "ts": "2026-02-26T15:13:46.889Z",
+      "trigger": "INIT",
+      "stateBefore": "retrying",
+      "stateAfter": "retrying"
+    },
+    {
+      "type": "event",
+      "event": "CAMERA_REQUEST_FAILED",
+      "ts": "2026-02-26T15:13:48.372Z",
+      "trigger": "INIT",
+      "errorCode": "PERMISSION_DENIED",
+      "errorName": null,
+      "stateBefore": "retrying",
+      "stateAfter": "error"
+    },
+    {
+      "type": "event",
+      "event": "VISIBILITY_STATE_CHANGED",
+      "ts": "2026-02-26T15:13:49.144Z",
+      "hidden": true,
+      "stateBefore": "error",
+      "stateAfter": "error"
+    },
+    {
+      "type": "event",
+      "event": "VISIBILITY_STATE_CHANGED",
+      "ts": "2026-02-26T15:13:53.666Z",
+      "hidden": false,
+      "stateBefore": "error",
+      "stateAfter": "error"
+    },
+    {
+      "type": "event",
+      "event": "VISIBILITY_RESUMED",
+      "ts": "2026-02-26T15:13:53.667Z",
+      "resumePath": "NO_ACTIVE_RUN",
+      "stateBefore": "error",
+      "stateAfter": "error"
+    },
+    {
+      "type": "event",
+      "event": "RETRY_REQUESTED",
+      "ts": "2026-02-26T15:14:03.657Z",
+      "reason": "USER_ACTION",
+      "stateBefore": "error",
+      "stateAfter": "retrying"
+    },
+    {
+      "type": "event",
+      "event": "CAMERA_REQUEST_STARTED",
+      "ts": "2026-02-26T15:14:03.658Z",
+      "trigger": "RETRY_BUTTON",
+      "stateBefore": "retrying",
+      "stateAfter": "retrying"
+    },
+    {
+      "type": "event",
+      "event": "CAMERA_STREAM_READY",
+      "ts": "2026-02-26T15:14:04.753Z",
+      "trigger": "RETRY_BUTTON",
+      "usingFallback": false,
+      "resolution": "1280x720",
+      "stateBefore": "retrying",
+      "stateAfter": "ready"
+    },
+    {
+      "type": "event",
+      "event": "VISIBILITY_STATE_CHANGED",
+      "ts": "2026-02-26T15:14:07.844Z",
+      "hidden": true,
+      "stateBefore": "ready",
+      "stateAfter": "ready"
+    },
+    {
+      "type": "event",
+      "event": "VISIBILITY_STATE_CHANGED",
+      "ts": "2026-02-26T15:14:09.829Z",
+      "hidden": false,
+      "stateBefore": "ready",
+      "stateAfter": "ready"
+    },
+    {
+      "type": "event",
+      "event": "VISIBILITY_RESUMED",
+      "ts": "2026-02-26T15:14:09.829Z",
+      "resumePath": "NO_ACTIVE_RUN",
+      "stateBefore": "ready",
+      "stateAfter": "ready"
+    }
+  ]
+}

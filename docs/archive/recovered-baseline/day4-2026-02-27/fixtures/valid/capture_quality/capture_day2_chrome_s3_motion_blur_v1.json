@@ -1,0 +1,30 @@
+{
+  "contract_version": "v1",
+  "gate": {
+    "status": "reject",
+    "reject_code": "MOTION_BLUR",
+    "stable_pass_count": 0,
+    "threshold_n": 10
+  },
+  "quality": {
+    "kp_conf_mean": 0.0,
+    "motion_score": 0.0,
+    "luma_mean": 112.34169,
+    "blur_score": 68.05299
+  },
+  "trigger": {
+    "fired": false,
+    "trigger_type": null,
+    "fired_at": null
+  },
+  "metadata": {
+    "source_log": "docs/archive/day2-2026-02-27/logs/day2_chrome_s3_motion_blur.json",
+    "exported_at": "2026-02-27T00:24:47.698Z",
+    "observed_at": "2026-02-27T00:24:41.738Z",
+    "browser_label": "Chrome Desktop",
+    "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36",
+    "resolution": "1280x720",
+    "runtime_schema_version": "capture-runtime-v3",
+    "scenario": "s3_motion_blur"
+  }
+}

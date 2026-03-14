@@ -1,0 +1,37 @@
+{
+  "exportedAt": "2026-02-26T14:51:24.793Z",
+  "app": "webcam-baseline",
+  "schemaVersion": "capture-runtime-v2",
+  "environment": {
+    "browserLabel": "Chrome Desktop",
+    "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36",
+    "secureContext": true
+  },
+  "latest": {
+    "windowFps": 0,
+    "windowDropRate": 0,
+    "cumulativeDropRate": 0,
+    "stallCount": 0,
+    "resolution": "-"
+  },
+  "logs": [
+    {
+      "type": "event",
+      "event": "CAMERA_REQUEST_STARTED",
+      "ts": "2026-02-26T14:51:15.864Z",
+      "trigger": "INIT",
+      "stateBefore": "retrying",
+      "stateAfter": "retrying"
+    },
+    {
+      "type": "event",
+      "event": "CAMERA_REQUEST_FAILED",
+      "ts": "2026-02-26T14:51:18.004Z",
+      "trigger": "INIT",
+      "errorCode": "PERMISSION_DENIED",
+      "errorName": null,
+      "stateBefore": "retrying",
+      "stateAfter": "error"
+    }
+  ]
+}

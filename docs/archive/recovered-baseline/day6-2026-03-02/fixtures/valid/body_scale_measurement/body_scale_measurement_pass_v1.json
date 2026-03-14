@@ -1,0 +1,37 @@
+{
+  "contract_version": "v1",
+  "sample_id": "day6_pass_case_001",
+  "observed_at": "2026-03-02T10:00:00.000Z",
+  "status": "pass",
+  "reject_code": "NONE",
+  "alignment": {
+    "top_band_ratio": 0.08,
+    "bottom_band_ratio": 0.08,
+    "threshold_n": 15,
+    "stable_pass_count": 16,
+    "head_y_ratio": 0.052,
+    "foot_y_ratio": 0.958,
+    "head_in_top_band": true,
+    "foot_in_bottom_band": true,
+    "alignment_ready": true
+  },
+  "sensor": {
+    "ts_ms": 1709373599500,
+    "frame_ts_ms": 1709373600000,
+    "age_ms": 500,
+    "timeout_ms": 1000,
+    "status": "OK",
+    "sensor_available": true,
+    "distance_mm": 1850,
+    "quality": 0.92,
+    "distance_in_range": true
+  },
+  "estimate": {
+    "focal_px": 910.0,
+    "pixel_height_px": 830.0,
+    "distance_mm": 1850,
+    "height_cm": 168.74,
+    "confidence": 0.904,
+    "confidence_threshold": 0.7
+  }
+}

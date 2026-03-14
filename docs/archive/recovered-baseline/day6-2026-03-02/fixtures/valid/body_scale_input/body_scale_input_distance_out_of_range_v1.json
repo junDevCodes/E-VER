@@ -1,0 +1,21 @@
+{
+  "contract_version": "v1",
+  "sample_id": "day6_distance_out_of_range_001",
+  "observed_at": "2026-03-02T10:00:15.000Z",
+  "frame_ts_ms": 1709373615000,
+  "alignment": {
+    "head_y_ratio": 0.058,
+    "foot_y_ratio": 0.952,
+    "pixel_height_px": 825.0,
+    "stable_pass_count": 17
+  },
+  "sensor": {
+    "ts_ms": 1709373614800,
+    "distance_mm": 3400,
+    "quality": 0.93,
+    "status": "OK"
+  },
+  "calibration": {
+    "focal_px": 910.0
+  }
+}

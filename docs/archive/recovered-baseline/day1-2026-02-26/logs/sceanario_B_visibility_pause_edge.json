@@ -1,0 +1,153 @@
+{
+  "exportedAt": "2026-02-26T15:28:25.808Z",
+  "app": "webcam-baseline",
+  "schemaVersion": "capture-runtime-v2",
+  "environment": {
+    "browserLabel": "Edge Desktop",
+    "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36 Edg/145.0.0.0",
+    "secureContext": true
+  },
+  "latest": {
+    "windowFps": 30.02130544257219,
+    "windowDropRate": 0,
+    "cumulativeDropRate": 0.9345794392523363,
+    "stallCount": 1,
+    "resolution": "-"
+  },
+  "logs": [
+    {
+      "type": "event",
+      "event": "CAMERA_REQUEST_STARTED",
+      "ts": "2026-02-26T15:27:56.995Z",
+      "trigger": "INIT",
+      "stateBefore": "retrying",
+      "stateAfter": "retrying"
+    },
+    {
+      "type": "event",
+      "event": "CAMERA_STREAM_READY",
+      "ts": "2026-02-26T15:27:57.068Z",
+      "trigger": "INIT",
+      "usingFallback": false,
+      "resolution": "1280x720",
+      "stateBefore": "retrying",
+      "stateAfter": "ready"
+    },
+    {
+      "type": "metric",
+      "ts": "2026-02-26T15:28:01.906Z",
+      "state": "running",
+      "windowFps": 31.21951219512195,
+      "windowDropRate": 0,
+      "cumulativeDropRate": 0,
+      "stallCount": 0,
+      "resolution": "1280x720",
+      "heapMb": 0.7509078979492188
+    },
+    {
+      "type": "event",
+      "event": "VISIBILITY_STATE_CHANGED",
+      "ts": "2026-02-26T15:28:02.834Z",
+      "hidden": true,
+      "stateBefore": "running",
+      "stateAfter": "running"
+    },
+    {
+      "type": "event",
+      "event": "VISIBILITY_PAUSED",
+      "ts": "2026-02-26T15:28:02.834Z",
+      "reason": "TAB_HIDDEN",
+      "stateBefore": "running",
+      "stateAfter": "running"
+    },
+    {
+      "type": "event",
+      "event": "VISIBILITY_STATE_CHANGED",
+      "ts": "2026-02-26T15:28:19.602Z",
+      "hidden": false,
+      "stateBefore": "running",
+      "stateAfter": "running"
+    },
+    {
+      "type": "event",
+      "event": "VISIBILITY_RESUMED",
+      "ts": "2026-02-26T15:28:19.602Z",
+      "resumePath": "LOOP_RESTORED",
+      "stateBefore": "running",
+      "stateAfter": "running"
+    },
+    {
+      "type": "event",
+      "event": "STALL",
+      "ts": "2026-02-26T15:28:19.638Z",
+      "startTs": "2026-02-26T15:28:17.469Z",
+      "endTs": "2026-02-26T15:28:19.652Z",
+      "gapMs": 2183,
+      "stateBefore": "running",
+      "stateAfter": "running"
+    },
+    {
+      "type": "metric",
+      "ts": "2026-02-26T15:28:20.640Z",
+      "state": "running",
+      "windowFps": 31.471282454760054,
+      "windowDropRate": 3.0303030303030303,
+      "cumulativeDropRate": 2.1739130434782608,
+      "stallCount": 1,
+      "resolution": "1280x720",
+      "heapMb": 0.8037166595458984
+    },
+    {
+      "type": "metric",
+      "ts": "2026-02-26T15:28:21.646Z",
+      "state": "running",
+      "windowFps": 29.753049687593,
+      "windowDropRate": 0,
+      "cumulativeDropRate": 1.639344262295082,
+      "stallCount": 1,
+      "resolution": "1280x720",
+      "heapMb": 0.8206768035888672
+    },
+    {
+      "type": "metric",
+      "ts": "2026-02-26T15:28:22.680Z",
+      "state": "running",
+      "windowFps": 29.7619047619047,
+      "windowDropRate": 0,
+      "cumulativeDropRate": 1.3071895424836601,
+      "stallCount": 1,
+      "resolution": "1280x720",
+      "heapMb": 0.8336887359619141
+    },
+    {
+      "type": "metric",
+      "ts": "2026-02-26T15:28:23.691Z",
+      "state": "running",
+      "windowFps": 29.991002699190265,
+      "windowDropRate": 0,
+      "cumulativeDropRate": 1.092896174863388,
+      "stallCount": 1,
+      "resolution": "1280x720",
+      "heapMb": 0.8469066619873047
+    },
+    {
+      "type": "metric",
+      "ts": "2026-02-26T15:28:24.711Z",
+      "state": "running",
+      "windowFps": 30.02130544257219,
+      "windowDropRate": 0,
+      "cumulativeDropRate": 0.9345794392523363,
+      "stallCount": 1,
+      "resolution": "1280x720",
+      "heapMb": 0.8611049652099609
+    },
+    {
+      "type": "event",
+      "event": "TRACKS_STOPPED",
+      "ts": "2026-02-26T15:28:24.739Z",
+      "stoppedTrackCount": 1,
+      "stateBefore": "running",
+      "stateAfter": "running"
+    }
+  ]
+}

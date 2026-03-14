@@ -1,0 +1,30 @@
+{
+  "contract_version": "v1",
+  "gate": {
+    "status": "reject",
+    "reject_code": "UNSTABLE_POSE",
+    "stable_pass_count": 0,
+    "threshold_n": 10
+  },
+  "quality": {
+    "kp_conf_mean": 0.252175,
+    "motion_score": 0.0,
+    "luma_mean": 145.287818,
+    "blur_score": 1211.785534
+  },
+  "trigger": {
+    "fired": false,
+    "trigger_type": null,
+    "fired_at": null
+  },
+  "metadata": {
+    "source_log": "docs/archive/day2-2026-02-27/logs/day2_edge_s4_unstable_pose.json",
+    "exported_at": "2026-02-27T00:27:14.435Z",
+    "observed_at": "2026-02-27T00:27:03.053Z",
+    "browser_label": "Edge Desktop",
+    "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36 Edg/145.0.0.0",
+    "resolution": "1280x720",
+    "runtime_schema_version": "capture-runtime-v3",
+    "scenario": "s4_unstable_pose"
+  }
+}
