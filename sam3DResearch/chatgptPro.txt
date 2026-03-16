@@ -1,0 +1,37 @@
+먼저 “SAM 3D body / SAM 4D body”가 정확히 어떤 프로젝트인지 확인한 뒤, 웹캠 입력부터 개인화된 리깅 아바타의 GLB 추출까지 가능한 현실적인 구현 경로와 대안 옵션을 비교해보겠습니다.
+
+실시간 제품화 관점에서는 4D를 통째로 돌리기보다 프레임 샘플링이나 캡처→큐잉→후처리→내보내기 구조로 묶는 쪽이 더 현실적입니다.
+
+지금은 방향이 거의 정리됐습니다. SAM은 1회성 바디 개인화에 두고, 실시간은 가벼운 포즈 트래커로 돌리며 필요시 짧은 영상만 4D로 안정화한 뒤 리깅·GLB 변환하는 구성이 가장 현실적입니다.
+
+Thought for 26m 53s
+
+결론부터 말하면, 가능은 하지만 SAM 3D Body/SAM-Body4D만으로 “웹캠 실시간 입력 → 바로 rigged GLB 완성”까지 한 번에 끝나는 공개 파이프라인은 아직 아닙니다. 현재 공개된 정확한 이름도 보통 SAM 3D Body와 SAM-Body4D이고, 전자는 단일 이미지 기반 전신 HMR, 후자는 비디오용 temporally consistent 4D human mesh recovery입니다. SAM 3D Body는 MHR(Momentum Human Rig) 기반으로 몸/발/손 pose와 shape를 추정하고, SAM-Body4D는 SAM 3 기반 비디오 segmentation과 occlusion-aware refinement를 얹어 영상에서 identity와 temporal consistency를 보강합니다.
+
+중요한 점은 실시간성입니다. SAM-Body4D의 공식 profiling은 H800 80GB 기준으로도 1인 100프레임 영상에서 masklet 생성에 약 15.55초, 4D reconstruction에 약 1분 10.3초가 걸렸고, 다인/occlusion 설정에서는 수분에서 수십 분까지 올라갑니다. 즉 SAM-Body4D는 현재 공개 구현 기준으로는 웹캠 온라인 런타임 코어라기보다 짧은 클립을 저장해 후처리하는 오프라인 refinement 도구에 가깝습니다. 게다가 논문 초록 자체도 이미지 기반 HMR을 비디오에 프레임별로 적용하면 temporal inconsistency가 생긴다고 문제를 정의합니다.
+
+반대로 SAM 3D Body는 더 실무적입니다. 공식 README에 process_one_image(cv2.cvtColor(img_bgr, cv2.COLOR_BGR2RGB)) 형태의 API 예시가 있어 OpenCV 웹캠 프레임을 래핑하는 것은 어렵지 않고, 모델도 2D keypoints와 masks를 auxiliary prompt로 넣을 수 있는 promptable HMR입니다. 즉, 웹캠에서 매 프레임 3DB를 돌리는 것보다, 실시간 keypoint/mask는 가벼운 트래커가 만들고 3DB는 onboarding/개인화 때만 저주기로 호출하는 구조가 훨씬 현실적입니다.
+
+GLB 쪽은 경로가 분명합니다. MHR 공식 리포지토리는 7개 LOD, 45개 shape 파라미터, 204개 pose 파라미터, 72개 facial expression 파라미터를 가진 parametric rig를 제공하고, 프로젝트 자산에 lod?.fbx rig with identity and expression blendshapes가 포함되어 있습니다. 또 MHR ↔ SMPL/SMPL-X conversion 도구도 명시돼 있습니다. Blender의 glTF exporter는 .glb 단일 파일 출력과 animation / shape key / skinning export를 지원하므로, **현실적인 출력 경로는 SAM 3D Body -> MHR/FBX -> Blender glTF(.glb)**입니다. 즉 “직접 one-command GLB”보다는 “MHR rig를 거쳐 GLB export”가 가장 자연스럽습니다.
+
+당신의 용도처럼 정확한 사용자 포즈 재현보다, 3D mesh 옷을 입힐 개인화된 바디 프록시 아바타가 목적이라면, 제가 추천하는 구조는 아래 하나입니다.
+
+웹캠으로 정면/좌측/우측/후면 또는 5~10초 회전 클립을 수집합니다.
+
+실시간 전처리는 MediaPipe Pose Landmarker의 LIVE_STREAM/VIDEO 모드로 하고, 여기서 얻는 keypoints + segmentation mask를 SAM 3D Body prompt로 활용합니다.
+
+SAM 3D Body를 calibration 프레임들에만 돌려 body shape를 안정화하고, 그 결과를 canonical A-pose/T-pose 아바타로 bake 합니다.
+
+MHR의 lod?.fbx rig를 베이스로 avatar를 만들고, Blender에서 .glb로 export 합니다.
+
+실제 서비스 런타임에서는 SAM 3D Body를 매 프레임 돌리지 말고, MediaPipe keypoints만으로 skeleton retargeting을 합니다.
+
+사용자가 더 좋은 개인화를 원할 때만 저장된 짧은 클립에 SAM-Body4D를 오프라인으로 돌려 mesh를 다시 보정합니다. MediaPipe는 라이브 스트림 모드와 비동기 callback, segmentation mask 옵션을 공식 지원합니다.
+
+이 방식이 좋은 이유는 SAM 3D Body가 개인화된 기본 몸체 생성에는 맞고, SAM-Body4D는 영상 단위 temporal refinement에 맞으며, 실시간 구동은 별도 경량 트래커가 맡는 편이 지연과 안정성 면에서 훨씬 유리하기 때문입니다. 특히 3DB는 single-image HMR이고, Body4D는 공식 entrypoint도 python scripts/offline_app.py --input_video <path> 형태입니다. 또한 Body4D는 SAM 3, SAM 3D Body, MoGe-2, Diffusion-VAS, Depth-Anything V2 같은 여러 체크포인트 의존성이 있어 런타임 복잡도도 꽤 높습니다.
+
+주의할 점도 있습니다. SAM 3D Body 체크포인트는 Hugging Face 접근 승인이 필요하고 코드/체크포인트는 SAM License 하에 배포됩니다. SAM-Body4D 저장소 자체는 MIT지만, 실제 파이프라인은 여전히 SAM 3와 SAM 3D Body 접근 승인이 필요합니다. 그리고 MHR 생태계는 아주 최신이라 Blender skeleton/SMPL conversion 관련 open issue들이 남아 있어, production에서는 약간의 glue code를 각오하는 편이 좋습니다.
+
+실시간 monocular 4D를 정말 강하게 원한다면, 연구 출발점으로는 SAM-Body4D보다 WHAM이나 Human3R이 더 가깝습니다. WHAM은 논문에서 real-time processing을 목표로 두고 RNN 기반이라 online inference에 적합하다고 설명하며, 공식 데모에도 --estimate_local_only 옵션이 있어 world-grounded motion이 불필요할 때 단순화할 수 있습니다. Human3R은 2025년 공개된 더 최신 모델로 15 FPS / 8GB 수준의 online 4D human-scene reconstruction을 주장합니다. 다만 둘 다 기본 ecosystem은 MHR보다 SMPL/SMPL-X 중심입니다. 옷 파이프라인이 이미 SMPL 계열이라면 오히려 이쪽이 더 편할 수도 있습니다.
+
+그래서 한 줄 추천은 이겁니다. 당장 만들면 SAM 3D Body로 사용자 body personalization을 하고, MHR rig를 써서 GLB를 만들고, 런타임은 MediaPipe로 구동하고, 품질 업그레이드가 필요할 때만 SAM-Body4D를 오프라인 refinement로 붙이는 구성이 가장 현실적입니다. 당신의 목적이 “정확한 포즈 복원”이 아니라 “옷을 입힐 개인화된 아바타”라면, 이 조합이 비용 대비 가장 맞습니다.
