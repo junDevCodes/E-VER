@@ -1,0 +1,24 @@
+# ─────────────────────────────────────────────────────────────────
+# Grafana 데이터소스 프로비저닝
+#
+# 마운트 경로: /etc/grafana/provisioning/datasources/datasource.yml (:ro)
+#   → /etc/grafana/provisioning/ 은 named volume 외부 → 충돌 없음
+#   → Grafana 기동 시 자동으로 데이터소스 등록
+#   → UI에서 수동 등록할 필요 없음
+#
+# ⚠ named volume(grafana_data)은 /var/lib/grafana 에 마운트됨
+#   → /etc/grafana/ 경로는 named volume과 겹치지 않으므로 안전
+# ─────────────────────────────────────────────────────────────────
+
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+    editable: false
+    jsonData:
+      timeInterval: "15s"        # Prometheus scrape_interval과 동일
+      httpMethod: POST

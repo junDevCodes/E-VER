@@ -118,9 +118,9 @@ TensorRT, CUDA-GL interop, Warp XPBD 등 네이티브 GPU 스택에 의존하여
 ### 2.2b Depth Sensing: Depth Anything V2 Metric Depth
 
 > **스코프 조정**: Depth Anything V2 통합은 MVP에서 P2로 하향하며, 신체 측정은
-> 사용자 직접 입력 또는 포즈 기반 비율 추정(pose_scale)으로 폴백한다.
+> `silhouette_bmi`, `keypoint`, `user_input` 경로로 폴백한다.
 > **현황 업데이트 (2026-03)**: Python baseline(`webcam-baseline`)에서 Depth Anything V2 Small ONNX 통합이
-> 완료되었으며(WASM ~8.9초 초기화, 추론 ~15-50ms, 비동기 비차단), 3-Path 측정(실루엣+depth/실루엣/keypoint)
+> 완료되었으며(WASM ~8.9초 초기화, 추론 ~15-50ms, 비동기 비차단), 4경로 측정(`silhouette_depth`/`silhouette_bmi`/`keypoint`/`user_input`)
 > 및 BMI 연속 보간 캘리브레이션이 검증되었다. 웹 포팅(TypeScript) 시 기술 불확실성은 해소된 상태이며,
 > P2 분류는 일정 우선순위 기준으로 유지한다.
 
@@ -131,7 +131,7 @@ TensorRT, CUDA-GL interop, Warp XPBD 등 네이티브 GPU 스택에 의존하여
 
 **운영 정책 (필수)**:
 - Depth는 **기본 비활성화 또는 저주기(예: 1~5Hz)** 로만 실행한다 (Pose 30Hz/Render 60Hz와 분리)
-- ONNX 초기화 실패/메모리 압박/저사양/열화(thermal throttling) 감지 시 자동 비활성화하고 폴백(`pose_scale`/`user_input`)을 사용한다
+- ONNX 초기화 실패/메모리 압박/저사양/열화(thermal throttling) 감지 시 자동 비활성화하고 폴백(`silhouette_bmi`/`keypoint`/`user_input`)을 사용한다
 - Depth 출력은 환경에 따라 오차가 커질 수 있으므로, UI에는 "정확도" 대신 **신뢰도(표시용) + 품질 상태(좋음/보통/나쁨)** 를 함께 노출한다
 
 **최적화 방향**:
@@ -173,7 +173,7 @@ TensorRT, CUDA-GL interop, Warp XPBD 등 네이티브 GPU 스택에 의존하여
 
 | Tier | 주기 | 조건 | 설명 | 단계 | 현 구현 |
 |------|------|------|------|------|--------|
-| Tier 0 | 비활성 | 저사양/ONNX 실패/메모리 부족 | Depth 완전 비활성, pose_scale/user_input 폴백 | **MVP** (현재 기본 상태) | **현재 상태** |
+| Tier 0 | 비활성 | 저사양/ONNX 실패/메모리 부족 | Depth 완전 비활성, `silhouette_bmi`/`keypoint`/`user_input` 폴백 | **MVP** (현재 기본 상태) | **현재 상태** |
 | Tier 1 | 1-2Hz | 모바일 중사양 | 최소 주기, 거리 추정 + 측정 보조 | **MVP 스코프** (DepthSensor 구현 시) | **미구현** — DepthSensor.ts 미존재 |
 | Tier 2 | 5Hz | 데스크톱/모바일 고사양 | 표준 주기, 측정 갱신 → premium grade 도달 | **P2** — WebGPU 성숙 후 | 미구현 |
 | Tier 3 | 5Hz + 캘리브레이션 | 데스크톱 고사양 + 사용자 키 입력 보정 | 최고 정밀도 | **P2** — Tier 2 안정화 후 | 미구현 |
@@ -212,14 +212,14 @@ TensorRT, CUDA-GL interop, Warp XPBD 등 네이티브 GPU 스택에 의존하여
 | Tier | 기능 | 비용 | 갱신 주기 | 현 구현 |
 |------|------|------|----------|--------|
 | Tier 0 | 고정 조명 (P0) | 0ms | — | **미구현** (SRS FR-002-11 P0: AmbientLight 0.6 + DirectionalLight 0.4 고정값 → 우선 구현 대상) |
-| Tier 1 | 역광 감지 + 방향 추정 | < 0.3ms | 1Hz | **미구현**, P1 |
-| Tier 2 | SH L1 환경 조명 | < 0.5ms | 0.5Hz | **미구현**, P2 |
+| Tier 1 | 역광 감지 (약한/강한 2단계) | < 0.3ms | 1Hz | **미구현**, MVP(P0) |
+| Tier 2 | 방향 추정 + SH L1 환경 조명 | < 0.5ms | 0.5Hz | **미구현**, P2 |
 | Tier 3 | 색온도 매칭 | < 0.1ms | 0.2Hz | **미구현**, P2 |
 
 - 구현 파일: `src/ar/LightEstimator.ts` (현재 `throw Error` 셸 상태), `src/scene/LightingSetup.tsx`
 - 재활용: webcam-baseline Luma/Blur 측정 로직 → **미포팅**
 - Three.js 연동: DirectionalLight + AmbientLight + LightProbe(Tier 2)
-- **현재 상태**: LightEstimator 전체 Tier가 미구현(셸). Tier 0 고정 조명은 씬에서 직접 설정으로 대체 가능
+- **현재 상태**: LightEstimator 전체 Tier가 미구현(셸). Tier 0 고정 조명과 Tier 1 역광 감지는 MVP 대상이며, 방향 추정은 P2에서 활성화한다
 
 ---
 
@@ -626,15 +626,15 @@ function detectRenderTier(): 'full' | 'skinned-normalmap' | 'skinned-only' {
 
 ---
 
-## 5. 에셋 생성 기술 스택 (GPU 서버 사이드)
+## 5. 에셋 생성 기술 스택 (GPU 서버 사이드, Post-Launch/internal)
 
 > **런타임 환경**: Google Colab (NVIDIA Blackwell 102GB / A100 80GB)
 > **서빙 구조**: T-Pose / TRELLIS.2 각각 Gradio endpoint 제공
-> **호출 방식**: 백엔드 동기식 proxy orchestration
+> **호출 방식**: Launch 공식 사용자 경로에는 미노출. Post-Launch/internal 파이프라인에서 async job 또는 운영자 트리거 방식으로 사용한다.
 
 에셋 생성 파이프라인에 적용하는 외부 GPU 런타임용 AI 모델 및 라이브러리이다.
-이들은 클라이언트(브라우저)가 아닌 **Colab / 외부 GPU 런타임**에서 실행되며,
-현재 MVP 문서 기준으로는 백엔드가 이들을 **동기식 Gradio 호출**로 오케스트레이션한다.
+이들은 클라이언트(브라우저)가 아닌 **Colab / 외부 GPU 런타임**에서 실행된다.
+Launch 카탈로그 시착은 사전 등록된 3D 에셋을 사용하며, 본 절은 Post-Launch/internal `generate-3d` 파이프라인의 참고 기술 스택이다.
 
 ### 5.1 T-Pose 정규화 모델
 
@@ -660,12 +660,12 @@ function detectRenderTier(): 'full' | 'skinned-normalmap' | 'skinned-only' {
 | 런타임 | Google Colab (Blackwell 102GB / A100 80GB) | GPU VRAM 충분, 빠른 실험 반복 |
 | 코드 관리 | Notebook/Recipe 기반 관리 | Colab 환경에서 반복 배포·수정 용이 |
 | API 서빙 | Gradio | 공개 URL 즉시 생성, AI endpoint와 데모를 동일 구조로 운영 가능 |
-| 호출 방식 | 백엔드 동기식 endpoint 호출 | 동일 요청 안에서 결과 파일을 직접 수신 |
+| 호출 방식 | 운영자 트리거 또는 async job | Launch 사용자 경로에는 노출하지 않음 |
 | 운영 방식 | 외부 GPU 런타임 오케스트레이션 | 초기 MVP에서 셀프호스트 GPU 운영 부담 축소 |
 | 의존성 | diffusers (git HEAD), transformers ≥5.0, accelerate ≥1.12 | 최신 모델 파이프라인 호환 |
 
-> MVP에서는 T-Pose와 TRELLIS.2를 모두 Google Colab Gradio endpoint로 서빙한다.
-> 백엔드는 두 endpoint를 순차 호출하여 이미지 전처리부터 GLB 생성까지 하나의 요청 흐름으로 묶는다.
+> Launch에서는 카탈로그용 3D 에셋을 사전 등록한다.
+> T-Pose/TRELLIS.2 경로는 Post-Launch/internal `generate-3d` 승격 후보로 유지한다.
 
 ### 5.3 TRELLIS.2 포팅 상태
 

@@ -553,7 +553,7 @@ Tier 1: 역광 + 방향성 감지 ★P1
   │   ├─ 얼굴 영역 ROI (nose 키포인트 중심 ±50px) 평균 luma
   │   ├─ 배경 영역 (프레임 상단 20%) 평균 luma
   │   ├─ 비율 < 0.4 → backlit=true → "조명을 앞에서 비춰 주세요"
-  │   └─ 역광 시 측정 confidence 0.85× 감쇠
+  │   └─ 역광 시 측정 confidence_score 0.85× 감쇠
   │
   ├─ 조명 방향 추정:
   │   ├─ 프레임을 3×3 그리드로 분할 (9영역)
@@ -774,22 +774,24 @@ VRM의 표준화된 본 네이밍은 PoseMapper 출력을 별도 매핑 테이�
 
 ### 4.2 프리셋 구성
 
-| 프리셋 ID | 성별 | 사이즈 | 어깨폭(cm) | 가슴(cm) | 허리(cm) | 힙(cm) | 팔길이(cm) | 다리안쪽(cm) | 키(cm) |
-|----------|------|--------|-----------|---------|---------|--------|-----------|------------|--------|
-| M-XS | 남성 | XS | 40 | 86 | 72 | 90 | 57 | 75 | 165 |
-| M-S | 남성 | S | 42 | 89 | 76 | 93 | 58 | 76 | 170 |
-| M-M | 남성 | M | 44 | 92 | 80 | 96 | 60 | 78 | 175 |
-| M-L | 남성 | L | 46 | 98 | 86 | 100 | 62 | 80 | 178 |
-| M-XL | 남성 | XL | 48 | 104 | 92 | 104 | 63 | 81 | 180 |
-| M-XXL | 남성 | XXL | 50 | 110 | 98 | 108 | 64 | 82 | 183 |
-| F-XS | 여성 | XS | 36 | 78 | 60 | 84 | 54 | 72 | 155 |
-| F-S | 여성 | S | 38 | 82 | 64 | 88 | 55 | 73 | 158 |
-| F-M | 여성 | M | 40 | 86 | 68 | 92 | 57 | 75 | 163 |
-| F-L | 여성 | L | 42 | 92 | 74 | 96 | 58 | 76 | 165 |
-| F-XL | 여성 | XL | 44 | 98 | 80 | 100 | 59 | 77 | 168 |
-| F-XXL | 여성 | XXL | 46 | 104 | 86 | 104 | 60 | 78 | 170 |
+> 프리셋 ID는 Launch 기준 문서와 동일하게 taxonomy형 `preset_id`를 사용한다.
 
-**기준값**: M 남성 프리셋 = 키 175, 가슴 92, 허리 80, 힙 96, 어깨 44, 팔길이 60, 다리안쪽 78
+| preset_id | base_gender | size_band | upper_body_silhouette | torso_or_pelvis_profile | 용도 |
+|-----------|-------------|-----------|------------------------|--------------------------|------|
+| `male_xs_narrow_balanced` | male | XS | narrow | balanced | 소형 남성 기준형 |
+| `male_s_narrow_tapered` | male | S | narrow | tapered | 슬림 상체형 |
+| `male_m_balanced_balanced` | male | M | balanced | balanced | 남성 기본 기준형 |
+| `male_m_broad_balanced` | male | M | broad | balanced | 어깨 넓은 M형 |
+| `male_l_broad_full` | male | L | broad | full | 상체/몸통 볼륨형 |
+| `male_xxl_balanced_full` | male | XXL | balanced | full | 대형 몸통형 |
+| `female_xs_narrow_balanced` | female | XS | narrow | balanced | 소형 여성 기준형 |
+| `female_s_narrow_tapered` | female | S | narrow | tapered | 슬림 상체형 |
+| `female_m_balanced_balanced` | female | M | balanced | balanced | 여성 기본 기준형 |
+| `female_m_broad_balanced` | female | M | broad | balanced | 어깨 넓은 M형 |
+| `female_l_broad_full` | female | L | broad | full | 상체/몸통 볼륨형 |
+| `female_xxl_balanced_full` | female | XXL | balanced | full | 대형 몸통형 |
+
+**기준 anchor**: `male_m_balanced_balanced`, `female_m_balanced_balanced`
 
 **사이즈 범위**: XS, S, M, L, XL, XXL, FREE
 
@@ -830,7 +832,7 @@ function selectBestPreset(
 |---------|----------------|
 | premium (±1cm) | 가중 L2 최소화 |
 | standard (±2cm) | 가중 L2 + ±1 사이즈 허용 범위 |
-| estimate (±5cm) | M-M 기준 (남성) / F-M 기준 (여성) 고정 — 수동 변경 허용 |
+| estimate (±5cm) | `male_m_balanced_balanced` 기준 (남성) / `female_m_balanced_balanced` 기준 (여성) 고정 — 수동 변경 허용 |
 | 측정 불가 | UI에서 사용자 직접 선택 |
 
 ### 4.3 Depth 기반 정밀 신체 측정 알고리즘
@@ -877,7 +879,7 @@ interface BodyMeasurement {
   torso_length_cm: number;            // 상체 길이
   neck_to_hip_cm: number;             // 넥-힙 길이
   accuracy_grade: 'premium' | 'standard' | 'estimate';  // 정확도 등급
-  confidence: number;                 // 신뢰도 (0~1)
+  confidence_score: number;           // 내부 신뢰도 점수 (0~1, 상한 0.99)
 }
 
 // Level 2 body parameter layer (3D 피팅용 보조 파라미터)
@@ -911,7 +913,7 @@ interface BodyShapeProfile {
 
 > API 저장 시 필드 매핑(예시):
 > - `accuracy` → `measurement_accuracy`
-> - `confidence` → `confidence_score`
+> - 내부 신뢰도 필드 canonical 이름은 `confidence_score`를 사용한다.
 
 function measureBody(
   landmarks: NormalizedLandmark[],
@@ -1008,7 +1010,7 @@ function measureBody(
 
   // 12. 정확도 등급 + 신뢰도 계산
   const accuracy_grade = determineGrade(silhouetteWidths, depthM);
-  const confidence = calculateConfidence(landmarks);
+  const confidence_score = calculateConfidence(landmarks);
 
   return {
     shoulder_width_cm, chest_circumference_cm, waist_circumference_cm,
@@ -1016,7 +1018,7 @@ function measureBody(
     arm_length_left_cm, arm_length_right_cm,
     inseam_left_cm, inseam_right_cm,
     torso_length_cm, neck_to_hip_cm,
-    accuracy_grade, confidence,
+    accuracy_grade, confidence_score,
   };
 }
 
@@ -1488,7 +1490,7 @@ QualityGate에서 카메라 해상도에 따라 달성 가능한 최대 accuracy
 BodyMeasurer.measure()
   → { measurements, accuracy_grade }
     → PresetSelector.selectBestPreset(measurements, gender)
-      → { presetId: "M-L", score }
+      → { presetId: "male_l_broad_full", score }
         → GarmentWarper.applyPreset(presetId, garmentMesh)
           → VRM 본 스케일 조정 + TPS 워핑 제어점 재계산
             → Three.js 씬 업데이트

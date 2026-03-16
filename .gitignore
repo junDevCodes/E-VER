@@ -155,3 +155,6 @@ openspec/
 
 # ── npm 락파일 (pnpm 사용) ──
 frontend/package-lock.json
+
+# ── 문서 초안 ──
+docs/plans/

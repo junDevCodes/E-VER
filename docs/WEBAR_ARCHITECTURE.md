@@ -303,7 +303,7 @@ MediaPipe Pose는 브라우저에서 WASM으로 실행되며, 33개 신체 랜�
 
 병렬 개발을 위해 아래 계약은 우선 고정한다.
 
-- `BodyMeasurement`: 11개 치수 + `accuracy_grade` + `confidence`
+- `BodyMeasurement`: 11개 치수 + `accuracy_grade` + `confidence_score`
 - `BodyShapeProfile`: `shoulder_slope`, `torso_profile`, `pelvis_profile`, `posture_class`
 - `PresetSelectorOutput`: `preset_id`, `preset_score`, `size_band`
 - `BodyMorphResult`: torso/chest/waist/hip/shoulder/posture 보정값
@@ -404,7 +404,7 @@ backend/
 # docker-compose.yml 서비스 구성
 services:
   nginx:        # 리버스 프록시 + 정적 서빙 (80, 443)
-  api:          # FastAPI (8000)
+  backend:      # FastAPI (8000)
   postgres:     # PostgreSQL 16 (5432)
   redis:        # Redis 7 (6379)
   prometheus:   # 메트릭 수집 (9090)
@@ -461,13 +461,12 @@ Next.js UI ← 의류 목록 렌더링
 관리자 → POST /api/v1/garments (model_url = asset_url)
 ```
 
-### 6-4. 에셋 생성 호출
+### 6-4. 에셋 생성 호출 (Post-Launch/internal)
 
-3D 에셋 생성은 별도 job queue가 아니라 **동기식 요청/응답**으로 처리한다.
-- 관리 대시보드가 생성 요청을 보내면 백엔드가 Colab Gradio 엔드포인트를 순차 호출한다
-- T-Pose 정규화는 Colab Gradio 엔드포인트로 수행한다
-- TRELLIS.2 3D 생성도 Colab Gradio 엔드포인트로 수행한다
-- UI는 동일 요청 동안 로딩 상태만 표시하고, 완료 시 `model_url` 또는 오류를 즉시 반영한다
+Launch에서는 이 경로를 노출하지 않고, 카탈로그 의류는 사전 등록된 GLB를 사용한다.
+- Post-Launch/internal `generate-3d`는 GPU gateway + async job/status 인프라를 전제로 한다
+- 공개 `asset_status`는 `pending`/`processing`/`ready`/`failed` 4단계만 사용한다
+- T-Pose, TRELLIS.2, rigging, optimize는 내부 trace 단계로만 관리한다
 
 ### 6-5. 신체 측정 + 핏 평가
 
@@ -483,7 +482,7 @@ Next.js UI ← 의류 목록 렌더링
    │  항목별 여유량 계산 → 핏 타입 분류 (slim/regular/oversize)
    │  적합도(%) + accuracy_grade (premium·standard·estimate) 산출
 4. 평가 결과 → evaluationStore (Zustand) → UI 오버레이 갱신
-5. 주기적 저장 → POST /api/v1/body-measurements + POST /api/v1/fit-evaluations
+5. 로그인 + 동의 세션일 때만 서버 저장 → POST /api/v1/body-measurements + POST /api/v1/fit-evaluations
 ```
 
 ---
@@ -527,7 +526,7 @@ Next.js UI ← 의류 목록 렌더링
 | 인증 | JWT (HS256, 15분 만료) + Refresh Token(7일, HttpOnly 쿠키 권장) |
 | 비밀번호 | bcrypt 해싱 (cost factor 12) |
 | CORS | 허용 오리진 화이트리스트 |
-| Rate Limiting | API 요청 제한 (100req/min per IP) |
+| Rate Limiting | API 요청 제한 (60req/min per IP) |
 | 파일 업로드 | 확장자/MIME 검증, 최대 50MB |
 | HTTPS | TLS 1.3 (Let's Encrypt) |
 | XSS | Content-Security-Policy 헤더 |
