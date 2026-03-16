@@ -80,12 +80,12 @@ pipeline {
                         changes = ['ALL']
                     }
 
-                    env.FRONTEND_CHANGED   = (changes.contains('ALL') || changes.any { it.startsWith('frontend/') || it.startsWith('tests/frontend/') }).toString()
-                    env.BACKEND_CHANGED    = (changes.contains('ALL') || changes.any { it.startsWith('backend/') || it.startsWith('tests/backend/') }).toString()
-                    env.NGINX_CONF_CHANGED = (changes.any { it.startsWith('nginx/') || it.startsWith('tests/nginx/') }).toString()
-                    env.COMPOSE_CHANGED    = (changes.contains('ALL') || changes.any { it.startsWith('docker-compose') || it.startsWith('tests/compose/') }).toString()
-                    env.MONITORING_CHANGED = (changes.contains('ALL') || changes.any { it.startsWith('monitoring/') || it.startsWith('tests/monitoring/') }).toString()
-                    env.JENKINS_CHANGED    = (changes.any { it.startsWith('jenkins/') || it.startsWith('tests/jenkins/') }).toString()
+                    env.FRONTEND_CHANGED   = (changes.contains('ALL') || changes.any { it.startsWith('ever/frontend/') || it.startsWith('ever/tests/frontend/') }).toString()
+                    env.BACKEND_CHANGED    = (changes.contains('ALL') || changes.any { it.startsWith('ever/backend/') || it.startsWith('ever/tests/backend/') }).toString()
+                    env.NGINX_CONF_CHANGED = (changes.any { it.startsWith('ever/nginx/') || it.startsWith('ever/tests/nginx/') }).toString()
+                    env.COMPOSE_CHANGED    = (changes.contains('ALL') || changes.any { it.startsWith('ever/docker-compose') || it.startsWith('ever/tests/compose/') }).toString()
+                    env.MONITORING_CHANGED = (changes.contains('ALL') || changes.any { it.startsWith('ever/monitoring/') || it.startsWith('ever/tests/monitoring/') }).toString()
+                    env.JENKINS_CHANGED    = (changes.any { it.startsWith('ever/jenkins/') || it.startsWith('ever/tests/jenkins/') }).toString()
 
                     // 앱 컨테이너 재생성이 필요한 변경 (compose up -d)
                     env.APP_REDEPLOY = (
@@ -118,14 +118,16 @@ pipeline {
                 expression { env.FRONTEND_CHANGED == 'true' }
             }
             steps {
-                sh """
-                    docker run --rm \
-                        -v ever_jenkins_data:/var/jenkins_home \
-                        -v ever-app_frontend_build:/output \
-                        -w \$(pwd)/frontend \
-                        node:20-alpine \
-                        sh -c "npm install && npm run build && rm -rf /output/* && cp -r out/* /output/"
-                """
+                dir('ever') {
+                    sh """
+                        docker run --rm \
+                            -v ever_jenkins_data:/var/jenkins_home \
+                            -v ever-app_frontend_build:/output \
+                            -w \$(pwd)/frontend \
+                            node:20-alpine \
+                            sh -c "npm install && npm run build && rm -rf /output/* && cp -r out/* /output/"
+                    """
+                }
             }
         }
 
@@ -136,13 +138,15 @@ pipeline {
                 expression { env.BACKEND_CHANGED == 'true' }
             }
             steps {
-                sh """
-                    docker build \
-                        --target prod \
-                        --tag ${IMAGE_BACKEND}:latest \
-                        --tag ${IMAGE_BACKEND}:build-${BUILD_NUMBER} \
-                        ./backend
-                """
+                dir('ever') {
+                    sh """
+                        docker build \
+                            --target prod \
+                            --tag ${IMAGE_BACKEND}:latest \
+                            --tag ${IMAGE_BACKEND}:build-${BUILD_NUMBER} \
+                            ./backend
+                    """
+                }
             }
         }
 
@@ -154,17 +158,19 @@ pipeline {
                 expression { env.APP_REDEPLOY == 'true' }
             }
             steps {
-                sh """
-                    cp -f docker-compose.yml docker-compose.prod.yml \$HOST_PROJECT_DIR/
-                    cp -rf nginx/ \$HOST_PROJECT_DIR/nginx/
+                dir('ever') {
+                    sh """
+                        cp -f docker-compose.yml docker-compose.prod.yml \$HOST_PROJECT_DIR/
+                        cp -rf nginx/ \$HOST_PROJECT_DIR/nginx/
 
-                    cd \$HOST_PROJECT_DIR && \
-                    docker compose \
-                        -p ${COMPOSE_PROJECT} \
-                        -f docker-compose.yml \
-                        -f docker-compose.prod.yml \
-                        up -d
-                """
+                        cd \$HOST_PROJECT_DIR && \
+                        docker compose \
+                            -p ${COMPOSE_PROJECT} \
+                            -f docker-compose.yml \
+                            -f docker-compose.prod.yml \
+                            up -d
+                    """
+                }
             }
         }
 
@@ -178,10 +184,12 @@ pipeline {
                 }
             }
             steps {
-                sh """
-                    cp -rf nginx/ \$HOST_PROJECT_DIR/nginx/
-                    docker exec ever-nginx nginx -t && docker exec ever-nginx nginx -s reload
-                """
+                dir('ever') {
+                    sh """
+                        cp -rf nginx/ \$HOST_PROJECT_DIR/nginx/
+                        docker exec ever-nginx nginx -t && docker exec ever-nginx nginx -s reload
+                    """
+                }
             }
         }
 
@@ -192,16 +200,18 @@ pipeline {
                 expression { env.MONITORING_CHANGED == 'true' }
             }
             steps {
-                sh """
-                    cp -f docker-compose.monitoring.yml \$HOST_PROJECT_DIR/
-                    cp -rf monitoring/ \$HOST_PROJECT_DIR/monitoring/
+                dir('ever') {
+                    sh """
+                        cp -f docker-compose.monitoring.yml \$HOST_PROJECT_DIR/
+                        cp -rf monitoring/ \$HOST_PROJECT_DIR/monitoring/
 
-                    cd \$HOST_PROJECT_DIR && \
-                    docker compose \
-                        -p ever-mon \
-                        -f docker-compose.monitoring.yml \
-                        up -d
-                """
+                        cd \$HOST_PROJECT_DIR && \
+                        docker compose \
+                            -p ever-mon \
+                            -f docker-compose.monitoring.yml \
+                            up -d
+                    """
+                }
             }
         }
 
@@ -211,13 +221,15 @@ pipeline {
                 expression { env.JENKINS_CHANGED == 'true' }
             }
             steps {
-                sh """
-                    docker compose \
-                        -p ever-cicd \
-                        -f docker-compose.cicd.yml \
-                        build --no-cache
-                """
-                echo 'Jenkins 이미지 빌드 완료. 적용하려면 수동으로 재시작하세요.'
+                dir('ever') {
+                    sh """
+                        docker compose \
+                            -p ever-cicd \
+                            -f docker-compose.cicd.yml \
+                            build --no-cache
+                    """
+                    echo 'Jenkins 이미지 빌드 완료. 적용하려면 수동으로 재시작하세요.'
+                }
             }
         }
 
