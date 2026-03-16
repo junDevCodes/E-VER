@@ -222,3 +222,9 @@ autofit/frontend/out/
 !autofit/frontend/lib/vision/
 !autofit/frontend/lib/vision/*.js
 .claude/
+
+# 4문서 체계 (Claude Agent 작업 문서 — 로컬 전용)
+docs/plan.md
+docs/task.md
+docs/history.md
+docs/checklist.md
