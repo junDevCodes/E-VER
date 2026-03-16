@@ -256,7 +256,7 @@ server {
 
 | 항목 | 설명 |
 |------|------|
-| 역할 | REST API — 인증, 카탈로그 CRUD, 에셋 관리, 세션/통계 |
+| 역할 | REST API — 인증, 카탈로그 CRUD, 3D/2D 시착 세션, 에셋 관리, 통계 |
 | 프레임워크 | FastAPI (Python 3.11+) |
 | ORM | SQLAlchemy 2.0 + Alembic (마이그레이션) |
 | 인증 | JWT (Access Token 15분, Refresh Token 7일) |
@@ -272,6 +272,7 @@ server {
 | `POST /api/v1/garments/{garment_id}/variants` | 변형 + 사이즈 치수 등록 | 내부적으로 `garment_sizes` upsert |
 | `GET /api/v1/body-presets` | 바디 프리셋 목록 | taxonomy 기반 representative anchor 12종 |
 | `POST /api/v1/fitting-sessions` | 피팅 세션 기록 저장 | 사용자 시착 이력 |
+| `GET/POST /api/v1/image-fitting-sessions*` | 2D 이미지 시착 세션 | Post-MVP experimental, private storage + signed URL |
 | `GET/POST /api/v1/fit-evaluations` | 핏 평가 결과 저장/조회 | 로그인 + 동의 세션만 저장 |
 | `GET /api/v1/favorites/*` | 즐겨찾기 관리 | 사용자별 |
 | `GET /api/v1/stats/fitting-sessions` | 관리 대시보드 통계 | 시착 횟수, 인기 의류 |
@@ -284,7 +285,7 @@ server {
 | 3D 모델 생성 | Colab | Gradio API → 결과 GLB를 인프라에 업로드 |
 | T-Pose 정규화 | Colab | Gradio API |
 | 의류 인식/분석 | Colab | Gradio API |
-| 핏 분석 + 이미지 생성 | Colab | Gradio API → 결과를 브라우저에 직접 반환 |
+| 핏 분석 + 이미지 생성 | Colab | Gradio API → FastAPI가 private storage 저장 후 signed URL 반환 |
 | AR 바디 트래킹 | 브라우저 | 서버 연산 없음 |
 | 3D 렌더링 | 브라우저 | 서버 연산 없음 |
 
@@ -309,10 +310,13 @@ server {
 | `garment_images` | 상품 이미지 경로 (정면/후면/측면/디테일) | 상품당 3~20장 |
 | `garment_variants` | 사이즈×색상 조합 (SKU, 재고, 3D 모델 URL) | 상품당 7~21개 |
 | `garment_sizes` | 사이즈별 실측 치수 (어깨, 가슴, 허리 등 cm) | 상품당 7개 |
+| `garment_attributes` | 2D 시착용 Fashionpedia 속성 캐시 | 상품당 0~1건 |
 | `body_presets` | 바디 프리셋 (taxonomy 기반 representative anchor) | 12건 (초기 anchor) |
 | `fitting_sessions` | 피팅 세션 기록 | 증가 |
+| `image_fitting_sessions` | 2D 이미지 시착 세션 기록 | Post-MVP 증가 |
 | `body_measurements` | 신체 측정 결과 (11개 치수 + measurement_method + accuracy_grade) | 세션당 1건 |
 | `fit_evaluations` | 핏 평가 결과 (적합도, 핏 타입) | 세션당 1건 |
+| `image_fit_analyses` | 2D Ease 기반 핏 분석 결과 | image session당 N건 |
 | `favorites` | 즐겨찾기 | 사용자당 N건 |
 | `tags`, `garment_tags` | 태그 기반 검색 | 상품당 N개 |
 
@@ -901,7 +905,7 @@ Launch에서는 이 경로를 vendor self-service로 노출하지 않는다. 카
 
 ```
 1. 소비자 → Next.js에서 전신 사진 업로드 + 상품 선택
-2. Next.js → FastAPI experimental endpoint 호출
+2. Next.js → `POST /api/v1/image-fitting-sessions` 호출
 3. FastAPI → 내부 GPU gateway / Colab proxy 호출
    (전신 사진 + 키/몸무게/성별 + 의류 사진 URL + 사이즈 차트)
 4. GPU runtime:
@@ -910,9 +914,11 @@ Launch에서는 이 경로를 vendor self-service로 노출하지 않는다. 카
    c. Phase 2: 신체 치수 추정
    d. Phase 3: Ease 기반 핏 분석
    e. Phase 4: FLUX.2 착장 이미지 생성
-5. FastAPI → Next.js에 결과 반환
-   (사이즈별 착장 이미지 + 핏 분석 결과)
-6. (선택) FastAPI → 결과 TTL 저장 + 삭제 정책 적용
+5. FastAPI → private storage에 사용자 사진/생성 이미지 저장
+   (공개 `/assets/*` 사용 금지, object key + signed URL 정책)
+6. FastAPI → PostgreSQL에 object key/분석 결과로 `image_fitting_sessions` + `image_fit_analyses` 저장
+7. FastAPI → Next.js에 결과 반환
+   (사이즈별 signed image URL + 핏 분석 결과 + guest viewer_token(optional))
 ```
 
 ### 5.4 Colab Gradio API 엔드포인트 (Post-Launch/internal)
@@ -921,7 +927,7 @@ Launch에서는 이 경로를 vendor self-service로 노출하지 않는다. 카
 |-----------|------|------|------|
 | `/convert` | T-Pose 정규화 | front_image, back_image, seed | front_tpose, back_tpose, info |
 | `/generate-3d` | Image-to-3D 생성 | tpose_image, metadata | glb_file, status |
-| `/fit-analysis` | 핏 분석 + 이미지 생성 | person_photo, height, weight, gender, garment_id | fit_result, images[] (Post-MVP 실험 전용) |
+| `/fit-analysis` | 핏 분석 + 이미지 생성 | person_photo, side_photo?, height, weight, gender, garment_id | fit_result, images[] (FastAPI가 signed URL로 변환) |
 
 > `share=True` 공개 URL은 내부 데모/폐쇄형 검증에서는 허용할 수 있으나, Launch MVP의 엔드유저 경로에 노출하지 않는다.
 > Colab 세션이 만료되면 Gradio URL도 무효화되므로, 외부 파일럿/프로덕션 전환 시에는 셀프호스트 GPU 서버 또는 전용 GPU gateway로 대체한다.

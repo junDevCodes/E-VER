@@ -1,14 +1,24 @@
 # 데이터베이스 스키마 설계 (ERD)
 
 > AutoFit v2 WebAR — PostgreSQL 16 데이터베이스 스키마
-> **문서 버전**: 3.3
+> **문서 버전**: 3.4
 > **최종 갱신**: 2026-03-16
-> **변경 사유**: v3.2 + 2D 이미지 시착 (Post-MVP 실험 트랙) 테이블 추가 — `garment_attributes`, `image_fitting_sessions`, `image_fit_analyses` + `garments.image_fit_status` 컬럼
+> **변경 사유**: v3.3 후속 정합성 보강 — 2D 이미지 시착 무결성/삭제 정책 수정 + 카탈로그 공유 에셋 계약 명확화
 > **스키마 권위 문서**: Launch MVP 기준 DB 단일 진실원본 + Post-MVP 2D 이미지 시착 확장
 
 ---
 
 ## 0. 변경 이력
+
+### v3.3 → v3.4 변경 이력
+
+| 항목 | v3.3 (이전) | v3.4 (현재) | 사유 |
+|------|------------|------------|------|
+| 2D 분석 무결성 | `image_fit_analyses`가 세션과 타 상품 사이즈를 교차 참조할 수 있음 | `garment_id` 중복 저장 + Composite FK 2개로 같은 garment 소속 강제 | `image_fitting_sessions`와 `garment_sizes` 사이의 부모 무결성 강제 |
+| 2D 세션 사용자 삭제 정책 | `user_id` ON DELETE SET NULL + 동의 CHECK 충돌 | `user_id` ON DELETE CASCADE | 회원 탈퇴 시 민감 사진/생성 결과를 세션과 함께 삭제하도록 정합화 |
+| 2D 세션 FK 대상 | `image_fitting_sessions.id` 단일 PK만 존재 | `(id, garment_id)` 복합 UNIQUE 추가 | `image_fit_analyses` Composite FK 참조 대상 제공 |
+| 의류 이미지 계약 | 3D 생성 입력 중심으로만 서술 | `garment_images`를 3D/2D 공용 소스 에셋으로 명시 | 같은 업로드 이미지를 3D 에셋/2D 보조 시착/프론트 미리보기에 공용 사용 |
+| 2D 정확도 설명 | A/B/C 서술과 DB enum 분리 | 저장 enum은 `premium/standard/estimate`, 현재 2D 공개 경로는 주로 `standard/estimate` 사용으로 정리 | 문서 간 enum 혼선 제거 |
 
 ### v3.2 → v3.3 변경 이력
 
@@ -133,11 +143,16 @@ brands ──< sdk_configs ──< fitting_sessions (선택)
 - `image_fitting_sessions` → `image_fit_analyses` (1:N) — Ease 기반 핏 분석 결과 (**Post-MVP**)
 - `image_fit_analyses` → `garment_sizes` — 분석 대상 사이즈 참조 (기존 테이블 공유)
 
+> **공유 에셋 원칙**: `garment_images`는 3D `asset_status` 파이프라인과 2D `image_fit_status` 파이프라인이 함께 사용하는 canonical source asset이다.
+> 같은 업로드 이미지를 3D 에셋 생성/검수, 2D 속성 인식, 프론트엔드 2D 보조 화면에서 공용 사용하고, 두 경로의 가용 상태만 별도로 관리한다.
+
 > **교차 무결성 (Composite FK)**: v3.1에서 추가. 같은 부모 소속을 강제한다.
 > - `garment_variants.(garment_id, garment_size_id)` → `garment_sizes.(garment_id, id)` — 같은 garment 소속 강제
 > - `fitting_sessions.(garment_id, variant_id)` → `garment_variants.(garment_id, id)` — 같은 garment 소속 강제
 > - `fitting_sessions.(user_id, body_profile_id)` → `user_body_profiles.(user_id, id)` — 같은 user 소속 강제
 > - `fitting_sessions.(id, measurement_id)` → `body_measurements.(session_id, id)` — 같은 session 소속 강제
+> - `image_fit_analyses.(session_id, garment_id)` → `image_fitting_sessions.(id, garment_id)` — 같은 image fitting session의 garment 강제
+> - `image_fit_analyses.(garment_id, garment_size_id)` → `garment_sizes.(garment_id, id)` — 같은 garment 소속 size 강제
 
 > **게스트(비로그인) 사용자**: DB에 user 레코드를 생성하지 않는다.
 > `fitting_sessions.user_id = NULL`로 세션을 생성하며, 피팅/측정은 가능하지만
@@ -382,6 +397,9 @@ CREATE TABLE garments (
 ---
 
 ### garment_images — 상품 이미지 (다각도)
+
+> `garment_images`는 **3D/2D 공용 원본 에셋**이다.
+> 같은 업로드 이미지를 3D GLB 생성/검수, 2D Fashionpedia 속성 인식, 2D 보조 시착 프롬프트 참조 이미지로 함께 사용한다.
 
 | 컬럼 | 타입 | 제약조건 | 설명 |
 |------|------|----------|------|
@@ -971,21 +989,23 @@ CREATE INDEX idx_garment_attributes_body_region ON garment_attributes(body_regio
 > **Post-MVP 2D 이미지 시착 트랙**. 사용자의 2D 이미지 시착 요청 1건을 기록한다.
 > 3D `fitting_sessions`와 처리 방식·저장 데이터·프라이버시 정책이 상이하여 분리.
 > 상세 기획: `IMAGE_FITTING_SUPPLEMENT.md` 12.4절
+> 사용자 전신 사진과 생성 결과는 공개 `/assets/*`가 아니라 **private storage object key/메타데이터**로 저장하고,
+> API 응답 시점에만 단기 서명 URL을 재발급한다.
 
 | 컬럼 | 타입 | 제약조건 | 설명 |
 |------|------|----------|------|
 | id | UUID | PK, DEFAULT gen_random_uuid() | 세션 고유 ID |
-| user_id | UUID | FK → users(id) ON DELETE SET NULL | 사용자 ID (비회원 NULL) |
+| user_id | UUID | FK → users(id) ON DELETE CASCADE | 사용자 ID (비회원 NULL, 회원 탈퇴 시 세션/사진 동시 삭제) |
 | garment_id | UUID | FK → garments(id) ON DELETE RESTRICT, NOT NULL | 선택한 의류 ID |
-| user_photo_url | VARCHAR(500) | NOT NULL | 사용자 전신 사진 URL (서버 저장) |
-| user_side_photo_url | VARCHAR(500) | - | 사용자 측면 사진 URL (선택) |
+| user_photo_url | VARCHAR(500) | NOT NULL | 사용자 전신 사진 object key (legacy 컬럼명) |
+| user_side_photo_url | VARCHAR(500) | - | 사용자 측면 사진 object key (선택, legacy 컬럼명) |
 | height_cm | NUMERIC(5,1) | NOT NULL | 입력된 키 (cm) |
 | weight_kg | NUMERIC(5,1) | - | 입력된 몸무게 (kg, 선택) |
 | gender | VARCHAR(10) | NOT NULL, CHECK | 성별 (male/female) |
 | selected_size | VARCHAR(10) | - | 선택한 사이즈 (NULL=전 사이즈 분석) |
 | operation | VARCHAR(20) | NOT NULL, DEFAULT 'replace', CHECK | 착장 모드 (replace/layer_outside/layer_under) |
 | outfit_state | JSONB | - | 시착 시점의 착장 상태 (레이어 state) |
-| generated_image_urls | JSONB | - | 생성된 착장 이미지 URL 목록 (사이즈별) |
+| generated_image_urls | JSONB | - | 생성 결과 object key/메타데이터 JSON (legacy 컬럼명) |
 | prompt_used | TEXT | - | FLUX에 전달된 최종 프롬프트 |
 | measurement_method | VARCHAR(20) | NOT NULL, DEFAULT 'silhouette_front', CHECK | 측정 방식 (silhouette_front/silhouette_side/user_input) |
 | accuracy_grade | VARCHAR(20) | - | 신뢰도 등급 (premium/standard/estimate) |
@@ -997,7 +1017,7 @@ CREATE INDEX idx_garment_attributes_body_region ON garment_attributes(body_regio
 ```sql
 CREATE TABLE image_fitting_sessions (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    user_id UUID REFERENCES users(id) ON DELETE SET NULL,
+    user_id UUID REFERENCES users(id) ON DELETE CASCADE,
     garment_id UUID NOT NULL REFERENCES garments(id) ON DELETE RESTRICT,
     user_photo_url VARCHAR(500) NOT NULL,
     user_side_photo_url VARCHAR(500),
@@ -1023,6 +1043,7 @@ CREATE TABLE image_fitting_sessions (
     duration_seconds INTEGER CHECK (duration_seconds IS NULL OR duration_seconds >= 0),
     created_at TIMESTAMPTZ DEFAULT NOW(),
     updated_at TIMESTAMPTZ DEFAULT NOW(),
+    CONSTRAINT uq_image_fitting_sessions_id_garment_id UNIQUE (id, garment_id),
     CONSTRAINT chk_image_fitting_consent CHECK (body_data_consent = FALSE OR user_id IS NOT NULL)
 );
 
@@ -1031,6 +1052,13 @@ CREATE INDEX idx_image_fitting_sessions_garment_id ON image_fitting_sessions(gar
 CREATE INDEX idx_image_fitting_sessions_created_at ON image_fitting_sessions(created_at DESC);
 ```
 
+> `(id, garment_id)` 복합 유니크: `image_fit_analyses` Composite FK 참조 대상
+> `accuracy_grade`는 저장 enum을 3D 경로와 동일한 `premium/standard/estimate`로 유지한다.
+> 현재 2D 공개 경로는 주로 `silhouette_side → standard`, `silhouette_front → estimate`를 반환하며, `premium`은 향후 depth 보강 또는 검증된 외부 측정치 연동을 위한 reserved value다.
+> `user_photo_url`, `user_side_photo_url`, `generated_image_urls`는 레거시 컬럼명을 유지하지만,
+> 실제 저장값은 만료 가능한 signed URL이 아니라 private object key/JSON metadata다.
+> 프론트엔드가 사용하는 signed URL은 API가 조회 시마다 새로 발급한다.
+
 ---
 
 ### image_fit_analyses — Ease 기반 핏 분석 결과 (Post-MVP)
@@ -1038,12 +1066,14 @@ CREATE INDEX idx_image_fitting_sessions_created_at ON image_fitting_sessions(cre
 > **Post-MVP 2D 이미지 시착 트랙**. 2D 시착 세션에서 수행된 부위별 Ease 기반 핏 분석 결과를 저장한다.
 > 3D `fit_evaluations`(suitability_pct 기반)와 분석 방식이 상이하므로 분리.
 > 상세 기획: `IMAGE_FITTING_SUPPLEMENT.md` 12.5절
+> `garment_id`는 중복 저장 컬럼이지만, 세션과 분석 대상 사이즈가 반드시 같은 garment를 가리키도록 강제하기 위해 유지한다.
 
 | 컬럼 | 타입 | 제약조건 | 설명 |
 |------|------|----------|------|
 | id | UUID | PK, DEFAULT gen_random_uuid() | 분석 고유 ID |
-| session_id | UUID | FK → image_fitting_sessions(id) ON DELETE CASCADE, NOT NULL | 세션 ID |
-| garment_size_id | UUID | FK → garment_sizes(id) ON DELETE CASCADE, NOT NULL | 분석 대상 사이즈 |
+| session_id | UUID | Composite FK 일부 → image_fitting_sessions(id, garment_id), NOT NULL | 세션 ID |
+| garment_id | UUID | Composite FK 일부, NOT NULL | 세션/사이즈가 속한 의류 ID |
+| garment_size_id | UUID | Composite FK → garment_sizes(garment_id, id), NOT NULL | 분석 대상 사이즈 |
 | is_wearable | BOOLEAN | NOT NULL | 착용 가능 여부 |
 | overall_fit_label | VARCHAR(30) | NOT NULL | 종합 핏 라벨 (close fitting ~ very loose) |
 | shoulder_ease_cm | NUMERIC(5,1) | - | 어깨 ease (cm) |
@@ -1064,8 +1094,9 @@ CREATE INDEX idx_image_fitting_sessions_created_at ON image_fitting_sessions(cre
 ```sql
 CREATE TABLE image_fit_analyses (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    session_id UUID NOT NULL REFERENCES image_fitting_sessions(id) ON DELETE CASCADE,
-    garment_size_id UUID NOT NULL REFERENCES garment_sizes(id) ON DELETE CASCADE,
+    session_id UUID NOT NULL,
+    garment_id UUID NOT NULL,
+    garment_size_id UUID NOT NULL,
     is_wearable BOOLEAN NOT NULL,
     overall_fit_label VARCHAR(30) NOT NULL,
     shoulder_ease_cm NUMERIC(5,1),
@@ -1082,7 +1113,15 @@ CREATE TABLE image_fit_analyses (
     unwearable_reason TEXT,
     body_measurements_used JSONB,
     created_at TIMESTAMPTZ DEFAULT NOW(),
-    CONSTRAINT uq_image_fit_analysis UNIQUE (session_id, garment_size_id)
+    CONSTRAINT uq_image_fit_analysis UNIQUE (session_id, garment_size_id),
+    CONSTRAINT fk_image_fit_analyses_session_same_garment
+        FOREIGN KEY (session_id, garment_id)
+        REFERENCES image_fitting_sessions(id, garment_id)
+        ON DELETE CASCADE,
+    CONSTRAINT fk_image_fit_analyses_size_same_garment
+        FOREIGN KEY (garment_id, garment_size_id)
+        REFERENCES garment_sizes(garment_id, id)
+        ON DELETE CASCADE
 );
 
 CREATE INDEX idx_image_fit_analyses_session_id ON image_fit_analyses(session_id);
@@ -1107,6 +1146,9 @@ CREATE INDEX idx_garments_category ON garments(category);
 
 -- 3D 에셋 생성 상태별 조회 (관리 대시보드용)
 CREATE INDEX idx_garments_asset_status ON garments(asset_status);
+
+-- 2D 이미지 시착 가용 상태별 조회 (카탈로그/보조 패널 노출 제어)
+CREATE INDEX idx_garments_image_fit_status ON garments(image_fit_status);
 
 -- 활성 의류 필터링 (가장 빈번한 조건)
 CREATE INDEX idx_garments_is_active ON garments(is_active) WHERE is_active;
@@ -1640,10 +1682,12 @@ erDiagram
         VARCHAR category_name "NOT NULL"
         FLOAT category_confidence "0~1"
         VARCHAR nickname
+        FLOAT nickname_confidence "0~1"
         VARCHAR silhouette
         VARCHAR neckline
         VARCHAR opening_type
         VARCHAR textile_pattern
+        VARCHAR waistline
         VARCHAR primary_color
         BOOLEAN is_stretch "NOT NULL DEFAULT FALSE"
         VARCHAR body_region "NOT NULL upper/lower/whole"
@@ -1659,15 +1703,15 @@ erDiagram
         UUID id PK
         UUID user_id FK
         UUID garment_id FK "NOT NULL"
-        VARCHAR user_photo_url "NOT NULL"
-        VARCHAR user_side_photo_url
+        VARCHAR user_photo_url "NOT NULL (private object key)"
+        VARCHAR user_side_photo_url "private object key"
         NUMERIC height_cm "NOT NULL"
         NUMERIC weight_kg
         VARCHAR gender "NOT NULL male/female"
         VARCHAR selected_size
         VARCHAR operation "NOT NULL DEFAULT 'replace'"
         JSONB outfit_state
-        JSONB generated_image_urls
+        JSONB generated_image_urls "object keys/meta JSON"
         TEXT prompt_used
         VARCHAR measurement_method "NOT NULL DEFAULT 'silhouette_front'"
         VARCHAR accuracy_grade "premium/standard/estimate"
@@ -1680,6 +1724,7 @@ erDiagram
     image_fit_analyses {
         UUID id PK
         UUID session_id FK "NOT NULL"
+        UUID garment_id FK "NOT NULL"
         UUID garment_size_id FK "NOT NULL"
         BOOLEAN is_wearable "NOT NULL"
         VARCHAR overall_fit_label "NOT NULL"
