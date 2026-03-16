@@ -1,0 +1,99 @@
+# Webcam to personalized 3D avatar for virtual try-on
+
+**SAM 3D Body is Meta's state-of-the-art single-image human mesh recovery model, but its 631M+ parameter backbone and ~16 GB VRAM requirement make it impractical for real-time inference on an RTX 4050 with 6 GB.** The model also uses Meta's proprietary MHR rig (not SMPL), adding a conversion step. A far more effective strategy for a body-shape-personalized VTON avatar on constrained hardware is a two-phase pipeline: offline shape calibration with SHAPY or PIXIE, then real-time pose streaming with a lightweight HMR variant — all feeding a SMPL-to-GLB export that slots cleanly into the existing Three.js/VRM/RSWT architecture.
+
+---
+
+## SAM 3D Body and SAM-Body4D are real but use MHR, not SMPL
+
+**SAM 3D Body** was released by Meta FAIR on November 19, 2025 (paper: arXiv 2602.15989). It takes a single RGB image and outputs a full 3D body mesh using Meta's **Momentum Human Rig (MHR)** — a new parametric body model with **45 shape parameters** (partitioned into body/head/hand subspaces), **204 pose parameters** controlling **127 joints**, and artist-defined skinning weights. This fundamentally differs from SMPL's 10-beta, 24-joint design. Two checkpoints exist: DINOv3-H+ (**840M** params) and ViT-H (**631M** params), both achieving **54.8 mm MPJPE** on 3DPW, significantly outperforming HMR 2.0, TokenHMR, and SMPLer-X.
+
+**SAM-Body4D** (Gao et al., arXiv 2512.08406, MIT license) is a third-party, training-free wrapper that combines SAM 3 (video segmentation) + SAM 3D Body + Diffusion-VAS to produce temporally consistent 4D mesh trajectories from monocular video. It locks shape/scale parameters per identity across frames for consistency, and uses occlusion-aware amodal segmentation for robustness. The repo is at `github.com/gaomingqi/sam-body4d` (270+ stars).
+
+Both models have critical implications for the user's pipeline. MHR's **127-joint skeleton** is far richer than VRM's 18 bones, requiring significant retargeting. Official MHR→SMPL conversion tools exist at `github.com/facebookresearch/MHR` (`tools/mhr_smpl_conversion/`), but this is an optimization-based mesh fitting step, not a direct parameter mapping. MHR exports to FBX and glTF via Meta's Momentum library, and a ComfyUI node (`SAM3DBodyExportFBX`) also exists. The code and weights are available under Meta's SAM Materials License (commercial use permitted) and Apache 2.0 for MHR.
+
+## RTX 4050 with 6 GB VRAM rules out SAM 3D Body for real-time use
+
+The smallest SAM 3D Body checkpoint (ViT-H, 631M params) requires approximately **1.2 GB just for FP16 weights**, plus it loads a ViTDet detector, SAM2/3 segmentor, MoGe2 FOV estimator, and the MHR body model simultaneously. Realistic minimum VRAM is **16 GB**; user reports on RTX 4070 laptops show **8–18 seconds per image** at 1024px. On Meta's H200 GPUs, inference takes ~30–50 ms. There are **no lightweight variants** — ViT-H at 631M is the smallest available.
+
+For a real-time webcam pipeline on 6 GB VRAM, the hardware math doesn't work. Even with aggressive FP16 quantization and reduced input resolution, the multi-model loading pattern (detector + segmentor + FOV + body model) will exceed the memory budget. SAM-Body4D compounds this by also requiring SAM 3 and Diffusion-VAS checkpoints.
+
+However, SAM 3D Body remains viable as an **offline calibration tool** if run on a cloud GPU (e.g., a single A100 API call via fal.ai or Replicate). One calibration pass could extract MHR shape parameters, convert them to SMPL betas via the official conversion tool, and then the real-time pipeline uses only the lightweight SMPL forward model.
+
+## The best pipeline: offline shape calibration plus real-time pose
+
+Given the 6 GB constraint, the optimal architecture splits the problem into two distinct phases:
+
+**Phase 1 — Shape calibration (offline, one-time per user).** Capture 2–3 webcam images (front + side views, standing T-pose). Run **SHAPY** (CVPR 2022, `github.com/muelea/shapy`), which is purpose-built for metric body shape estimation. SHAPY outputs SMPL-X betas calibrated against real anthropometric measurements (height, weight, chest/waist/hip circumference) with **1–3 cm accuracy**. It runs on an HRNet-W48 backbone and fits comfortably in **4–6 GB VRAM**. Alternatively, **PIXIE** (`github.com/yfeng95/PIXIE`) offers gender-aware shape estimation with face-informed body shape — fast direct regression at ~10–15 FPS on similar VRAM. Both are non-commercial research licensed (MPI); for commercial use, contact Meshcapade.
+
+A simpler fallback: use the **A2B approach** (Anthropometric-to-Body, 2024), which converts user-entered height + weight + basic measurements directly to SMPL-X betas without any image processing.
+
+**Phase 2 — Real-time pose streaming (per-frame).** Lock the calibrated betas and run a lightweight HMR model for pose-only estimation:
+
+- **SMPLer-X S32** (NeurIPS 2023, Apache 2.0 license, `github.com/SMPLCap/SMPLer-X`): ViT-Small backbone, **~10+ FPS**, fits in ~6–8 GB. Outputs full SMPL-X parameters including hands and face. The S32 variant is the best balance of quality and performance for this hardware.
+- **HMR 2.0 / 4DHumans** (ICCV 2023, `github.com/shubham-goel/4D-Humans`): ViT-H backbone, **~12–15 FPS**, marginally fits in 6 GB with batch_size=1 and FP16. Good pose quality but shape estimation is biased toward the mean.
+- **CameraHMR** (2024, arXiv 2411.08128): Improved HMR 2.0 with perspective camera modeling and notably better body shape estimation.
+
+In all cases, **discard the per-frame shape betas** and substitute the locked calibration betas from Phase 1. Only the pose parameters θ (72 floats for SMPL, 162 for SMPL-X) change per frame.
+
+## SMPL-to-GLB conversion with proper rigging is straightforward
+
+The SMPL mesh (6,890 vertices, 13,776 faces, 24 joints) maps to glTF 2.0's skinned mesh format with well-established tooling. The pipeline requires constructing a glTF `Skin` object with joint hierarchy, inverse bind matrices, and per-vertex `JOINTS_0`/`WEIGHTS_0` attributes.
+
+**Practical implementation options** (ranked by reliability):
+
+1. **Blender `bpy` (headless)** — Most battle-tested path. Install via `pip install bpy` on WSL2, import SMPL vertices + skeleton, call `bpy.ops.export_scene.gltf()`. Blender's glTF exporter correctly handles skinning weights, inverse bind matrices, and skeleton hierarchies. A SMPL Blender add-on exists for direct import.
+
+2. **`pygltflib`** — Pure Python, full control over glTF 2.0 structure. Requires manual construction of accessors, buffer views, node hierarchy, and skin definitions. SMPL's dense 24-weight-per-vertex blend weights must be reduced to top-4 per vertex (renormalized) for the glTF `WEIGHTS_0` attribute. This is the most flexible option for server-side automation in FastAPI.
+
+3. **Trimesh** — Easy geometry export (`trimesh.Scene.export('out.glb')`) but **does not support skinned meshes**. Only useful for static posed meshes without animation capability.
+
+**SMPL-to-VRM 18-bone mapping** is clean. The 24 SMPL joints map to VRM's humanoid skeleton as follows: drop `left_foot` (10), `right_foot` (11), `left_hand` (22), `right_hand` (23), and merge `spine1`/`spine2`/`spine3` into the VRM `spine`/`chest`/`upperChest` trio. Blend weights for dropped/merged joints are summed and renormalized. The remaining 18–20 bones correspond directly to VRM required + optional bones (hips, spine, chest, upperChest, neck, head, shoulders, upper/lower arms, hands, upper/lower legs, feet).
+
+## WebSocket architecture should transmit parameters, not meshes
+
+The most efficient integration with the existing Three.js/WebSocket pipeline sends **SMPL parameters** rather than full meshes:
+
+| Data | Size per frame | At 30 FPS |
+|------|---------------|-----------|
+| SMPL β (shape) | 40 bytes (10 floats) | Sent once at calibration |
+| SMPL θ (pose) | 288 bytes (72 floats) | 8.6 KB/s |
+| Translation | 12 bytes (3 floats) | 0.4 KB/s |
+| **Total per frame** | **~300 bytes** | **~9 KB/s** |
+| Full SMPL mesh (alternative) | ~83 KB (6,890 × 3 × 4) | ~2.5 MB/s |
+
+This represents a **~270× reduction** in bandwidth. The question is whether to reconstruct the mesh server-side or browser-side.
+
+**Recommended: server-side GLB generation + browser-side bone animation.** Generate the rigged GLB once per user (when shape changes) and send it to the browser (~200–500 KB compressed, one-time). Then per frame, send only **18 quaternions** (one per VRM bone) via WebSocket — just **288 bytes/frame**. Three.js applies these directly to `skeleton.bones[i].quaternion`, and both the body `SkinnedMesh` and any garment meshes sharing the skeleton deform automatically via GPU skinning.
+
+No established JavaScript SMPL library exists for browser-side mesh reconstruction from parameters. While the SMPL forward pass is pure linear algebra (and theoretically portable to TensorFlow.js or WebGL compute), it would require loading **~20–50 MB** of model data (shape/pose blend shape directories) and implementing the full LBS pipeline in JS. The `body-measurement-to-smpl-beta` project (`github.com/tharuneshwar-s/body-measurement-to-smpl-beta`) demonstrates a Flask + Three.js architecture where the server handles SMPL reconstruction and the browser renders the mesh — this is the proven pattern.
+
+## Garment rigging with RSWT works naturally with SMPL body meshes
+
+The user's existing **RSWT (Robust Skin Weights Transfer)** pipeline (Abdrashitov et al., SIGGRAPH Asia 2023, Epic Games) is well-suited for transferring SMPL skinning weights to garment meshes. RSWT's two-stage approach — closest-point matching with confidence filtering, followed by Laplacian-energy weight inpainting — handles loose clothing (dresses, flared pants) far better than naive nearest-vertex transfer.
+
+The integration is straightforward: **SMPL's `lbs_weights` tensor** (6,890 × 24) serves as the source skin weights, remapped to the 18-bone VRM skeleton. For each garment vertex, RSWT finds the closest body surface point, copies weights where the match is confident (distance < 5% of bounding box diagonal, normal deviation < 35°), and inpaints the remaining vertices via sparse Cholesky optimization. The garment mesh is then added to the same GLB file sharing the avatar's `Skeleton`, so Three.js animates body and garment together.
+
+For garment-body fitting, recent work like **LUIVITON** (September 2025) establishes clothing-to-SMPL correspondences via DiffusionNet in UV space, enabling garment resizing in ~15 seconds with precomputed correspondences. **TailorNet** and **SNUG** model garment deformations as functions of SMPL pose + shape parameters, providing physics-plausible draping. These can run as preprocessing steps server-side.
+
+## Alternatives if SAM 3D Body is not feasible
+
+For a production pipeline on RTX 4050 6 GB, the most practical models ranked by suitability:
+
+**Best for body shape accuracy:** SHAPY remains unmatched for metric body shape from images. Its HRNet-W48 backbone fits in 4–6 GB and produces SMPL-X betas calibrated to real-world measurements. Use as one-time calibration.
+
+**Best for real-time full-body:** SMPLer-X S32 (ViT-Small, Apache 2.0) provides full SMPL-X output (body + hands + face) at ~10 FPS within 6–8 GB. It's the only model offering expressive whole-body output at this VRAM budget.
+
+**Best for real-time pose-only:** HMR 2.0 at ~12–15 FPS with FP16, or CameraHMR for improved shape estimation. Both are marginal on 6 GB but functional at batch_size=1.
+
+**Not suitable for this hardware:** ECON, SIFU, TeCH, HumanGaussian, and PIFuHD all require 8–24+ GB VRAM and take seconds to minutes per image. They excel at high-fidelity clothed reconstruction but are designed for offline use, not real-time webcam pipelines. PIFu and PIFuHD also output implicit-function meshes without parametric body shape (no SMPL betas), making them incompatible with the skeleton-based animation pipeline.
+
+**Cloud-hybrid option:** Run SAM 3D Body on a cloud A100 for initial calibration (one API call per user), extract MHR shape → convert to SMPL betas via official MHR tools, then use the lightweight local pipeline for everything else.
+
+## Conclusion
+
+The path to a webcam-driven, body-shape-personalized GLB avatar for virtual try-on on RTX 4050 hardware does not run through SAM 3D Body for real-time inference — the model is too large. Instead, the architecture that maximizes shape accuracy within hardware constraints is: **SHAPY for one-time shape calibration → SMPLer-X S32 or HMR 2.0 for real-time pose → pygltflib or Blender bpy for rigged GLB export → WebSocket quaternion streaming → Three.js SkinnedMesh with shared VRM skeleton for body + RSWT-rigged garments**.
+
+The entire per-frame data path is just **288 bytes** of bone quaternions over WebSocket. The rigged GLB is generated once per body shape and cached. SMPL's 24 joints map cleanly to 18 VRM bones with straightforward weight merging. SAM 3D Body's MHR representation offers superior shape fidelity (45 shape parameters, disjoint body/head/hand spaces) but adds conversion overhead and cannot run locally — it is best used as a cloud-based calibration oracle when maximum anthropometric accuracy is needed.
+
+Key repositories: SAM 3D Body (`github.com/facebookresearch/sam-3d-body`), MHR (`github.com/facebookresearch/MHR`), SAM-Body4D (`github.com/gaomingqi/sam-body4d`), SHAPY (`github.com/muelea/shapy`), SMPLer-X (`github.com/SMPLCap/SMPLer-X`), SMPL-X (`github.com/vchoutas/smplx`), pygltflib (`pypi.org/project/pygltflib`), RSWT paper (`dgp.toronto.edu/~rinat/projects/RobustSkinWeightsTransfer`).
