@@ -1,0 +1,34 @@
+# Minimal: only packages NOT in Colab 2026.01 runtime
+# Pre-installed (DO NOT ADD): torch, numpy, scipy, pillow, opencv-python,
+#   transformers, huggingface-hub, safetensors, accelerate, pandas,
+#   matplotlib, seaborn, scikit-learn, tensorboard
+
+# SAM 3D Body core deps
+pytorch-lightning
+einops
+timm
+roma
+loguru
+rich
+yacs
+hydra-core
+hydra-submitit-launcher
+hydra-colorlog
+pyrootutils
+webdataset
+chump
+dill
+jsonlines
+xtcocotools
+optree
+fvcore
+pycocotools
+networkx==3.2.1
+
+# Mesh & GLB export
+trimesh
+pygltflib
+
+# Rendering (headless)
+pyrender
+PyOpenGL==3.1.7
