@@ -834,7 +834,7 @@ CREATE INDEX idx_garment_attributes_body_region ON garment_attributes(body_regio
 |------|------|----------|------|
 | id | UUID | PK, DEFAULT gen_random_uuid() | 세션 고유 ID |
 | user_id | UUID | FK → users(id) ON DELETE SET NULL | 사용자 ID (비회원 NULL) |
-| garment_id | UUID | FK → garments(id) ON DELETE SET NULL, NOT NULL | 선택한 의류 ID |
+| garment_id | UUID | FK → garments(id) ON DELETE RESTRICT, NOT NULL | 선택한 의류 ID |
 | user_photo_url | VARCHAR(500) | NOT NULL | 사용자 전신 사진 URL (서버 저장) |
 | user_side_photo_url | VARCHAR(500) | - | 사용자 측면 사진 URL (선택) |
 | height_cm | NUMERIC(5,1) | NOT NULL | 입력된 키 (cm) |
@@ -845,17 +845,18 @@ CREATE INDEX idx_garment_attributes_body_region ON garment_attributes(body_regio
 | outfit_state | JSONB | - | 시착 시점의 착장 상태 (레이어 state) |
 | generated_image_urls | JSONB | - | 생성된 착장 이미지 URL 목록 (사이즈별) |
 | prompt_used | TEXT | - | FLUX에 전달된 최종 프롬프트 |
-| measurement_method | VARCHAR(20) | NOT NULL, DEFAULT 'silhouette', CHECK | 측정 방식 |
-| accuracy_grade | VARCHAR(10) | - | 신뢰도 등급 (A/B/C) |
+| measurement_method | VARCHAR(20) | NOT NULL, DEFAULT 'silhouette_front', CHECK | 측정 방식 (silhouette_front/silhouette_side/user_input) |
+| accuracy_grade | VARCHAR(20) | - | 신뢰도 등급 (premium/standard/estimate — 기존 ERD 규약 준수) |
 | body_data_consent | BOOLEAN | NOT NULL, DEFAULT FALSE | 신체 데이터 저장 동의 |
 | duration_seconds | INTEGER | CHECK (>= 0) | 전체 처리 소요 시간 (초) |
 | created_at | TIMESTAMPTZ | DEFAULT NOW() | 세션 생성 일시 |
+| updated_at | TIMESTAMPTZ | DEFAULT NOW() | 수정 일시 |
 
 ```sql
 CREATE TABLE image_fitting_sessions (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id UUID REFERENCES users(id) ON DELETE SET NULL,
-    garment_id UUID NOT NULL REFERENCES garments(id) ON DELETE SET NULL,
+    garment_id UUID NOT NULL REFERENCES garments(id) ON DELETE RESTRICT,
     user_photo_url VARCHAR(500) NOT NULL,
     user_side_photo_url VARCHAR(500),
     height_cm NUMERIC(5,1) NOT NULL,
@@ -870,13 +871,16 @@ CREATE TABLE image_fitting_sessions (
     outfit_state JSONB,
     generated_image_urls JSONB,
     prompt_used TEXT,
-    measurement_method VARCHAR(20) NOT NULL DEFAULT 'silhouette' CHECK (
-        measurement_method IN ('silhouette', 'silhouette_side', 'user_input')
+    measurement_method VARCHAR(20) NOT NULL DEFAULT 'silhouette_front' CHECK (
+        measurement_method IN ('silhouette_front', 'silhouette_side', 'user_input')
     ),
-    accuracy_grade VARCHAR(10) CHECK (accuracy_grade IS NULL OR accuracy_grade IN ('A', 'B', 'C')),
+    accuracy_grade VARCHAR(20) CHECK (
+        accuracy_grade IS NULL OR accuracy_grade IN ('premium', 'standard', 'estimate')
+    ),
     body_data_consent BOOLEAN NOT NULL DEFAULT FALSE,
     duration_seconds INTEGER CHECK (duration_seconds IS NULL OR duration_seconds >= 0),
     created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
     CONSTRAINT chk_image_fitting_consent CHECK (body_data_consent = FALSE OR user_id IS NOT NULL)
 );
 
