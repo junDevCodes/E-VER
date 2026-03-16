@@ -1,0 +1,11 @@
+# Frontend 파이프라인 테스트
+# 이 파일을 수정하고 push하면 Build Frontend 스테이지가 트리거됩니다.
+#
+# 트리거 조건: tests/frontend/ 또는 frontend/ 변경 감지
+# 실행 내용: npm install → npm run build → out/ → frontend_build 볼륨 주입
+#   DooD: ever_jenkins_data named volume을 직접 마운트하여 소스 접근
+# 결과: Nginx가 새 정적 파일을 즉시 서빙 (컨테이너 재시작 불필요)
+#
+# 사용법:
+#   echo "$(date)" >> tests/frontend/trigger.txt
+#   git add tests/frontend/ && git commit -m "test: frontend pipeline" && git push

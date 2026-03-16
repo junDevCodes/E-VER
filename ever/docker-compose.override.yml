@@ -1,0 +1,47 @@
+# ═══════════════════════════════════════════════════════════════
+# docker-compose.override.yml — 개발 환경 (demo)
+#
+# docker compose up -d 실행 시 자동 병합됨
+# CI/CD, 모니터링 없이 앱 코어만 기동
+# ═══════════════════════════════════════════════════════════════
+
+services:
+  # ─── Frontend: next dev + 핫 리로드 ───
+  frontend:
+    build:
+      context: ./frontend
+      target: dev
+    container_name: ever-frontend
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules          # 호스트 node_modules 격리
+      - /app/.next                 # 빌드 캐시 격리
+    networks:
+      - app_frontend
+
+  backend:
+    build:
+      context: ./backend
+      target: dev
+    volumes:
+      - ./backend/app:/app/app        # 소스 핫 리로드
+    environment:
+      - DEBUG=true
+      - CORS_ORIGINS=http://localhost:3000
+
+  nginx:
+    ports:
+      - "127.0.0.1:80:80"                   # 개발: 로컬에서만 접근
+    volumes:
+      - ./nginx/conf.d/dev.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - backend
+      - frontend
+
+  db:
+    ports:
+      - "127.0.0.1:5432:5432"          # 로컬 DB 직접 접속
+
+  redis:
+    ports:
+      - "127.0.0.1:6379:6379"          # 로컬 Redis 직접 접속
