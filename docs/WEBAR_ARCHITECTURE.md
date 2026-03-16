@@ -135,11 +135,13 @@ frontend/
 │   │   ├── GarmentSelector.tsx
 │   │   ├── SizeSelector.tsx
 │   │   ├── ColorPicker.tsx
+│   │   ├── ImageFitAssistPanel.tsx
 │   │   ├── ShopNowButton.tsx
 │   │   └── LoadingOverlay.tsx
 │   ├── hooks/
 │   │   ├── useBodyTracking.ts
 │   │   ├── useGarment.ts
+│   │   ├── useImageFitSession.ts
 │   │   └── useClothSim.ts
 │   ├── services/
 │   │   ├── api/
@@ -212,7 +214,7 @@ AmbientLight       │
                    ├── 의류 메쉬: 스키닝 + 핏 타입별 메쉬 선택
                    ├── 카메라 피드: 배경 텍스처
                    ├── 조명: LightEstimator 출력 반영
-                   └── 핏 평가 오버레이: 사이드바 UI
+                   └── 핏 평가 오버레이: 사이드바 UI + 2D 보조 패널(조건부)
                    │
                    ▼
     WebGL 2.0 렌더링 (30fps+)
@@ -437,19 +439,21 @@ services:
 ```
 사용자 → Next.js UI → API 요청 (GET /api/v1/garments)
                          → FastAPI → SQLAlchemy → PostgreSQL
-                         ← JSON 응답 (의류 목록 + 썸네일 URL)
+                         ← JSON 응답 (의류 목록 + 썸네일 URL + asset/image_fit 상태 + try_on_support)
 Next.js UI ← 의류 목록 렌더링
 ```
 
 ### 6-2. AR 피팅 세션
 
 ```
-1. 사용자가 의류 선택 → POST /api/v1/fitting-sessions (세션 생성)
-2. GLB 모델 다운로드 ← CDN/Nginx (Draco + KTX2 압축)
-3. 카메라 스트림 시작 → MediaPipe Pose (WASM)
-4. 포즈 랜드마크 → Three.js 본 매핑
-5. 의류 메쉬 스키닝 + 렌더링 (30fps)
-6. 세션 종료 → PUT /api/v1/fitting-sessions/{id} (소요 시간 기록)
+1. 사용자가 의류 선택 → GET /api/v1/garments/{id}로 `asset_status`, `image_fit_status`, `try_on_support` 조회
+2. `try_on_support.primary_mode = ar_3d`이면 POST /api/v1/fitting-sessions (3D 세션 생성)
+3. GLB 모델 다운로드 ← CDN/Nginx (Draco + KTX2 압축)
+4. 카메라 스트림 시작 → MediaPipe Pose (WASM)
+5. 포즈 랜드마크 → Three.js 본 매핑
+6. 의류 메쉬 스키닝 + 렌더링 (30fps)
+7. `try_on_support.show_image_fit_panel = true`이면 shared `garment_images`를 사용해 2D 보조 패널/탭 마운트
+8. 세션 종료 → PUT /api/v1/fitting-sessions/{id} (소요 시간 기록)
 ```
 
 ### 6-3. 에셋 업로드 (관리자)
@@ -483,6 +487,22 @@ Launch에서는 이 경로를 노출하지 않고, 카탈로그 의류는 사전
    │  적합도(%) + accuracy_grade (premium·standard·estimate) 산출
 4. 평가 결과 → evaluationStore (Zustand) → UI 오버레이 갱신
 5. 로그인 + 동의 세션일 때만 서버 저장 → POST /api/v1/body-measurements + POST /api/v1/fit-evaluations
+```
+
+### 6-6. 2D 이미지 시착 (Post-MVP 보조 경로)
+
+```
+1. 사용자가 3D 시착 화면의 "2D 이미지로도 보기" 패널을 연다
+   또는 asset_status != ready 인 의류에서 image_2d를 primary로 진입한다
+2. Next.js → POST /api/v1/image-fitting-sessions (multipart/form-data)
+   │ user photo(+optional side photo) + garment_id + body metadata + optional outfit_state
+3. FastAPI → private storage 저장 + GPU runtime 호출
+4. GPU runtime:
+   │ Gate 1 검증 → 신체 치수 추정 → Ease 분석 → FLUX 생성
+5. FastAPI ← object key/분석 결과 저장 + fresh signed URL 발급
+6. Next.js ← 세션 결과 렌더링
+   │ 사이즈별 generated image + 부위별 ease 분석 표시
+   │ guest mode면 viewer_token 보관, signed URL 만료 시 detail 재조회
 ```
 
 ---
@@ -568,7 +588,7 @@ Launch에서는 이 경로를 노출하지 않고, 카탈로그 의류는 사전
 
 **프론트엔드 에러 바운더리**: Next.js ErrorBoundary로 3D 씬 크래시 격리
 **네트워크 장애**: TanStack Query의 retry + offline 감지로 자동 재시도
-**카메라 권한 거부**: 폴백 UI (정적 이미지 기반 시착 미리보기)
+**카메라 권한 거부**: `image_fit_status='available'`면 2D 보조/대체 CTA, 아니면 정적 이미지 기반 카탈로그 미리보기
 
 ---
 

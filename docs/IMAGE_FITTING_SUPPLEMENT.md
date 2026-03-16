@@ -1,12 +1,12 @@
 # 2D 이미지 기반 가상 시착 보충 기획서
 
-> **문서 버전**: 1.0
+> **문서 버전**: 1.1
 > **작성일**: 2026-03-16
 > **상위 문서**: `FINAL_PLANNING_DOCUMENT.md`
 > **상세 설계**: `IMAGE_PIPELINE.md` (전체 파이프라인), `AI_VTON_PROTOTYPE.md` (에셋 전처리)
 > **프로토타입 노트북**: `outputs/notebooks/clothing-fit-ratio.ipynb` (36셀)
 > **레시피**: `recipes/clothing-fit-ratio/`
-> **문서 성격**: 최종기획서 3.2절 "미포함 범위"로 분류된 2D 이미지 시착 기능의 보충 기획. Post-MVP 실험 트랙으로 관리하되, 본편 WebAR과 카탈로그/의류 데이터를 공유한다.
+> **문서 성격**: 최종기획서 3.2절 "미포함 범위"로 분류된 2D 이미지 시착 기능의 보충 기획. Post-MVP 실험 트랙으로 관리하되, 본편 WebAR과 카탈로그/의류 데이터를 공유하며 `image_fit_status = 'available'`인 상품은 3D 시착 화면의 보조 패널/탭으로도 노출할 수 있다.
 
 ---
 
@@ -108,7 +108,7 @@
     │
     ├── garments.asset_status = 'ready'
     │   └── 3D WebAR 시착 (기본 경로)
-    │       └── 추가: "2D 이미지로도 보기" 옵션 제공 (image_fit_status = 'available'일 때)
+    │       └── 추가: "2D 이미지로도 보기" 보조 패널/탭 제공 (image_fit_status = 'available'일 때)
     │
     ├── garments.asset_status != 'ready' AND image_fit_status = 'available'
     │   └── 2D 이미지 시착 (폴백 경로)
@@ -388,20 +388,21 @@ def estimate_circumference(front_width_cm, side_depth_cm=None):
 
 | 경로 | canonical 이름 | 정확도 등급 | 둘레 계산 | 비고 |
 |------|---------------|-----------|----------|------|
-| **Path 1** | `silhouette_depth` | premium (±1cm) | 실루엣 폭 + Depth 기반 측면 → Ramanujan II | P2 (Depth Anything V2 필요) |
+| **Path 1** | `silhouette_depth` | premium (±1cm) | 실루엣 폭 + Depth 기반 측면 → Ramanujan II | 향후 확장용 reserved path |
 | **Path 2** | `silhouette_side` | standard (±2cm) | 실루엣 폭 + 측면 사진 → Ramanujan II | **2D 파이프라인 기본 경로** |
 | **Path 3** | `silhouette_front` | estimate (±3cm) | 실루엣 폭 + depth ratio 0.75 근사 → Ramanujan II | 측면 사진 미제공 시 |
-| **Path 4** | `user_input` | — | 사용자 직접 입력 | 수동 입력 모드 |
+| **Path 4** | `user_input` | standard 또는 estimate | 사용자 직접 입력 | 구조화된 치수 입력 시 standard, 부분 입력/보조 입력 시 estimate |
 
 > **본편 WebAR과의 차이**: 본편은 실시간 카메라로 `silhouette_depth`(Depth Anything V2)를 사용하지만, 2D 파이프라인은 정적 사진 기반이므로 `silhouette_side`(측면 사진) 또는 `silhouette_front`(정면만)을 기본 경로로 사용한다.
+> **저장 enum 정렬**: DB에는 3D 경로와 동일하게 `premium/standard/estimate`를 저장한다. 현재 2D 공개 경로에서 실제로 자주 반환되는 값은 `standard`와 `estimate`이며, `premium`은 향후 depth 보강 또는 검증된 외부 측정치 연동을 위한 reserved value다.
 
 ### 7.5 신뢰도 등급
 
-| 등급 | 조건 | 예상 MAE | 대응 경로 |
-|------|------|---------|----------|
-| A | 타이트한 옷 + 정면+측면 사진 | ~1-2cm | silhouette_side |
-| B | 타이트한 옷 + 정면 사진만 | ~2-3cm | silhouette_front |
-| C | 두꺼운 옷 + 정면 사진만 | ~3-5cm | silhouette_front (경고 표시) |
+| accuracy_grade | 조건 | 예상 MAE | 대응 경로 |
+|---------------|------|---------|----------|
+| `premium` | 향후 depth 보강 또는 검증된 외부 신체 치수 연동 | ~1cm 내외 목표 | silhouette_depth / verified user_input (reserved) |
+| `standard` | 정면+측면 사진 또는 구조화된 치수 직접 입력 | ~1-2cm | silhouette_side / structured user_input |
+| `estimate` | 정면 사진만 또는 부분 수동 입력 | ~3-5cm | silhouette_front / partial user_input |
 
 > 사용자가 실측 신체 치수를 직접 입력할 수 있는 **수동 입력 모드**(user_input)도 제공. 직접 입력 시 실루엣 기반 추정을 override.
 
@@ -732,7 +733,7 @@ FLUX.2-klein-base-9B는 `image=` 파라미터로 참조 이미지를 전달할 �
 | 테이블 | 공유 방식 | 비고 |
 |--------|----------|------|
 | `garments` | 의류 기본 정보 | `image_fit_status` 컬럼 추가 |
-| `garment_images` | 의류 사진 | 동일한 정면/후면 이미지를 FLUX 참조용으로 사용 |
+| `garment_images` | 의류 사진 | 동일한 정면/후면 이미지를 3D 검수/생성, FLUX 참조, 프론트 2D 보조 패널에서 공용 사용 |
 | `garment_sizes` | 사이즈별 실측 치수 | Ease 계산에 그대로 사용 (3D 핏 평가와 동일 치수) |
 | `users` | 사용자 정보 | 동일 |
 
@@ -758,7 +759,7 @@ ALTER TABLE garments
 
 | asset_status | image_fit_status | 사용 가능 시착 |
 |--------------|-----------------|---------------|
-| ready | available | 3D WebAR (기본) + 2D 이미지 (선택) |
+| ready | available | 3D WebAR (기본) + 2D 보조 패널/탭 |
 | ready | none/disabled | 3D WebAR만 |
 | pending/processing/failed | available | 2D 이미지만 |
 | pending/processing/failed | none/disabled | 시착 불가 (카탈로그 조회만) |
@@ -829,21 +830,23 @@ CREATE INDEX idx_garment_attributes_body_region ON garment_attributes(body_regio
 ### 12.4 신규 테이블: image_fitting_sessions — 2D 이미지 시착 세션
 
 사용자의 2D 이미지 시착 요청 1건을 기록한다. 3D `fitting_sessions`와 분리.
+사용자 전신 사진과 생성 결과는 공개 `/assets/*`가 아닌 private storage object key/메타데이터로 저장하고,
+API 응답 시에만 단기 서명 URL을 발급한다.
 
 | 컬럼 | 타입 | 제약조건 | 설명 |
 |------|------|----------|------|
 | id | UUID | PK, DEFAULT gen_random_uuid() | 세션 고유 ID |
-| user_id | UUID | FK → users(id) ON DELETE SET NULL | 사용자 ID (비회원 NULL) |
+| user_id | UUID | FK → users(id) ON DELETE CASCADE | 사용자 ID (비회원 NULL, 회원 탈퇴 시 세션/사진 동시 삭제) |
 | garment_id | UUID | FK → garments(id) ON DELETE RESTRICT, NOT NULL | 선택한 의류 ID |
-| user_photo_url | VARCHAR(500) | NOT NULL | 사용자 전신 사진 URL (서버 저장) |
-| user_side_photo_url | VARCHAR(500) | - | 사용자 측면 사진 URL (선택) |
+| user_photo_url | VARCHAR(500) | NOT NULL | 사용자 전신 사진 object key (legacy 컬럼명) |
+| user_side_photo_url | VARCHAR(500) | - | 사용자 측면 사진 object key (선택, legacy 컬럼명) |
 | height_cm | NUMERIC(5,1) | NOT NULL | 입력된 키 (cm) |
 | weight_kg | NUMERIC(5,1) | - | 입력된 몸무게 (kg, 선택) |
 | gender | VARCHAR(10) | NOT NULL, CHECK | 성별 (male/female) |
 | selected_size | VARCHAR(10) | - | 선택한 사이즈 (NULL=전 사이즈 분석) |
 | operation | VARCHAR(20) | NOT NULL, DEFAULT 'replace', CHECK | 착장 모드 (replace/layer_outside/layer_under) |
 | outfit_state | JSONB | - | 시착 시점의 착장 상태 (레이어 state) |
-| generated_image_urls | JSONB | - | 생성된 착장 이미지 URL 목록 (사이즈별) |
+| generated_image_urls | JSONB | - | 생성 결과 object key/메타데이터 JSON (legacy 컬럼명) |
 | prompt_used | TEXT | - | FLUX에 전달된 최종 프롬프트 |
 | measurement_method | VARCHAR(20) | NOT NULL, DEFAULT 'silhouette_front', CHECK | 측정 방식 (silhouette_front/silhouette_side/user_input) |
 | accuracy_grade | VARCHAR(20) | - | 신뢰도 등급 (premium/standard/estimate — 기존 ERD 규약 준수) |
@@ -855,7 +858,7 @@ CREATE INDEX idx_garment_attributes_body_region ON garment_attributes(body_regio
 ```sql
 CREATE TABLE image_fitting_sessions (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    user_id UUID REFERENCES users(id) ON DELETE SET NULL,
+    user_id UUID REFERENCES users(id) ON DELETE CASCADE,
     garment_id UUID NOT NULL REFERENCES garments(id) ON DELETE RESTRICT,
     user_photo_url VARCHAR(500) NOT NULL,
     user_side_photo_url VARCHAR(500),
@@ -881,6 +884,7 @@ CREATE TABLE image_fitting_sessions (
     duration_seconds INTEGER CHECK (duration_seconds IS NULL OR duration_seconds >= 0),
     created_at TIMESTAMPTZ DEFAULT NOW(),
     updated_at TIMESTAMPTZ DEFAULT NOW(),
+    CONSTRAINT uq_image_fitting_sessions_id_garment_id UNIQUE (id, garment_id),
     CONSTRAINT chk_image_fitting_consent CHECK (body_data_consent = FALSE OR user_id IS NOT NULL)
 );
 
@@ -889,15 +893,23 @@ CREATE INDEX idx_image_fitting_sessions_garment_id ON image_fitting_sessions(gar
 CREATE INDEX idx_image_fitting_sessions_created_at ON image_fitting_sessions(created_at DESC);
 ```
 
+> `(id, garment_id)` 복합 유니크: `image_fit_analyses` Composite FK 참조 대상
+> `accuracy_grade`는 3D 경로와 동일한 enum을 공유하지만, 현재 2D 공개 경로는 주로 `standard`/`estimate`를 사용한다.
+> `user_photo_url`, `user_side_photo_url`, `generated_image_urls`는 레거시 컬럼명을 유지하지만,
+> 실제 저장값은 만료 가능한 signed URL이 아니라 private object key/JSON metadata다.
+> 프론트엔드가 사용하는 signed URL은 API가 조회 시마다 재발급한다.
+
 ### 12.5 신규 테이블: image_fit_analyses — Ease 기반 핏 분석 결과
 
 2D 시착 세션에서 수행된 부위별 핏 분석 결과를 저장한다.
+`garment_id`는 중복 저장 컬럼이지만, 세션과 분석 대상 사이즈가 반드시 같은 garment를 가리키도록 강제하기 위해 필요하다.
 
 | 컬럼 | 타입 | 제약조건 | 설명 |
 |------|------|----------|------|
 | id | UUID | PK, DEFAULT gen_random_uuid() | 분석 고유 ID |
-| session_id | UUID | FK → image_fitting_sessions(id) ON DELETE CASCADE, NOT NULL | 세션 ID |
-| garment_size_id | UUID | FK → garment_sizes(id) ON DELETE CASCADE, NOT NULL | 분석 대상 사이즈 |
+| session_id | UUID | Composite FK 일부 → image_fitting_sessions(id, garment_id), NOT NULL | 세션 ID |
+| garment_id | UUID | Composite FK 일부, NOT NULL | 세션/사이즈가 속한 의류 ID |
+| garment_size_id | UUID | Composite FK → garment_sizes(garment_id, id), NOT NULL | 분석 대상 사이즈 |
 | is_wearable | BOOLEAN | NOT NULL | 착용 가능 여부 |
 | overall_fit_label | VARCHAR(30) | NOT NULL | 종합 핏 라벨 (close fitting ~ very loose) |
 | shoulder_ease_cm | NUMERIC(5,1) | - | 어깨 ease (cm) |
@@ -918,8 +930,9 @@ CREATE INDEX idx_image_fitting_sessions_created_at ON image_fitting_sessions(cre
 ```sql
 CREATE TABLE image_fit_analyses (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    session_id UUID NOT NULL REFERENCES image_fitting_sessions(id) ON DELETE CASCADE,
-    garment_size_id UUID NOT NULL REFERENCES garment_sizes(id) ON DELETE CASCADE,
+    session_id UUID NOT NULL,
+    garment_id UUID NOT NULL,
+    garment_size_id UUID NOT NULL,
     is_wearable BOOLEAN NOT NULL,
     overall_fit_label VARCHAR(30) NOT NULL,
     shoulder_ease_cm NUMERIC(5,1),
@@ -936,7 +949,15 @@ CREATE TABLE image_fit_analyses (
     unwearable_reason TEXT,
     body_measurements_used JSONB,
     created_at TIMESTAMPTZ DEFAULT NOW(),
-    CONSTRAINT uq_image_fit_analysis UNIQUE (session_id, garment_size_id)
+    CONSTRAINT uq_image_fit_analysis UNIQUE (session_id, garment_size_id),
+    CONSTRAINT fk_image_fit_analyses_session_same_garment
+        FOREIGN KEY (session_id, garment_id)
+        REFERENCES image_fitting_sessions(id, garment_id)
+        ON DELETE CASCADE,
+    CONSTRAINT fk_image_fit_analyses_size_same_garment
+        FOREIGN KEY (garment_id, garment_size_id)
+        REFERENCES garment_sizes(garment_id, id)
+        ON DELETE CASCADE
 );
 
 CREATE INDEX idx_image_fit_analyses_session_id ON image_fit_analyses(session_id);
@@ -1002,7 +1023,7 @@ users ──< fitting_sessions                                   (3D AR 세션)
 | 속성 | neckline, opening, pattern, silhouette, color | JSON |
 | 부위별 핏 분석 | ease(cm), 핏 라벨, 착용 가능 여부 | JSON |
 | 부위별 길이 분석 | ratio, 랜드마크 라벨 | JSON |
-| 가상 착장 이미지 | 착용 가능 사이즈별 생성 이미지 | PNG 1024×768 |
+| 가상 착장 이미지 | 착용 가능 사이즈별 생성 이미지 (private/signed URL) | PNG 1024×768 |
 | 프롬프트 | FLUX에 전달된 자연어 프롬프트 | TEXT |
 
 ---
