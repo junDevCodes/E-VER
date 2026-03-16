@@ -1,14 +1,16 @@
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1'])
 
-export const CAMERA_SESSION_STATE = Object.freeze({
+export const CAMERA_SESSION_STATE = {
   IDLE: 'idle',
   REQUESTING: 'requesting',
   READY: 'ready',
   FAILED: 'failed',
   STOPPED: 'stopped',
-})
+} as const
 
-export const CAMERA_FAILURE_CODE = Object.freeze({
+export type CameraSessionState = typeof CAMERA_SESSION_STATE[keyof typeof CAMERA_SESSION_STATE]
+
+export const CAMERA_FAILURE_CODE = {
   BROWSER_UNSUPPORTED: 'BROWSER_UNSUPPORTED',
   INSECURE_CONTEXT: 'INSECURE_CONTEXT',
   DEVICE_NOT_FOUND: 'DEVICE_NOT_FOUND',
@@ -18,22 +20,36 @@ export const CAMERA_FAILURE_CODE = Object.freeze({
   DEVICE_BUSY: 'DEVICE_BUSY',
   ABORTED: 'ABORTED',
   UNKNOWN: 'UNKNOWN',
-})
+} as const
 
-export const MIN_CAPTURE_RESOLUTION = Object.freeze({
+export type CameraFailureCode = typeof CAMERA_FAILURE_CODE[keyof typeof CAMERA_FAILURE_CODE]
+
+export const MIN_CAPTURE_RESOLUTION = {
   width: 640,
   height: 480,
-})
+} as const
 
-export const CAMERA_RESOLUTION_PROFILES = Object.freeze([
+export type AccuracyGradeCap = 'premium' | 'standard' | 'estimate'
+
+export interface CameraResolutionProfile {
+  readonly id: string
+  readonly label: string
+  readonly width: number
+  readonly height: number
+  readonly frameRate: number
+  readonly gradeCap: AccuracyGradeCap
+  readonly note: string
+}
+
+export const CAMERA_RESOLUTION_PROFILES: readonly CameraResolutionProfile[] = [
   {
     id: 'hd-720p',
     label: '1280x720',
     width: 1280,
     height: 720,
     frameRate: 30,
-    gradeCap: 'standard',
-    note: 'Track W standard ceiling candidate',
+    gradeCap: 'premium',
+    note: 'Track W premium ceiling candidate (side pose + HD)',
   },
   {
     id: 'qhd-540p',
@@ -53,9 +69,16 @@ export const CAMERA_RESOLUTION_PROFILES = Object.freeze([
     gradeCap: 'estimate',
     note: 'minimum accepted capture floor',
   },
-])
+] as const
 
-export const CAMERA_STATE_TRANSITIONS = Object.freeze([
+export interface CameraStateTransition {
+  readonly from: CameraSessionState
+  readonly trigger: string
+  readonly to: CameraSessionState
+  readonly note: string
+}
+
+export const CAMERA_STATE_TRANSITIONS: readonly CameraStateTransition[] = [
   {
     from: CAMERA_SESSION_STATE.IDLE,
     trigger: 'start request',
@@ -92,10 +115,23 @@ export const CAMERA_STATE_TRANSITIONS = Object.freeze([
     to: CAMERA_SESSION_STATE.REQUESTING,
     note: 'same bootstrap path reused after cleanup',
   },
-])
+] as const
+
+interface CameraBootstrapErrorDetails {
+  attempts?: AttemptResult[]
+  support?: CameraSupportSnapshot & { videoInputCount?: number | null }
+  actual?: ActualSettings
+  errorName?: string
+}
 
 class CameraBootstrapError extends Error {
-  constructor(code, message, details = {}) {
+  code: CameraFailureCode
+  attempts?: AttemptResult[]
+  support?: CameraSupportSnapshot & { videoInputCount?: number | null }
+  actual?: ActualSettings
+  errorName?: string
+
+  constructor(code: CameraFailureCode, message: string, details: CameraBootstrapErrorDetails = {}) {
     super(message)
     this.name = 'CameraBootstrapError'
     this.code = code
@@ -103,11 +139,11 @@ class CameraBootstrapError extends Error {
   }
 }
 
-function isClientRuntime() {
+function isClientRuntime(): boolean {
   return typeof window !== 'undefined' && typeof navigator !== 'undefined'
 }
 
-function isSecureCameraContext() {
+function isSecureCameraContext(): boolean {
   if (!isClientRuntime()) {
     return false
   }
@@ -119,7 +155,18 @@ function isSecureCameraContext() {
   return LOCAL_HOSTS.has(window.location.hostname)
 }
 
-function buildConstraints(profile) {
+interface MediaConstraints {
+  audio: false
+  video: {
+    facingMode: string
+    width: { ideal: number }
+    height: { ideal: number }
+    aspectRatio: { ideal: number }
+    frameRate: { ideal: number; max: number }
+  }
+}
+
+function buildConstraints(profile: CameraResolutionProfile): MediaConstraints {
   return {
     audio: false,
     video: {
@@ -132,7 +179,13 @@ function buildConstraints(profile) {
   }
 }
 
-function normalizeError(error) {
+interface NormalizedError {
+  code: CameraFailureCode
+  name: string
+  message: string
+}
+
+function normalizeError(error: { name?: string } | null | undefined): NormalizedError {
   const name = error?.name || 'Error'
 
   switch (name) {
@@ -178,7 +231,21 @@ function normalizeError(error) {
   }
 }
 
-function createAttemptResult(profile, index, status, extras = {}) {
+interface AttemptResult {
+  attempt: number
+  profileId: string
+  requestedLabel: string
+  requestedFrameRate: number
+  status: 'success' | 'failed'
+  [key: string]: unknown
+}
+
+function createAttemptResult(
+  profile: CameraResolutionProfile,
+  index: number,
+  status: 'success' | 'failed',
+  extras: Record<string, unknown> = {},
+): AttemptResult {
   return {
     attempt: index + 1,
     profileId: profile.id,
@@ -189,7 +256,7 @@ function createAttemptResult(profile, index, status, extras = {}) {
   }
 }
 
-async function getVideoInputCount() {
+async function getVideoInputCount(): Promise<number | null> {
   if (!isClientRuntime() || !navigator.mediaDevices?.enumerateDevices) {
     return null
   }
@@ -202,7 +269,15 @@ async function getVideoInputCount() {
   }
 }
 
-function normalizeActualSettings(track, profile) {
+interface ActualSettings {
+  width: number
+  height: number
+  frameRate: number
+  label: string
+  gradeCap: string
+}
+
+function normalizeActualSettings(track: MediaStreamTrack | null, profile: CameraResolutionProfile): ActualSettings {
   const settings = track?.getSettings?.() || {}
   const width = Number(settings.width || profile.width)
   const height = Number(settings.height || profile.height)
@@ -217,11 +292,85 @@ function normalizeActualSettings(track, profile) {
   }
 }
 
-function isAcceptedResolution(actual) {
+function doesActualSatisfyProfile(
+  actual: ActualSettings | null,
+  profile: CameraResolutionProfile | null,
+): boolean {
+  if (!actual || !profile) {
+    return false
+  }
+
+  return actual.width >= profile.width && actual.height >= profile.height
+}
+
+interface ResolvedProfile {
+  profile: CameraResolutionProfile | null
+  index: number
+}
+
+function resolveActualProfile(
+  actual: ActualSettings,
+  profiles: readonly CameraResolutionProfile[],
+): ResolvedProfile {
+  for (let index = 0; index < profiles.length; index += 1) {
+    const profile = profiles[index]
+
+    if (doesActualSatisfyProfile(actual, profile)) {
+      return {
+        profile,
+        index,
+      }
+    }
+  }
+
+  return {
+    profile: null,
+    index: -1,
+  }
+}
+
+interface ResolutionProvenance {
+  requestedProfileId: string | null
+  requestedProfileLabel: string | null
+  requestedProfileSatisfied: boolean
+  actualProfileId: string | null
+  actualProfileLabel: string | null
+  actualProfileIndex: number
+  primaryProfileId: string | null
+  primaryProfileLabel: string | null
+  primaryProfileSatisfied: boolean
+  usingFallback: boolean
+}
+
+function buildResolutionProvenance(
+  actual: ActualSettings,
+  requestedProfile: CameraResolutionProfile | null,
+  profiles: readonly CameraResolutionProfile[],
+): ResolutionProvenance {
+  const primaryProfile = profiles[0] || null
+  const actualProfile = resolveActualProfile(actual, profiles)
+  const requestedProfileSatisfied = doesActualSatisfyProfile(actual, requestedProfile)
+  const primaryProfileSatisfied = doesActualSatisfyProfile(actual, primaryProfile)
+
+  return {
+    requestedProfileId: requestedProfile?.id || null,
+    requestedProfileLabel: requestedProfile?.label || null,
+    requestedProfileSatisfied,
+    actualProfileId: actualProfile.profile?.id || null,
+    actualProfileLabel: actualProfile.profile?.label || null,
+    actualProfileIndex: actualProfile.index,
+    primaryProfileId: primaryProfile?.id || null,
+    primaryProfileLabel: primaryProfile?.label || null,
+    primaryProfileSatisfied,
+    usingFallback: !primaryProfileSatisfied,
+  }
+}
+
+function isAcceptedResolution(actual: ActualSettings): boolean {
   return actual.width >= MIN_CAPTURE_RESOLUTION.width && actual.height >= MIN_CAPTURE_RESOLUTION.height
 }
 
-export function formatResolution(width, height) {
+export function formatResolution(width: number, height: number): string {
   if (!width || !height) {
     return '-'
   }
@@ -229,13 +378,14 @@ export function formatResolution(width, height) {
   return `${width}x${height}`
 }
 
-export function getAccuracyGradeCap(width, height) {
+export function getAccuracyGradeCap(width: number, height: number): string {
   if (!width || !height) {
     return 'unknown'
   }
 
+  // E3-03: >= 1280x720이면 premium 상한 (측면+정면 결합 시 달성 가능)
   if (width >= 1280 && height >= 720) {
-    return 'standard'
+    return 'premium'
   }
 
   if (width >= 640 && height >= 480) {
@@ -245,7 +395,7 @@ export function getAccuracyGradeCap(width, height) {
   return 'reject'
 }
 
-export function getCameraFailureMessage(code) {
+export function getCameraFailureMessage(code: CameraFailureCode): string {
   switch (code) {
     case CAMERA_FAILURE_CODE.BROWSER_UNSUPPORTED:
       return '이 브라우저는 Camera API를 지원하지 않아 webcam 부트스트랩을 시작할 수 없습니다.'
@@ -268,7 +418,14 @@ export function getCameraFailureMessage(code) {
   }
 }
 
-export function getCameraSupportSnapshot() {
+export interface CameraSupportSnapshot {
+  secureContext: boolean
+  mediaDevicesSupported: boolean
+  hasNavigator: boolean
+  videoInputCount?: number | null
+}
+
+export function getCameraSupportSnapshot(): CameraSupportSnapshot {
   if (!isClientRuntime()) {
     return {
       secureContext: false,
@@ -284,10 +441,34 @@ export function getCameraSupportSnapshot() {
   }
 }
 
-export async function requestCameraStream(options = {}) {
+interface OnAttemptPayload {
+  stage: 'start' | 'success' | 'failed'
+  attempt: number
+  profile: CameraResolutionProfile
+  constraints?: MediaConstraints
+  error?: CameraBootstrapError
+  actual?: ActualSettings
+}
+
+export interface RequestCameraStreamOptions {
+  profiles?: readonly CameraResolutionProfile[]
+  onAttempt?: (payload: OnAttemptPayload) => void
+}
+
+export interface CameraStreamResult {
+  stream: MediaStream
+  attempts: AttemptResult[]
+  selectedProfile: CameraResolutionProfile
+  usingFallback: boolean
+  actual: ActualSettings
+  provenance: ResolutionProvenance
+  support: CameraSupportSnapshot & { videoInputCount: number | null }
+}
+
+export async function requestCameraStream(options: RequestCameraStreamOptions = {}): Promise<CameraStreamResult> {
   const profiles = options.profiles || CAMERA_RESOLUTION_PROFILES
   const support = getCameraSupportSnapshot()
-  const attempts = []
+  const attempts: AttemptResult[] = []
 
   if (!support.mediaDevicesSupported) {
     throw new CameraBootstrapError(
@@ -306,20 +487,6 @@ export async function requestCameraStream(options = {}) {
   }
 
   const videoInputCount = await getVideoInputCount()
-
-  if (videoInputCount === 0) {
-    throw new CameraBootstrapError(
-      CAMERA_FAILURE_CODE.DEVICE_NOT_FOUND,
-      getCameraFailureMessage(CAMERA_FAILURE_CODE.DEVICE_NOT_FOUND),
-      {
-        attempts,
-        support: {
-          ...support,
-          videoInputCount,
-        },
-      }
-    )
-  }
 
   for (let index = 0; index < profiles.length; index += 1) {
     const profile = profiles[index]
@@ -378,10 +545,13 @@ export async function requestCameraStream(options = {}) {
         continue
       }
 
+      const provenance = buildResolutionProvenance(actual, profile, profiles)
+
       const successAttempt = createAttemptResult(profile, index, 'success', {
         actualResolution: actual.label,
         actualFrameRate: actual.frameRate,
         gradeCap: actual.gradeCap,
+        ...provenance,
       })
 
       attempts.push(successAttempt)
@@ -397,8 +567,9 @@ export async function requestCameraStream(options = {}) {
         stream,
         attempts,
         selectedProfile: profile,
-        usingFallback: index > 0,
+        usingFallback: provenance.usingFallback,
         actual,
+        provenance,
         support: {
           ...support,
           videoInputCount,
@@ -408,7 +579,7 @@ export async function requestCameraStream(options = {}) {
       const normalized = error instanceof CameraBootstrapError
         ? error
         : (() => {
-            const errorInfo = normalizeError(error)
+            const errorInfo = normalizeError(error as { name?: string })
 
             return new CameraBootstrapError(errorInfo.code, errorInfo.message, {
               errorName: errorInfo.name,
@@ -461,7 +632,7 @@ export async function requestCameraStream(options = {}) {
   )
 }
 
-export function stopCameraStream(stream) {
+export function stopCameraStream(stream: MediaStream | null | undefined): number {
   if (!stream) {
     return 0
   }

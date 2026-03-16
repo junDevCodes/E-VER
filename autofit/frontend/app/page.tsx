@@ -13,15 +13,55 @@ import {
   stopCameraStream,
 } from '../lib/vision/camera'
 
-function formatFrameRate(value) {
+interface EventFeedItem {
+  id: string
+  event: string
+  ts: string
+  [key: string]: unknown
+}
+
+interface CameraFailure {
+  code: string
+  message: string
+}
+
+interface SessionSnapshot {
+  selectedProfile: { label: string } | null
+  actual: {
+    label: string
+    frameRate: number
+    width: number
+    height: number
+    gradeCap: string
+  }
+  usingFallback: boolean
+}
+
+interface NegotiationRow {
+  id: string
+  label: string
+  note: string
+  gradeCap: string
+  frameRate: number
+  attempt: {
+    profileId: string
+    status: string
+    actualResolution?: string
+    actualFrameRate?: number
+    errorCode?: string
+    gradeCap?: string
+  } | null
+}
+
+function formatFrameRate(value: number | undefined | null): string {
   if (!Number.isFinite(value)) {
     return '-'
   }
 
-  return `${value.toFixed(1)} fps`
+  return `${(value as number).toFixed(1)} fps`
 }
 
-function formatBootstrapMs(value) {
+function formatBootstrapMs(value: number | null): string {
   if (!Number.isFinite(value)) {
     return '-'
   }
@@ -29,7 +69,11 @@ function formatBootstrapMs(value) {
   return `${value} ms`
 }
 
-function getStatusCopy(state, snapshot, failure) {
+function getStatusCopy(
+  state: string,
+  snapshot: SessionSnapshot | null,
+  failure: CameraFailure | null,
+): string {
   switch (state) {
     case CAMERA_SESSION_STATE.REQUESTING:
       return '권한 요청과 해상도 협상을 진행 중입니다.'
@@ -49,17 +93,17 @@ function getStatusCopy(state, snapshot, failure) {
 }
 
 export default function Home() {
-  const videoRef = useRef(null)
-  const streamRef = useRef(null)
-  const [cameraState, setCameraState] = useState(CAMERA_SESSION_STATE.IDLE)
+  const videoRef = useRef<HTMLVideoElement>(null)
+  const streamRef = useRef<MediaStream | null>(null)
+  const [cameraState, setCameraState] = useState<string>(CAMERA_SESSION_STATE.IDLE)
   const [supportSnapshot, setSupportSnapshot] = useState(() => getCameraSupportSnapshot())
-  const [cameraFailure, setCameraFailure] = useState(null)
-  const [sessionSnapshot, setSessionSnapshot] = useState(null)
-  const [bootstrapMs, setBootstrapMs] = useState(null)
-  const [attempts, setAttempts] = useState([])
-  const [eventFeed, setEventFeed] = useState([])
+  const [cameraFailure, setCameraFailure] = useState<CameraFailure | null>(null)
+  const [sessionSnapshot, setSessionSnapshot] = useState<SessionSnapshot | null>(null)
+  const [bootstrapMs, setBootstrapMs] = useState<number | null>(null)
+  const [attempts, setAttempts] = useState<any[]>([])
+  const [eventFeed, setEventFeed] = useState<EventFeedItem[]>([])
 
-  const appendEvent = useCallback((event, payload = {}) => {
+  const appendEvent = useCallback((event: string, payload: Record<string, unknown> = {}) => {
     setEventFeed((current) => [
       {
         id: `${Date.now()}-${Math.random().toString(16).slice(2)}`,
@@ -96,7 +140,7 @@ export default function Home() {
   }, [appendEvent, cameraState, clearSessionSnapshot])
 
   const handleStart = useCallback(
-    async (trigger = 'INIT') => {
+    async (trigger: string = 'INIT') => {
       if (cameraState === CAMERA_SESSION_STATE.REQUESTING) {
         return
       }
@@ -131,7 +175,7 @@ export default function Home() {
 
       try {
         const result = await requestCameraStream({
-          onAttempt: ({ stage, attempt, profile, actual, error }) => {
+          onAttempt: ({ stage, attempt, profile, actual, error }: any) => {
             if (stage === 'start') {
               appendEvent('RESOLUTION_NEGOTIATION_ATTEMPT', {
                 attempt,
@@ -171,7 +215,7 @@ export default function Home() {
           stateBefore: CAMERA_SESSION_STATE.REQUESTING,
           stateAfter: CAMERA_SESSION_STATE.READY,
         })
-      } catch (error) {
+      } catch (error: any) {
         setAttempts(error.attempts || [])
         setSupportSnapshot(error.support || getCameraSupportSnapshot())
         setBootstrapMs(Math.round(performance.now() - startedAt))
@@ -225,9 +269,9 @@ export default function Home() {
 
   const negotiationRows = useMemo(
     () =>
-      CAMERA_RESOLUTION_PROFILES.map((profile) => ({
+      CAMERA_RESOLUTION_PROFILES.map((profile: any) => ({
         ...profile,
-        attempt: attempts.find((attempt) => attempt.profileId === profile.id) || null,
+        attempt: attempts.find((attempt: any) => attempt.profileId === profile.id) || null,
       })),
     [attempts]
   )
@@ -336,7 +380,7 @@ export default function Home() {
                 </tr>
               </thead>
               <tbody>
-                {CAMERA_STATE_TRANSITIONS.map((transition) => (
+                {CAMERA_STATE_TRANSITIONS.map((transition: any) => (
                   <tr key={`${transition.from}-${transition.trigger}`}>
                     <td>{transition.from}</td>
                     <td>{transition.trigger}</td>
@@ -387,7 +431,7 @@ export default function Home() {
                 </tr>
               </thead>
               <tbody>
-                {negotiationRows.map((row, index) => (
+                {negotiationRows.map((row: NegotiationRow, index: number) => (
                   <tr key={row.id}>
                     <td>{index + 1}</td>
                     <td>{row.label}</td>
