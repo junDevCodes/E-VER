@@ -1,0 +1,1461 @@
+{
+  "schemaVersion": "VISION_TASK_LOG_V1",
+  "taskId": "E3-MEASURE-D",
+  "exportedAt": "2026-03-15T13:28:35.494Z",
+  "route": "/vision-bootstrap",
+  "eventCount": 69,
+  "trackingProfile": {
+    "id": "LITE_MEASURE",
+    "label": "Lite Measure",
+    "overlayLandmarkSource": "filtered",
+    "landmarkFilterEnabled": true
+  },
+  "sessionRecovery": {
+    "cleanupOrder": [
+      "STOP_INFERENCE_LOOP",
+      "CLEAR_OVERLAY",
+      "DISPOSE_POSE_SESSION",
+      "STOP_CAMERA_STREAM"
+    ],
+    "restartPolicy": {
+      "mode": "REINITIALIZE_ON_EACH_START",
+      "reason": "avoid stale runtime state between retries"
+    }
+  },
+  "qualityGate": {
+    "state": "pass",
+    "lastVerdict": {
+      "passed": true,
+      "grade": "standard",
+      "gradeCap": "standard",
+      "rejectReasons": [],
+      "warnings": [],
+      "confidence": 1
+    },
+    "verdictHistory": {
+      "total": 60,
+      "passCount": 60,
+      "failCount": 0,
+      "passRate": 1,
+      "topRejectReasons": {}
+    },
+    "gateConfig": {
+      "staleThresholdMs": 1000,
+      "stablePassThreshold": 10,
+      "consecutiveRejectLimit": 3,
+      "tickIntervalMs": 1000,
+      "logIntervalMs": 1000
+    },
+    "transitionHistory": [
+      {
+        "from": "pending",
+        "to": "pass",
+        "ts": "2026-03-15T13:28:14.127Z",
+        "action": "VERDICT"
+      }
+    ],
+    "userInputRecommendationCount": 0,
+    "stablePassCount": 369,
+    "consecutiveRejectCount": 0,
+    "userInputRecommended": false
+  },
+  "bodyMeasurement": {
+    "lastResult": {
+      "shoulder_width_cm": 25.270628233284715,
+      "chest_circumference_cm": 65.1311209782661,
+      "waist_circumference_cm": 46.500552719724745,
+      "hip_circumference_cm": 35.99849572494636,
+      "height_cm": 176,
+      "arm_length_left_cm": 64.14760178758094,
+      "arm_length_right_cm": 65.24649112008758,
+      "inseam_left_cm": 83.48681396959222,
+      "inseam_right_cm": 84.96295078996431,
+      "torso_length_cm": 65.54539224543014,
+      "neck_to_hip_cm": 91.80159048999569,
+      "measurement_method": "silhouette_bmi",
+      "accuracy_grade": "standard",
+      "confidence_score": 0.99,
+      "timestamp_ms": 47333.4
+    },
+    "smoothed": {
+      "shoulder_width_cm": 25.380339927427418,
+      "chest_circumference_cm": 65.40212479263548,
+      "waist_circumference_cm": 46.638870196014416,
+      "hip_circumference_cm": 36.07192983591101,
+      "height_cm": 176,
+      "arm_length_left_cm": 64.32598618039974,
+      "arm_length_right_cm": 65.28158762277305,
+      "inseam_left_cm": 83.42036834164755,
+      "inseam_right_cm": 84.95994288951665,
+      "torso_length_cm": 65.58871418934616,
+      "neck_to_hip_cm": 91.83431605038174
+    },
+    "stable": true,
+    "smoothingInfo": {
+      "windowSize": 5,
+      "currentSize": 5,
+      "stable": true
+    },
+    "pathInfo": {
+      "method": "silhouette_bmi",
+      "grade": "standard",
+      "confidencePenalty": 0,
+      "reason": "mask_available_bmi_available"
+    },
+    "userInputRequired": false,
+    "measurementHistory": {
+      "count": 14,
+      "averageConfidence": 0.99,
+      "pathDistribution": {
+        "silhouette_bmi": 14
+      }
+    },
+    "pathSelectionHistory": [
+      {
+        "type": "event",
+        "event": "BODY_MEASUREMENT_PATH_SELECTED",
+        "ts": "2026-03-15T13:28:13.524Z",
+        "method": "silhouette_bmi",
+        "grade": "standard",
+        "reason": "mask_available_bmi_available",
+        "confidencePenalty": 0
+      }
+    ],
+    "userInput": {
+      "height_cm": 176,
+      "weight_kg": 90
+    }
+  },
+  "metrics": {
+    "resolution": "1280x720",
+    "frameRate": 30,
+    "gradeCap": "standard",
+    "usingFallback": false,
+    "requestedProfile": "1280x720",
+    "selectedProfile": "1280x720",
+    "cameraRequestDurationMs": 1093,
+    "previewAttachDurationMs": 43.69999998807907,
+    "poseInitDurationMs": 174.19999998807907,
+    "poseInitDelegate": "GPU",
+    "initDurationMs": 174.19999998807907,
+    "warmupDurationMs": 772.0999999642372,
+    "startupDurationMs": 2087.300000011921,
+    "initGoalMs": 5000,
+    "initGoalMet": true,
+    "retryCount": 0,
+    "runtimeClass": "desktop",
+    "fpsTargets": {
+      "mobile": 30,
+      "desktop": 60
+    },
+    "processedFrames": 5,
+    "successfulFrames": 5,
+    "validContractFrames": 5,
+    "outputs": {
+      "normalizedLandmarks": true,
+      "worldLandmarks": true,
+      "segmentationMask": true
+    },
+    "loopContractVersion": "E1_FRAME_V2",
+    "landmarkFilter": {
+      "enabled": true,
+      "parameters": {
+        "minCutoff": 1,
+        "beta": 0.5,
+        "dCutoff": 1
+      },
+      "normalized": {
+        "enabled": true,
+        "coordinates": [
+          "x",
+          "y",
+          "z"
+        ]
+      },
+      "world": {
+        "enabled": true,
+        "coordinates": [
+          "x",
+          "y",
+          "z"
+        ]
+      },
+      "appliedFrameCount": 0,
+      "lastAppliedTimestampMs": null,
+      "segmentationMaskPolicy": "RAW_PASSTHROUGH"
+    },
+    "segmentationMaskPolicy": "RAW_PASSTHROUGH",
+    "trackingProfile": {
+      "id": "LITE_MEASURE",
+      "label": "Lite Measure",
+      "overlayLandmarkSource": "filtered",
+      "landmarkFilterEnabled": true
+    },
+    "cameraProvenance": {
+      "requestedProfileId": "hd-720p",
+      "requestedProfileLabel": "1280x720",
+      "requestedProfileSatisfied": true,
+      "actualProfileId": "hd-720p",
+      "actualProfileLabel": "1280x720",
+      "actualProfileIndex": 0,
+      "primaryProfileId": "hd-720p",
+      "primaryProfileLabel": "1280x720",
+      "primaryProfileSatisfied": true,
+      "usingFallback": false
+    },
+    "sessionRecoveryPolicy": {
+      "cleanupOrder": [
+        "STOP_INFERENCE_LOOP",
+        "CLEAR_OVERLAY",
+        "DISPOSE_POSE_SESSION",
+        "STOP_CAMERA_STREAM"
+      ],
+      "restart": {
+        "mode": "REINITIALIZE_ON_EACH_START",
+        "reason": "avoid stale runtime state between retries"
+      }
+    }
+  },
+  "performanceDiagnostics": {
+    "runtimeClass": "desktop",
+    "trackingProfile": {
+      "id": "LITE_MEASURE",
+      "label": "Lite Measure",
+      "overlayLandmarkSource": "filtered",
+      "landmarkFilterEnabled": true
+    },
+    "averageFps": 25.774816118668422,
+    "activeAverageFps": 0,
+    "activeElapsedMs": 0,
+    "instantFps": 40,
+    "inferenceFailedFrames": 0,
+    "retryCount": 0,
+    "startupDurationMs": 2087.300000011921,
+    "initDurationPass": true,
+    "mobileFpsPass": false,
+    "desktopFpsPass": false,
+    "activeFpsTarget": 60,
+    "activeFpsPass": false
+  },
+  "loopSnapshot": {
+    "isRunning": false,
+    "isPaused": false,
+    "pauseReason": null,
+    "processedFrames": 369,
+    "duplicateFramesSkipped": 0,
+    "failedFrames": 0,
+    "frameBufferSize": 12,
+    "maxBufferSize": 12,
+    "averageFps": 25.774816118668422,
+    "activeAverageFps": 0,
+    "instantFps": 40,
+    "elapsedMs": 14316.300000011921,
+    "activeElapsedMs": 0,
+    "useVideoFrameCallback": true,
+    "visibilityState": "visible",
+    "visibilityPauseCount": 0,
+    "visibilityResumeCount": 0,
+    "latestFrameTimestampMs": 48225.1,
+    "latestMaskTimestampMs": 48225.1,
+    "latestMaskDimensions": {
+      "width": 1280,
+      "height": 720
+    },
+    "latestFrameAgeMs": 0,
+    "landmarkFilter": {
+      "enabled": true,
+      "parameters": {
+        "minCutoff": 1,
+        "beta": 0.5,
+        "dCutoff": 1
+      },
+      "normalized": {
+        "enabled": true,
+        "coordinates": [
+          "x",
+          "y",
+          "z"
+        ]
+      },
+      "world": {
+        "enabled": true,
+        "coordinates": [
+          "x",
+          "y",
+          "z"
+        ]
+      },
+      "appliedFrameCount": 369,
+      "lastAppliedTimestampMs": 48225.1,
+      "segmentationMaskPolicy": "RAW_PASSTHROUGH"
+    }
+  },
+  "latestFrameContract": {
+    "contractVersion": "E1_FRAME_V2",
+    "frameIndex": 367,
+    "timestamp": "2026-03-15T13:28:27.680Z",
+    "timestampMs": 48158.7,
+    "source": "video_frame_callback",
+    "videoTimeSec": 15.238903,
+    "normalizedLandmarkCount": 33,
+    "worldLandmarkCount": 33,
+    "rawNormalizedLandmarkCount": 33,
+    "rawWorldLandmarkCount": 33,
+    "segmentationMaskAvailable": true,
+    "segmentationMaskRetained": true,
+    "segmentationMaskPolicy": "RAW_PASSTHROUGH",
+    "maskTimestampMs": 48158.7,
+    "maskDimensions": {
+      "width": 1280,
+      "height": 720
+    },
+    "segmentationMaskWidth": 1280,
+    "segmentationMaskHeight": 720,
+    "frameAgeMs": 0,
+    "filterSummary": {
+      "enabled": true,
+      "appliedFrameCount": 367,
+      "appliedAtMs": 48158.7,
+      "parameters": {
+        "minCutoff": 1,
+        "beta": 0.5,
+        "dCutoff": 1
+      },
+      "normalized": {
+        "enabled": true,
+        "coordinates": [
+          "x",
+          "y",
+          "z"
+        ],
+        "landmarkCount": 33,
+        "mode": "FILTERED",
+        "filteredFrameCount": 367,
+        "passthroughFrameCount": 0,
+        "target": "normalized"
+      },
+      "world": {
+        "enabled": true,
+        "coordinates": [
+          "x",
+          "y",
+          "z"
+        ],
+        "landmarkCount": 33,
+        "mode": "FILTERED",
+        "filteredFrameCount": 367,
+        "passthroughFrameCount": 0,
+        "target": "world"
+      },
+      "segmentationMaskPolicy": "RAW_PASSTHROUGH"
+    },
+    "sample": {
+      "normalized": {
+        "raw": {
+          "x": 0.458863,
+          "y": 0.211713,
+          "z": -0.330826
+        },
+        "filtered": {
+          "x": 0.458737,
+          "y": 0.211826,
+          "z": -0.329121
+        },
+        "delta": {
+          "x": -0.000126,
+          "y": 0.000113,
+          "z": 0.001705
+        }
+      },
+      "world": {
+        "raw": {
+          "x": 0.016614,
+          "y": -0.636233,
+          "z": -0.307727
+        },
+        "filtered": {
+          "x": 0.01642,
+          "y": -0.635881,
+          "z": -0.306832
+        },
+        "delta": {
+          "x": -0.000194,
+          "y": 0.000352,
+          "z": 0.000895
+        }
+      }
+    },
+    "trackingProfileId": "LITE_MEASURE"
+  },
+  "overlayEnabled": true,
+  "overlayStats": {
+    "frameIndex": null,
+    "renderedLandmarkCount": 0,
+    "renderedSegmentCount": 0,
+    "renderDurationMs": 0
+  },
+  "events": [
+    {
+      "type": "event",
+      "event": "CAMERA_REQUEST_STARTED",
+      "ts": "2026-03-15T13:28:11.364Z",
+      "trigger": "INIT",
+      "trackingProfileId": "LITE_MEASURE",
+      "trackingProfileLabel": "Lite Measure",
+      "stateBefore": "idle",
+      "stateAfter": "requesting"
+    },
+    {
+      "type": "event",
+      "event": "TRACKING_PROFILE_SELECTED",
+      "ts": "2026-03-15T13:28:11.364Z",
+      "profileId": "LITE_MEASURE",
+      "profileLabel": "Lite Measure",
+      "overlayLandmarkSource": "filtered",
+      "landmarkFilterEnabled": true
+    },
+    {
+      "type": "event",
+      "event": "RESOLUTION_NEGOTIATION_ATTEMPT",
+      "ts": "2026-03-15T13:28:11.370Z",
+      "attempt": 1,
+      "requested": "1280x720",
+      "frameRate": 30
+    },
+    {
+      "type": "event",
+      "event": "CAMERA_STREAM_READY",
+      "ts": "2026-03-15T13:28:12.500Z",
+      "trigger": "INIT",
+      "usingFallback": false,
+      "resolution": "1280x720",
+      "frameRate": 30,
+      "gradeCap": "standard",
+      "requestedProfileId": "hd-720p",
+      "requestedProfileSatisfied": true,
+      "actualProfileId": "hd-720p",
+      "stateBefore": "requesting",
+      "stateAfter": "ready"
+    },
+    {
+      "type": "event",
+      "event": "POSE_INIT_STARTED",
+      "phase": "loading_fileset",
+      "ts": "2026-03-15T13:28:12.501Z",
+      "model": "pose_landmarker_lite",
+      "wasmRoot": "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.32/wasm",
+      "modelAssetPath": "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task",
+      "initTimeoutMs": 10000
+    },
+    {
+      "type": "event",
+      "event": "POSE_INIT_READY",
+      "phase": "ready",
+      "ts": "2026-03-15T13:28:12.675Z",
+      "model": "pose_landmarker_lite",
+      "durationMs": 174.19999998807907,
+      "delegate": "GPU",
+      "fallbackFromDelegate": null,
+      "outputSegmentationMasks": true
+    },
+    {
+      "type": "event",
+      "event": "POSE_WARMUP_STARTED",
+      "phase": "warming_up",
+      "ts": "2026-03-15T13:28:12.676Z",
+      "frameCount": 5,
+      "successfulFrames": 3,
+      "requireSegmentationMask": true,
+      "warmupTimeoutMs": 2500
+    },
+    {
+      "type": "event",
+      "event": "POSE_WARMUP_COMPLETED",
+      "phase": "running",
+      "ts": "2026-03-15T13:28:13.448Z",
+      "durationMs": 772.0999999642372,
+      "processedFrames": 5,
+      "successfulFrames": 5,
+      "validContractFrames": 5,
+      "outputs": {
+        "normalizedLandmarks": true,
+        "worldLandmarks": true,
+        "segmentationMask": true
+      }
+    },
+    {
+      "type": "event",
+      "event": "POSE_LOOP_STARTED",
+      "phase": "running",
+      "ts": "2026-03-15T13:28:13.449Z",
+      "useVideoFrameCallback": true,
+      "pauseWhenHidden": true,
+      "maxBufferSize": 12,
+      "landmarkFilter": {
+        "enabled": true,
+        "minCutoff": 1,
+        "beta": 0.5,
+        "dCutoff": 1,
+        "normalized": {
+          "enabled": true,
+          "coordinates": [
+            "x",
+            "y",
+            "z"
+          ]
+        },
+        "world": {
+          "enabled": true,
+          "coordinates": [
+            "x",
+            "y",
+            "z"
+          ]
+        },
+        "segmentationMaskPolicy": "RAW_PASSTHROUGH"
+      },
+      "stateBefore": "running",
+      "stateAfter": "running",
+      "loopSnapshot": {
+        "isRunning": true,
+        "isPaused": false,
+        "pauseReason": null,
+        "processedFrames": 0,
+        "duplicateFramesSkipped": 0,
+        "failedFrames": 0,
+        "frameBufferSize": 0,
+        "maxBufferSize": 12,
+        "averageFps": 0,
+        "activeAverageFps": 0,
+        "instantFps": 0,
+        "elapsedMs": 0.09999996423721313,
+        "activeElapsedMs": 0.09999996423721313,
+        "useVideoFrameCallback": true,
+        "visibilityState": "visible",
+        "visibilityPauseCount": 0,
+        "visibilityResumeCount": 0,
+        "latestFrameTimestampMs": null,
+        "latestMaskTimestampMs": null,
+        "latestMaskDimensions": {
+          "width": null,
+          "height": null
+        },
+        "latestFrameAgeMs": null,
+        "landmarkFilter": {
+          "enabled": true,
+          "parameters": {
+            "minCutoff": 1,
+            "beta": 0.5,
+            "dCutoff": 1
+          },
+          "normalized": {
+            "enabled": true,
+            "coordinates": [
+              "x",
+              "y",
+              "z"
+            ]
+          },
+          "world": {
+            "enabled": true,
+            "coordinates": [
+              "x",
+              "y",
+              "z"
+            ]
+          },
+          "appliedFrameCount": 0,
+          "lastAppliedTimestampMs": null,
+          "segmentationMaskPolicy": "RAW_PASSTHROUGH"
+        }
+      }
+    },
+    {
+      "type": "event",
+      "event": "BODY_MEASUREMENT_PATH_SELECTED",
+      "ts": "2026-03-15T13:28:13.524Z",
+      "method": "silhouette_bmi",
+      "grade": "standard",
+      "reason": "mask_available_bmi_available",
+      "confidencePenalty": 0
+    },
+    {
+      "type": "event",
+      "event": "BODY_MEASUREMENT_COMPUTED",
+      "ts": "2026-03-15T13:28:13.524Z",
+      "measurement_method": "silhouette_bmi",
+      "accuracy_grade": "standard",
+      "confidence_score": 0.99,
+      "shoulder_width_cm": 25.93400188232432,
+      "chest_circumference_cm": 66.6681950460554,
+      "waist_circumference_cm": 46.8742285017233,
+      "hip_circumference_cm": 35.8463974456909,
+      "height_cm": 176,
+      "arm_length_left_cm": 63.36661316980298,
+      "arm_length_right_cm": 65.91259369363024,
+      "inseam_left_cm": 83.39788531841155,
+      "inseam_right_cm": 80.98457085048177,
+      "torso_length_cm": 68.27914928621362,
+      "neck_to_hip_cm": 93.91165490010698,
+      "stable": false,
+      "smoothingWindowSize": 5
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:28:13.524Z",
+      "passed": true,
+      "grade": "standard",
+      "gradeCap": "standard",
+      "rejectReasons": [],
+      "warnings": [],
+      "confidence": 1,
+      "timestampMs": 33950.2
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_STATE_CHANGED",
+      "ts": "2026-03-15T13:28:14.127Z",
+      "stateBefore": "pending",
+      "stateAfter": "pass",
+      "stablePassCount": 10,
+      "consecutiveRejectCount": 0,
+      "recommendedAction": "none"
+    },
+    {
+      "type": "event",
+      "event": "BODY_MEASUREMENT_COMPUTED",
+      "ts": "2026-03-15T13:28:14.554Z",
+      "measurement_method": "silhouette_bmi",
+      "accuracy_grade": "standard",
+      "confidence_score": 0.99,
+      "shoulder_width_cm": 25.646804847148537,
+      "chest_circumference_cm": 66.07407641655146,
+      "waist_circumference_cm": 47.40382399637794,
+      "hip_circumference_cm": 36.83806390983706,
+      "height_cm": 176,
+      "arm_length_left_cm": 65.24294694081851,
+      "arm_length_right_cm": 64.04728959869972,
+      "inseam_left_cm": 84.02313691541605,
+      "inseam_right_cm": 85.40187354867298,
+      "torso_length_cm": 65.60209129841645,
+      "neck_to_hip_cm": 91.32015570909073,
+      "stable": false,
+      "smoothingWindowSize": 5
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:28:14.554Z",
+      "passed": true,
+      "grade": "standard",
+      "gradeCap": "standard",
+      "rejectReasons": [],
+      "warnings": [],
+      "confidence": 1,
+      "timestampMs": 35016.8
+    },
+    {
+      "type": "event",
+      "event": "BODY_MEASUREMENT_COMPUTED",
+      "ts": "2026-03-15T13:28:15.579Z",
+      "measurement_method": "silhouette_bmi",
+      "accuracy_grade": "standard",
+      "confidence_score": 0.99,
+      "shoulder_width_cm": 25.61495371790335,
+      "chest_circumference_cm": 65.98564171782137,
+      "waist_circumference_cm": 47.01686911071092,
+      "hip_circumference_cm": 36.34101443081062,
+      "height_cm": 176,
+      "arm_length_left_cm": 64.99236682285209,
+      "arm_length_right_cm": 64.60873792591745,
+      "inseam_left_cm": 83.69148072229962,
+      "inseam_right_cm": 85.02070214646616,
+      "torso_length_cm": 65.93155683188165,
+      "neck_to_hip_cm": 91.66014282211809,
+      "stable": false,
+      "smoothingWindowSize": 5
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:28:15.579Z",
+      "passed": true,
+      "grade": "standard",
+      "gradeCap": "standard",
+      "rejectReasons": [],
+      "warnings": [],
+      "confidence": 1,
+      "timestampMs": 36050.1
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_TOGGLED",
+      "ts": "2026-03-15T13:28:16.064Z",
+      "overlayEnabled": true,
+      "trigger": "USER_TOGGLE",
+      "stateBefore": "off",
+      "stateAfter": "on",
+      "loopState": "running",
+      "toggleSeq": 1
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T13:28:16.091Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 33,
+      "renderedSegmentCount": 23,
+      "renderDurationMs": 0.1,
+      "frameIndex": 62,
+      "loopState": "running",
+      "landmarkSource": "filtered"
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T13:28:16.631Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 33,
+      "renderedSegmentCount": 23,
+      "renderDurationMs": 0.1,
+      "frameIndex": 76,
+      "loopState": "running",
+      "landmarkSource": "filtered"
+    },
+    {
+      "type": "event",
+      "event": "BODY_MEASUREMENT_COMPUTED",
+      "ts": "2026-03-15T13:28:16.643Z",
+      "measurement_method": "silhouette_bmi",
+      "accuracy_grade": "standard",
+      "confidence_score": 0.99,
+      "shoulder_width_cm": 25.668008695473823,
+      "chest_circumference_cm": 66.0011195113238,
+      "waist_circumference_cm": 46.962059996912984,
+      "hip_circumference_cm": 36.258417788565424,
+      "height_cm": 176,
+      "arm_length_left_cm": 64.98782055944915,
+      "arm_length_right_cm": 64.87151393260213,
+      "inseam_left_cm": 83.26533728029567,
+      "inseam_right_cm": 85.24006837006674,
+      "torso_length_cm": 65.80139814160904,
+      "neck_to_hip_cm": 91.76332494063776,
+      "stable": false,
+      "smoothingWindowSize": 5
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:28:16.643Z",
+      "passed": true,
+      "grade": "standard",
+      "gradeCap": "standard",
+      "rejectReasons": [],
+      "warnings": [],
+      "confidence": 1,
+      "timestampMs": 37075.3
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T13:28:17.146Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 33,
+      "renderedSegmentCount": 23,
+      "renderDurationMs": 0.3,
+      "frameIndex": 91,
+      "loopState": "running",
+      "landmarkSource": "filtered"
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T13:28:17.646Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 33,
+      "renderedSegmentCount": 23,
+      "renderDurationMs": 0,
+      "frameIndex": 106,
+      "loopState": "running",
+      "landmarkSource": "filtered"
+    },
+    {
+      "type": "event",
+      "event": "BODY_MEASUREMENT_COMPUTED",
+      "ts": "2026-03-15T13:28:17.654Z",
+      "measurement_method": "silhouette_bmi",
+      "accuracy_grade": "standard",
+      "confidence_score": 0.99,
+      "shoulder_width_cm": 25.628900221909372,
+      "chest_circumference_cm": 65.95125036550834,
+      "waist_circumference_cm": 46.75692762414702,
+      "hip_circumference_cm": 35.996223230711195,
+      "height_cm": 176,
+      "arm_length_left_cm": 65.07748674977918,
+      "arm_length_right_cm": 64.31198539987234,
+      "inseam_left_cm": 83.9259967783875,
+      "inseam_right_cm": 85.37953714192044,
+      "torso_length_cm": 65.32924397854266,
+      "neck_to_hip_cm": 91.35923502373751,
+      "stable": true,
+      "smoothingWindowSize": 5
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:28:17.654Z",
+      "passed": true,
+      "grade": "standard",
+      "gradeCap": "standard",
+      "rejectReasons": [],
+      "warnings": [],
+      "confidence": 1,
+      "timestampMs": 38125.2
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T13:28:18.175Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 33,
+      "renderedSegmentCount": 23,
+      "renderDurationMs": 0,
+      "frameIndex": 119,
+      "loopState": "running",
+      "landmarkSource": "filtered"
+    },
+    {
+      "type": "event",
+      "event": "BODY_MEASUREMENT_COMPUTED",
+      "ts": "2026-03-15T13:28:18.685Z",
+      "measurement_method": "silhouette_bmi",
+      "accuracy_grade": "standard",
+      "confidence_score": 0.99,
+      "shoulder_width_cm": 25.576551137523197,
+      "chest_circumference_cm": 65.86841544368359,
+      "waist_circumference_cm": 46.76505697511063,
+      "hip_circumference_cm": 36.043542597725896,
+      "height_cm": 176,
+      "arm_length_left_cm": 65.32595932639639,
+      "arm_length_right_cm": 64.66581560165747,
+      "inseam_left_cm": 84.98339950940068,
+      "inseam_right_cm": 85.35190171993962,
+      "torso_length_cm": 65.09242812953471,
+      "neck_to_hip_cm": 90.84392793270948,
+      "stable": true,
+      "smoothingWindowSize": 5
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:28:18.685Z",
+      "passed": true,
+      "grade": "standard",
+      "gradeCap": "standard",
+      "rejectReasons": [],
+      "warnings": [],
+      "confidence": 1,
+      "timestampMs": 39116.8
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T13:28:18.727Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 33,
+      "renderedSegmentCount": 23,
+      "renderDurationMs": 0,
+      "frameIndex": 132,
+      "loopState": "running",
+      "landmarkSource": "filtered"
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T13:28:19.263Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 33,
+      "renderedSegmentCount": 23,
+      "renderDurationMs": 0.1,
+      "frameIndex": 146,
+      "loopState": "running",
+      "landmarkSource": "filtered"
+    },
+    {
+      "type": "event",
+      "event": "BODY_MEASUREMENT_COMPUTED",
+      "ts": "2026-03-15T13:28:19.729Z",
+      "measurement_method": "silhouette_bmi",
+      "accuracy_grade": "standard",
+      "confidence_score": 0.99,
+      "shoulder_width_cm": 25.497837067994315,
+      "chest_circumference_cm": 65.72053675314805,
+      "waist_circumference_cm": 46.828179529965226,
+      "hip_circumference_cm": 36.195295497469594,
+      "height_cm": 176,
+      "arm_length_left_cm": 65.08412698069608,
+      "arm_length_right_cm": 64.31374415439377,
+      "inseam_left_cm": 84.45374399939823,
+      "inseam_right_cm": 85.06665646014001,
+      "torso_length_cm": 65.27468113193544,
+      "neck_to_hip_cm": 91.26407274667753,
+      "stable": true,
+      "smoothingWindowSize": 5
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:28:19.729Z",
+      "passed": true,
+      "grade": "standard",
+      "gradeCap": "standard",
+      "rejectReasons": [],
+      "warnings": [],
+      "confidence": 1,
+      "timestampMs": 40158.5
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T13:28:19.785Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 33,
+      "renderedSegmentCount": 23,
+      "renderDurationMs": 0.1,
+      "frameIndex": 158,
+      "loopState": "running",
+      "landmarkSource": "filtered"
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T13:28:20.301Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 33,
+      "renderedSegmentCount": 23,
+      "renderDurationMs": 0.1,
+      "frameIndex": 172,
+      "loopState": "running",
+      "landmarkSource": "filtered"
+    },
+    {
+      "type": "event",
+      "event": "BODY_MEASUREMENT_COMPUTED",
+      "ts": "2026-03-15T13:28:20.759Z",
+      "measurement_method": "silhouette_bmi",
+      "accuracy_grade": "standard",
+      "confidence_score": 0.99,
+      "shoulder_width_cm": 25.469909681440896,
+      "chest_circumference_cm": 65.65754410814473,
+      "waist_circumference_cm": 46.80135576822048,
+      "hip_circumference_cm": 36.18559906575406,
+      "height_cm": 176,
+      "arm_length_left_cm": 64.60903859167445,
+      "arm_length_right_cm": 64.12633190019548,
+      "inseam_left_cm": 84.2855141106099,
+      "inseam_right_cm": 85.26121953628027,
+      "torso_length_cm": 65.20903243099386,
+      "neck_to_hip_cm": 91.24885241350414,
+      "stable": true,
+      "smoothingWindowSize": 5
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:28:20.759Z",
+      "passed": true,
+      "grade": "standard",
+      "gradeCap": "standard",
+      "rejectReasons": [],
+      "warnings": [],
+      "confidence": 1,
+      "timestampMs": 41208.4
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T13:28:20.802Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 33,
+      "renderedSegmentCount": 23,
+      "renderDurationMs": 0,
+      "frameIndex": 185,
+      "loopState": "running",
+      "landmarkSource": "filtered"
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T13:28:21.303Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 33,
+      "renderedSegmentCount": 23,
+      "renderDurationMs": 0,
+      "frameIndex": 200,
+      "loopState": "running",
+      "landmarkSource": "filtered"
+    },
+    {
+      "type": "event",
+      "event": "BODY_MEASUREMENT_COMPUTED",
+      "ts": "2026-03-15T13:28:21.779Z",
+      "measurement_method": "silhouette_bmi",
+      "accuracy_grade": "standard",
+      "confidence_score": 0.99,
+      "shoulder_width_cm": 25.49514381515615,
+      "chest_circumference_cm": 65.71907213691942,
+      "waist_circumference_cm": 46.78939162279174,
+      "hip_circumference_cm": 36.14224972620353,
+      "height_cm": 176,
+      "arm_length_left_cm": 64.77200292379021,
+      "arm_length_right_cm": 64.69814177494499,
+      "inseam_left_cm": 84.34302297638406,
+      "inseam_right_cm": 85.38629660957515,
+      "torso_length_cm": 65.236019760673,
+      "neck_to_hip_cm": 91.15515056131744,
+      "stable": true,
+      "smoothingWindowSize": 5
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:28:21.780Z",
+      "passed": true,
+      "grade": "standard",
+      "gradeCap": "standard",
+      "rejectReasons": [],
+      "warnings": [],
+      "confidence": 1,
+      "timestampMs": 42258.5
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T13:28:21.811Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 33,
+      "renderedSegmentCount": 23,
+      "renderDurationMs": 0,
+      "frameIndex": 215,
+      "loopState": "running",
+      "landmarkSource": "filtered"
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T13:28:22.336Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 33,
+      "renderedSegmentCount": 23,
+      "renderDurationMs": 0.1,
+      "frameIndex": 231,
+      "loopState": "running",
+      "landmarkSource": "filtered"
+    },
+    {
+      "type": "event",
+      "event": "BODY_MEASUREMENT_COMPUTED",
+      "ts": "2026-03-15T13:28:22.792Z",
+      "measurement_method": "silhouette_bmi",
+      "accuracy_grade": "standard",
+      "confidence_score": 0.99,
+      "shoulder_width_cm": 25.443216272444616,
+      "chest_circumference_cm": 65.56025396962542,
+      "waist_circumference_cm": 46.75928090671761,
+      "hip_circumference_cm": 36.16972858108964,
+      "height_cm": 176,
+      "arm_length_left_cm": 64.36183962715417,
+      "arm_length_right_cm": 65.48891547811729,
+      "inseam_left_cm": 83.72394624071856,
+      "inseam_right_cm": 84.91833773419786,
+      "torso_length_cm": 65.4879658049832,
+      "neck_to_hip_cm": 91.69783079231297,
+      "stable": true,
+      "smoothingWindowSize": 5
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:28:22.792Z",
+      "passed": true,
+      "grade": "standard",
+      "gradeCap": "standard",
+      "rejectReasons": [],
+      "warnings": [],
+      "confidence": 1,
+      "timestampMs": 43266.8
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T13:28:22.854Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 33,
+      "renderedSegmentCount": 23,
+      "renderDurationMs": 0,
+      "frameIndex": 246,
+      "loopState": "running",
+      "landmarkSource": "filtered"
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T13:28:23.380Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 33,
+      "renderedSegmentCount": 23,
+      "renderDurationMs": 0,
+      "frameIndex": 262,
+      "loopState": "running",
+      "landmarkSource": "filtered"
+    },
+    {
+      "type": "event",
+      "event": "BODY_MEASUREMENT_COMPUTED",
+      "ts": "2026-03-15T13:28:23.814Z",
+      "measurement_method": "silhouette_bmi",
+      "accuracy_grade": "standard",
+      "confidence_score": 0.99,
+      "shoulder_width_cm": 25.445665900798854,
+      "chest_circumference_cm": 65.55400435964143,
+      "waist_circumference_cm": 46.68935573580908,
+      "hip_circumference_cm": 36.07567149760931,
+      "height_cm": 176,
+      "arm_length_left_cm": 64.50125870159775,
+      "arm_length_right_cm": 65.32367517495055,
+      "inseam_left_cm": 83.3616359937224,
+      "inseam_right_cm": 85.05970782330071,
+      "torso_length_cm": 65.58526141092221,
+      "neck_to_hip_cm": 91.81714303432221,
+      "stable": true,
+      "smoothingWindowSize": 5
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:28:23.814Z",
+      "passed": true,
+      "grade": "standard",
+      "gradeCap": "standard",
+      "rejectReasons": [],
+      "warnings": [],
+      "confidence": 1,
+      "timestampMs": 44283.4
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T13:28:23.964Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 33,
+      "renderedSegmentCount": 23,
+      "renderDurationMs": 0.1,
+      "frameIndex": 278,
+      "loopState": "running",
+      "landmarkSource": "filtered"
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T13:28:24.482Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 33,
+      "renderedSegmentCount": 23,
+      "renderDurationMs": 0.1,
+      "frameIndex": 290,
+      "loopState": "running",
+      "landmarkSource": "filtered"
+    },
+    {
+      "type": "event",
+      "event": "BODY_MEASUREMENT_COMPUTED",
+      "ts": "2026-03-15T13:28:24.826Z",
+      "measurement_method": "silhouette_bmi",
+      "accuracy_grade": "standard",
+      "confidence_score": 0.99,
+      "shoulder_width_cm": 25.335336174555604,
+      "chest_circumference_cm": 65.28519553783933,
+      "waist_circumference_cm": 46.65452209100901,
+      "hip_circumference_cm": 36.14450601927844,
+      "height_cm": 176,
+      "arm_length_left_cm": 64.09191338290226,
+      "arm_length_right_cm": 65.42926505119831,
+      "inseam_left_cm": 83.45353631723867,
+      "inseam_right_cm": 84.8484238650817,
+      "torso_length_cm": 65.71440925368925,
+      "neck_to_hip_cm": 91.87749429789282,
+      "stable": true,
+      "smoothingWindowSize": 5
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:28:24.826Z",
+      "passed": true,
+      "grade": "standard",
+      "gradeCap": "standard",
+      "rejectReasons": [],
+      "warnings": [],
+      "confidence": 1,
+      "timestampMs": 45300.1
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T13:28:25.022Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 33,
+      "renderedSegmentCount": 23,
+      "renderDurationMs": 0.1,
+      "frameIndex": 301,
+      "loopState": "running",
+      "landmarkSource": "filtered"
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T13:28:25.540Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 33,
+      "renderedSegmentCount": 23,
+      "renderDurationMs": 0,
+      "frameIndex": 314,
+      "loopState": "running",
+      "landmarkSource": "filtered"
+    },
+    {
+      "type": "event",
+      "event": "BODY_MEASUREMENT_COMPUTED",
+      "ts": "2026-03-15T13:28:25.828Z",
+      "measurement_method": "silhouette_bmi",
+      "accuracy_grade": "standard",
+      "confidence_score": 0.99,
+      "shoulder_width_cm": 25.406853056053293,
+      "chest_circumference_cm": 65.48004911780511,
+      "waist_circumference_cm": 46.59063952681162,
+      "hip_circumference_cm": 35.97124735663129,
+      "height_cm": 176,
+      "arm_length_left_cm": 64.52731740276361,
+      "arm_length_right_cm": 64.9195912895115,
+      "inseam_left_cm": 83.07590918696587,
+      "inseam_right_cm": 85.0102942350387,
+      "torso_length_cm": 65.61054223170595,
+      "neck_to_hip_cm": 91.97752163738501,
+      "stable": true,
+      "smoothingWindowSize": 5
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:28:25.828Z",
+      "passed": true,
+      "grade": "standard",
+      "gradeCap": "standard",
+      "rejectReasons": [],
+      "warnings": [],
+      "confidence": 1,
+      "timestampMs": 46300.1
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T13:28:26.054Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 33,
+      "renderedSegmentCount": 23,
+      "renderDurationMs": 0,
+      "frameIndex": 324,
+      "loopState": "running",
+      "landmarkSource": "filtered"
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T13:28:26.605Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 33,
+      "renderedSegmentCount": 23,
+      "renderDurationMs": 0,
+      "frameIndex": 337,
+      "loopState": "running",
+      "landmarkSource": "filtered"
+    },
+    {
+      "type": "event",
+      "event": "BODY_MEASUREMENT_COMPUTED",
+      "ts": "2026-03-15T13:28:26.852Z",
+      "measurement_method": "silhouette_bmi",
+      "accuracy_grade": "standard",
+      "confidence_score": 0.99,
+      "shoulder_width_cm": 25.270628233284715,
+      "chest_circumference_cm": 65.1311209782661,
+      "waist_circumference_cm": 46.500552719724745,
+      "hip_circumference_cm": 35.99849572494636,
+      "height_cm": 176,
+      "arm_length_left_cm": 64.14760178758094,
+      "arm_length_right_cm": 65.24649112008758,
+      "inseam_left_cm": 83.48681396959222,
+      "inseam_right_cm": 84.96295078996431,
+      "torso_length_cm": 65.54539224543014,
+      "neck_to_hip_cm": 91.80159048999569,
+      "stable": true,
+      "smoothingWindowSize": 5
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:28:26.852Z",
+      "passed": true,
+      "grade": "standard",
+      "gradeCap": "standard",
+      "rejectReasons": [],
+      "warnings": [],
+      "confidence": 1,
+      "timestampMs": 47333.4
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T13:28:27.112Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 33,
+      "renderedSegmentCount": 23,
+      "renderDurationMs": 0,
+      "frameIndex": 350,
+      "loopState": "running",
+      "landmarkSource": "filtered"
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T13:28:27.613Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 33,
+      "renderedSegmentCount": 23,
+      "renderDurationMs": 0.4,
+      "frameIndex": 365,
+      "loopState": "running",
+      "landmarkSource": "filtered"
+    },
+    {
+      "type": "event",
+      "event": "SESSION_CLEANUP_STARTED",
+      "ts": "2026-03-15T13:28:27.765Z",
+      "reason": "USER_STOP",
+      "loopStopReason": "USER_STOP",
+      "stateBefore": "ready",
+      "stateAfter": "stopped",
+      "cleanupOrder": [
+        "STOP_INFERENCE_LOOP",
+        "CLEAR_OVERLAY",
+        "DISPOSE_POSE_SESSION",
+        "STOP_CAMERA_STREAM"
+      ],
+      "cleanupStepCount": 4
+    },
+    {
+      "type": "event",
+      "event": "POSE_LOOP_STOPPED",
+      "phase": "running",
+      "ts": "2026-03-15T13:28:27.765Z",
+      "reason": "USER_STOP",
+      "stateBefore": "running",
+      "stateAfter": "stopped",
+      "loopSnapshot": {
+        "isRunning": false,
+        "isPaused": false,
+        "pauseReason": null,
+        "processedFrames": 369,
+        "duplicateFramesSkipped": 0,
+        "failedFrames": 0,
+        "frameBufferSize": 12,
+        "maxBufferSize": 12,
+        "averageFps": 25.774816118668422,
+        "activeAverageFps": 0,
+        "instantFps": 40,
+        "elapsedMs": 14316.300000011921,
+        "activeElapsedMs": 0,
+        "useVideoFrameCallback": true,
+        "visibilityState": "visible",
+        "visibilityPauseCount": 0,
+        "visibilityResumeCount": 0,
+        "latestFrameTimestampMs": 48225.1,
+        "latestMaskTimestampMs": 48225.1,
+        "latestMaskDimensions": {
+          "width": 1280,
+          "height": 720
+        },
+        "latestFrameAgeMs": 0,
+        "landmarkFilter": {
+          "enabled": true,
+          "parameters": {
+            "minCutoff": 1,
+            "beta": 0.5,
+            "dCutoff": 1
+          },
+          "normalized": {
+            "enabled": true,
+            "coordinates": [
+              "x",
+              "y",
+              "z"
+            ]
+          },
+          "world": {
+            "enabled": true,
+            "coordinates": [
+              "x",
+              "y",
+              "z"
+            ]
+          },
+          "appliedFrameCount": 369,
+          "lastAppliedTimestampMs": 48225.1,
+          "segmentationMaskPolicy": "RAW_PASSTHROUGH"
+        }
+      }
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_CLEARED",
+      "ts": "2026-03-15T13:28:27.765Z",
+      "overlayEnabled": true,
+      "reason": "LOOP_STOPPED",
+      "overlayCleared": true,
+      "renderSkippedWhenOff": false,
+      "loopState": "stopped"
+    },
+    {
+      "type": "event",
+      "event": "POSE_STOPPED",
+      "phase": "stopped",
+      "ts": "2026-03-15T13:28:27.768Z"
+    },
+    {
+      "type": "event",
+      "event": "TRACKS_STOPPED",
+      "ts": "2026-03-15T13:28:27.768Z",
+      "stoppedTrackCount": 1,
+      "stateBefore": "ready",
+      "stateAfter": "stopped"
+    },
+    {
+      "type": "event",
+      "event": "SESSION_CLEANUP_COMPLETED",
+      "ts": "2026-03-15T13:28:27.768Z",
+      "reason": "USER_STOP",
+      "loopStopReason": "USER_STOP",
+      "stateBefore": "ready",
+      "stateAfter": "stopped",
+      "stoppedTrackCount": 1,
+      "cleanupOrder": [
+        "STOP_INFERENCE_LOOP",
+        "CLEAR_OVERLAY",
+        "DISPOSE_POSE_SESSION",
+        "STOP_CAMERA_STREAM"
+      ],
+      "poseSessionRestartPolicy": "REINITIALIZE_ON_EACH_START"
+    }
+  ]
+}

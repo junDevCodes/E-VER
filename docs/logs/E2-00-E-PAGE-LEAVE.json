@@ -1,0 +1,605 @@
+{
+  "schemaVersion": "VISION_TASK_LOG_V1",
+  "taskId": "E2-00-E-PAGE-LEAVE",
+  "exportedAt": "2026-03-15T04:48:13.794Z",
+  "route": "/vision-bootstrap",
+  "eventCount": 17,
+  "trackingProfile": {
+    "id": "LITE_LIVE",
+    "label": "Lite Live",
+    "overlayLandmarkSource": "raw",
+    "landmarkFilterEnabled": false
+  },
+  "sessionRecovery": {
+    "cleanupOrder": [
+      "STOP_INFERENCE_LOOP",
+      "CLEAR_OVERLAY",
+      "DISPOSE_POSE_SESSION",
+      "STOP_CAMERA_STREAM"
+    ],
+    "restartPolicy": {
+      "mode": "REINITIALIZE_ON_EACH_START",
+      "reason": "avoid stale runtime state between retries"
+    }
+  },
+  "metrics": {
+    "resolution": "1280x720",
+    "frameRate": 30,
+    "gradeCap": "standard",
+    "usingFallback": false,
+    "requestedProfile": "1280x720",
+    "selectedProfile": "1280x720",
+    "cameraRequestDurationMs": 588,
+    "previewAttachDurationMs": 22.19999998807907,
+    "poseInitDurationMs": 221,
+    "poseInitDelegate": "GPU",
+    "initDurationMs": 221,
+    "warmupDurationMs": 614.7000000476837,
+    "startupDurationMs": 1449.699999988079,
+    "initGoalMs": 5000,
+    "initGoalMet": true,
+    "retryCount": 0,
+    "runtimeClass": "desktop",
+    "fpsTargets": {
+      "mobile": 30,
+      "desktop": 60
+    },
+    "processedFrames": 5,
+    "successfulFrames": 5,
+    "validContractFrames": 5,
+    "outputs": {
+      "normalizedLandmarks": true,
+      "worldLandmarks": true,
+      "segmentationMask": true
+    },
+    "loopContractVersion": "E1_FRAME_V2",
+    "landmarkFilter": {
+      "enabled": false,
+      "parameters": {
+        "minCutoff": 1,
+        "beta": 0.5,
+        "dCutoff": 1
+      },
+      "normalized": {
+        "enabled": true,
+        "coordinates": [
+          "x",
+          "y",
+          "z"
+        ]
+      },
+      "world": {
+        "enabled": true,
+        "coordinates": [
+          "x",
+          "y",
+          "z"
+        ]
+      },
+      "appliedFrameCount": 0,
+      "lastAppliedTimestampMs": null,
+      "segmentationMaskPolicy": "RAW_PASSTHROUGH"
+    },
+    "segmentationMaskPolicy": "RAW_PASSTHROUGH",
+    "trackingProfile": {
+      "id": "LITE_LIVE",
+      "label": "Lite Live",
+      "overlayLandmarkSource": "raw",
+      "landmarkFilterEnabled": false
+    },
+    "cameraProvenance": {
+      "requestedProfileId": "hd-720p",
+      "requestedProfileLabel": "1280x720",
+      "requestedProfileSatisfied": true,
+      "actualProfileId": "hd-720p",
+      "actualProfileLabel": "1280x720",
+      "actualProfileIndex": 0,
+      "primaryProfileId": "hd-720p",
+      "primaryProfileLabel": "1280x720",
+      "primaryProfileSatisfied": true,
+      "usingFallback": false
+    },
+    "sessionRecoveryPolicy": {
+      "cleanupOrder": [
+        "STOP_INFERENCE_LOOP",
+        "CLEAR_OVERLAY",
+        "DISPOSE_POSE_SESSION",
+        "STOP_CAMERA_STREAM"
+      ],
+      "restart": {
+        "mode": "REINITIALIZE_ON_EACH_START",
+        "reason": "avoid stale runtime state between retries"
+      }
+    }
+  },
+  "performanceDiagnostics": {
+    "runtimeClass": "desktop",
+    "trackingProfile": {
+      "id": "LITE_LIVE",
+      "label": "Lite Live",
+      "overlayLandmarkSource": "raw",
+      "landmarkFilterEnabled": false
+    },
+    "averageFps": 23.29780418227938,
+    "activeAverageFps": 0,
+    "activeElapsedMs": 0,
+    "instantFps": 23.98081534771513,
+    "inferenceFailedFrames": 0,
+    "retryCount": 0,
+    "startupDurationMs": 1449.699999988079,
+    "initDurationPass": true,
+    "mobileFpsPass": false,
+    "desktopFpsPass": false,
+    "activeFpsTarget": 60,
+    "activeFpsPass": false
+  },
+  "loopSnapshot": {
+    "isRunning": false,
+    "isPaused": false,
+    "pauseReason": null,
+    "processedFrames": 40,
+    "duplicateFramesSkipped": 0,
+    "failedFrames": 0,
+    "frameBufferSize": 12,
+    "maxBufferSize": 12,
+    "averageFps": 23.29780418227938,
+    "activeAverageFps": 0,
+    "instantFps": 23.98081534771513,
+    "elapsedMs": 1716.8999999761581,
+    "activeElapsedMs": 0,
+    "useVideoFrameCallback": true,
+    "visibilityState": "visible",
+    "visibilityPauseCount": 0,
+    "visibilityResumeCount": 0,
+    "latestFrameTimestampMs": 360574.9,
+    "latestMaskTimestampMs": 360574.9,
+    "latestMaskDimensions": {
+      "width": 1280,
+      "height": 720
+    },
+    "latestFrameAgeMs": 0,
+    "landmarkFilter": {
+      "enabled": false,
+      "parameters": {
+        "minCutoff": 1,
+        "beta": 0.5,
+        "dCutoff": 1
+      },
+      "normalized": {
+        "enabled": true,
+        "coordinates": [
+          "x",
+          "y",
+          "z"
+        ]
+      },
+      "world": {
+        "enabled": true,
+        "coordinates": [
+          "x",
+          "y",
+          "z"
+        ]
+      },
+      "appliedFrameCount": 40,
+      "lastAppliedTimestampMs": 360574.9,
+      "segmentationMaskPolicy": "RAW_PASSTHROUGH"
+    }
+  },
+  "latestFrameContract": {
+    "contractVersion": "E1_FRAME_V2",
+    "frameIndex": 38,
+    "timestamp": "2026-03-15T04:48:07.031Z",
+    "timestampMs": 360508.2,
+    "source": "video_frame_callback",
+    "videoTimeSec": 2.500911,
+    "normalizedLandmarkCount": 33,
+    "worldLandmarkCount": 33,
+    "rawNormalizedLandmarkCount": 33,
+    "rawWorldLandmarkCount": 33,
+    "segmentationMaskAvailable": true,
+    "segmentationMaskRetained": true,
+    "segmentationMaskPolicy": "RAW_PASSTHROUGH",
+    "maskTimestampMs": 360508.2,
+    "maskDimensions": {
+      "width": 1280,
+      "height": 720
+    },
+    "segmentationMaskWidth": 1280,
+    "segmentationMaskHeight": 720,
+    "frameAgeMs": 0,
+    "filterSummary": {
+      "enabled": false,
+      "appliedFrameCount": 38,
+      "appliedAtMs": 360508.2,
+      "parameters": {
+        "minCutoff": 1,
+        "beta": 0.5,
+        "dCutoff": 1
+      },
+      "normalized": {
+        "target": "normalized",
+        "enabled": false,
+        "coordinates": [
+          "x",
+          "y",
+          "z"
+        ],
+        "landmarkCount": 33,
+        "mode": "BYPASS",
+        "filteredFrameCount": 0,
+        "passthroughFrameCount": 38
+      },
+      "world": {
+        "target": "world",
+        "enabled": false,
+        "coordinates": [
+          "x",
+          "y",
+          "z"
+        ],
+        "landmarkCount": 33,
+        "mode": "BYPASS",
+        "filteredFrameCount": 0,
+        "passthroughFrameCount": 38
+      },
+      "segmentationMaskPolicy": "RAW_PASSTHROUGH"
+    },
+    "sample": {
+      "normalized": {
+        "raw": {
+          "x": 0.467755,
+          "y": 0.483171,
+          "z": -0.762836
+        },
+        "filtered": {
+          "x": 0.467755,
+          "y": 0.483171,
+          "z": -0.762836
+        },
+        "delta": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        }
+      },
+      "world": {
+        "raw": {
+          "x": -0.002551,
+          "y": -0.569193,
+          "z": -0.336338
+        },
+        "filtered": {
+          "x": -0.002551,
+          "y": -0.569193,
+          "z": -0.336338
+        },
+        "delta": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        }
+      }
+    },
+    "trackingProfileId": "LITE_LIVE"
+  },
+  "overlayEnabled": true,
+  "overlayStats": {
+    "frameIndex": 38,
+    "renderedLandmarkCount": 15,
+    "renderedSegmentCount": 10,
+    "renderDurationMs": 0.10000002384185791
+  },
+  "events": [
+    {
+      "type": "event",
+      "event": "CAMERA_REQUEST_STARTED",
+      "ts": "2026-03-15T04:48:03.936Z",
+      "trigger": "INIT",
+      "trackingProfileId": "LITE_LIVE",
+      "trackingProfileLabel": "Lite Live",
+      "stateBefore": "stopped",
+      "stateAfter": "requesting"
+    },
+    {
+      "type": "event",
+      "event": "TRACKING_PROFILE_SELECTED",
+      "ts": "2026-03-15T04:48:03.936Z",
+      "profileId": "LITE_LIVE",
+      "profileLabel": "Lite Live",
+      "overlayLandmarkSource": "raw",
+      "landmarkFilterEnabled": false
+    },
+    {
+      "type": "event",
+      "event": "RESOLUTION_NEGOTIATION_ATTEMPT",
+      "ts": "2026-03-15T04:48:03.945Z",
+      "attempt": 1,
+      "requested": "1280x720",
+      "frameRate": 30
+    },
+    {
+      "type": "event",
+      "event": "CAMERA_STREAM_READY",
+      "ts": "2026-03-15T04:48:04.547Z",
+      "trigger": "INIT",
+      "usingFallback": false,
+      "resolution": "1280x720",
+      "frameRate": 30,
+      "gradeCap": "standard",
+      "requestedProfileId": "hd-720p",
+      "requestedProfileSatisfied": true,
+      "actualProfileId": "hd-720p",
+      "stateBefore": "requesting",
+      "stateAfter": "ready"
+    },
+    {
+      "type": "event",
+      "event": "POSE_INIT_STARTED",
+      "phase": "loading_fileset",
+      "ts": "2026-03-15T04:48:04.548Z",
+      "model": "pose_landmarker_lite",
+      "wasmRoot": "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.32/wasm",
+      "modelAssetPath": "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task",
+      "initTimeoutMs": 10000
+    },
+    {
+      "type": "event",
+      "event": "POSE_INIT_READY",
+      "phase": "ready",
+      "ts": "2026-03-15T04:48:04.769Z",
+      "model": "pose_landmarker_lite",
+      "durationMs": 221,
+      "delegate": "GPU",
+      "fallbackFromDelegate": null,
+      "outputSegmentationMasks": true
+    },
+    {
+      "type": "event",
+      "event": "POSE_WARMUP_STARTED",
+      "phase": "warming_up",
+      "ts": "2026-03-15T04:48:04.769Z",
+      "frameCount": 5,
+      "successfulFrames": 3,
+      "requireSegmentationMask": true,
+      "warmupTimeoutMs": 2500
+    },
+    {
+      "type": "event",
+      "event": "POSE_WARMUP_COMPLETED",
+      "phase": "running",
+      "ts": "2026-03-15T04:48:05.384Z",
+      "durationMs": 614.7000000476837,
+      "processedFrames": 5,
+      "successfulFrames": 5,
+      "validContractFrames": 5,
+      "outputs": {
+        "normalizedLandmarks": true,
+        "worldLandmarks": true,
+        "segmentationMask": true
+      }
+    },
+    {
+      "type": "event",
+      "event": "POSE_LOOP_STARTED",
+      "phase": "running",
+      "ts": "2026-03-15T04:48:05.385Z",
+      "useVideoFrameCallback": true,
+      "pauseWhenHidden": true,
+      "maxBufferSize": 12,
+      "landmarkFilter": {
+        "enabled": false,
+        "minCutoff": 1,
+        "beta": 0.5,
+        "dCutoff": 1,
+        "normalized": {
+          "enabled": true,
+          "coordinates": [
+            "x",
+            "y",
+            "z"
+          ]
+        },
+        "world": {
+          "enabled": true,
+          "coordinates": [
+            "x",
+            "y",
+            "z"
+          ]
+        },
+        "segmentationMaskPolicy": "RAW_PASSTHROUGH"
+      },
+      "stateBefore": "running",
+      "stateAfter": "running",
+      "loopSnapshot": {
+        "isRunning": true,
+        "isPaused": false,
+        "pauseReason": null,
+        "processedFrames": 0,
+        "duplicateFramesSkipped": 0,
+        "failedFrames": 0,
+        "frameBufferSize": 0,
+        "maxBufferSize": 12,
+        "averageFps": 0,
+        "activeAverageFps": 0,
+        "instantFps": 0,
+        "elapsedMs": 0,
+        "activeElapsedMs": 0,
+        "useVideoFrameCallback": true,
+        "visibilityState": "visible",
+        "visibilityPauseCount": 0,
+        "visibilityResumeCount": 0,
+        "latestFrameTimestampMs": null,
+        "latestMaskTimestampMs": null,
+        "latestMaskDimensions": {
+          "width": null,
+          "height": null
+        },
+        "latestFrameAgeMs": null,
+        "landmarkFilter": {
+          "enabled": false,
+          "parameters": {
+            "minCutoff": 1,
+            "beta": 0.5,
+            "dCutoff": 1
+          },
+          "normalized": {
+            "enabled": true,
+            "coordinates": [
+              "x",
+              "y",
+              "z"
+            ]
+          },
+          "world": {
+            "enabled": true,
+            "coordinates": [
+              "x",
+              "y",
+              "z"
+            ]
+          },
+          "appliedFrameCount": 0,
+          "lastAppliedTimestampMs": null,
+          "segmentationMaskPolicy": "RAW_PASSTHROUGH"
+        }
+      }
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T04:48:05.427Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 15,
+      "renderedSegmentCount": 10,
+      "renderDurationMs": 0,
+      "frameIndex": 1,
+      "loopState": "running",
+      "landmarkSource": "raw"
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T04:48:05.962Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 15,
+      "renderedSegmentCount": 10,
+      "renderDurationMs": 0,
+      "frameIndex": 13,
+      "loopState": "running",
+      "landmarkSource": "raw"
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T04:48:06.501Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 15,
+      "renderedSegmentCount": 10,
+      "renderDurationMs": 0.1,
+      "frameIndex": 24,
+      "loopState": "running",
+      "landmarkSource": "raw"
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T04:48:07.031Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 15,
+      "renderedSegmentCount": 10,
+      "renderDurationMs": 0.1,
+      "frameIndex": 38,
+      "loopState": "running",
+      "landmarkSource": "raw"
+    },
+    {
+      "type": "event",
+      "event": "POSE_LOOP_STOPPED",
+      "phase": "running",
+      "ts": "2026-03-15T04:48:07.101Z",
+      "reason": "PAGE_LEAVE",
+      "stateBefore": "running",
+      "stateAfter": "stopped",
+      "loopSnapshot": {
+        "isRunning": false,
+        "isPaused": false,
+        "pauseReason": null,
+        "processedFrames": 40,
+        "duplicateFramesSkipped": 0,
+        "failedFrames": 0,
+        "frameBufferSize": 12,
+        "maxBufferSize": 12,
+        "averageFps": 23.29780418227938,
+        "activeAverageFps": 0,
+        "instantFps": 23.98081534771513,
+        "elapsedMs": 1716.8999999761581,
+        "activeElapsedMs": 0,
+        "useVideoFrameCallback": true,
+        "visibilityState": "visible",
+        "visibilityPauseCount": 0,
+        "visibilityResumeCount": 0,
+        "latestFrameTimestampMs": 360574.9,
+        "latestMaskTimestampMs": 360574.9,
+        "latestMaskDimensions": {
+          "width": 1280,
+          "height": 720
+        },
+        "latestFrameAgeMs": 0,
+        "landmarkFilter": {
+          "enabled": false,
+          "parameters": {
+            "minCutoff": 1,
+            "beta": 0.5,
+            "dCutoff": 1
+          },
+          "normalized": {
+            "enabled": true,
+            "coordinates": [
+              "x",
+              "y",
+              "z"
+            ]
+          },
+          "world": {
+            "enabled": true,
+            "coordinates": [
+              "x",
+              "y",
+              "z"
+            ]
+          },
+          "appliedFrameCount": 40,
+          "lastAppliedTimestampMs": 360574.9,
+          "segmentationMaskPolicy": "RAW_PASSTHROUGH"
+        }
+      }
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_CLEARED",
+      "ts": "2026-03-15T04:48:07.102Z",
+      "overlayEnabled": true,
+      "reason": "LOOP_STOPPED",
+      "overlayCleared": true,
+      "renderSkippedWhenOff": false,
+      "loopState": "stopped"
+    },
+    {
+      "type": "event",
+      "event": "POSE_STOPPED",
+      "phase": "stopped",
+      "ts": "2026-03-15T04:48:07.108Z"
+    },
+    {
+      "type": "event",
+      "event": "PAGE_LEAVE_CLEANUP",
+      "ts": "2026-03-15T04:48:07.109Z",
+      "reason": "PAGE_LEAVE",
+      "stoppedTrackCount": 1,
+      "stateBefore": "ready",
+      "stateAfter": "stopped"
+    }
+  ]
+}

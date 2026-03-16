@@ -1,0 +1,2607 @@
+{
+  "schemaVersion": "VISION_TASK_LOG_V1",
+  "taskId": "E3-MEASURE-A",
+  "exportedAt": "2026-03-15T13:21:32.606Z",
+  "route": "/vision-bootstrap",
+  "eventCount": 145,
+  "trackingProfile": {
+    "id": "LITE_MEASURE",
+    "label": "Lite Measure",
+    "overlayLandmarkSource": "filtered",
+    "landmarkFilterEnabled": true
+  },
+  "sessionRecovery": {
+    "cleanupOrder": [
+      "STOP_INFERENCE_LOOP",
+      "CLEAR_OVERLAY",
+      "DISPOSE_POSE_SESSION",
+      "STOP_CAMERA_STREAM"
+    ],
+    "restartPolicy": {
+      "mode": "REINITIALIZE_ON_EACH_START",
+      "reason": "avoid stale runtime state between retries"
+    }
+  },
+  "qualityGate": {
+    "state": "reject",
+    "lastVerdict": {
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0
+    },
+    "verdictHistory": {
+      "total": 60,
+      "passCount": 16,
+      "failCount": 44,
+      "passRate": 0.267,
+      "topRejectReasons": {
+        "SEVERE_OCCLUSION": 1
+      }
+    },
+    "gateConfig": {
+      "staleThresholdMs": 1000,
+      "stablePassThreshold": 10,
+      "consecutiveRejectLimit": 3,
+      "tickIntervalMs": 1000,
+      "logIntervalMs": 1000
+    },
+    "transitionHistory": [
+      {
+        "from": "warn",
+        "to": "reject",
+        "ts": "2026-03-15T13:21:25.142Z",
+        "action": "VERDICT"
+      },
+      {
+        "from": "pass",
+        "to": "warn",
+        "ts": "2026-03-15T13:21:25.013Z",
+        "action": "VERDICT"
+      },
+      {
+        "from": "pending",
+        "to": "pass",
+        "ts": "2026-03-15T13:21:07.380Z",
+        "action": "VERDICT"
+      },
+      {
+        "from": "reject",
+        "to": "pending",
+        "ts": "2026-03-15T13:21:06.774Z",
+        "action": "VERDICT"
+      },
+      {
+        "from": "pending",
+        "to": "reject",
+        "ts": "2026-03-15T13:21:06.635Z",
+        "action": "VERDICT"
+      }
+    ],
+    "userInputRecommendationCount": 0,
+    "stablePassCount": 0,
+    "consecutiveRejectCount": 2,
+    "userInputRecommended": false
+  },
+  "bodyMeasurement": {
+    "lastResult": {
+      "shoulder_width_cm": 26.56800803800607,
+      "chest_circumference_cm": 68.50947171952345,
+      "waist_circumference_cm": 49.75845930841841,
+      "hip_circumference_cm": 39.03651777797373,
+      "height_cm": 176,
+      "arm_length_left_cm": 70.78192226492928,
+      "arm_length_right_cm": 70.11681264068982,
+      "inseam_left_cm": 80.34225337754769,
+      "inseam_right_cm": 82.11435513664887,
+      "torso_length_cm": 67.12650022129735,
+      "neck_to_hip_cm": 94.84699455363302,
+      "measurement_method": "silhouette_bmi",
+      "accuracy_grade": "estimate",
+      "confidence_score": 0.9,
+      "timestamp_ms": 125515.1
+    },
+    "smoothed": {
+      "shoulder_width_cm": 25.776030601885147,
+      "chest_circumference_cm": 66.30906817230232,
+      "waist_circumference_cm": 48.42863061144381,
+      "hip_circumference_cm": 38.15410304456974,
+      "height_cm": 176,
+      "arm_length_left_cm": 64.87044939341635,
+      "arm_length_right_cm": 64.99923725187129,
+      "inseam_left_cm": 82.19537113125554,
+      "inseam_right_cm": 83.93684047916183,
+      "torso_length_cm": 65.75982039531844,
+      "neck_to_hip_cm": 93.1916542791475
+    },
+    "stable": true,
+    "smoothingInfo": {
+      "windowSize": 5,
+      "currentSize": 5,
+      "stable": true
+    },
+    "pathInfo": {
+      "method": "silhouette_bmi",
+      "grade": "standard",
+      "confidencePenalty": 0,
+      "reason": "mask_available_bmi_available"
+    },
+    "userInputRequired": false,
+    "measurementHistory": {
+      "count": 19,
+      "averageConfidence": 0.973,
+      "pathDistribution": {
+        "silhouette_bmi": 19
+      }
+    },
+    "pathSelectionHistory": [
+      {
+        "type": "event",
+        "event": "BODY_MEASUREMENT_PATH_SELECTED",
+        "ts": "2026-03-15T13:21:06.775Z",
+        "method": "silhouette_bmi",
+        "grade": "standard",
+        "reason": "mask_available_bmi_available",
+        "confidencePenalty": 0
+      }
+    ],
+    "userInput": {
+      "height_cm": 176,
+      "weight_kg": 90
+    }
+  },
+  "metrics": {
+    "resolution": "1280x720",
+    "frameRate": 30,
+    "gradeCap": "standard",
+    "usingFallback": false,
+    "requestedProfile": "1280x720",
+    "selectedProfile": "1280x720",
+    "cameraRequestDurationMs": 947,
+    "previewAttachDurationMs": 33.80000001192093,
+    "poseInitDurationMs": 166,
+    "poseInitDelegate": "GPU",
+    "initDurationMs": 166,
+    "warmupDurationMs": 547.1000000238419,
+    "startupDurationMs": 1696.5999999642372,
+    "initGoalMs": 5000,
+    "initGoalMet": true,
+    "retryCount": 0,
+    "runtimeClass": "desktop",
+    "fpsTargets": {
+      "mobile": 30,
+      "desktop": 60
+    },
+    "processedFrames": 5,
+    "successfulFrames": 5,
+    "validContractFrames": 5,
+    "outputs": {
+      "normalizedLandmarks": true,
+      "worldLandmarks": true,
+      "segmentationMask": true
+    },
+    "loopContractVersion": "E1_FRAME_V2",
+    "landmarkFilter": {
+      "enabled": true,
+      "parameters": {
+        "minCutoff": 1,
+        "beta": 0.5,
+        "dCutoff": 1
+      },
+      "normalized": {
+        "enabled": true,
+        "coordinates": [
+          "x",
+          "y",
+          "z"
+        ]
+      },
+      "world": {
+        "enabled": true,
+        "coordinates": [
+          "x",
+          "y",
+          "z"
+        ]
+      },
+      "appliedFrameCount": 0,
+      "lastAppliedTimestampMs": null,
+      "segmentationMaskPolicy": "RAW_PASSTHROUGH"
+    },
+    "segmentationMaskPolicy": "RAW_PASSTHROUGH",
+    "trackingProfile": {
+      "id": "LITE_MEASURE",
+      "label": "Lite Measure",
+      "overlayLandmarkSource": "filtered",
+      "landmarkFilterEnabled": true
+    },
+    "cameraProvenance": {
+      "requestedProfileId": "hd-720p",
+      "requestedProfileLabel": "1280x720",
+      "requestedProfileSatisfied": true,
+      "actualProfileId": "hd-720p",
+      "actualProfileLabel": "1280x720",
+      "actualProfileIndex": 0,
+      "primaryProfileId": "hd-720p",
+      "primaryProfileLabel": "1280x720",
+      "primaryProfileSatisfied": true,
+      "usingFallback": false
+    },
+    "sessionRecoveryPolicy": {
+      "cleanupOrder": [
+        "STOP_INFERENCE_LOOP",
+        "CLEAR_OVERLAY",
+        "DISPOSE_POSE_SESSION",
+        "STOP_CAMERA_STREAM"
+      ],
+      "restart": {
+        "mode": "REINITIALIZE_ON_EACH_START",
+        "reason": "avoid stale runtime state between retries"
+      }
+    }
+  },
+  "performanceDiagnostics": {
+    "runtimeClass": "desktop",
+    "trackingProfile": {
+      "id": "LITE_MEASURE",
+      "label": "Lite Measure",
+      "overlayLandmarkSource": "filtered",
+      "landmarkFilterEnabled": true
+    },
+    "averageFps": 27.51519567420321,
+    "activeAverageFps": 0,
+    "activeElapsedMs": 0,
+    "instantFps": 14.992503748126591,
+    "inferenceFailedFrames": 0,
+    "retryCount": 0,
+    "startupDurationMs": 1696.5999999642372,
+    "initDurationPass": true,
+    "mobileFpsPass": false,
+    "desktopFpsPass": false,
+    "activeFpsTarget": 60,
+    "activeFpsPass": false
+  },
+  "loopSnapshot": {
+    "isRunning": false,
+    "isPaused": false,
+    "pauseReason": null,
+    "processedFrames": 574,
+    "duplicateFramesSkipped": 0,
+    "failedFrames": 0,
+    "frameBufferSize": 12,
+    "maxBufferSize": 12,
+    "averageFps": 27.51519567420321,
+    "activeAverageFps": 0,
+    "instantFps": 14.992503748126591,
+    "elapsedMs": 20861.200000047684,
+    "activeElapsedMs": 0,
+    "useVideoFrameCallback": true,
+    "visibilityState": "visible",
+    "visibilityPauseCount": 0,
+    "visibilityResumeCount": 0,
+    "latestFrameTimestampMs": 127831.8,
+    "latestMaskTimestampMs": 127831.8,
+    "latestMaskDimensions": {
+      "width": 1280,
+      "height": 720
+    },
+    "latestFrameAgeMs": 0,
+    "landmarkFilter": {
+      "enabled": true,
+      "parameters": {
+        "minCutoff": 1,
+        "beta": 0.5,
+        "dCutoff": 1
+      },
+      "normalized": {
+        "enabled": true,
+        "coordinates": [
+          "x",
+          "y",
+          "z"
+        ]
+      },
+      "world": {
+        "enabled": true,
+        "coordinates": [
+          "x",
+          "y",
+          "z"
+        ]
+      },
+      "appliedFrameCount": 574,
+      "lastAppliedTimestampMs": 127831.8,
+      "segmentationMaskPolicy": "RAW_PASSTHROUGH"
+    }
+  },
+  "latestFrameContract": {
+    "contractVersion": "E1_FRAME_V2",
+    "frameIndex": 572,
+    "timestamp": "2026-03-15T13:21:27.293Z",
+    "timestampMs": 127673.4,
+    "source": "video_frame_callback",
+    "videoTimeSec": 21.44114,
+    "normalizedLandmarkCount": 33,
+    "worldLandmarkCount": 33,
+    "rawNormalizedLandmarkCount": 33,
+    "rawWorldLandmarkCount": 33,
+    "segmentationMaskAvailable": true,
+    "segmentationMaskRetained": true,
+    "segmentationMaskPolicy": "RAW_PASSTHROUGH",
+    "maskTimestampMs": 127673.4,
+    "maskDimensions": {
+      "width": 1280,
+      "height": 720
+    },
+    "segmentationMaskWidth": 1280,
+    "segmentationMaskHeight": 720,
+    "frameAgeMs": 0,
+    "filterSummary": {
+      "enabled": true,
+      "appliedFrameCount": 572,
+      "appliedAtMs": 127673.4,
+      "parameters": {
+        "minCutoff": 1,
+        "beta": 0.5,
+        "dCutoff": 1
+      },
+      "normalized": {
+        "enabled": true,
+        "coordinates": [
+          "x",
+          "y",
+          "z"
+        ],
+        "landmarkCount": 33,
+        "mode": "FILTERED",
+        "filteredFrameCount": 572,
+        "passthroughFrameCount": 0,
+        "target": "normalized"
+      },
+      "world": {
+        "enabled": true,
+        "coordinates": [
+          "x",
+          "y",
+          "z"
+        ],
+        "landmarkCount": 33,
+        "mode": "FILTERED",
+        "filteredFrameCount": 572,
+        "passthroughFrameCount": 0,
+        "target": "world"
+      },
+      "segmentationMaskPolicy": "RAW_PASSTHROUGH"
+    },
+    "sample": {
+      "normalized": {
+        "raw": {
+          "x": 0.420207,
+          "y": 0.327891,
+          "z": -1.369459
+        },
+        "filtered": {
+          "x": 0.420674,
+          "y": 0.324473,
+          "z": -1.295213
+        },
+        "delta": {
+          "x": 0.000466,
+          "y": -0.003418,
+          "z": 0.074246
+        }
+      },
+      "world": {
+        "raw": {
+          "x": -0.043332,
+          "y": -0.321171,
+          "z": -0.689164
+        },
+        "filtered": {
+          "x": -0.045908,
+          "y": -0.329745,
+          "z": -0.682479
+        },
+        "delta": {
+          "x": -0.002576,
+          "y": -0.008575,
+          "z": 0.006685
+        }
+      }
+    },
+    "trackingProfileId": "LITE_MEASURE"
+  },
+  "overlayEnabled": true,
+  "overlayStats": {
+    "frameIndex": null,
+    "renderedLandmarkCount": 0,
+    "renderedSegmentCount": 0,
+    "renderDurationMs": 0
+  },
+  "events": [
+    {
+      "type": "event",
+      "event": "CAMERA_REQUEST_STARTED",
+      "ts": "2026-03-15T13:21:04.872Z",
+      "trigger": "INIT",
+      "trackingProfileId": "LITE_MEASURE",
+      "trackingProfileLabel": "Lite Measure",
+      "stateBefore": "stopped",
+      "stateAfter": "requesting"
+    },
+    {
+      "type": "event",
+      "event": "TRACKING_PROFILE_SELECTED",
+      "ts": "2026-03-15T13:21:04.872Z",
+      "profileId": "LITE_MEASURE",
+      "profileLabel": "Lite Measure",
+      "overlayLandmarkSource": "filtered",
+      "landmarkFilterEnabled": true
+    },
+    {
+      "type": "event",
+      "event": "RESOLUTION_NEGOTIATION_ATTEMPT",
+      "ts": "2026-03-15T13:21:04.886Z",
+      "attempt": 1,
+      "requested": "1280x720",
+      "frameRate": 30
+    },
+    {
+      "type": "event",
+      "event": "CAMERA_STREAM_READY",
+      "ts": "2026-03-15T13:21:05.853Z",
+      "trigger": "INIT",
+      "usingFallback": false,
+      "resolution": "1280x720",
+      "frameRate": 30,
+      "gradeCap": "standard",
+      "requestedProfileId": "hd-720p",
+      "requestedProfileSatisfied": true,
+      "actualProfileId": "hd-720p",
+      "stateBefore": "requesting",
+      "stateAfter": "ready"
+    },
+    {
+      "type": "event",
+      "event": "POSE_INIT_STARTED",
+      "phase": "loading_fileset",
+      "ts": "2026-03-15T13:21:05.854Z",
+      "model": "pose_landmarker_lite",
+      "wasmRoot": "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.32/wasm",
+      "modelAssetPath": "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task",
+      "initTimeoutMs": 10000
+    },
+    {
+      "type": "event",
+      "event": "POSE_INIT_READY",
+      "phase": "ready",
+      "ts": "2026-03-15T13:21:06.020Z",
+      "model": "pose_landmarker_lite",
+      "durationMs": 166,
+      "delegate": "GPU",
+      "fallbackFromDelegate": null,
+      "outputSegmentationMasks": true
+    },
+    {
+      "type": "event",
+      "event": "POSE_WARMUP_STARTED",
+      "phase": "warming_up",
+      "ts": "2026-03-15T13:21:06.020Z",
+      "frameCount": 5,
+      "successfulFrames": 3,
+      "requireSegmentationMask": true,
+      "warmupTimeoutMs": 2500
+    },
+    {
+      "type": "event",
+      "event": "POSE_WARMUP_COMPLETED",
+      "phase": "running",
+      "ts": "2026-03-15T13:21:06.567Z",
+      "durationMs": 547.1000000238419,
+      "processedFrames": 5,
+      "successfulFrames": 5,
+      "validContractFrames": 5,
+      "outputs": {
+        "normalizedLandmarks": true,
+        "worldLandmarks": true,
+        "segmentationMask": true
+      }
+    },
+    {
+      "type": "event",
+      "event": "POSE_LOOP_STARTED",
+      "phase": "running",
+      "ts": "2026-03-15T13:21:06.568Z",
+      "useVideoFrameCallback": true,
+      "pauseWhenHidden": true,
+      "maxBufferSize": 12,
+      "landmarkFilter": {
+        "enabled": true,
+        "minCutoff": 1,
+        "beta": 0.5,
+        "dCutoff": 1,
+        "normalized": {
+          "enabled": true,
+          "coordinates": [
+            "x",
+            "y",
+            "z"
+          ]
+        },
+        "world": {
+          "enabled": true,
+          "coordinates": [
+            "x",
+            "y",
+            "z"
+          ]
+        },
+        "segmentationMaskPolicy": "RAW_PASSTHROUGH"
+      },
+      "stateBefore": "running",
+      "stateAfter": "running",
+      "loopSnapshot": {
+        "isRunning": true,
+        "isPaused": false,
+        "pauseReason": null,
+        "processedFrames": 0,
+        "duplicateFramesSkipped": 0,
+        "failedFrames": 0,
+        "frameBufferSize": 0,
+        "maxBufferSize": 12,
+        "averageFps": 0,
+        "activeAverageFps": 0,
+        "instantFps": 0,
+        "elapsedMs": 0.20000004768371582,
+        "activeElapsedMs": 0.20000004768371582,
+        "useVideoFrameCallback": true,
+        "visibilityState": "visible",
+        "visibilityPauseCount": 0,
+        "visibilityResumeCount": 0,
+        "latestFrameTimestampMs": null,
+        "latestMaskTimestampMs": null,
+        "latestMaskDimensions": {
+          "width": null,
+          "height": null
+        },
+        "latestFrameAgeMs": null,
+        "landmarkFilter": {
+          "enabled": true,
+          "parameters": {
+            "minCutoff": 1,
+            "beta": 0.5,
+            "dCutoff": 1
+          },
+          "normalized": {
+            "enabled": true,
+            "coordinates": [
+              "x",
+              "y",
+              "z"
+            ]
+          },
+          "world": {
+            "enabled": true,
+            "coordinates": [
+              "x",
+              "y",
+              "z"
+            ]
+          },
+          "appliedFrameCount": 0,
+          "lastAppliedTimestampMs": null,
+          "segmentationMaskPolicy": "RAW_PASSTHROUGH"
+        }
+      }
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T13:21:06.618Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 28,
+      "renderedSegmentCount": 18,
+      "renderDurationMs": 0.2,
+      "frameIndex": 1,
+      "loopState": "running",
+      "landmarkSource": "filtered"
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_STATE_CHANGED",
+      "ts": "2026-03-15T13:21:06.635Z",
+      "stateBefore": "pending",
+      "stateAfter": "reject",
+      "stablePassCount": 0,
+      "consecutiveRejectCount": 0,
+      "recommendedAction": "recenter_body"
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:21:06.635Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "OUT_OF_FRAME"
+      ],
+      "warnings": [
+        "PARTIAL_OCCLUSION"
+      ],
+      "confidence": 0,
+      "timestampMs": 107032
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:21:06.701Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "OUT_OF_FRAME"
+      ],
+      "warnings": [
+        "PARTIAL_OCCLUSION"
+      ],
+      "confidence": 0,
+      "timestampMs": 107107
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_STATE_CHANGED",
+      "ts": "2026-03-15T13:21:06.774Z",
+      "stateBefore": "reject",
+      "stateAfter": "pending",
+      "stablePassCount": 1,
+      "consecutiveRejectCount": 0,
+      "recommendedAction": "recenter_body"
+    },
+    {
+      "type": "event",
+      "event": "BODY_MEASUREMENT_PATH_SELECTED",
+      "ts": "2026-03-15T13:21:06.775Z",
+      "method": "silhouette_bmi",
+      "grade": "standard",
+      "reason": "mask_available_bmi_available",
+      "confidencePenalty": 0
+    },
+    {
+      "type": "event",
+      "event": "BODY_MEASUREMENT_COMPUTED",
+      "ts": "2026-03-15T13:21:06.775Z",
+      "measurement_method": "silhouette_bmi",
+      "accuracy_grade": "estimate",
+      "confidence_score": 0.75,
+      "shoulder_width_cm": 24.839712700958486,
+      "chest_circumference_cm": 64.07771572034099,
+      "waist_circumference_cm": 46.59909102244039,
+      "hip_circumference_cm": 36.593550948419676,
+      "height_cm": 176,
+      "arm_length_left_cm": 63.7309233800163,
+      "arm_length_right_cm": 67.18834969599074,
+      "inseam_left_cm": 81.46636293242572,
+      "inseam_right_cm": 84.03506035485144,
+      "torso_length_cm": 66.03762274129754,
+      "neck_to_hip_cm": 93.33819237234894,
+      "stable": false,
+      "smoothingWindowSize": 5
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T13:21:07.184Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 32,
+      "renderedSegmentCount": 21,
+      "renderDurationMs": 0.1,
+      "frameIndex": 9,
+      "loopState": "running",
+      "landmarkSource": "filtered"
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_STATE_CHANGED",
+      "ts": "2026-03-15T13:21:07.380Z",
+      "stateBefore": "pending",
+      "stateAfter": "pass",
+      "stablePassCount": 10,
+      "consecutiveRejectCount": 0,
+      "recommendedAction": "none"
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T13:21:07.701Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 33,
+      "renderedSegmentCount": 23,
+      "renderDurationMs": 0.1,
+      "frameIndex": 17,
+      "loopState": "running",
+      "landmarkSource": "filtered"
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:21:07.721Z",
+      "passed": true,
+      "grade": "standard",
+      "gradeCap": "standard",
+      "rejectReasons": [],
+      "warnings": [],
+      "confidence": 1,
+      "timestampMs": 108115.3
+    },
+    {
+      "type": "event",
+      "event": "BODY_MEASUREMENT_COMPUTED",
+      "ts": "2026-03-15T13:21:07.775Z",
+      "measurement_method": "silhouette_bmi",
+      "accuracy_grade": "standard",
+      "confidence_score": 0.99,
+      "shoulder_width_cm": 25.65452651521299,
+      "chest_circumference_cm": 66.18024333480516,
+      "waist_circumference_cm": 47.621338518600005,
+      "hip_circumference_cm": 37.09288241648445,
+      "height_cm": 176,
+      "arm_length_left_cm": 65.76640055024333,
+      "arm_length_right_cm": 63.26232834351395,
+      "inseam_left_cm": 80.84283840231096,
+      "inseam_right_cm": 85.25162937311224,
+      "torso_length_cm": 66.60462781657161,
+      "neck_to_hip_cm": 93.078174520301,
+      "stable": false,
+      "smoothingWindowSize": 5
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T13:21:08.233Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 33,
+      "renderedSegmentCount": 23,
+      "renderDurationMs": 0,
+      "frameIndex": 32,
+      "loopState": "running",
+      "landmarkSource": "filtered"
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T13:21:08.733Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 33,
+      "renderedSegmentCount": 23,
+      "renderDurationMs": 0,
+      "frameIndex": 47,
+      "loopState": "running",
+      "landmarkSource": "filtered"
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:21:08.739Z",
+      "passed": true,
+      "grade": "standard",
+      "gradeCap": "standard",
+      "rejectReasons": [],
+      "warnings": [],
+      "confidence": 1,
+      "timestampMs": 109190.3
+    },
+    {
+      "type": "event",
+      "event": "BODY_MEASUREMENT_COMPUTED",
+      "ts": "2026-03-15T13:21:08.815Z",
+      "measurement_method": "silhouette_bmi",
+      "accuracy_grade": "standard",
+      "confidence_score": 0.99,
+      "shoulder_width_cm": 25.254121511401813,
+      "chest_circumference_cm": 64.93313658622209,
+      "waist_circumference_cm": 47.196467809573306,
+      "hip_circumference_cm": 37.04786746786927,
+      "height_cm": 176,
+      "arm_length_left_cm": 64.60611190449232,
+      "arm_length_right_cm": 62.96657667435652,
+      "inseam_left_cm": 82.93716552123341,
+      "inseam_right_cm": 85.95519956906966,
+      "torso_length_cm": 65.42193221538979,
+      "neck_to_hip_cm": 91.57281356948506,
+      "stable": false,
+      "smoothingWindowSize": 5
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T13:21:09.233Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 33,
+      "renderedSegmentCount": 23,
+      "renderDurationMs": 0,
+      "frameIndex": 62,
+      "loopState": "running",
+      "landmarkSource": "filtered"
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T13:21:09.741Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 33,
+      "renderedSegmentCount": 23,
+      "renderDurationMs": 0,
+      "frameIndex": 77,
+      "loopState": "running",
+      "landmarkSource": "filtered"
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:21:09.749Z",
+      "passed": true,
+      "grade": "standard",
+      "gradeCap": "standard",
+      "rejectReasons": [],
+      "warnings": [],
+      "confidence": 1,
+      "timestampMs": 110190.5
+    },
+    {
+      "type": "event",
+      "event": "BODY_MEASUREMENT_COMPUTED",
+      "ts": "2026-03-15T13:21:09.843Z",
+      "measurement_method": "silhouette_bmi",
+      "accuracy_grade": "standard",
+      "confidence_score": 0.99,
+      "shoulder_width_cm": 25.505485115502726,
+      "chest_circumference_cm": 65.6000918465543,
+      "waist_circumference_cm": 47.61048542016632,
+      "hip_circumference_cm": 37.33047202967004,
+      "height_cm": 176,
+      "arm_length_left_cm": 63.153303181232246,
+      "arm_length_right_cm": 62.92016117479319,
+      "inseam_left_cm": 82.85591209965254,
+      "inseam_right_cm": 86.08887344281285,
+      "torso_length_cm": 65.17019805465169,
+      "neck_to_hip_cm": 91.5443092222458,
+      "stable": false,
+      "smoothingWindowSize": 5
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T13:21:10.266Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 33,
+      "renderedSegmentCount": 23,
+      "renderDurationMs": 0,
+      "frameIndex": 93,
+      "loopState": "running",
+      "landmarkSource": "filtered"
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T13:21:10.766Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 33,
+      "renderedSegmentCount": 23,
+      "renderDurationMs": 0,
+      "frameIndex": 108,
+      "loopState": "running",
+      "landmarkSource": "filtered"
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:21:10.773Z",
+      "passed": true,
+      "grade": "standard",
+      "gradeCap": "standard",
+      "rejectReasons": [],
+      "warnings": [],
+      "confidence": 1,
+      "timestampMs": 111223.6
+    },
+    {
+      "type": "event",
+      "event": "BODY_MEASUREMENT_COMPUTED",
+      "ts": "2026-03-15T13:21:10.846Z",
+      "measurement_method": "silhouette_bmi",
+      "accuracy_grade": "standard",
+      "confidence_score": 0.99,
+      "shoulder_width_cm": 25.480285749906812,
+      "chest_circumference_cm": 65.57928862552689,
+      "waist_circumference_cm": 47.56709293919284,
+      "hip_circumference_cm": 37.27947385519381,
+      "height_cm": 176,
+      "arm_length_left_cm": 63.498559652789375,
+      "arm_length_right_cm": 62.45214484041552,
+      "inseam_left_cm": 83.0349743428006,
+      "inseam_right_cm": 85.75834726300428,
+      "torso_length_cm": 65.32323552338764,
+      "neck_to_hip_cm": 91.62463859732578,
+      "stable": true,
+      "smoothingWindowSize": 5
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T13:21:11.274Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 33,
+      "renderedSegmentCount": 23,
+      "renderDurationMs": 0,
+      "frameIndex": 123,
+      "loopState": "running",
+      "landmarkSource": "filtered"
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T13:21:11.804Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 33,
+      "renderedSegmentCount": 23,
+      "renderDurationMs": 0,
+      "frameIndex": 139,
+      "loopState": "running",
+      "landmarkSource": "filtered"
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:21:11.812Z",
+      "passed": true,
+      "grade": "standard",
+      "gradeCap": "standard",
+      "rejectReasons": [],
+      "warnings": [],
+      "confidence": 1,
+      "timestampMs": 112256.9
+    },
+    {
+      "type": "event",
+      "event": "BODY_MEASUREMENT_COMPUTED",
+      "ts": "2026-03-15T13:21:11.880Z",
+      "measurement_method": "silhouette_bmi",
+      "accuracy_grade": "standard",
+      "confidence_score": 0.99,
+      "shoulder_width_cm": 24.465649414835504,
+      "chest_circumference_cm": 62.90146589117893,
+      "waist_circumference_cm": 45.67402726076632,
+      "hip_circumference_cm": 35.82540284128399,
+      "height_cm": 176,
+      "arm_length_left_cm": 47.608276947081805,
+      "arm_length_right_cm": 45.193406818840586,
+      "inseam_left_cm": 84.82659525411052,
+      "inseam_right_cm": 86.23249857711782,
+      "torso_length_cm": 64.14306411468282,
+      "neck_to_hip_cm": 90.50011785607876,
+      "stable": true,
+      "smoothingWindowSize": 5
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T13:21:12.341Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 33,
+      "renderedSegmentCount": 23,
+      "renderDurationMs": 0,
+      "frameIndex": 155,
+      "loopState": "running",
+      "landmarkSource": "filtered"
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:21:12.816Z",
+      "passed": true,
+      "grade": "standard",
+      "gradeCap": "standard",
+      "rejectReasons": [],
+      "warnings": [],
+      "confidence": 1,
+      "timestampMs": 113265.2
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T13:21:12.873Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 33,
+      "renderedSegmentCount": 23,
+      "renderDurationMs": 0,
+      "frameIndex": 171,
+      "loopState": "running",
+      "landmarkSource": "filtered"
+    },
+    {
+      "type": "event",
+      "event": "BODY_MEASUREMENT_COMPUTED",
+      "ts": "2026-03-15T13:21:12.881Z",
+      "measurement_method": "silhouette_bmi",
+      "accuracy_grade": "standard",
+      "confidence_score": 0.99,
+      "shoulder_width_cm": 23.87886733800801,
+      "chest_circumference_cm": 61.506184723158576,
+      "waist_circumference_cm": 45.35446204527795,
+      "hip_circumference_cm": 35.99065187035294,
+      "height_cm": 176,
+      "arm_length_left_cm": 38.89769002938439,
+      "arm_length_right_cm": 38.49022797163144,
+      "inseam_left_cm": 82.88602880298153,
+      "inseam_right_cm": 85.29710565262448,
+      "torso_length_cm": 65.26644676094065,
+      "neck_to_hip_cm": 91.93927469930743,
+      "stable": true,
+      "smoothingWindowSize": 5
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T13:21:13.399Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 33,
+      "renderedSegmentCount": 23,
+      "renderDurationMs": 0.1,
+      "frameIndex": 187,
+      "loopState": "running",
+      "landmarkSource": "filtered"
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:21:13.839Z",
+      "passed": true,
+      "grade": "standard",
+      "gradeCap": "standard",
+      "rejectReasons": [],
+      "warnings": [],
+      "confidence": 1,
+      "timestampMs": 114281.9
+    },
+    {
+      "type": "event",
+      "event": "BODY_MEASUREMENT_COMPUTED",
+      "ts": "2026-03-15T13:21:13.886Z",
+      "measurement_method": "silhouette_bmi",
+      "accuracy_grade": "standard",
+      "confidence_score": 0.99,
+      "shoulder_width_cm": 25.436808196979747,
+      "chest_circumference_cm": 65.58901614265581,
+      "waist_circumference_cm": 47.88357052885553,
+      "hip_circumference_cm": 37.71325169931929,
+      "height_cm": 176,
+      "arm_length_left_cm": 62.878287002755734,
+      "arm_length_right_cm": 63.10695328587096,
+      "inseam_left_cm": 82.8755551795481,
+      "inseam_right_cm": 86.09022582089108,
+      "torso_length_cm": 65.63028042806975,
+      "neck_to_hip_cm": 91.54372041111294,
+      "stable": true,
+      "smoothingWindowSize": 5
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T13:21:13.921Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 33,
+      "renderedSegmentCount": 23,
+      "renderDurationMs": 0,
+      "frameIndex": 202,
+      "loopState": "running",
+      "landmarkSource": "filtered"
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T13:21:14.438Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 33,
+      "renderedSegmentCount": 23,
+      "renderDurationMs": 0,
+      "frameIndex": 217,
+      "loopState": "running",
+      "landmarkSource": "filtered"
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:21:14.844Z",
+      "passed": true,
+      "grade": "standard",
+      "gradeCap": "standard",
+      "rejectReasons": [],
+      "warnings": [],
+      "confidence": 1,
+      "timestampMs": 115290.3
+    },
+    {
+      "type": "event",
+      "event": "BODY_MEASUREMENT_COMPUTED",
+      "ts": "2026-03-15T13:21:14.913Z",
+      "measurement_method": "silhouette_bmi",
+      "accuracy_grade": "standard",
+      "confidence_score": 0.99,
+      "shoulder_width_cm": 25.65845884839299,
+      "chest_circumference_cm": 66.16806477042421,
+      "waist_circumference_cm": 48.232770969446086,
+      "hip_circumference_cm": 37.944424032688794,
+      "height_cm": 176,
+      "arm_length_left_cm": 65.51337274597003,
+      "arm_length_right_cm": 66.69848707430546,
+      "inseam_left_cm": 82.28505852093772,
+      "inseam_right_cm": 85.77477676806724,
+      "torso_length_cm": 65.88337632450552,
+      "neck_to_hip_cm": 92.0021860812431,
+      "stable": true,
+      "smoothingWindowSize": 5
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T13:21:14.946Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 33,
+      "renderedSegmentCount": 23,
+      "renderDurationMs": 0,
+      "frameIndex": 232,
+      "loopState": "running",
+      "landmarkSource": "filtered"
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T13:21:15.469Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 33,
+      "renderedSegmentCount": 23,
+      "renderDurationMs": 0,
+      "frameIndex": 247,
+      "loopState": "running",
+      "landmarkSource": "filtered"
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:21:15.882Z",
+      "passed": true,
+      "grade": "standard",
+      "gradeCap": "standard",
+      "rejectReasons": [],
+      "warnings": [],
+      "confidence": 1,
+      "timestampMs": 116323.6
+    },
+    {
+      "type": "event",
+      "event": "BODY_MEASUREMENT_COMPUTED",
+      "ts": "2026-03-15T13:21:15.947Z",
+      "measurement_method": "silhouette_bmi",
+      "accuracy_grade": "standard",
+      "confidence_score": 0.99,
+      "shoulder_width_cm": 25.53846251027203,
+      "chest_circumference_cm": 65.88272452232046,
+      "waist_circumference_cm": 48.039678420233066,
+      "hip_circumference_cm": 37.8014221566911,
+      "height_cm": 176,
+      "arm_length_left_cm": 65.00804011437666,
+      "arm_length_right_cm": 64.25499273920855,
+      "inseam_left_cm": 82.48137608682138,
+      "inseam_right_cm": 85.56723710323068,
+      "torso_length_cm": 65.96635474799345,
+      "neck_to_hip_cm": 92.04140339763428,
+      "stable": true,
+      "smoothingWindowSize": 5
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T13:21:15.972Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 33,
+      "renderedSegmentCount": 23,
+      "renderDurationMs": 0,
+      "frameIndex": 262,
+      "loopState": "running",
+      "landmarkSource": "filtered"
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T13:21:16.500Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 33,
+      "renderedSegmentCount": 23,
+      "renderDurationMs": 0,
+      "frameIndex": 278,
+      "loopState": "running",
+      "landmarkSource": "filtered"
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:21:16.884Z",
+      "passed": true,
+      "grade": "standard",
+      "gradeCap": "standard",
+      "rejectReasons": [],
+      "warnings": [],
+      "confidence": 1,
+      "timestampMs": 117331.8
+    },
+    {
+      "type": "event",
+      "event": "BODY_MEASUREMENT_COMPUTED",
+      "ts": "2026-03-15T13:21:16.976Z",
+      "measurement_method": "silhouette_bmi",
+      "accuracy_grade": "standard",
+      "confidence_score": 0.99,
+      "shoulder_width_cm": 24.741075451127124,
+      "chest_circumference_cm": 63.69270837236881,
+      "waist_circumference_cm": 46.93324454780798,
+      "hip_circumference_cm": 37.223668914047785,
+      "height_cm": 176,
+      "arm_length_left_cm": 64.47969046653068,
+      "arm_length_right_cm": 64.5490913042115,
+      "inseam_left_cm": 83.2281291400002,
+      "inseam_right_cm": 85.05405722821388,
+      "torso_length_cm": 65.61428847935363,
+      "neck_to_hip_cm": 92.01427223420121,
+      "stable": true,
+      "smoothingWindowSize": 5
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T13:21:17.013Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 33,
+      "renderedSegmentCount": 23,
+      "renderDurationMs": 0,
+      "frameIndex": 293,
+      "loopState": "running",
+      "landmarkSource": "filtered"
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T13:21:17.533Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 33,
+      "renderedSegmentCount": 23,
+      "renderDurationMs": 0.1,
+      "frameIndex": 309,
+      "loopState": "running",
+      "landmarkSource": "filtered"
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:21:17.908Z",
+      "passed": true,
+      "grade": "standard",
+      "gradeCap": "standard",
+      "rejectReasons": [],
+      "warnings": [],
+      "confidence": 1,
+      "timestampMs": 118348.5
+    },
+    {
+      "type": "event",
+      "event": "BODY_MEASUREMENT_COMPUTED",
+      "ts": "2026-03-15T13:21:17.980Z",
+      "measurement_method": "silhouette_bmi",
+      "accuracy_grade": "standard",
+      "confidence_score": 0.99,
+      "shoulder_width_cm": 24.495582051949423,
+      "chest_circumference_cm": 63.15682776473097,
+      "waist_circumference_cm": 45.923876824032874,
+      "hip_circumference_cm": 36.060011174118664,
+      "height_cm": 176,
+      "arm_length_left_cm": 64.47151925138606,
+      "arm_length_right_cm": 62.884226194799695,
+      "inseam_left_cm": 81.88635173338763,
+      "inseam_right_cm": 87.35184052677663,
+      "torso_length_cm": 65.13428085620103,
+      "neck_to_hip_cm": 91.47541330579476,
+      "stable": true,
+      "smoothingWindowSize": 5
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T13:21:18.063Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 33,
+      "renderedSegmentCount": 23,
+      "renderDurationMs": 0,
+      "frameIndex": 324,
+      "loopState": "running",
+      "landmarkSource": "filtered"
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T13:21:18.566Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 33,
+      "renderedSegmentCount": 23,
+      "renderDurationMs": 0,
+      "frameIndex": 339,
+      "loopState": "running",
+      "landmarkSource": "filtered"
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:21:18.941Z",
+      "passed": true,
+      "grade": "standard",
+      "gradeCap": "standard",
+      "rejectReasons": [],
+      "warnings": [],
+      "confidence": 1,
+      "timestampMs": 119390.3
+    },
+    {
+      "type": "event",
+      "event": "BODY_MEASUREMENT_COMPUTED",
+      "ts": "2026-03-15T13:21:19.012Z",
+      "measurement_method": "silhouette_bmi",
+      "accuracy_grade": "standard",
+      "confidence_score": 0.99,
+      "shoulder_width_cm": 25.085432792393117,
+      "chest_circumference_cm": 64.57621052990376,
+      "waist_circumference_cm": 46.92190958862548,
+      "hip_circumference_cm": 36.82328495112715,
+      "height_cm": 176,
+      "arm_length_left_cm": 65.56430097508634,
+      "arm_length_right_cm": 63.42532432505745,
+      "inseam_left_cm": 83.1763113692555,
+      "inseam_right_cm": 85.99096074094749,
+      "torso_length_cm": 64.41439563158615,
+      "neck_to_hip_cm": 91.50115125828027,
+      "stable": true,
+      "smoothingWindowSize": 5
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T13:21:19.085Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 33,
+      "renderedSegmentCount": 23,
+      "renderDurationMs": 0.2,
+      "frameIndex": 354,
+      "loopState": "running",
+      "landmarkSource": "filtered"
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T13:21:19.608Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 33,
+      "renderedSegmentCount": 23,
+      "renderDurationMs": 0,
+      "frameIndex": 370,
+      "loopState": "running",
+      "landmarkSource": "filtered"
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:21:19.973Z",
+      "passed": true,
+      "grade": "standard",
+      "gradeCap": "standard",
+      "rejectReasons": [],
+      "warnings": [],
+      "confidence": 1,
+      "timestampMs": 120423.5
+    },
+    {
+      "type": "event",
+      "event": "BODY_MEASUREMENT_COMPUTED",
+      "ts": "2026-03-15T13:21:20.015Z",
+      "measurement_method": "silhouette_bmi",
+      "accuracy_grade": "standard",
+      "confidence_score": 0.99,
+      "shoulder_width_cm": 24.801410948426867,
+      "chest_circumference_cm": 63.81053689695932,
+      "waist_circumference_cm": 46.93366331748977,
+      "hip_circumference_cm": 37.172943397158676,
+      "height_cm": 176,
+      "arm_length_left_cm": 66.90442591703206,
+      "arm_length_right_cm": 62.52954424493555,
+      "inseam_left_cm": 81.99193244183671,
+      "inseam_right_cm": 84.91730426665673,
+      "torso_length_cm": 64.97885125729816,
+      "neck_to_hip_cm": 92.58524838030044,
+      "stable": true,
+      "smoothingWindowSize": 5
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T13:21:20.117Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 33,
+      "renderedSegmentCount": 23,
+      "renderDurationMs": 0.1,
+      "frameIndex": 385,
+      "loopState": "running",
+      "landmarkSource": "filtered"
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T13:21:20.639Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 33,
+      "renderedSegmentCount": 23,
+      "renderDurationMs": 0.1,
+      "frameIndex": 401,
+      "loopState": "running",
+      "landmarkSource": "filtered"
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:21:20.983Z",
+      "passed": true,
+      "grade": "standard",
+      "gradeCap": "standard",
+      "rejectReasons": [],
+      "warnings": [],
+      "confidence": 1,
+      "timestampMs": 121423.6
+    },
+    {
+      "type": "event",
+      "event": "BODY_MEASUREMENT_COMPUTED",
+      "ts": "2026-03-15T13:21:21.017Z",
+      "measurement_method": "silhouette_bmi",
+      "accuracy_grade": "standard",
+      "confidence_score": 0.99,
+      "shoulder_width_cm": 25.166206641818903,
+      "chest_circumference_cm": 64.87345592760401,
+      "waist_circumference_cm": 47.62216217885158,
+      "hip_circumference_cm": 37.663026076215395,
+      "height_cm": 176,
+      "arm_length_left_cm": 64.4936173997238,
+      "arm_length_right_cm": 64.97073699734283,
+      "inseam_left_cm": 82.3582413196069,
+      "inseam_right_cm": 84.35879146594009,
+      "torso_length_cm": 65.23371132598093,
+      "neck_to_hip_cm": 92.69254239116165,
+      "stable": true,
+      "smoothingWindowSize": 5
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T13:21:21.170Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 33,
+      "renderedSegmentCount": 23,
+      "renderDurationMs": 0.1,
+      "frameIndex": 416,
+      "loopState": "running",
+      "landmarkSource": "filtered"
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T13:21:21.678Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 33,
+      "renderedSegmentCount": 23,
+      "renderDurationMs": 0.1,
+      "frameIndex": 431,
+      "loopState": "running",
+      "landmarkSource": "filtered"
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:21:22.009Z",
+      "passed": true,
+      "grade": "standard",
+      "gradeCap": "standard",
+      "rejectReasons": [],
+      "warnings": [],
+      "confidence": 1,
+      "timestampMs": 122456.8
+    },
+    {
+      "type": "event",
+      "event": "BODY_MEASUREMENT_COMPUTED",
+      "ts": "2026-03-15T13:21:22.042Z",
+      "measurement_method": "silhouette_bmi",
+      "accuracy_grade": "standard",
+      "confidence_score": 0.99,
+      "shoulder_width_cm": 25.476551372969297,
+      "chest_circumference_cm": 65.40311719560628,
+      "waist_circumference_cm": 48.144090264230535,
+      "hip_circumference_cm": 38.15476240427826,
+      "height_cm": 176,
+      "arm_length_left_cm": 65.64790924878898,
+      "arm_length_right_cm": 64.59859040661854,
+      "inseam_left_cm": 81.82148917909166,
+      "inseam_right_cm": 83.50046507031863,
+      "torso_length_cm": 66.07064017873118,
+      "neck_to_hip_cm": 93.42849576921004,
+      "stable": true,
+      "smoothingWindowSize": 5
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T13:21:22.202Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 33,
+      "renderedSegmentCount": 23,
+      "renderDurationMs": 0,
+      "frameIndex": 446,
+      "loopState": "running",
+      "landmarkSource": "filtered"
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T13:21:22.707Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 33,
+      "renderedSegmentCount": 23,
+      "renderDurationMs": 0,
+      "frameIndex": 461,
+      "loopState": "running",
+      "landmarkSource": "filtered"
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:21:23.022Z",
+      "passed": true,
+      "grade": "standard",
+      "gradeCap": "standard",
+      "rejectReasons": [],
+      "warnings": [],
+      "confidence": 1,
+      "timestampMs": 123465.4
+    },
+    {
+      "type": "event",
+      "event": "BODY_MEASUREMENT_COMPUTED",
+      "ts": "2026-03-15T13:21:23.056Z",
+      "measurement_method": "silhouette_bmi",
+      "accuracy_grade": "standard",
+      "confidence_score": 0.99,
+      "shoulder_width_cm": 25.4024674050886,
+      "chest_circumference_cm": 65.48717825773197,
+      "waist_circumference_cm": 47.887994063654716,
+      "hip_circumference_cm": 37.763716421935065,
+      "height_cm": 176,
+      "arm_length_left_cm": 63.85169096254689,
+      "arm_length_right_cm": 64.32218952186497,
+      "inseam_left_cm": 83.89470150688109,
+      "inseam_right_cm": 84.15042737549331,
+      "torso_length_cm": 64.54258391006333,
+      "neck_to_hip_cm": 91.99328087176373,
+      "stable": true,
+      "smoothingWindowSize": 5
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T13:21:23.236Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 33,
+      "renderedSegmentCount": 23,
+      "renderDurationMs": 4.2,
+      "frameIndex": 476,
+      "loopState": "running",
+      "landmarkSource": "filtered"
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T13:21:23.743Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 33,
+      "renderedSegmentCount": 23,
+      "renderDurationMs": 0,
+      "frameIndex": 491,
+      "loopState": "running",
+      "landmarkSource": "filtered"
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:21:24.047Z",
+      "passed": true,
+      "grade": "standard",
+      "gradeCap": "standard",
+      "rejectReasons": [],
+      "warnings": [],
+      "confidence": 1,
+      "timestampMs": 124490.4
+    },
+    {
+      "type": "event",
+      "event": "BODY_MEASUREMENT_COMPUTED",
+      "ts": "2026-03-15T13:21:24.099Z",
+      "measurement_method": "silhouette_bmi",
+      "accuracy_grade": "standard",
+      "confidence_score": 0.99,
+      "shoulder_width_cm": 26.266919551542866,
+      "chest_circumference_cm": 67.27211776104589,
+      "waist_circumference_cm": 48.73044724206374,
+      "hip_circumference_cm": 38.15249254244626,
+      "height_cm": 176,
+      "arm_length_left_cm": 65.48857996260575,
+      "arm_length_right_cm": 66.10543208165882,
+      "inseam_left_cm": 82.56017027315036,
+      "inseam_right_cm": 83.73767800489527,
+      "torso_length_cm": 65.82566634051946,
+      "neck_to_hip_cm": 92.99695780996905,
+      "stable": true,
+      "smoothingWindowSize": 5
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T13:21:24.278Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 33,
+      "renderedSegmentCount": 23,
+      "renderDurationMs": 0.1,
+      "frameIndex": 506,
+      "loopState": "running",
+      "landmarkSource": "filtered"
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T13:21:24.810Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 33,
+      "renderedSegmentCount": 23,
+      "renderDurationMs": 0,
+      "frameIndex": 522,
+      "loopState": "running",
+      "landmarkSource": "filtered"
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_STATE_CHANGED",
+      "ts": "2026-03-15T13:21:25.013Z",
+      "stateBefore": "pass",
+      "stateAfter": "warn",
+      "stablePassCount": 526,
+      "consecutiveRejectCount": 0,
+      "recommendedAction": "recenter_body"
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:21:25.047Z",
+      "passed": true,
+      "grade": "estimate",
+      "gradeCap": "standard",
+      "rejectReasons": [],
+      "warnings": [
+        "FRAMING_SUBOPTIMAL"
+      ],
+      "confidence": 0.9,
+      "timestampMs": 125482
+    },
+    {
+      "type": "event",
+      "event": "BODY_MEASUREMENT_COMPUTED",
+      "ts": "2026-03-15T13:21:25.105Z",
+      "measurement_method": "silhouette_bmi",
+      "accuracy_grade": "estimate",
+      "confidence_score": 0.9,
+      "shoulder_width_cm": 26.56800803800607,
+      "chest_circumference_cm": 68.50947171952345,
+      "waist_circumference_cm": 49.75845930841841,
+      "hip_circumference_cm": 39.03651777797373,
+      "height_cm": 176,
+      "arm_length_left_cm": 70.78192226492928,
+      "arm_length_right_cm": 70.11681264068982,
+      "inseam_left_cm": 80.34225337754769,
+      "inseam_right_cm": 82.11435513664887,
+      "torso_length_cm": 67.12650022129735,
+      "neck_to_hip_cm": 94.84699455363302,
+      "stable": true,
+      "smoothingWindowSize": 5
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_STATE_CHANGED",
+      "ts": "2026-03-15T13:21:25.142Z",
+      "stateBefore": "warn",
+      "stateAfter": "reject",
+      "stablePassCount": 0,
+      "consecutiveRejectCount": 0,
+      "recommendedAction": "recenter_body"
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:21:25.142Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "OUT_OF_FRAME"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 125573.4
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:21:25.196Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "OUT_OF_FRAME"
+      ],
+      "warnings": [
+        "PARTIAL_OCCLUSION"
+      ],
+      "confidence": 0,
+      "timestampMs": 125607
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:21:25.234Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "OUT_OF_FRAME"
+      ],
+      "warnings": [
+        "PARTIAL_OCCLUSION"
+      ],
+      "confidence": 0,
+      "timestampMs": 125665.2
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:21:25.284Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "OUT_OF_FRAME"
+      ],
+      "warnings": [
+        "PARTIAL_OCCLUSION"
+      ],
+      "confidence": 0,
+      "timestampMs": 125698.5
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T13:21:25.314Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 29,
+      "renderedSegmentCount": 19,
+      "renderDurationMs": 0,
+      "frameIndex": 535,
+      "loopState": "running",
+      "landmarkSource": "filtered"
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:21:25.316Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "OUT_OF_FRAME"
+      ],
+      "warnings": [
+        "PARTIAL_OCCLUSION"
+      ],
+      "confidence": 0,
+      "timestampMs": 125748.4
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:21:25.370Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "OUT_OF_FRAME"
+      ],
+      "warnings": [
+        "PARTIAL_OCCLUSION"
+      ],
+      "confidence": 0,
+      "timestampMs": 125782
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:21:25.406Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "OUT_OF_FRAME"
+      ],
+      "warnings": [
+        "PARTIAL_OCCLUSION"
+      ],
+      "confidence": 0,
+      "timestampMs": 125840.2
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:21:25.453Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "OUT_OF_FRAME"
+      ],
+      "warnings": [
+        "PARTIAL_OCCLUSION"
+      ],
+      "confidence": 0,
+      "timestampMs": 125873.5
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:21:25.485Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "OUT_OF_FRAME"
+      ],
+      "warnings": [
+        "PARTIAL_OCCLUSION"
+      ],
+      "confidence": 0,
+      "timestampMs": 125923.7
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:21:25.539Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "OUT_OF_FRAME"
+      ],
+      "warnings": [
+        "PARTIAL_OCCLUSION"
+      ],
+      "confidence": 0,
+      "timestampMs": 125956.8
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:21:25.574Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "OUT_OF_FRAME"
+      ],
+      "warnings": [
+        "PARTIAL_OCCLUSION"
+      ],
+      "confidence": 0,
+      "timestampMs": 126006.7
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:21:25.630Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "OUT_OF_FRAME"
+      ],
+      "warnings": [
+        "PARTIAL_OCCLUSION"
+      ],
+      "confidence": 0,
+      "timestampMs": 126040.1
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:21:25.667Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "OUT_OF_FRAME"
+      ],
+      "warnings": [
+        "PARTIAL_OCCLUSION"
+      ],
+      "confidence": 0,
+      "timestampMs": 126098.4
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:21:25.717Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "OUT_OF_FRAME"
+      ],
+      "warnings": [
+        "PARTIAL_OCCLUSION"
+      ],
+      "confidence": 0,
+      "timestampMs": 126131.8
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:21:25.776Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "OUT_OF_FRAME"
+      ],
+      "warnings": [
+        "PARTIAL_OCCLUSION"
+      ],
+      "confidence": 0,
+      "timestampMs": 126181.8
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T13:21:25.835Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 27,
+      "renderedSegmentCount": 17,
+      "renderDurationMs": 0,
+      "frameIndex": 546,
+      "loopState": "running",
+      "landmarkSource": "filtered"
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:21:25.838Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "OUT_OF_FRAME"
+      ],
+      "warnings": [
+        "PARTIAL_OCCLUSION"
+      ],
+      "confidence": 0,
+      "timestampMs": 126240.1
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:21:25.895Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "OUT_OF_FRAME"
+      ],
+      "warnings": [
+        "PARTIAL_OCCLUSION"
+      ],
+      "confidence": 0,
+      "timestampMs": 126306.7
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:21:25.958Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "OUT_OF_FRAME"
+      ],
+      "warnings": [
+        "PARTIAL_OCCLUSION"
+      ],
+      "confidence": 0,
+      "timestampMs": 126365.2
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:21:26.000Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "OUT_OF_FRAME"
+      ],
+      "warnings": [
+        "PARTIAL_OCCLUSION"
+      ],
+      "confidence": 0,
+      "timestampMs": 126423.5
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:21:26.059Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "OUT_OF_FRAME"
+      ],
+      "warnings": [
+        "PARTIAL_OCCLUSION"
+      ],
+      "confidence": 0,
+      "timestampMs": 126473.5
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:21:26.104Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "OUT_OF_FRAME"
+      ],
+      "warnings": [
+        "PARTIAL_OCCLUSION"
+      ],
+      "confidence": 0,
+      "timestampMs": 126531.8
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:21:26.166Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "OUT_OF_FRAME"
+      ],
+      "warnings": [
+        "PARTIAL_OCCLUSION"
+      ],
+      "confidence": 0,
+      "timestampMs": 126573.5
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:21:26.203Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "OUT_OF_FRAME"
+      ],
+      "warnings": [
+        "PARTIAL_OCCLUSION"
+      ],
+      "confidence": 0,
+      "timestampMs": 126631.8
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:21:26.292Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "OUT_OF_FRAME"
+      ],
+      "warnings": [
+        "PARTIAL_OCCLUSION"
+      ],
+      "confidence": 0,
+      "timestampMs": 126673.5
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T13:21:26.363Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 27,
+      "renderedSegmentCount": 17,
+      "renderDurationMs": 0.1,
+      "frameIndex": 555,
+      "loopState": "running",
+      "landmarkSource": "filtered"
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:21:26.376Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "OUT_OF_FRAME"
+      ],
+      "warnings": [
+        "PARTIAL_OCCLUSION"
+      ],
+      "confidence": 0,
+      "timestampMs": 126765.1
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:21:26.444Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "OUT_OF_FRAME"
+      ],
+      "warnings": [
+        "PARTIAL_OCCLUSION"
+      ],
+      "confidence": 0,
+      "timestampMs": 126848.4
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:21:26.481Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "OUT_OF_FRAME"
+      ],
+      "warnings": [
+        "PARTIAL_OCCLUSION"
+      ],
+      "confidence": 0,
+      "timestampMs": 126915.1
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:21:26.542Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "OUT_OF_FRAME"
+      ],
+      "warnings": [
+        "PARTIAL_OCCLUSION"
+      ],
+      "confidence": 0,
+      "timestampMs": 126948.4
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:21:26.577Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "OUT_OF_FRAME"
+      ],
+      "warnings": [
+        "PARTIAL_OCCLUSION"
+      ],
+      "confidence": 0,
+      "timestampMs": 127006.7
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:21:26.637Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "OUT_OF_FRAME"
+      ],
+      "warnings": [
+        "PARTIAL_OCCLUSION"
+      ],
+      "confidence": 0,
+      "timestampMs": 127048.4
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:21:26.701Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "OUT_OF_FRAME"
+      ],
+      "warnings": [
+        "PARTIAL_OCCLUSION"
+      ],
+      "confidence": 0,
+      "timestampMs": 127106.8
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:21:26.765Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "OUT_OF_FRAME"
+      ],
+      "warnings": [
+        "PARTIAL_OCCLUSION"
+      ],
+      "confidence": 0,
+      "timestampMs": 127165.1
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:21:26.804Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "OUT_OF_FRAME"
+      ],
+      "warnings": [
+        "PARTIAL_OCCLUSION"
+      ],
+      "confidence": 0,
+      "timestampMs": 127231.8
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T13:21:26.868Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 25,
+      "renderedSegmentCount": 15,
+      "renderDurationMs": 0,
+      "frameIndex": 564,
+      "loopState": "running",
+      "landmarkSource": "filtered"
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:21:26.870Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "OUT_OF_FRAME"
+      ],
+      "warnings": [
+        "PARTIAL_OCCLUSION"
+      ],
+      "confidence": 0,
+      "timestampMs": 127273.5
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:21:26.905Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "OUT_OF_FRAME"
+      ],
+      "warnings": [
+        "PARTIAL_OCCLUSION"
+      ],
+      "confidence": 0,
+      "timestampMs": 127340.1
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:21:26.970Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "OUT_OF_FRAME"
+      ],
+      "warnings": [
+        "PARTIAL_OCCLUSION"
+      ],
+      "confidence": 0,
+      "timestampMs": 127373.4
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:21:27.008Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 127440.1
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:21:27.062Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 127473.5
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:21:27.100Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 127532.1
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:21:27.162Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 127565.1
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:21:27.201Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 127631.7
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:21:27.293Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 127673.4
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:21:27.359Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 127765.1
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T13:21:27.403Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 25,
+      "renderedSegmentCount": 15,
+      "renderDurationMs": 0.1,
+      "frameIndex": 574,
+      "loopState": "running",
+      "landmarkSource": "filtered"
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:21:27.403Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 127831.8
+    },
+    {
+      "type": "event",
+      "event": "SESSION_CLEANUP_STARTED",
+      "ts": "2026-03-15T13:21:27.429Z",
+      "reason": "USER_STOP",
+      "loopStopReason": "USER_STOP",
+      "stateBefore": "ready",
+      "stateAfter": "stopped",
+      "cleanupOrder": [
+        "STOP_INFERENCE_LOOP",
+        "CLEAR_OVERLAY",
+        "DISPOSE_POSE_SESSION",
+        "STOP_CAMERA_STREAM"
+      ],
+      "cleanupStepCount": 4
+    },
+    {
+      "type": "event",
+      "event": "POSE_LOOP_STOPPED",
+      "phase": "running",
+      "ts": "2026-03-15T13:21:27.429Z",
+      "reason": "USER_STOP",
+      "stateBefore": "running",
+      "stateAfter": "stopped",
+      "loopSnapshot": {
+        "isRunning": false,
+        "isPaused": false,
+        "pauseReason": null,
+        "processedFrames": 574,
+        "duplicateFramesSkipped": 0,
+        "failedFrames": 0,
+        "frameBufferSize": 12,
+        "maxBufferSize": 12,
+        "averageFps": 27.51519567420321,
+        "activeAverageFps": 0,
+        "instantFps": 14.992503748126591,
+        "elapsedMs": 20861.200000047684,
+        "activeElapsedMs": 0,
+        "useVideoFrameCallback": true,
+        "visibilityState": "visible",
+        "visibilityPauseCount": 0,
+        "visibilityResumeCount": 0,
+        "latestFrameTimestampMs": 127831.8,
+        "latestMaskTimestampMs": 127831.8,
+        "latestMaskDimensions": {
+          "width": 1280,
+          "height": 720
+        },
+        "latestFrameAgeMs": 0,
+        "landmarkFilter": {
+          "enabled": true,
+          "parameters": {
+            "minCutoff": 1,
+            "beta": 0.5,
+            "dCutoff": 1
+          },
+          "normalized": {
+            "enabled": true,
+            "coordinates": [
+              "x",
+              "y",
+              "z"
+            ]
+          },
+          "world": {
+            "enabled": true,
+            "coordinates": [
+              "x",
+              "y",
+              "z"
+            ]
+          },
+          "appliedFrameCount": 574,
+          "lastAppliedTimestampMs": 127831.8,
+          "segmentationMaskPolicy": "RAW_PASSTHROUGH"
+        }
+      }
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_CLEARED",
+      "ts": "2026-03-15T13:21:27.429Z",
+      "overlayEnabled": true,
+      "reason": "LOOP_STOPPED",
+      "overlayCleared": true,
+      "renderSkippedWhenOff": false,
+      "loopState": "stopped"
+    },
+    {
+      "type": "event",
+      "event": "POSE_STOPPED",
+      "phase": "stopped",
+      "ts": "2026-03-15T13:21:27.432Z"
+    },
+    {
+      "type": "event",
+      "event": "TRACKS_STOPPED",
+      "ts": "2026-03-15T13:21:27.433Z",
+      "stoppedTrackCount": 1,
+      "stateBefore": "ready",
+      "stateAfter": "stopped"
+    },
+    {
+      "type": "event",
+      "event": "SESSION_CLEANUP_COMPLETED",
+      "ts": "2026-03-15T13:21:27.433Z",
+      "reason": "USER_STOP",
+      "loopStopReason": "USER_STOP",
+      "stateBefore": "ready",
+      "stateAfter": "stopped",
+      "stoppedTrackCount": 1,
+      "cleanupOrder": [
+        "STOP_INFERENCE_LOOP",
+        "CLEAR_OVERLAY",
+        "DISPOSE_POSE_SESSION",
+        "STOP_CAMERA_STREAM"
+      ],
+      "poseSessionRestartPolicy": "REINITIALIZE_ON_EACH_START"
+    }
+  ]
+}

@@ -345,7 +345,7 @@ TensorRT, CUDA-GL interop, Warp XPBD 등 네이티브 GPU 스택에 의존하여
 | 항목 | 선택 | 근거 |
 |------|------|------|
 | 프레임워크 | Next.js 15 (App Router) | SSR/SSG 선택적 활용, AR 페이지는 클라이언트 렌더링 |
-| 언어 | TypeScript (strict) | 타입 안전성, 3D 좌표/본 타입 필수 |
+| 언어 | TypeScript (strict) | 타입 안전성, 3D 좌표/본 타입 필수. **참고:** `autofit/frontend/`(비전 검증 하네스)는 E1~E2까지 순수 JS로 운영됐으며, E3-A00b에서 TS strict 전면 전환 예정(2026-03-16 결정). |
 | 빌드 | Next.js (Turbopack dev) | 내장 번들러, HMR 지원 |
 | 상태 관리 | Zustand | 세밀한 상태 제어, 리렌더링 최적화 |
 | 서버 상태 관리 | TanStack Query 5.x | API 캐싱, 자동 리페치, 옵티미스틱 업데이트 |

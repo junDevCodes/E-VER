@@ -1,0 +1,4778 @@
+{
+  "schemaVersion": "VISION_TASK_LOG_V1",
+  "taskId": "E3-MEASURE-C",
+  "exportedAt": "2026-03-15T13:25:41.062Z",
+  "route": "/vision-bootstrap",
+  "eventCount": 305,
+  "trackingProfile": {
+    "id": "LITE_MEASURE",
+    "label": "Lite Measure",
+    "overlayLandmarkSource": "filtered",
+    "landmarkFilterEnabled": true
+  },
+  "sessionRecovery": {
+    "cleanupOrder": [
+      "STOP_INFERENCE_LOOP",
+      "CLEAR_OVERLAY",
+      "DISPOSE_POSE_SESSION",
+      "STOP_CAMERA_STREAM"
+    ],
+    "restartPolicy": {
+      "mode": "REINITIALIZE_ON_EACH_START",
+      "reason": "avoid stale runtime state between retries"
+    }
+  },
+  "qualityGate": {
+    "state": "reject",
+    "lastVerdict": {
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0
+    },
+    "verdictHistory": {
+      "total": 60,
+      "passCount": 0,
+      "failCount": 60,
+      "passRate": 0,
+      "topRejectReasons": {
+        "SEVERE_OCCLUSION": 1
+      }
+    },
+    "gateConfig": {
+      "staleThresholdMs": 1000,
+      "stablePassThreshold": 10,
+      "consecutiveRejectLimit": 3,
+      "tickIntervalMs": 1000,
+      "logIntervalMs": 1000
+    },
+    "transitionHistory": [
+      {
+        "from": "warn",
+        "to": "reject",
+        "ts": "2026-03-15T13:25:16.217Z",
+        "action": "VERDICT"
+      },
+      {
+        "from": "pass",
+        "to": "warn",
+        "ts": "2026-03-15T13:25:15.929Z",
+        "action": "VERDICT"
+      },
+      {
+        "from": "pending",
+        "to": "pass",
+        "ts": "2026-03-15T13:25:04.958Z",
+        "action": "VERDICT"
+      }
+    ],
+    "userInputRecommendationCount": 1,
+    "stablePassCount": 0,
+    "consecutiveRejectCount": 13,
+    "userInputRecommended": true
+  },
+  "bodyMeasurement": {
+    "lastResult": {
+      "shoulder_width_cm": 23.77754803302848,
+      "chest_circumference_cm": 61.3033628287667,
+      "waist_circumference_cm": 45.25963187224712,
+      "hip_circumference_cm": 35.94771745325441,
+      "height_cm": 170,
+      "arm_length_left_cm": 70.2551221610815,
+      "arm_length_right_cm": 46.82491097555086,
+      "inseam_left_cm": 71.29527822758203,
+      "inseam_right_cm": 84.88401189529385,
+      "torso_length_cm": 66.2974634007909,
+      "neck_to_hip_cm": 92.64870276320552,
+      "measurement_method": "silhouette_bmi",
+      "accuracy_grade": "standard",
+      "confidence_score": 0.75,
+      "timestamp_ms": 27973.6
+    },
+    "smoothed": {
+      "shoulder_width_cm": 24.54860980074772,
+      "chest_circumference_cm": 63.254767859342195,
+      "waist_circumference_cm": 45.11143476420582,
+      "hip_circumference_cm": 34.84164727873514,
+      "height_cm": 170,
+      "arm_length_left_cm": 62.18891703155474,
+      "arm_length_right_cm": 62.93956496446583,
+      "inseam_left_cm": 81.52756047090078,
+      "inseam_right_cm": 84.60595012100418,
+      "torso_length_cm": 61.965064329503335,
+      "neck_to_hip_cm": 86.90376935611516
+    },
+    "stable": true,
+    "smoothingInfo": {
+      "windowSize": 5,
+      "currentSize": 5,
+      "stable": true
+    },
+    "pathInfo": {
+      "method": "silhouette_bmi",
+      "grade": "standard",
+      "confidencePenalty": 0.1,
+      "reason": "mask_available_bmi_default"
+    },
+    "userInputRequired": false,
+    "measurementHistory": {
+      "count": 12,
+      "averageConfidence": 0.737,
+      "pathDistribution": {
+        "silhouette_bmi": 12
+      }
+    },
+    "pathSelectionHistory": [
+      {
+        "type": "event",
+        "event": "BODY_MEASUREMENT_PATH_SELECTED",
+        "ts": "2026-03-15T13:25:04.272Z",
+        "method": "silhouette_bmi",
+        "grade": "standard",
+        "reason": "mask_available_bmi_default",
+        "confidencePenalty": 0.1
+      }
+    ],
+    "userInput": {
+      "height_cm": null,
+      "weight_kg": null
+    }
+  },
+  "metrics": {
+    "resolution": "1280x720",
+    "frameRate": 30,
+    "gradeCap": "standard",
+    "usingFallback": false,
+    "requestedProfile": "1280x720",
+    "selectedProfile": "1280x720",
+    "cameraRequestDurationMs": 916.2000000476837,
+    "previewAttachDurationMs": 5.800000011920929,
+    "poseInitDurationMs": 304.69999998807907,
+    "poseInitDelegate": "GPU",
+    "initDurationMs": 304.69999998807907,
+    "warmupDurationMs": 579.1000000238419,
+    "startupDurationMs": 1808.5,
+    "initGoalMs": 5000,
+    "initGoalMet": true,
+    "retryCount": 0,
+    "runtimeClass": "desktop",
+    "fpsTargets": {
+      "mobile": 30,
+      "desktop": 60
+    },
+    "processedFrames": 5,
+    "successfulFrames": 5,
+    "validContractFrames": 5,
+    "outputs": {
+      "normalizedLandmarks": true,
+      "worldLandmarks": true,
+      "segmentationMask": true
+    },
+    "loopContractVersion": "E1_FRAME_V2",
+    "landmarkFilter": {
+      "enabled": true,
+      "parameters": {
+        "minCutoff": 1,
+        "beta": 0.5,
+        "dCutoff": 1
+      },
+      "normalized": {
+        "enabled": true,
+        "coordinates": [
+          "x",
+          "y",
+          "z"
+        ]
+      },
+      "world": {
+        "enabled": true,
+        "coordinates": [
+          "x",
+          "y",
+          "z"
+        ]
+      },
+      "appliedFrameCount": 0,
+      "lastAppliedTimestampMs": null,
+      "segmentationMaskPolicy": "RAW_PASSTHROUGH"
+    },
+    "segmentationMaskPolicy": "RAW_PASSTHROUGH",
+    "trackingProfile": {
+      "id": "LITE_MEASURE",
+      "label": "Lite Measure",
+      "overlayLandmarkSource": "filtered",
+      "landmarkFilterEnabled": true
+    },
+    "cameraProvenance": {
+      "requestedProfileId": "hd-720p",
+      "requestedProfileLabel": "1280x720",
+      "requestedProfileSatisfied": true,
+      "actualProfileId": "hd-720p",
+      "actualProfileLabel": "1280x720",
+      "actualProfileIndex": 0,
+      "primaryProfileId": "hd-720p",
+      "primaryProfileLabel": "1280x720",
+      "primaryProfileSatisfied": true,
+      "usingFallback": false
+    },
+    "sessionRecoveryPolicy": {
+      "cleanupOrder": [
+        "STOP_INFERENCE_LOOP",
+        "CLEAR_OVERLAY",
+        "DISPOSE_POSE_SESSION",
+        "STOP_CAMERA_STREAM"
+      ],
+      "restart": {
+        "mode": "REINITIALIZE_ON_EACH_START",
+        "reason": "avoid stale runtime state between retries"
+      }
+    }
+  },
+  "performanceDiagnostics": {
+    "runtimeClass": "desktop",
+    "trackingProfile": {
+      "id": "LITE_MEASURE",
+      "label": "Lite Measure",
+      "overlayLandmarkSource": "filtered",
+      "landmarkFilterEnabled": true
+    },
+    "averageFps": 21.580371244927157,
+    "activeAverageFps": 0,
+    "activeElapsedMs": 0,
+    "instantFps": 59.523809523799216,
+    "inferenceFailedFrames": 0,
+    "retryCount": 0,
+    "startupDurationMs": 1808.5,
+    "initDurationPass": true,
+    "mobileFpsPass": false,
+    "desktopFpsPass": false,
+    "activeFpsTarget": 60,
+    "activeFpsPass": false
+  },
+  "loopSnapshot": {
+    "isRunning": false,
+    "isPaused": false,
+    "pauseReason": null,
+    "processedFrames": 552,
+    "duplicateFramesSkipped": 0,
+    "failedFrames": 0,
+    "frameBufferSize": 12,
+    "maxBufferSize": 12,
+    "averageFps": 21.580371244927157,
+    "activeAverageFps": 0,
+    "instantFps": 59.523809523799216,
+    "elapsedMs": 25578.80000001192,
+    "activeElapsedMs": 0,
+    "useVideoFrameCallback": true,
+    "visibilityState": "visible",
+    "visibilityPauseCount": 0,
+    "visibilityResumeCount": 0,
+    "latestFrameTimestampMs": 42156.8,
+    "latestMaskTimestampMs": 29515.2,
+    "latestMaskDimensions": {
+      "width": 1280,
+      "height": 720
+    },
+    "latestFrameAgeMs": 12641.600000000002,
+    "landmarkFilter": {
+      "enabled": true,
+      "parameters": {
+        "minCutoff": 1,
+        "beta": 0.5,
+        "dCutoff": 1
+      },
+      "normalized": {
+        "enabled": true,
+        "coordinates": [
+          "x",
+          "y",
+          "z"
+        ]
+      },
+      "world": {
+        "enabled": true,
+        "coordinates": [
+          "x",
+          "y",
+          "z"
+        ]
+      },
+      "appliedFrameCount": 552,
+      "lastAppliedTimestampMs": 42156.8,
+      "segmentationMaskPolicy": "RAW_PASSTHROUGH"
+    }
+  },
+  "latestFrameContract": {
+    "contractVersion": "E1_FRAME_V2",
+    "frameIndex": 552,
+    "timestamp": "2026-03-15T13:25:29.735Z",
+    "timestampMs": 42156.8,
+    "source": "video_frame_callback",
+    "videoTimeSec": 26.442989,
+    "normalizedLandmarkCount": 0,
+    "worldLandmarkCount": 0,
+    "rawNormalizedLandmarkCount": 0,
+    "rawWorldLandmarkCount": 0,
+    "segmentationMaskAvailable": false,
+    "segmentationMaskRetained": false,
+    "segmentationMaskPolicy": "RAW_PASSTHROUGH",
+    "maskTimestampMs": 29515.2,
+    "maskDimensions": {
+      "width": 1280,
+      "height": 720
+    },
+    "segmentationMaskWidth": 1280,
+    "segmentationMaskHeight": 720,
+    "frameAgeMs": 12641.600000000002,
+    "filterSummary": {
+      "enabled": true,
+      "appliedFrameCount": 552,
+      "appliedAtMs": 42156.8,
+      "parameters": {
+        "minCutoff": 1,
+        "beta": 0.5,
+        "dCutoff": 1
+      },
+      "normalized": {
+        "target": "normalized",
+        "enabled": true,
+        "coordinates": [
+          "x",
+          "y",
+          "z"
+        ],
+        "landmarkCount": 0,
+        "mode": "PASSTHROUGH_NO_DATA",
+        "filteredFrameCount": 325,
+        "passthroughFrameCount": 227
+      },
+      "world": {
+        "target": "world",
+        "enabled": true,
+        "coordinates": [
+          "x",
+          "y",
+          "z"
+        ],
+        "landmarkCount": 0,
+        "mode": "PASSTHROUGH_NO_DATA",
+        "filteredFrameCount": 325,
+        "passthroughFrameCount": 227
+      },
+      "segmentationMaskPolicy": "RAW_PASSTHROUGH"
+    },
+    "sample": {
+      "normalized": null,
+      "world": null
+    },
+    "trackingProfileId": "LITE_MEASURE"
+  },
+  "overlayEnabled": true,
+  "overlayStats": {
+    "frameIndex": null,
+    "renderedLandmarkCount": 0,
+    "renderedSegmentCount": 0,
+    "renderDurationMs": 0
+  },
+  "events": [
+    {
+      "type": "event",
+      "event": "CAMERA_REQUEST_STARTED",
+      "ts": "2026-03-15T13:25:02.391Z",
+      "trigger": "INIT",
+      "trackingProfileId": "LITE_MEASURE",
+      "trackingProfileLabel": "Lite Measure",
+      "stateBefore": "idle",
+      "stateAfter": "requesting"
+    },
+    {
+      "type": "event",
+      "event": "TRACKING_PROFILE_SELECTED",
+      "ts": "2026-03-15T13:25:02.392Z",
+      "profileId": "LITE_MEASURE",
+      "profileLabel": "Lite Measure",
+      "overlayLandmarkSource": "filtered",
+      "landmarkFilterEnabled": true
+    },
+    {
+      "type": "event",
+      "event": "RESOLUTION_NEGOTIATION_ATTEMPT",
+      "ts": "2026-03-15T13:25:02.397Z",
+      "attempt": 1,
+      "requested": "1280x720",
+      "frameRate": 30
+    },
+    {
+      "type": "event",
+      "event": "CAMERA_STREAM_READY",
+      "ts": "2026-03-15T13:25:03.314Z",
+      "trigger": "INIT",
+      "usingFallback": false,
+      "resolution": "1280x720",
+      "frameRate": 30,
+      "gradeCap": "standard",
+      "requestedProfileId": "hd-720p",
+      "requestedProfileSatisfied": true,
+      "actualProfileId": "hd-720p",
+      "stateBefore": "requesting",
+      "stateAfter": "ready"
+    },
+    {
+      "type": "event",
+      "event": "POSE_INIT_STARTED",
+      "phase": "loading_fileset",
+      "ts": "2026-03-15T13:25:03.315Z",
+      "model": "pose_landmarker_lite",
+      "wasmRoot": "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.32/wasm",
+      "modelAssetPath": "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task",
+      "initTimeoutMs": 10000
+    },
+    {
+      "type": "event",
+      "event": "POSE_INIT_READY",
+      "phase": "ready",
+      "ts": "2026-03-15T13:25:03.620Z",
+      "model": "pose_landmarker_lite",
+      "durationMs": 304.69999998807907,
+      "delegate": "GPU",
+      "fallbackFromDelegate": null,
+      "outputSegmentationMasks": true
+    },
+    {
+      "type": "event",
+      "event": "POSE_WARMUP_STARTED",
+      "phase": "warming_up",
+      "ts": "2026-03-15T13:25:03.620Z",
+      "frameCount": 5,
+      "successfulFrames": 3,
+      "requireSegmentationMask": true,
+      "warmupTimeoutMs": 2500
+    },
+    {
+      "type": "event",
+      "event": "POSE_WARMUP_COMPLETED",
+      "phase": "running",
+      "ts": "2026-03-15T13:25:04.199Z",
+      "durationMs": 579.1000000238419,
+      "processedFrames": 5,
+      "successfulFrames": 5,
+      "validContractFrames": 5,
+      "outputs": {
+        "normalizedLandmarks": true,
+        "worldLandmarks": true,
+        "segmentationMask": true
+      }
+    },
+    {
+      "type": "event",
+      "event": "POSE_LOOP_STARTED",
+      "phase": "running",
+      "ts": "2026-03-15T13:25:04.199Z",
+      "useVideoFrameCallback": true,
+      "pauseWhenHidden": true,
+      "maxBufferSize": 12,
+      "landmarkFilter": {
+        "enabled": true,
+        "minCutoff": 1,
+        "beta": 0.5,
+        "dCutoff": 1,
+        "normalized": {
+          "enabled": true,
+          "coordinates": [
+            "x",
+            "y",
+            "z"
+          ]
+        },
+        "world": {
+          "enabled": true,
+          "coordinates": [
+            "x",
+            "y",
+            "z"
+          ]
+        },
+        "segmentationMaskPolicy": "RAW_PASSTHROUGH"
+      },
+      "stateBefore": "running",
+      "stateAfter": "running",
+      "loopSnapshot": {
+        "isRunning": true,
+        "isPaused": false,
+        "pauseReason": null,
+        "processedFrames": 0,
+        "duplicateFramesSkipped": 0,
+        "failedFrames": 0,
+        "frameBufferSize": 0,
+        "maxBufferSize": 12,
+        "averageFps": 0,
+        "activeAverageFps": 0,
+        "instantFps": 0,
+        "elapsedMs": 0.10000002384185791,
+        "activeElapsedMs": 0.10000002384185791,
+        "useVideoFrameCallback": true,
+        "visibilityState": "visible",
+        "visibilityPauseCount": 0,
+        "visibilityResumeCount": 0,
+        "latestFrameTimestampMs": null,
+        "latestMaskTimestampMs": null,
+        "latestMaskDimensions": {
+          "width": null,
+          "height": null
+        },
+        "latestFrameAgeMs": null,
+        "landmarkFilter": {
+          "enabled": true,
+          "parameters": {
+            "minCutoff": 1,
+            "beta": 0.5,
+            "dCutoff": 1
+          },
+          "normalized": {
+            "enabled": true,
+            "coordinates": [
+              "x",
+              "y",
+              "z"
+            ]
+          },
+          "world": {
+            "enabled": true,
+            "coordinates": [
+              "x",
+              "y",
+              "z"
+            ]
+          },
+          "appliedFrameCount": 0,
+          "lastAppliedTimestampMs": null,
+          "segmentationMaskPolicy": "RAW_PASSTHROUGH"
+        }
+      }
+    },
+    {
+      "type": "event",
+      "event": "BODY_MEASUREMENT_PATH_SELECTED",
+      "ts": "2026-03-15T13:25:04.272Z",
+      "method": "silhouette_bmi",
+      "grade": "standard",
+      "reason": "mask_available_bmi_default",
+      "confidencePenalty": 0.1
+    },
+    {
+      "type": "event",
+      "event": "BODY_MEASUREMENT_COMPUTED",
+      "ts": "2026-03-15T13:25:04.272Z",
+      "measurement_method": "silhouette_bmi",
+      "accuracy_grade": "estimate",
+      "confidence_score": 0.6,
+      "shoulder_width_cm": 26.096207968960314,
+      "chest_circumference_cm": 67.29676383653342,
+      "waist_circumference_cm": 48.00156481450345,
+      "hip_circumference_cm": 37.13296840310674,
+      "height_cm": 170,
+      "arm_length_left_cm": 60.55580920405402,
+      "arm_length_right_cm": 64.46218324498933,
+      "inseam_left_cm": 72.0656525661134,
+      "inseam_right_cm": 83.22127760094574,
+      "torso_length_cm": 64.80308684503653,
+      "neck_to_hip_cm": 92.4723075975698,
+      "stable": false,
+      "smoothingWindowSize": 5
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:04.272Z",
+      "passed": true,
+      "grade": "estimate",
+      "gradeCap": "standard",
+      "rejectReasons": [],
+      "warnings": [
+        "PARTIAL_OCCLUSION"
+      ],
+      "confidence": 0.85,
+      "timestampMs": 16673.7
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_STATE_CHANGED",
+      "ts": "2026-03-15T13:25:04.958Z",
+      "stateBefore": "pending",
+      "stateAfter": "pass",
+      "stablePassCount": 10,
+      "consecutiveRejectCount": 0,
+      "recommendedAction": "none"
+    },
+    {
+      "type": "event",
+      "event": "BODY_MEASUREMENT_COMPUTED",
+      "ts": "2026-03-15T13:25:05.288Z",
+      "measurement_method": "silhouette_bmi",
+      "accuracy_grade": "standard",
+      "confidence_score": 0.75,
+      "shoulder_width_cm": 24.6678280259716,
+      "chest_circumference_cm": 63.168966643389204,
+      "waist_circumference_cm": 44.75020485930109,
+      "hip_circumference_cm": 34.43033236939295,
+      "height_cm": 170,
+      "arm_length_left_cm": 62.44543479321255,
+      "arm_length_right_cm": 62.26564669931204,
+      "inseam_left_cm": 79.54988975154222,
+      "inseam_right_cm": 82.94161178027551,
+      "torso_length_cm": 63.44109938956997,
+      "neck_to_hip_cm": 88.77097153147531,
+      "stable": false,
+      "smoothingWindowSize": 5
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:05.288Z",
+      "passed": true,
+      "grade": "standard",
+      "gradeCap": "standard",
+      "rejectReasons": [],
+      "warnings": [],
+      "confidence": 1,
+      "timestampMs": 17723.7
+    },
+    {
+      "type": "event",
+      "event": "BODY_MEASUREMENT_COMPUTED",
+      "ts": "2026-03-15T13:25:06.315Z",
+      "measurement_method": "silhouette_bmi",
+      "accuracy_grade": "standard",
+      "confidence_score": 0.75,
+      "shoulder_width_cm": 24.328359705373558,
+      "chest_circumference_cm": 62.67611568895578,
+      "waist_circumference_cm": 44.26018568479867,
+      "hip_circumference_cm": 33.9667308121609,
+      "height_cm": 170,
+      "arm_length_left_cm": 62.28530223585479,
+      "arm_length_right_cm": 51.26038550763033,
+      "inseam_left_cm": 81.46803438911992,
+      "inseam_right_cm": 84.6219291741463,
+      "torso_length_cm": 62.42085395328349,
+      "neck_to_hip_cm": 86.9644960058798,
+      "stable": false,
+      "smoothingWindowSize": 5
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:06.315Z",
+      "passed": true,
+      "grade": "standard",
+      "gradeCap": "standard",
+      "rejectReasons": [],
+      "warnings": [],
+      "confidence": 1,
+      "timestampMs": 18748.7
+    },
+    {
+      "type": "event",
+      "event": "BODY_MEASUREMENT_COMPUTED",
+      "ts": "2026-03-15T13:25:07.314Z",
+      "measurement_method": "silhouette_bmi",
+      "accuracy_grade": "standard",
+      "confidence_score": 0.75,
+      "shoulder_width_cm": 24.400101216046018,
+      "chest_circumference_cm": 62.74699701954779,
+      "waist_circumference_cm": 44.7811378906234,
+      "hip_circumference_cm": 34.656879271460326,
+      "height_cm": 170,
+      "arm_length_left_cm": 62.727690953893315,
+      "arm_length_right_cm": 61.81748548040151,
+      "inseam_left_cm": 81.80059443844986,
+      "inseam_right_cm": 84.78707608802239,
+      "torso_length_cm": 62.52856347479925,
+      "neck_to_hip_cm": 86.7216023235098,
+      "stable": false,
+      "smoothingWindowSize": 5
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:07.346Z",
+      "passed": true,
+      "grade": "standard",
+      "gradeCap": "standard",
+      "rejectReasons": [],
+      "warnings": [],
+      "confidence": 1,
+      "timestampMs": 19790.3
+    },
+    {
+      "type": "event",
+      "event": "BODY_MEASUREMENT_COMPUTED",
+      "ts": "2026-03-15T13:25:08.346Z",
+      "measurement_method": "silhouette_bmi",
+      "accuracy_grade": "standard",
+      "confidence_score": 0.75,
+      "shoulder_width_cm": 24.585407342131607,
+      "chest_circumference_cm": 63.20956834478966,
+      "waist_circumference_cm": 44.92203648705223,
+      "hip_circumference_cm": 34.65047305591518,
+      "height_cm": 170,
+      "arm_length_left_cm": 61.910191582839566,
+      "arm_length_right_cm": 62.65388574965953,
+      "inseam_left_cm": 82.60183643294339,
+      "inseam_right_cm": 85.66720452573453,
+      "torso_length_cm": 61.705127006375626,
+      "neck_to_hip_cm": 85.88164045283133,
+      "stable": true,
+      "smoothingWindowSize": 5
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:08.346Z",
+      "passed": true,
+      "grade": "standard",
+      "gradeCap": "standard",
+      "rejectReasons": [],
+      "warnings": [],
+      "confidence": 1,
+      "timestampMs": 20798.6
+    },
+    {
+      "type": "event",
+      "event": "BODY_MEASUREMENT_COMPUTED",
+      "ts": "2026-03-15T13:25:09.379Z",
+      "measurement_method": "silhouette_bmi",
+      "accuracy_grade": "standard",
+      "confidence_score": 0.75,
+      "shoulder_width_cm": 24.54946174865856,
+      "chest_circumference_cm": 63.10703639204616,
+      "waist_circumference_cm": 44.77225350307973,
+      "hip_circumference_cm": 34.48781405983397,
+      "height_cm": 170,
+      "arm_length_left_cm": 61.77832272795209,
+      "arm_length_right_cm": 62.71299367887054,
+      "inseam_left_cm": 82.98606563893917,
+      "inseam_right_cm": 85.61656355348252,
+      "torso_length_cm": 61.54295033388196,
+      "neck_to_hip_cm": 85.71190804474368,
+      "stable": true,
+      "smoothingWindowSize": 5
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:09.379Z",
+      "passed": true,
+      "grade": "standard",
+      "gradeCap": "standard",
+      "rejectReasons": [],
+      "warnings": [],
+      "confidence": 1,
+      "timestampMs": 21823.7
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_TOGGLED",
+      "ts": "2026-03-15T13:25:09.745Z",
+      "overlayEnabled": true,
+      "trigger": "USER_TOGGLE",
+      "stateBefore": "off",
+      "stateAfter": "on",
+      "loopState": "running",
+      "toggleSeq": 1
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T13:25:09.772Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 33,
+      "renderedSegmentCount": 23,
+      "renderDurationMs": 0.1,
+      "frameIndex": 140,
+      "loopState": "running",
+      "landmarkSource": "filtered"
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T13:25:10.273Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 33,
+      "renderedSegmentCount": 23,
+      "renderDurationMs": 0,
+      "frameIndex": 155,
+      "loopState": "running",
+      "landmarkSource": "filtered"
+    },
+    {
+      "type": "event",
+      "event": "BODY_MEASUREMENT_COMPUTED",
+      "ts": "2026-03-15T13:25:10.379Z",
+      "measurement_method": "silhouette_bmi",
+      "accuracy_grade": "standard",
+      "confidence_score": 0.75,
+      "shoulder_width_cm": 24.610668326166223,
+      "chest_circumference_cm": 63.349678771373824,
+      "waist_circumference_cm": 44.72319923727895,
+      "hip_circumference_cm": 34.314269873451025,
+      "height_cm": 170,
+      "arm_length_left_cm": 61.923643363569596,
+      "arm_length_right_cm": 62.25789337883446,
+      "inseam_left_cm": 82.69224065855542,
+      "inseam_right_cm": 85.88734140928364,
+      "torso_length_cm": 61.51139693518951,
+      "neck_to_hip_cm": 85.72463403081854,
+      "stable": true,
+      "smoothingWindowSize": 5
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:10.379Z",
+      "passed": true,
+      "grade": "standard",
+      "gradeCap": "standard",
+      "rejectReasons": [],
+      "warnings": [],
+      "confidence": 1,
+      "timestampMs": 22823.6
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T13:25:10.774Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 33,
+      "renderedSegmentCount": 23,
+      "renderDurationMs": 0,
+      "frameIndex": 169,
+      "loopState": "running",
+      "landmarkSource": "filtered"
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T13:25:11.307Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 33,
+      "renderedSegmentCount": 23,
+      "renderDurationMs": 0.1,
+      "frameIndex": 182,
+      "loopState": "running",
+      "landmarkSource": "filtered"
+    },
+    {
+      "type": "event",
+      "event": "BODY_MEASUREMENT_COMPUTED",
+      "ts": "2026-03-15T13:25:11.380Z",
+      "measurement_method": "silhouette_bmi",
+      "accuracy_grade": "standard",
+      "confidence_score": 0.75,
+      "shoulder_width_cm": 24.53987213925967,
+      "chest_circumference_cm": 63.218320943755685,
+      "waist_circumference_cm": 44.96870955410923,
+      "hip_circumference_cm": 34.71125875218907,
+      "height_cm": 170,
+      "arm_length_left_cm": 61.894103549465086,
+      "arm_length_right_cm": 62.19542761694665,
+      "inseam_left_cm": 81.98609889968779,
+      "inseam_right_cm": 85.27498587952468,
+      "torso_length_cm": 61.69510025839791,
+      "neck_to_hip_cm": 86.38842577672898,
+      "stable": true,
+      "smoothingWindowSize": 5
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:11.380Z",
+      "passed": true,
+      "grade": "standard",
+      "gradeCap": "standard",
+      "rejectReasons": [],
+      "warnings": [],
+      "confidence": 1,
+      "timestampMs": 23798.6
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T13:25:11.857Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 33,
+      "renderedSegmentCount": 23,
+      "renderDurationMs": 0.1,
+      "frameIndex": 195,
+      "loopState": "running",
+      "landmarkSource": "filtered"
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T13:25:12.371Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 33,
+      "renderedSegmentCount": 23,
+      "renderDurationMs": 0.1,
+      "frameIndex": 207,
+      "loopState": "running",
+      "landmarkSource": "filtered"
+    },
+    {
+      "type": "event",
+      "event": "BODY_MEASUREMENT_COMPUTED",
+      "ts": "2026-03-15T13:25:12.410Z",
+      "measurement_method": "silhouette_bmi",
+      "accuracy_grade": "standard",
+      "confidence_score": 0.75,
+      "shoulder_width_cm": 24.641983356306262,
+      "chest_circumference_cm": 63.4956795273154,
+      "waist_circumference_cm": 45.279721920592344,
+      "hip_circumference_cm": 35.02094018789927,
+      "height_cm": 170,
+      "arm_length_left_cm": 62.4541657611812,
+      "arm_length_right_cm": 63.30105253442986,
+      "inseam_left_cm": 81.2637350260843,
+      "inseam_right_cm": 84.44492517083859,
+      "torso_length_cm": 62.19096977294496,
+      "neck_to_hip_cm": 87.16739784002853,
+      "stable": true,
+      "smoothingWindowSize": 5
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:12.410Z",
+      "passed": true,
+      "grade": "standard",
+      "gradeCap": "standard",
+      "rejectReasons": [],
+      "warnings": [],
+      "confidence": 1,
+      "timestampMs": 24857.2
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T13:25:12.872Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 33,
+      "renderedSegmentCount": 23,
+      "renderDurationMs": 0.1,
+      "frameIndex": 218,
+      "loopState": "running",
+      "landmarkSource": "filtered"
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T13:25:13.395Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 33,
+      "renderedSegmentCount": 23,
+      "renderDurationMs": 0.1,
+      "frameIndex": 234,
+      "loopState": "running",
+      "landmarkSource": "filtered"
+    },
+    {
+      "type": "event",
+      "event": "BODY_MEASUREMENT_COMPUTED",
+      "ts": "2026-03-15T13:25:13.445Z",
+      "measurement_method": "silhouette_bmi",
+      "accuracy_grade": "standard",
+      "confidence_score": 0.75,
+      "shoulder_width_cm": 24.579444741589995,
+      "chest_circumference_cm": 63.352668953829614,
+      "waist_circumference_cm": 45.18739208569223,
+      "hip_circumference_cm": 34.95542315390126,
+      "height_cm": 170,
+      "arm_length_left_cm": 62.489813696249406,
+      "arm_length_right_cm": 63.17810808554976,
+      "inseam_left_cm": 81.09696656681864,
+      "inseam_right_cm": 84.56369298274248,
+      "torso_length_cm": 62.21936130632196,
+      "neck_to_hip_cm": 87.18977454062016,
+      "stable": true,
+      "smoothingWindowSize": 5
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:13.445Z",
+      "passed": true,
+      "grade": "standard",
+      "gradeCap": "standard",
+      "rejectReasons": [],
+      "warnings": [],
+      "confidence": 1,
+      "timestampMs": 25898.6
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T13:25:13.902Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 33,
+      "renderedSegmentCount": 23,
+      "renderDurationMs": 0.1,
+      "frameIndex": 249,
+      "loopState": "running",
+      "landmarkSource": "filtered"
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T13:25:14.405Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 33,
+      "renderedSegmentCount": 23,
+      "renderDurationMs": 0,
+      "frameIndex": 261,
+      "loopState": "running",
+      "landmarkSource": "filtered"
+    },
+    {
+      "type": "event",
+      "event": "BODY_MEASUREMENT_COMPUTED",
+      "ts": "2026-03-15T13:25:14.482Z",
+      "measurement_method": "silhouette_bmi",
+      "accuracy_grade": "standard",
+      "confidence_score": 0.75,
+      "shoulder_width_cm": 24.43313896583495,
+      "chest_circumference_cm": 62.952402012468056,
+      "waist_circumference_cm": 44.86171838838816,
+      "hip_circumference_cm": 34.67896702095095,
+      "height_cm": 170,
+      "arm_length_left_cm": 61.917585119323256,
+      "arm_length_right_cm": 63.08367162093707,
+      "inseam_left_cm": 81.76344139101242,
+      "inseam_right_cm": 84.53117043514183,
+      "torso_length_cm": 61.75482598034854,
+      "neck_to_hip_cm": 86.86947926708295,
+      "stable": true,
+      "smoothingWindowSize": 5
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:14.482Z",
+      "passed": true,
+      "grade": "standard",
+      "gradeCap": "standard",
+      "rejectReasons": [],
+      "warnings": [],
+      "confidence": 1,
+      "timestampMs": 26923.8
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T13:25:14.928Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 33,
+      "renderedSegmentCount": 23,
+      "renderDurationMs": 0.1,
+      "frameIndex": 277,
+      "loopState": "running",
+      "landmarkSource": "filtered"
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T13:25:15.433Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 33,
+      "renderedSegmentCount": 23,
+      "renderDurationMs": 0,
+      "frameIndex": 292,
+      "loopState": "running",
+      "landmarkSource": "filtered"
+    },
+    {
+      "type": "event",
+      "event": "BODY_MEASUREMENT_COMPUTED",
+      "ts": "2026-03-15T13:25:15.514Z",
+      "measurement_method": "silhouette_bmi",
+      "accuracy_grade": "standard",
+      "confidence_score": 0.75,
+      "shoulder_width_cm": 23.77754803302848,
+      "chest_circumference_cm": 61.3033628287667,
+      "waist_circumference_cm": 45.25963187224712,
+      "hip_circumference_cm": 35.94771745325441,
+      "height_cm": 170,
+      "arm_length_left_cm": 70.2551221610815,
+      "arm_length_right_cm": 46.82491097555086,
+      "inseam_left_cm": 71.29527822758203,
+      "inseam_right_cm": 84.88401189529385,
+      "torso_length_cm": 66.2974634007909,
+      "neck_to_hip_cm": 92.64870276320552,
+      "stable": true,
+      "smoothingWindowSize": 5
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:15.514Z",
+      "passed": true,
+      "grade": "standard",
+      "gradeCap": "standard",
+      "rejectReasons": [],
+      "warnings": [],
+      "confidence": 1,
+      "timestampMs": 27973.6
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_STATE_CHANGED",
+      "ts": "2026-03-15T13:25:15.929Z",
+      "stateBefore": "pass",
+      "stateAfter": "warn",
+      "stablePassCount": 302,
+      "consecutiveRejectCount": 0,
+      "recommendedAction": "recenter_body"
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T13:25:15.985Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 33,
+      "renderedSegmentCount": 23,
+      "renderDurationMs": 0,
+      "frameIndex": 303,
+      "loopState": "running",
+      "landmarkSource": "filtered"
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_STATE_CHANGED",
+      "ts": "2026-03-15T13:25:16.217Z",
+      "stateBefore": "warn",
+      "stateAfter": "reject",
+      "stablePassCount": 0,
+      "consecutiveRejectCount": 0,
+      "recommendedAction": "recenter_body"
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:16.217Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "OUT_OF_FRAME"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 28681.9
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:16.276Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "OUT_OF_FRAME"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 28698.5
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:16.357Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "OUT_OF_FRAME"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 28756.9
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:16.415Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "OUT_OF_FRAME"
+      ],
+      "warnings": [
+        "PARTIAL_OCCLUSION"
+      ],
+      "confidence": 0,
+      "timestampMs": 28840.2
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:16.451Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "OUT_OF_FRAME"
+      ],
+      "warnings": [
+        "PARTIAL_OCCLUSION"
+      ],
+      "confidence": 0,
+      "timestampMs": 28898.6
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:16.476Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "OUT_OF_FRAME"
+      ],
+      "warnings": [
+        "PARTIAL_OCCLUSION"
+      ],
+      "confidence": 0,
+      "timestampMs": 28931.9
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T13:25:16.507Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 28,
+      "renderedSegmentCount": 18,
+      "renderDurationMs": 0.1,
+      "frameIndex": 314,
+      "loopState": "running",
+      "landmarkSource": "filtered"
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:16.509Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "OUT_OF_FRAME"
+      ],
+      "warnings": [
+        "PARTIAL_OCCLUSION"
+      ],
+      "confidence": 0,
+      "timestampMs": 28956.9
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:16.574Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "OUT_OF_FRAME"
+      ],
+      "warnings": [
+        "PARTIAL_OCCLUSION"
+      ],
+      "confidence": 0,
+      "timestampMs": 28990.1
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:16.649Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "OUT_OF_FRAME"
+      ],
+      "warnings": [
+        "PARTIAL_OCCLUSION"
+      ],
+      "confidence": 0,
+      "timestampMs": 29056.9
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:16.689Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "OUT_OF_FRAME"
+      ],
+      "warnings": [
+        "PARTIAL_OCCLUSION"
+      ],
+      "confidence": 0,
+      "timestampMs": 29131.9
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:16.727Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "OUT_OF_FRAME"
+      ],
+      "warnings": [
+        "PARTIAL_OCCLUSION"
+      ],
+      "confidence": 0,
+      "timestampMs": 29165.4
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:16.753Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "OUT_OF_FRAME"
+      ],
+      "warnings": [
+        "PARTIAL_OCCLUSION"
+      ],
+      "confidence": 0,
+      "timestampMs": 29206.9
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:16.788Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "OUT_OF_FRAME"
+      ],
+      "warnings": [
+        "PARTIAL_OCCLUSION"
+      ],
+      "confidence": 0,
+      "timestampMs": 29231.9
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:16.848Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "OUT_OF_FRAME"
+      ],
+      "warnings": [
+        "PARTIAL_OCCLUSION"
+      ],
+      "confidence": 0,
+      "timestampMs": 29265.2
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:16.941Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "OUT_OF_FRAME"
+      ],
+      "warnings": [
+        "PARTIAL_OCCLUSION",
+        "WEAK_BACKLIGHT"
+      ],
+      "confidence": 0,
+      "timestampMs": 29331.8
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:16.998Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "OUT_OF_FRAME"
+      ],
+      "warnings": [
+        "PARTIAL_OCCLUSION",
+        "WEAK_BACKLIGHT"
+      ],
+      "confidence": 0,
+      "timestampMs": 29423.5
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_FRAME_RENDERED",
+      "ts": "2026-03-15T13:25:17.036Z",
+      "overlayEnabled": true,
+      "renderedLandmarkCount": 26,
+      "renderedSegmentCount": 16,
+      "renderDurationMs": 0,
+      "frameIndex": 324,
+      "loopState": "running",
+      "landmarkSource": "filtered"
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:17.038Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "OUT_OF_FRAME"
+      ],
+      "warnings": [
+        "PARTIAL_OCCLUSION",
+        "WEAK_BACKLIGHT"
+      ],
+      "confidence": 0,
+      "timestampMs": 29473.6
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:17.072Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "OUT_OF_FRAME"
+      ],
+      "warnings": [
+        "PARTIAL_OCCLUSION",
+        "WEAK_BACKLIGHT"
+      ],
+      "confidence": 0,
+      "timestampMs": 29515.2
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:17.108Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 29548.8
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:17.140Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 29590.2
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:17.193Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 29615.5
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:17.244Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 29673.5
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:17.301Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 29723.8
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:17.342Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 29781.8
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:17.379Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 29823.6
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:17.419Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 29856.8
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:17.487Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 29898.8
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:17.544Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 29965.2
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:17.594Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 30023.5
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:17.617Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 30074
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:17.653Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 30098.5
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:17.679Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 30132.2
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:17.735Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 30157.1
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:17.793Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 30231.8
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:17.843Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 30273.5
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:17.910Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 30323.6
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:17.944Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 30390.2
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:17.992Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 30423.5
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:18.015Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 30473.5
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:18.070Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 30490.2
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:18.102Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 30548.6
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:18.141Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 30581.9
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:18.168Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 30615.2
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:18.207Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 30648.5
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:18.237Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 30681.8
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:18.281Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 30715.2
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:18.306Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 30756.9
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:18.346Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 30781.8
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:18.372Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 30823.8
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:18.415Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 30848.6
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:18.454Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 30890.5
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:18.505Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 30932.1
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:18.535Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 30981.9
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:18.579Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 31015.3
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:18.610Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 31057
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:18.642Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 31090.5
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:18.689Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 31123.5
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:18.733Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 31165.4
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:18.794Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 31215.2
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:18.843Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 31273.5
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:18.898Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 31323.5
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:18.936Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 31373.7
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:18.981Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 31415.2
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:19.007Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 31456.8
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:19.052Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 31481.9
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:19.082Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 31531.9
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:19.113Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 31556.8
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:19.166Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 31590.2
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:19.197Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 31648.5
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:19.256Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 31673.7
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_USER_INPUT_RECOMMENDED",
+      "ts": "2026-03-15T13:25:19.256Z",
+      "consecutiveRejectCount": 3,
+      "lastRejectReasons": [
+        "SEVERE_OCCLUSION"
+      ]
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:19.284Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 31731.9
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:19.333Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 31765.1
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:19.367Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 31806.9
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:19.400Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 31848.5
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:19.448Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 31881.9
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:19.478Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 31923.5
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:19.532Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 31957.1
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:19.578Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 32031.9
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:19.611Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 32056.8
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:19.653Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 32090.2
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:19.702Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 32131.9
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:19.738Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 32181.9
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:19.770Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 32215.4
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:19.838Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 32248.6
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:19.869Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 32315.1
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:19.934Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 32348.5
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:19.970Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 32415.3
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:20.004Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 32448.8
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:20.077Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 32481.8
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:20.108Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 32556.8
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:20.169Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 32590.2
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:20.203Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 32648.8
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:20.270Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 32681.8
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:20.302Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 32748.7
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:20.357Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 32781.9
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:20.388Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 32831.8
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:20.417Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 32865.1
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:20.485Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 32898.5
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:20.515Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 32965.1
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:20.570Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 32990.1
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:20.604Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 33048.5
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:20.641Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 33081.8
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:20.708Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 33115.1
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:20.739Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 33181.8
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:20.774Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 33215.1
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:20.837Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 33256.8
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:20.881Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 33315.1
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:20.916Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 33356.8
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:20.976Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 33390.1
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:21.009Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 33456.8
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:21.047Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 33490.2
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:21.111Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 33523.5
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:21.146Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 33590.5
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:21.182Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 33623.8
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:21.249Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 33656.8
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:21.308Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 33723.7
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:21.346Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 33790.2
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:21.408Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 33823.5
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:21.448Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 33881.8
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:21.483Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 33923.4
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:21.542Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 33965.1
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:21.577Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 34023.4
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:21.610Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 34056.8
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:21.677Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 34090.2
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:21.716Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 34156.8
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:21.752Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 34198.5
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:21.835Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 34231.8
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:21.874Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 34315.2
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:21.910Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 34348.5
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:21.975Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 34390.2
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:22.017Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 34456.8
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:22.065Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 34498.5
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:22.135Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 34540.2
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:22.185Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 34615.7
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:22.235Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 34665.1
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:22.343Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 34715.1
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:22.380Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 34823.5
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:22.446Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 34856.8
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:22.495Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 34923.4
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:22.557Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 34973.4
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:22.642Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 35040.2
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:22.694Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 35123.7
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:22.732Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 35173.7
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:22.813Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 35206.8
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:22.874Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 35290.1
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:22.933Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 35356.8
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:23.002Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 35415.2
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:23.046Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 35481.8
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:23.100Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 35523.5
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:23.205Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 35581.8
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:23.247Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 35682
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:23.286Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 35723.7
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:23.385Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 35765.1
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:23.452Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 35865.5
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:23.533Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 35931.8
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:23.572Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 36015.1
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:23.610Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 36048.5
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:23.689Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 36090.1
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:23.741Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 36165.1
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:23.801Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 36223.5
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:23.881Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 36281.9
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:23.927Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 36356.8
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:23.973Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 36406.8
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:24.061Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 36448.4
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:24.115Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 36540.1
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:24.203Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 36598.4
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:24.288Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 36681.7
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:24.334Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 36765.1
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:24.379Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 36815.1
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:24.448Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 36856.8
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:24.487Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 36923.5
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:24.527Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 36965.1
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:24.618Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 37006.7
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:24.703Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 37098.4
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:24.774Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 37181.8
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:24.853Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 37256.8
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:24.899Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 37333
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:24.944Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 37381.8
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:25.019Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 37423.4
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:25.062Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 37498.7
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:25.105Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 37540.2
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:25.202Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 37581.8
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:25.251Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 37681.8
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:25.295Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 37731.8
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:25.377Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 37773.4
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:25.429Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 37856.8
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:25.481Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 37906.8
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:25.560Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 37965.1
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:25.603Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 38040.1
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:25.659Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 38081.8
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:25.739Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 38140.1
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:25.784Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 38215.1
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:25.832Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 38265.1
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:25.911Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 38315.2
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:25.967Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 38390.1
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:26.024Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 38448.5
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:26.134Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 38506.8
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:26.199Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 38615.1
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:26.245Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 38681.8
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:26.329Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 38723.5
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:26.384Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 38806.8
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:26.450Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 38865.1
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:26.542Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 38931.7
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:26.599Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 39023.5
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:26.654Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 39081.8
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:26.812Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 39131.8
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:26.884Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 39290
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:26.960Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 39365.1
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:27.076Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 39440.1
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:27.132Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 39556.7
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:27.184Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 39615
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:27.283Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 39665
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:27.336Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 39765.2
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:27.407Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 39815.1
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:27.500Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 39890.1
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:27.549Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 39981.8
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:27.604Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 40031.8
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:27.716Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 40081.8
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:27.799Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 40198.4
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:27.859Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 40281.7
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:27.975Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 40340.1
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:28.049Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 40456.7
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:28.127Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 40531.8
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:28.235Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 40606.8
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:28.295Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 40715.4
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:28.386Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 40773.4
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:28.508Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 40865.1
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:28.568Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 40990.1
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:28.619Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 41048.4
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:28.711Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 41098.4
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:28.768Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 41190.1
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:28.815Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 41248.4
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:28.917Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 41290.1
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:28.977Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 41398.4
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:29.032Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 41456.7
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:29.133Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 41506.7
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:29.186Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 41615.1
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:29.257Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 41665.1
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:29.370Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 41740.1
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:29.444Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 41848.4
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:29.503Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 41923.7
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:29.605Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 41981.8
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:29.666Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 42081.7
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:29.679Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 42140
+    },
+    {
+      "type": "event",
+      "event": "QUALITY_GATE_EVALUATED",
+      "ts": "2026-03-15T13:25:29.735Z",
+      "passed": false,
+      "grade": "reject",
+      "gradeCap": "standard",
+      "rejectReasons": [
+        "SEVERE_OCCLUSION"
+      ],
+      "warnings": [],
+      "confidence": 0,
+      "timestampMs": 42156.8
+    },
+    {
+      "type": "event",
+      "event": "SESSION_CLEANUP_STARTED",
+      "ts": "2026-03-15T13:25:29.778Z",
+      "reason": "USER_STOP",
+      "loopStopReason": "USER_STOP",
+      "stateBefore": "ready",
+      "stateAfter": "stopped",
+      "cleanupOrder": [
+        "STOP_INFERENCE_LOOP",
+        "CLEAR_OVERLAY",
+        "DISPOSE_POSE_SESSION",
+        "STOP_CAMERA_STREAM"
+      ],
+      "cleanupStepCount": 4
+    },
+    {
+      "type": "event",
+      "event": "POSE_LOOP_STOPPED",
+      "phase": "running",
+      "ts": "2026-03-15T13:25:29.778Z",
+      "reason": "USER_STOP",
+      "stateBefore": "running",
+      "stateAfter": "stopped",
+      "loopSnapshot": {
+        "isRunning": false,
+        "isPaused": false,
+        "pauseReason": null,
+        "processedFrames": 552,
+        "duplicateFramesSkipped": 0,
+        "failedFrames": 0,
+        "frameBufferSize": 12,
+        "maxBufferSize": 12,
+        "averageFps": 21.580371244927157,
+        "activeAverageFps": 0,
+        "instantFps": 59.523809523799216,
+        "elapsedMs": 25578.80000001192,
+        "activeElapsedMs": 0,
+        "useVideoFrameCallback": true,
+        "visibilityState": "visible",
+        "visibilityPauseCount": 0,
+        "visibilityResumeCount": 0,
+        "latestFrameTimestampMs": 42156.8,
+        "latestMaskTimestampMs": 29515.2,
+        "latestMaskDimensions": {
+          "width": 1280,
+          "height": 720
+        },
+        "latestFrameAgeMs": 12641.600000000002,
+        "landmarkFilter": {
+          "enabled": true,
+          "parameters": {
+            "minCutoff": 1,
+            "beta": 0.5,
+            "dCutoff": 1
+          },
+          "normalized": {
+            "enabled": true,
+            "coordinates": [
+              "x",
+              "y",
+              "z"
+            ]
+          },
+          "world": {
+            "enabled": true,
+            "coordinates": [
+              "x",
+              "y",
+              "z"
+            ]
+          },
+          "appliedFrameCount": 552,
+          "lastAppliedTimestampMs": 42156.8,
+          "segmentationMaskPolicy": "RAW_PASSTHROUGH"
+        }
+      }
+    },
+    {
+      "type": "event",
+      "event": "POSE_OVERLAY_CLEARED",
+      "ts": "2026-03-15T13:25:29.778Z",
+      "overlayEnabled": true,
+      "reason": "LOOP_STOPPED",
+      "overlayCleared": true,
+      "renderSkippedWhenOff": false,
+      "loopState": "stopped"
+    },
+    {
+      "type": "event",
+      "event": "POSE_STOPPED",
+      "phase": "stopped",
+      "ts": "2026-03-15T13:25:29.781Z"
+    },
+    {
+      "type": "event",
+      "event": "TRACKS_STOPPED",
+      "ts": "2026-03-15T13:25:29.782Z",
+      "stoppedTrackCount": 1,
+      "stateBefore": "ready",
+      "stateAfter": "stopped"
+    },
+    {
+      "type": "event",
+      "event": "SESSION_CLEANUP_COMPLETED",
+      "ts": "2026-03-15T13:25:29.782Z",
+      "reason": "USER_STOP",
+      "loopStopReason": "USER_STOP",
+      "stateBefore": "ready",
+      "stateAfter": "stopped",
+      "stoppedTrackCount": 1,
+      "cleanupOrder": [
+        "STOP_INFERENCE_LOOP",
+        "CLEAR_OVERLAY",
+        "DISPOSE_POSE_SESSION",
+        "STOP_CAMERA_STREAM"
+      ],
+      "poseSessionRestartPolicy": "REINITIALIZE_ON_EACH_START"
+    }
+  ]
+}

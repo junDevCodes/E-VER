@@ -1,316 +1,360 @@
-# E2 상세 작업 계획서
+# E3-A 상세 작업 계획서
 
 ## 1. 대상 작업
 
 - 기준 문서: `docs/plans/plan.md`
-- 상세화 대상: `E2 실패 프레임 차단과 품질 게이트 구축`
-- 목적: 오클루전, 역광, 프레이밍, 다중 인원, 해상도 등 품질 실패 조건을 측정 전 단계에서 차단하고 해상도별 `accuracy_grade` 상한을 적용한다.
+- 상세화 대상: `E3-A 추천 핵심 측정 계약 안정화와 fallback 재정렬`
+- 목적: Launch MVP에서 `정밀 계측 데모`보다 `사이즈 추천 입력 안정성`을 먼저 확보한다. 자동 측정은 추천 정확도를 보강하는 경로로 취급하고, 자동 측정 실패가 곧 추천 실패가 되지 않도록 한다.
 
 ## 2. 범위
 
 ### 포함
 
-- E1 harness 구조 정리 (E2 선행 조건)
-- QualityGate 모듈 설계 및 per-frame 판정 계약
-- 해상도 기반 `accuracy_grade` 상한 적용 (`standard/estimate/reject`)
-- 랜드마크 오클루전 판정 (visibility 기반)
-- 역광 판정 (segmentation mask + luma 기반, 약한/강한 분류)
-- 프레이밍 판정 (피사체 위치/크기 적절성)
-- 다중 인원 감지 및 차단
-- `/vision-bootstrap` harness에 품질 판정 UI/이벤트 연동
+- 추천 핵심 필드 계약 재정의
+  - `shoulder_width_cm`
+  - `chest_circumference_cm`
+  - `waist_circumference_cm`
+  - `hip_circumference_cm`
+  - `height_cm`
+  - `measurement_method`
+  - `accuracy_grade`
+  - `confidence_score`
+- 기존 `BodyMeasurement` 11필드 object shape 호환 유지 여부 점검
+- `structured user_input baseline` 정리
+  - 필수: `height_cm`
+  - 선택: `weight_kg`
+  - 확장(비차단): `body_shape_hint`
+- 자동 측정 경로 재정렬
+  - 알고리즘 fallback: `silhouette_bmi -> keypoint`
+  - 제품 fallback: `auto_plus_user -> user_only`
+- `measurement_method`와 내부 `measurement_provenance` 분리
+- `/vision-bootstrap` harness 기준 추천 핵심 필드 안정성 검증
+- MASK/WIDTH 추출의 런타임 비용 정리
+  - overlay는 dev/debug 전용
+  - overlay off 상태 계산 제거
+  - width 추출 row scan 중복 제거
+- 서비스 관점 로그/판정 기준 정리
 
 ### 제외
 
-- PersonLock 연속성 추적 (E4 범위)
-- BodyMeasurement 계산 (E3 범위)
-- BodyShapeProfile 계산 (E4 범위)
-- API 전송 (E5 범위)
-- 모션 블러 판정 (현재 Track W webcam 정지 자세 기준이므로 우선순위 밖)
+- `11개 수동 치수 입력 폼` 구축
+- `silhouette_depth` 경로 (P2)
+- GT 기반 상수 튜닝과 정밀 캘리브레이션
+- BodyShapeProfile 계산 (E4)
+- API 전송/저장 검증 (E5)
+- HW handoff용 확장 필드 상세 검증 (E3-B/E6)
+- 서비스 본선 UI 전체 통합
 
 ## 3. 선행 조건
 
-- `E1 웹캠 초기화 및 포즈 랜드마크 루프 안정화` 완료
-- per-frame contract `E1_FRAME_V2` (`rawLandmarks`, `filteredLandmarks`, `segmentationMask`, `filterSummary`) 안정화 완료
-- 해상도별 `gradeCap` 계산이 `camera.js`에서 제공되며, E2-00에서 actual resolution 기준 provenance를 다시 고정한다
-- 요구사항 기준: `docs/REQUIREMENTS_SPECIFICATION.md` (FR-001-07, FR-001-11, FR-001-13, FR-001-14, NFR-002-05)
-- E1 코드리뷰 후속 보강 범위(`camera ladder semantic drift`, `GPU 단일 delegate`, `pause 포함 FPS`, `mask retention`)를 E2 선행 작업으로 흡수한다
+- `E2 QualityGate` 완료
+- per-frame contract가 `filteredLandmarks`, `rawLandmarks`, `segmentationMask`, `maskTimestampMs`, `gradeCap`를 안정적으로 제공한다.
+- 현재 브랜치에는 아래 선행 구현이 이미 존재한다.
+  - `autofit/frontend/lib/vision/body-measurement/`
+  - `autofit/frontend/app/vision-bootstrap/hooks/useVisionHarness.js`
+  - `autofit/frontend/app/vision-bootstrap/components/OverlayRenderer.js`
+- E3-A에서는 위 구현을 완료 증거로 간주하지 않고, `서비스 우선순위 기준으로 재검증/축소/재분류`한다.
 
 ## 4. 참조 자산
 
-- `frontend/src/ar/QualityGate.ts`, `contract_api/contracts.py`는 설계 문서상의 historical reference지만 현재 repo에는 존재하지 않는다. 따라서 E2 구현의 1차 기준은 아래 실제 존재 자산으로 고정한다.
-- `docs/REQUIREMENTS_SPECIFICATION.md`: FR-001-07(오클루전 3-tier visibility), FR-001-11(Person Lock 책임 경계), FR-001-13(3+인 일시정지), FR-001-14(역광 luma ratio), NFR-002-05(반복 실패 3회 시 수동 입력 유도)
-- `docs/archive/recovered-baseline/day2-2026-02-27/reports/day2-quality-gate-implementation-2026-02-27.md`: baseline 품질 게이트 reject 우선순위와 연속 평가 원칙
-- `docs/archive/recovered-baseline/day2-2026-02-27/reports/day2-close-test-guide-2026-02-27.md`: `stableFrames` 기반 pass 진입 검증 절차
-- `docs/WEBAR_ARCHITECTURE.md`: Person Lock / QualityGate / Measurement 책임 경계와 계약 연결 맥락
+- `docs/plan.md`가 아니라 `docs/plans/plan.md`의 E3-A 정의를 1차 기준으로 사용한다.
+- `docs/BUSINESS_PLANNING_DOCUMENT.md` §5.2: Launch 추천은 `user input + pose scale` 중심이다.
+- `docs/FINAL_PLANNING_DOCUMENT.md` FR-001-09, FR-009: 측정 경로 canonical name과 핏 평가 연결 기준
+- `docs/REQUIREMENTS_SPECIFICATION.md` FR-001-09, FR-007-01, FR-009-01, FR-009-03
+- `docs/API_SPECIFICATION.md` §POST `/api/v1/body-measurements`
+- `docs/AR_BODY_TRACKING.md` §4.3: 3-Path 측정 경로와 historical formula
 
-## 5. 세부 작업 단위
+## 5. 핵심 결정
 
-### E2-00. E1 harness 구조 및 E2 입력 신뢰도 정리 (E2 선행 조건)
+### 5-1. 서비스 기준 재정의
 
-- 배경: E1에서 `vision-bootstrap/page.js`가 2032행 monolith로 성장했고, 코드리뷰에서 `camera gradeCap provenance`, `GPU 단일 delegate`, `pause 포함 FPS`, `mask retention` 이슈가 추가로 식별됐다. E2에서 품질 판정 UI/로직을 얹기 전에 구조 분리와 입력 신뢰도 보강이 함께 선행되어야 한다.
-- 목표: page.js를 커스텀 훅과 독립 컴포넌트로 분해하고, E2 QualityGate 입력으로 사용할 camera/pose/runtime metadata의 신뢰도를 고정한다.
-- 구현 항목:
-  - `useVisionHarness()` 커스텀 훅 추출: 카메라/포즈/루프 상태 관리, startHarness/stopHarness/cleanup, stream monitor, recovery 로직을 훅으로 이동
-  - `OverlayRenderer` 컴포넌트 분리: canvas 동기화, skeleton draw, overlay 토글, overlay 이벤트를 독립 컴포넌트로 분리 (E2 품질 판정 시각 피드백을 같은 레이어에 추가하기 위한 준비)
-  - `TaskLogExporter` 컴포넌트 분리: 로그 저장 UI/로직을 독립 컴포넌트로 분리
-  - `events` 배열 상한 추가: 최대 500건으로 제한하고 초과 시 tail trim
-  - `createAbortError` 중복 제거: `pose-lite-session.js`와 `page.js`의 동일 유틸을 `lib/vision/errors.js`로 통합
-  - `attachStreamToVideo` race condition 방어: `readyState >= HAVE_METADATA` 분기에서 비동기 호출로 통일
-  - `requestCameraStream()` ladder semantic hardening: ideal 요청이 낮은 actual resolution으로 만족돼도 `usingFallback=false`/`gradeCap=standard`로 오판정되지 않도록 actual-resolution 기준 provenance를 고정한다.
-  - `enumerateDevices()` 사전 점검 완화: `videoInputCount=0|unknown`이어도 `getUserMedia()` 첫 시도는 진행하고, device count는 advisory 정보로만 사용한다.
-  - Pose init delegate fallback: GPU delegate 실패 시 CPU delegate로 1회 재시도 후 최종 실패 판정한다.
-  - pause 제외 성능 지표 추가: `activeElapsedMs`, `activeAverageFps`를 도입해 hidden 탭 pause가 FPS pass/fail에 섞이지 않게 한다.
-  - segmentation mask freshness/retention 정책 추가: `maskTimestampMs`, `maskDimensions`, `frameAgeMs`를 노출하고, 장기 보관 버퍼에는 raw mask retention을 최소화한다.
+- Launch MVP의 1차 성공 기준은 `11개 자동 실측치 완성`이 아니라 `사이즈 추천 입력이 끊기지 않는 것`이다.
+- 자동 측정 성공 시 추천 정확도를 올리고, 실패 시에는 `structured user_input baseline`으로 즉시 이어간다.
+- `standard/estimate`는 계약 등급으로 유지하되, E3-A 완료 판정은 `추천 일관성`, `fallback 동작`, `입력 마찰`을 함께 본다.
+
+### 5-2. 추천 핵심 필드와 확장 필드 분리
+
+#### 추천 핵심 필드
+
+- `shoulder_width_cm`
+- `chest_circumference_cm`
+- `waist_circumference_cm`
+- `hip_circumference_cm`
+- `height_cm`
+- `measurement_method`
+- `accuracy_grade`
+- `confidence_score`
+
+#### 확장 필드
+
+- `arm_length_left_cm`
+- `arm_length_right_cm`
+- `inseam_left_cm`
+- `inseam_right_cm`
+- `torso_length_cm`
+- `neck_to_hip_cm`
+
+- 구현 메모:
+  - 기존 runtime이 11필드를 계속 계산해도 괜찮다.
+  - 다만 E3-A 완료 판정은 `추천 핵심 필드` 안정성을 기준으로 한다.
+  - 확장 필드는 `object shape 호환 유지 + 비차단 검증`으로 관리하고, 정식 안정화는 `E3-B`로 넘긴다.
+
+### 5-3. structured user_input baseline
+
+- Launch 기본 경로에서 `user_input`는 `11개 수동 치수 입력`이 아니다.
+- E3-A 기준 입력 계약:
+  - `height_cm`: 필수
+  - `weight_kg`: 선택
+  - `body_shape_hint`: 확장(선택, 비차단)
+- 입력 규칙:
+  - `height_cm`: `100 <= value <= 250`
+  - `weight_kg`: `20 <= value <= 300`
+- 자동 측정이 실패해도 `height_cm`만 있으면 추천 파이프라인은 계속 동작할 수 있어야 한다.
+
+### 5-4. 자동 측정 경로와 제품 fallback 분리
+
+#### 알고리즘 fallback
+
+```text
+silhouette_bmi -> keypoint
+```
+
+- `silhouette_bmi`: mask usable + frontal pose stable일 때 사용
+- `keypoint`: mask unusable/stale/occluded일 때 사용
+
+#### 제품 fallback
+
+```text
+auto_plus_user -> user_only
+```
+
+- `auto_plus_user`: 자동 측정값 + structured user_input을 함께 사용
+- `user_only`: 자동 측정이 unusable이어도 structured user_input baseline으로 추천 유지
+
+- `QualityGate reject`는 추천 중단 신호가 아니라 `자동 측정 경로 중단 + user guidance` 신호로 해석한다.
+- `userInputRecommended` 플래그는 참고 신호로만 사용하고, 최종 분기는 측정 경로 선택 결과와 product fallback 상태를 함께 본다.
+
+### 5-5. `measurement_method` vs `measurement_provenance`
+
+- API/계약 canonical 값은 기존대로 유지한다.
+  - `silhouette_bmi`
+  - `keypoint`
+  - `user_input`
+- 내부 runtime/log 전용으로 아래 provenance를 추가한다.
+  - `auto`
+  - `auto_plus_user`
+  - `user_only`
+
+- 해석 원칙:
+  - `measurement_method`는 어떤 측정 알고리즘이 core field를 산출했는지 나타낸다.
+  - `measurement_provenance`는 제품 UX 관점에서 현재 추천이 `자동`, `자동+입력`, `입력 전용` 중 무엇으로 유지되는지 나타낸다.
+
+### 5-6. MASK/WIDTH 최적화 원칙
+
+- WIDTH overlay는 `서비스 기능`이 아니라 `개발 검증 도구`다.
+- overlay off 상태에서는 아래가 모두 실행되지 않아야 한다.
+  - silhouette overlay data 생성
+  - width row scan
+  - overlay draw
+- width 추출은 측정 모듈과 overlay가 같은 helper를 공유해야 한다.
+- chest/waist/hip 너비 추출은 `single-row hard lock`이 아니라 `band 기반 안정화`를 우선 검토한다.
+
+### 5-7. 실측/로그 기준
+
+- E3-A에서는 unit test 외에 아래 서비스 관점 로그를 함께 본다.
+  - `coreFieldStability`
+  - `pathDistribution`
+  - `userOnlyFallbackRate`
+  - `lastGoodMeasurementAgeMs`
+- 목표는 `자동 측정 성공률 최대화`보다 `추천 연속성 보장`이다.
+
+## 6. 세부 작업 단위
+
+### E3-A00. 계획/계약 재베이스 ✅
+
+- 목표: 기존 E3 문서를 `11개 자동 실측치 중심`에서 `추천 핵심 필드 중심`으로 재정렬한다.
 - 산출물:
-  - `autofit/frontend/lib/vision/errors.js` (공용 에러 유틸)
-  - `autofit/frontend/app/vision-bootstrap/hooks/useVisionHarness.js`
-  - `autofit/frontend/app/vision-bootstrap/components/OverlayRenderer.js`
-  - `autofit/frontend/app/vision-bootstrap/components/TaskLogExporter.js`
-  - `camera.js` actual-resolution provenance 보강 (`usingFallback`, `gradeCap`, optional `profileSatisfied|actualProfileId` equivalent contract)
-  - `pose-lite-session.js` active FPS / mask freshness metadata
-  - page.js 행수 1000행 이하로 축소
+  - `docs/plans/plan.md`
+  - `docs/plans/task.md`
+  - `docs/plans/checklist.md`
+  - `docs/plans/history.md`
 - 검증 기준:
-  - 기존 E1 실측 시나리오(카메라 시작/중지, overlay on/off, 필터 모드 전환, 복구, 페이지 이탈)가 분리 후에도 동일하게 동작
-  - 1순위 ideal 요청이 낮은 actual resolution으로 반환돼도 `gradeCap`과 `usingFallback`가 actual resolution 기준으로 기록된다
-  - GPU delegate 실패 환경에서 CPU fallback 후 동일 이벤트 계약이 유지된다
-  - hidden 탭 pause/resume 이후 active FPS가 불필요하게 하락하지 않는다
-  - `npm run build` 컴파일 통과
+  - Launch 기준이 `추천 핵심 필드 + structured user_input baseline`으로 통일된다.
+  - `11개 수동 치수 입력 폼` 요구가 제거된다.
 
-### E2-01. QualityGate 모듈 설계 및 판정 계약
+### E3-A00b. TypeScript 전면 전환 ← **현재 착수 대상**
 
-- 목표: per-frame 품질 판정의 입력/출력 계약과 판정 파이프라인 구조를 고정한다.
-- 구현 항목:
-  - `autofit/frontend/lib/vision/quality-gate.js` 모듈 생성
-  - `QualityGateInput` 계약 정의: E1 frame contract에서 추출하는 입력 필드
-    - `rawLandmarks`: raw landmark 배열 (visibility/presence source of truth)
-    - `filteredLandmarks`: filtered landmark 배열 (geometry source of truth)
-    - `segmentationMask`: segmentation mask 객체 (또는 null)
-    - `maskTimestampMs`, `segmentationMaskWidth`, `segmentationMaskHeight`
-    - `videoElement`: 현재 비디오 엘리먼트 (luma 계산용)
-    - `videoWidth`, `videoHeight`
-    - `gradeCap`: 해상도 기반 등급 상한 (`standard/estimate/reject`)
-    - `frameTimestampMs`: 프레임 타임스탬프
-    - `frameAgeMs`: 최신 frame freshness
-    - 입력 사용 규칙:
-      - 오클루전은 raw visibility/presence를 사용한다.
-      - 프레이밍/기하 계산은 filtered 좌표를 사용한다.
-      - segmentation mask가 stale/missing이면 판정 함수가 fallback 또는 `not_evaluated`를 명시한다.
-  - `QualityGateVerdict` 계약 정의: per-frame 품질 판정 결과
-    - `passed`: boolean (측정 파이프라인 진입 허용 여부)
-    - `grade`: `standard | estimate | reject` (최종 등급)
-    - `gradeCap`: 해상도 기반 상한 (입력 그대로 전달)
-    - `gateState`: `pending | pass | warn | reject | stale | paused`
-    - `rejectReasons`: `string[]` (reject 사유 코드 목록)
-    - `warnings`: `string[]` (경고 사유 목록, 측정은 허용하되 등급 하향)
-    - `recommendedAction`: `none | adjust_lighting | recenter_body | single_person_only | prompt_user_input | pause_measurement`
-    - `checks`: 개별 판정 결과 객체
-      - `resolution`: `{ passed, grade, gradeCap }`
-      - `occlusion`: `{ passed, severity, visibleCoreCount, requiredCoreCount, recommendedGrade }`
-      - `backlight`: `{ passed, severity, lumaRatio, recommendedGrade }`
-      - `framing`: `{ passed, reason, boundingBox, recommendedGrade }`
-      - `multiPerson`: `{ passed, detectedCount, method, pauseSuggested }`
-    - `confidence`: 0~1 종합 신뢰도
-    - `stablePassCount`: 연속 안정 통과 프레임 수
-    - `consecutiveRejectCount`: 연속/반복 reject 누적 수
-    - `userInputRecommended`: boolean (`QualityGate` 반복 실패 3회 기준)
-    - `timestampMs`: 판정 시점
-  - 판정 우선순위 정의: `resolution -> occlusion -> backlight -> framing -> multiPerson`
-  - Track W grade lattice 고정: `standard > estimate > reject`
-  - grade downgrade table 고정:
-    - `gradeCap=standard`에서 `PARTIAL_OCCLUSION`, `WEAK_BACKLIGHT`, `FRAMING_SUBOPTIMAL`은 최종 grade를 최대 `estimate`까지 낮출 수 있다.
-    - hard reject(`RESOLUTION_REJECT`, `SEVERE_OCCLUSION`, `STRONG_BACKLIGHT`, `OUT_OF_FRAME`, `MULTI_PERSON_DETECTED`)는 항상 `reject`다.
-    - warning이 여러 개여도 Track W 최종 grade는 `estimate` 아래로 내려가지 않고, hard reject가 있으면 즉시 `reject`다.
-  - confidence formula 고정: base `1.0`에서 check별 penalty를 차감하고 `0~1` clamp 한다.
-  - `QualityGateState` 계약 정의:
-    - `stablePassCount >= 10`일 때 `pass|warn` 진입
-    - hard reject는 즉시 `reject` 전이
-    - `frameAgeMs > 500` 또는 최신 verdict가 `1000ms` 이상 갱신되지 않으면 `stale`
-    - reject 전이가 3회 누적되면 `userInputRecommended=true`, `recommendedAction=prompt_user_input`
-  - reject 코드 상수 정의: `RESOLUTION_REJECT`, `SEVERE_OCCLUSION`, `STRONG_BACKLIGHT`, `OUT_OF_FRAME`, `MULTI_PERSON_DETECTED`
-  - warning 코드 상수 정의: `PARTIAL_OCCLUSION`, `WEAK_BACKLIGHT`, `FRAMING_SUBOPTIMAL`
-- 산출물:
-  - `autofit/frontend/lib/vision/quality-gate.js` (모듈 + 계약 + 상수)
-  - QualityGateVerdict 계약 문서화
-  - 판정 우선순위 순서 문서
-  - boundary fixture matrix (경계값 샘플: visibility 0.3/0.5, luma ratio 0.4/0.6, vertical coverage 0.4/0.6/0.95/0.98)
+- 목표: `autofit/frontend/` 전체를 JS → TS로 전환한다. 동작 변경 없는 순수 리팩토링이다.
+- 근거:
+  - `TECH_STACK_AND_ARCHITECTURE.md`는 `TypeScript (strict)`를 명시하나, 검증 하네스가 순수 JS로 운영 중이었다.
+  - I-1~I-5 로직 수정이 계약 변경/새 함수 추가/리턴 타입 수정을 포함하므로, 변경 전(현재 가장 단순한 상태)에서 전환하는 것이 가장 효율적이다.
+  - I-2(completeness gate), I-1(user_input result shape) 등은 타입 시스템이 직접 보호하는 영역이다.
+- 구현 포인트:
+  - `tsconfig.json` 추가 (strict 모드)
+  - `package.json`에 `typescript` devDependency 추가
+  - `lib/vision/**/*.js` → `*.ts` 전환 (JSDoc → interface/type 승격)
+  - `app/vision-bootstrap/**/*.js` → `*.ts`/`*.tsx` 전환
+  - `__tests__/**/*.test.js` → `*.test.ts` 전환
+  - `vitest.config.js` → `vitest.config.ts` TS 대응
+  - `next.config.js` → `next.config.ts` (선택, Next.js 14 호환 확인)
+- 전환 원칙:
+  - **동작 변경 없음**: 기존 로직, 리턴 값, 함수 시그니처를 그대로 유지한다.
+  - **any 최소화**: 외부 라이브러리 경계(MediaPipe 등)만 예외적으로 허용하고, 내부 코드는 strict 타입을 적용한다.
+  - **export 구조 유지**: 기존 import/export 경로가 깨지지 않도록 barrel export(index.ts)를 유지한다.
 - 검증 기준:
-  - 모듈 import/export가 정상 동작
-  - 판정 결과 객체가 계약 형식을 충족
-  - `npm run build` 컴파일 통과
+  - `npm run build` 통과 (tsc + next build)
+  - `npm run test:unit` 전체 통과 (기존 테스트 케이스 수 유지)
+  - git diff에 로직 변경이 없음 (타입 추가, 확장자 변경만)
 
-### E2-02. 해상도 기반 accuracy_grade 상한 적용
+### E3-A01. 추천 핵심 필드 안정화 + 이슈 I-1/I-2/I-3 수정
 
-- 목표: E1-02에서 계산한 `gradeCap`을 QualityGate 최상위 필터로 통합하고, `reject` 판정 시 측정 경로를 차단한다.
-- 구현 항목:
-  - `checkResolution(gradeCap)` 판정 함수 구현
-  - `gradeCap` 입력은 requested profile이 아니라 actual resolution provenance 기준으로 사용한다.
-  - `standard`: `>= 1280x720` — 측정 허용, 등급 제한 없음
-  - `estimate`: `640x480 ~ 1279x719` — 측정 허용, 등급 상한 `estimate`
-  - `reject`: `< 640x480` — 측정 차단, `RESOLUTION_REJECT` 코드, `user_input` 유도
-  - QualityGate 파이프라인의 첫 번째 판정으로 배치 (resolution reject 시 후속 판정 생략)
-- 산출물:
-  - `checkResolution` 구현 및 단위 테스트
-  - 판정 기준 표 (해상도 -> grade -> 허용 여부)
-- 이벤트 계약:
-  - `QUALITY_GATE_RESOLUTION_CHECK`: `gradeCap`, `passed`, `grade`, `reason`
+- 목표: 추천에 직접 쓰이는 core 5필드와 metadata를 우선 안정화한다. 코드 검증에서 식별된 I-1~I-3을 함께 처리한다.
+- 구현 포인트:
+  - **(I-1)** `user_input` 경로에서 structured baseline result 생성 ✅ 완료 (2026-03-16)
+    - `index.ts:80-98`에서 `createUserInputBaseline()` 호출 (height_cm + BMI 기반 ANTHROPOMETRIC_RATIOS 추정)
+    - `measurement_method: 'user_input'`, `accuracy_grade: 'estimate'`
+    - measure-body.test.ts I-1 전용 10건 통과
+  - **(I-2)** core 5필드 completeness gate 추가 ✅ 완료 (2026-03-16)
+    - `CORE_FIELDS` 상수 (constants.ts L139-147) + `validateCoreFields()` (contracts.ts L232-248)
+    - `measureBody()` 반환 직전 gate 호출 (index.ts L166-173), 미달 시 result: null + 누락 필드 명시
+    - measure-body.test.ts I-2 전용 3건 통과, 전체 411건 회귀 없음
+  - **(I-3)** fallback 시 stale result 정리
+    - `useVisionHarness.ts`에서 `userInputRequired=true` 진입 시 `setMeasurementResult(null)`, `setMeasurementSmoothed(null)`, provenance를 `user_only`로 전환
+  - 기존 11필드 계산 로직은 유지하되, core 5필드를 acceptance gate로 승격한다.
+  - 확장 6필드는 `non-blocking`으로 분류한다.
+- 검증 기준:
+  - `shoulder/chest/waist/hip/height`가 안정적으로 산출된다.
+  - 추천 핵심 필드가 없는 상태에서는 자동 측정 성공으로 간주하지 않는다.
+  - `user_input` 경로에서 structured baseline result가 생성된다.
+  - fallback 전환 시 이전 auto result가 즉시 clear된다.
 
-### E2-03. 랜드마크 오클루전 판정
+### E3-A02. structured input / provenance 정리 ✅ 코드 검증 완료 (2026-03-16)
 
-- 목표: 핵심 랜드마크의 visibility 기반으로 오클루전 심각도를 판정하고, 심한 오클루전 시 측정을 차단한다.
-- 구현 항목:
-  - 핵심 랜드마크 정의 (측정에 필수적인 랜드마크)
-    - 어깨: landmark 11, 12
-    - 엉덩이: landmark 23, 24
-    - 무릎: landmark 25, 26
-    - 발목: landmark 27, 28
-    - 총 8개 핵심 점
-  - `checkOcclusion(rawLandmarks)` 판정 함수 구현
-  - raw visibility/presence를 기준으로 판정하고, filtered 좌표는 표시/후속 계산용으로만 사용
-  - 3-tier visibility policy (FR-001-07 기준):
-    - `visibility >= 0.5`: 정상 — 현재 값 사용
-    - `0.3 <= visibility < 0.5`: 부분 오클루전 — 경고(`PARTIAL_OCCLUSION`), 측정 허용하되 confidence 감점
-    - `visibility < 0.3`: 심한 오클루전 — 핵심 점 4개 이상 해당 시 reject(`SEVERE_OCCLUSION`)
-  - `visibleCoreCount`, `requiredCoreCount` 집계
-- 산출물:
-  - `checkOcclusion` 구현
-  - 핵심 랜드마크 목록 상수
-  - 오클루전 판정 기준 표
-- 이벤트 계약:
-  - `QUALITY_GATE_OCCLUSION_CHECK`: `passed`, `severity` (`none/partial/severe`), `visibleCoreCount`, `requiredCoreCount`, `coreVisibilities`
+- 목표: 자동 측정 경로와 제품 fallback 경로를 분리한다.
+- 구현 포인트:
+  - `user_input`를 `height_cm` 필수 + `weight_kg` 선택 구조로 고정한다. ✅ `UserInput` 인터페이스
+  - 11개 수동 치수 폼 요구를 제거한다. ✅
+  - runtime/log에 `measurement_provenance`를 추가한다. ✅ `MEASUREMENT_PROVENANCES` 타입, `resolveProvenance()`, `MeasureBodyOutput.provenance`
+  - `QualityGate reject -> user_only fallback` 경로를 명시적으로 기록한다. ✅ 이벤트에 `measurement_provenance` 필드 추가
+- 추가 구현:
+  - `body_shape_hint` 확장 포인트 선언 (`UserInput.body_shape_hint?: string | null`)
+  - `USER_INPUT_RANGES` 검증 범위를 측정 모듈 계약으로 승격 (constants.ts)
+  - `validateUserInput()` 함수 추가 (contracts.ts)
+  - `BodyMeasurementTaskLog`에 `provenance` 필드 추가
+  - `useVisionHarness` 전체 provenance를 정식 `MeasurementProvenance` 타입으로 전환
+- 검증 기준:
+  - 자동 측정 실패 시에도 추천은 `user_only`로 유지된다. ✅ 437건 통과 (신규 25건)
+  - `measurement_method`와 `measurement_provenance`가 서로 다른 목적을 갖고 기록된다. ✅ 값 집합 교집합 없음 검증
+- 코드 검증 소견 (비차단):
+  - V-3 (낮음): harness에서 measureBody 반환 provenance 미사용, 별도 resolveProvenance() 재계산. 결과 동일, E3-A04에서 통일 검토.
+  - V-4 (낮음): `measureBody(measureInput as any)` 타입 우회. E3-A04에서 타입 어댑터 검토.
+  - V-5 (정보): QG reject 경로 provenance 하드코딩. resolveProvenance(null, ...) 호출로 통일 가능.
 
-### E2-04. 역광 판정
+### E3-A03. MASK/WIDTH 비용 정리 + 이슈 I-5 수정 ✅ (코드 검증 완료 2026-03-16)
 
-- 목표: segmentation mask와 비디오 프레임의 luma 정보로 역광을 판정하고, 강한 역광 시 측정을 차단한다.
-- 구현 항목:
-  - `checkBacklight(videoElement, filteredLandmarks, segmentationMask)` 판정 함수 구현
-  - 판정 방식:
-    - 얼굴 ROI 추출: landmark 0~10(얼굴)의 bounding box 기준
-    - 전경 luma: 얼굴 ROI 영역의 평균 밝기
-    - 배경 luma: 얼굴 ROI 외 영역의 평균 밝기 (segmentation mask 활용 가능 시)
-    - luma ratio = 전경 / 배경
-  - FR-001-14 기준 분류:
-    - `ratio >= 0.6`: 정상 — 판정 통과
-    - `0.4 <= ratio < 0.6`: 약한 역광 — 경고(`WEAK_BACKLIGHT`), 측정 허용, 등급 한 단계 하향
-    - `ratio < 0.4`: 강한 역광 — reject(`STRONG_BACKLIGHT`), 측정 차단
-  - luma 갱신 주기: 1Hz (매 프레임이 아닌 1초 간격으로 계산해 성능 보호)
-  - segmentation mask stale/missing 시: landmark 기반 전경 영역 추정으로 fallback하고 `maskFresh=false`를 함께 기록
-- 산출물:
-  - `checkBacklight` 구현
-  - luma 계산 유틸 (`extractLuma`, `computeRoiLuma`)
-  - 역광 판정 기준 표
-- 이벤트 계약:
-  - `QUALITY_GATE_BACKLIGHT_CHECK`: `passed`, `severity` (`none/weak/strong`), `lumaRatio`, `foregroundLuma`, `backgroundLuma`
+- 목표: WIDTH/MASK 디버그 기능이 본선 측정 루프를 오염시키지 않도록 정리한다.
+- 구현 포인트:
+  - overlay off 상태 계산 제거
+  - 측정 모듈과 overlay 간 width scan helper 공유
+  - **(I-5)** ~~`extractSilhouetteBounds()` multi-row median 방식으로 변경~~ ✅ 완료
+    - `SILHOUETTE_MULTI_ROW_RADIUS=2` (총 5 row 스캔), `scanRowBounds` 헬퍼 분리, left/right 각각 median 적용
+    - 가장자리 클램핑, 빈 row 내성, 짝수/홀수 row 처리 모두 검증 완료
+    - 34건 단위 테스트 통과, 전체 411건 회귀 없음
+- 검증 기준: ✅ 전항 코드 검증 완료 (2026-03-16)
+  - overlay off 시 관련 계산과 이벤트가 발생하지 않는다. ✅ useVisionHarness.ts:1248-1275
+  - ~~동일 row scan 로직이 중복 구현되지 않는다.~~ ✅ `extractSilhouetteBounds`를 overlay(useVisionHarness.ts)와 측정 모듈이 공유
+  - ~~width 추출이 single-row 대비 프레임간 변동 CV%가 개선된다.~~ ✅ multi-row median으로 outlier 억제 확인
+  - 코드 검증 소견: V-1(median in-place sort, 안전), V-2(waist Y 로직 인라인 중복, 상수 공유로 값 일치)
 
-### E2-05. 프레이밍 판정
+### E3-A04. harness / 로그 기반 서비스 검증 + 이슈 I-4 수정 ✅ 코드 구현 완료 (2026-03-16)
 
-- 목표: 피사체가 측정에 적합한 위치와 크기로 프레임 안에 있는지 판정한다.
-- 구현 항목:
-  - `checkFraming(filteredLandmarks, videoWidth, videoHeight)` 판정 함수 구현
-  - 판정 기준:
-    - 랜드마크 bounding box를 normalized 좌표(0~1)로 계산
-    - 수직 커버리지: 머리(landmark 0) ~ 발(landmark 27,28) 높이가 프레임의 60~95% 차지
-    - 수평 중심: bounding box 중심 x가 0.2~0.8 범위
-    - 프레임 이탈: 핵심 랜드마크(어깨~발목)가 normalized 좌표 0.02~0.98 범위 밖이면 이탈
-  - reject 조건:
-    - 수직 커버리지 < 40% (너무 멀음) 또는 > 98% (너무 가까움): `OUT_OF_FRAME`
-    - 핵심 랜드마크 3개 이상 프레임 이탈: `OUT_OF_FRAME`
-  - warning 조건:
-    - 수직 커버리지 40~60% 또는 95~98%: `FRAMING_SUBOPTIMAL`
-    - 수평 중심이 0.2~0.3 또는 0.7~0.8 범위: `FRAMING_SUBOPTIMAL`
-- 산출물:
-  - `checkFraming` 구현
-  - 프레이밍 판정 기준 표
-- 이벤트 계약:
-  - `QUALITY_GATE_FRAMING_CHECK`: `passed`, `reason` (`ok/too_far/too_close/out_of_frame/off_center`), `verticalCoverage`, `horizontalCenter`, `boundingBox`
+- 목표: `/vision-bootstrap`에서 서비스 관점 시나리오를 검증한다.
+- 구현 포인트:
+  - **(I-4)** `bodyMeasurementTaskLog`에 서비스 지표 추가 ✅
+    - `provenanceDistribution`: provenance 분포 (auto/auto_plus_user/user_only 각 누적 횟수)
+    - `userOnlyFallbackRate`: user_only 진입 빈도 (0~1)
+    - `lastGoodMeasurementAgeMs`: 마지막 유효 auto result 이후 경과 시간 (ms)
+    - `coreFieldStability`: core 5필드 프레임간 변동 CV% (필드별, 최소 3건 이력)
+    - `coreFieldCompleteness`: core 5필드 중 non-null 비율 (0~1)
+  - 추적 refs: `lastGoodMeasurementTsRef`, `provenanceCountsRef`, `coreFieldValuesRef`, `provenanceTotalRef`
+  - user_only fallback 진입 2곳(QualityGate reject, measureBody userInputRequired) 모두 provenance 카운트 반영
+  - 빌드 통과, 437건 테스트 전체 통과, 회귀 없음
+- 검증 시나리오:
+  - A. `user_only` baseline: 키 입력만으로 추천 입력이 유지된다.
+  - B. `silhouette_bmi` 성공: core 5필드가 자동 보강되고 `provenance=auto_plus_user`가 기록된다.
+  - C. `keypoint` fallback: mask unusable 시 추천은 유지되고 method가 `keypoint`로 하향된다.
+  - D. QualityGate reject: 자동 측정은 멈추지만 추천은 `user_only`로 이어진다.
+  - E. WIDTH overlay off: 측정 결과는 유지되고 overlay 관련 계산/이벤트는 비활성화된다.
+- 검증 기준:
+  - `BODY_MEASUREMENT_PATH_SELECTED`, `BODY_MEASUREMENT_COMPUTED`, `BODY_MEASUREMENT_USER_INPUT_REQUIRED`에 서비스 판정 필드가 누락 없이 기록된다.
+  - TASK 로그에 provenance/fallback/stability 지표가 포함된다.
 
-### E2-06. 다중 인원 감지
+### E3-03. 측면 포즈 캡처 ✅ 코드 구현 + 코드 검증 완료 (2026-03-16)
 
-- 목표: 측정 대상 외 추가 인원이 감지되면 측정을 차단한다.
-- 구현 항목:
-  - `checkMultiPerson(normalizedLandmarks, segmentationMask)` 판정 함수 구현
-  - 현재 Pose Lite 설정이 `numPoses=1`이므로 직접적인 다중 인원 감지가 제한됨
-  - 대안 판정 방식:
-    - segmentation mask 기반: mask에서 분리된 body-size 연결 영역(connected component)을 집계한다.
-    - 작은 fragment/noise는 morphology + min area threshold로 제거한다.
-    - landmark confidence 급락 패턴은 보조 신호로만 사용하고, 단독 결정 근거로 쓰지 않는다.
-  - PersonLock(E4) 이전 임시 정책을 고정한다:
-    - `detectedCount=1`: 통과
-    - `detectedCount=2`: `MULTI_PERSON_DETECTED` reject + `recommendedAction=single_person_only`
-    - `detectedCount>=3`: reject 유지 + `pauseSuggested=true` + FR-001-13 안내 메시지 표시
-  - FR-001-11(Person Lock 연속 추적) 충족은 E4 범위이며, E2는 감지/차단만 담당한다.
-  - reject 코드: `MULTI_PERSON_DETECTED`
-  - 참고: PersonLock(IoU 기반 연속 추적)은 E4 범위로, E2에서는 감지/차단만 담당
-- 산출물:
-  - `checkMultiPerson` 구현
-  - connected component 분석 유틸 (segmentation mask 기반)
-- 이벤트 계약:
-  - `QUALITY_GATE_MULTI_PERSON_CHECK`: `passed`, `detectedCount`, `method` (`segmentation_component/confidence_pattern`), `pauseSuggested`
+- 목표: 사용자 회전 → 측면 실루엣에서 몸통 깊이(chest/waist/hip depth) 직접 측정. 정면+측면 타원 결합으로 둘레 정확도 ±1~2cm 달성.
+- 구현:
+  - `side-pose-detector.ts`: 3중 앙상블 측면 감지 (어깨 회전각 + visibility 비대칭 + nose-ear 겹침, 2/3 합의)
+  - `constants.ts`: `MEASUREMENT_METHODS.silhouette_depth`, `ACCURACY_GRADES.premium`, `LANDMARK.LEFT_EAR/RIGHT_EAR`, 측면 임계값 상수, `EXTENDED_MEASUREMENT_FIELDS` 7개
+  - `contracts.ts`: `SideMeasurementData` 인터페이스, `MeasurementResult` 18+α 필드, `MeasurementInputRaw.sideMeasurementData`
+  - `circumference.ts`: `silhouette_depth` 경로 — 정면 너비(cm) + 측면 깊이(cm) → Ramanujan II
+  - `path-selector.ts`: `silhouette_depth` 경로 (mask + sideDepth → premium 등급)
+  - `measure-linear.ts`: `measureShoulderSlope()` — 정면 keypoint 기울기(deg)
+  - `index.ts`: 파이프라인 확장 (측면 데이터 통합, 확장 필드 산출, 부위별 depth fallback)
+  - `quality-gate/constants.ts`: premium 등급 추가
+  - `camera.ts`: getAccuracyGradeCap에서 >= 1280x720 → premium 상한
+- 테스트:
+  - `side-pose-detector.test.ts`: 11건 (정면/측면/개별시그널/2of3 합의/귀 미가용/기본값)
+  - `side-measurement.test.ts`: 24건 (경로 선택/결합 둘레/통합 파이프라인/premium 등급/fallback)
+  - 전체 472건 통과 (기존 437 + 신규 35), 빌드 통과
+- fallback: 측면 데이터 미가용 시 기존 silhouette_bmi 경로 자동 유지. 개별 부위 depth null 시 해당 부위만 BMI 추정.
+- 코드 검증 (2026-03-16):
+  - premium 등급 전파 경로, 부위별 개별 fallback, Ramanujan II 정합성, 확장 필드 정규화 등 10항목 확인.
+  - 식별 이슈 J-1~J-6 (높음 없음, 중간 2개, 낮음 2개, 정보 2개). 전부 비차단.
+  - J-1: circumference.ts widthPx 파라미터명 혼동 (동작 정확, 네이밍만)
+  - J-2: silhouette_depth 부위별 fallback 시 measurement_method 통일 기록 (observability 개선 여지)
+  - J-3: detectSidePose frontalShoulderWidth 음수 가드 부재 (발생 불가, 방어 코드 권장)
+  - J-4: check-resolution.ts JSDoc 미갱신 (실제 구현 정확)
+  - J-5: 테스트 수 표기 불일치 (12→11, 23→24, 합계 정확)
+  - J-6: SideDepthExtractionInput/SideDepthResult dead export (harness 계약용)
 
-### E2-07. QualityGate 통합 및 `/vision-bootstrap` 연동
+### E3-B. 후속 백로그 (현재 상세화 제외)
 
-- 목표: 개별 판정을 통합한 per-frame quality verdict를 생성하고, harness UI에 품질 상태를 표시한다.
-- 구현 항목:
-  - `evaluateFrame(input: QualityGateInput): QualityGateVerdict` 통합 판정 함수
-    - 판정 순서: resolution -> occlusion -> backlight -> framing -> multiPerson
-    - 최초 reject 발생 시 후속 판정은 선택적 실행 (성능 보호)
-    - 최종 grade 결정: `min(gradeCap, 개별 판정 grade)`
-    - confidence 계산: 개별 판정 결과의 가중 합산
-  - `reduceQualityGateState(previous, verdict)` 상태 reducer 추가
-    - `stablePassCount`, `consecutiveRejectCount`, `userInputRecommended`, `recommendedAction`를 관리
-    - `stale/passed/warn/reject/paused` 전이 규칙과 hysteresis를 고정
-  - `/vision-bootstrap` harness 연동:
-    - `useVisionHarness` 훅에 QualityGate 판정 루프 통합
-    - 추론 루프의 `onFrame` 콜백에서 `evaluateFrame` 호출
-    - 품질 판정 결과를 상태 카드에 표시 (pass/fail, reject 사유, 경고)
-    - 품질 판정 이벤트를 이벤트 로그에 기록
-    - overlay에 품질 상태 힌트 표시 (reject 시 빨간색 테두리, 경고 시 노란색)
-  - QualityGate 판정 이벤트 계약:
-    - `QUALITY_GATE_EVALUATED`: `passed`, `grade`, `gradeCap`, `rejectReasons`, `warnings`, `checks`, `confidence`, `timestampMs`
-    - `QUALITY_GATE_STATE_CHANGED`: `stateBefore`, `stateAfter`, `stablePassCount`, `consecutiveRejectCount`, `recommendedAction`
-    - `QUALITY_GATE_USER_INPUT_RECOMMENDED`: `consecutiveRejectCount`, `lastRejectReasons`
-    - 판정 이벤트 기록 주기: 1Hz (매 프레임이 아닌 1초 간격)
-    - reject/state change/user_input recommendation 발생 시에는 즉시 기록
-  - TASK 로그 payload에 `qualityGate` 블록 추가:
-    - `state`: 현재 gate 상태 요약
-    - `lastVerdict`: 마지막 판정 결과
-    - `verdictHistory`: 최근 30초간 판정 요약 (pass/fail 비율, 주요 reject 사유)
-    - `gateConfig`: 판정 파라미터 설정값
-    - `transitionHistory`: 최근 상태 전이 요약
-    - `userInputRecommendationCount`: 반복 실패 기반 유도 횟수
-- 산출물:
-  - `evaluateFrame` 통합 함수
-  - `/vision-bootstrap` 품질 판정 UI 패널
-  - 품질 판정 이벤트 계약 문서
-  - 실측 로그 표준 파일 `docs/logs/E2-GATE-*.json`
-- 검증 계획 (동작 순서):
-  - 시나리오 A (정상 통과): 정상 자세 + 적절 조명 + 단독 + 적절 거리 -> `QUALITY_GATE_EVALUATED(passed=true, grade=standard/estimate)` 확인
-  - 시나리오 B (오클루전 reject): 몸 일부를 가림 -> `SEVERE_OCCLUSION` reject 확인
-  - 시나리오 C (역광 reject): 강한 역광 유도 -> `STRONG_BACKLIGHT` reject 확인
-  - 시나리오 D (프레이밍 reject): 너무 가까이/멀리/프레임 밖 -> `OUT_OF_FRAME` reject 확인
-  - 시나리오 E (다중 인원): 2인 이상 프레임 진입 -> `MULTI_PERSON_DETECTED` reject 확인
-  - 시나리오 F (경고 + 등급 하향): 약한 역광 + 부분 오클루전 -> `passed=true` + `warnings` + grade 하향 확인
-  - 시나리오 G (반복 실패 -> user_input): reject 전이를 3회 유도 -> `QUALITY_GATE_USER_INPUT_RECOMMENDED`와 `recommendedAction=prompt_user_input` 확인
-  - 저장 검증: `docs/logs/E2-GATE-A.json` ~ `docs/logs/E2-GATE-G.json`에서 판정 이벤트와 verdict/state 필드가 누락 없이 기록되는지 확인
+- 확장 6필드 정식 안정화
+- GT 기반 상수 튜닝
+- HW handoff용 확장 필드 근거 정리
+- `silhouette_depth` 확장 포인트 정리
 
-## 6. 완료 기준
+## 7. 실행 순서
 
-- `evaluateFrame`이 per-frame contract를 입력으로 받아 `QualityGateVerdict`를 안정적으로 산출한다.
-- 해상도별 등급 상한이 적용된다:
-  - `>= 1280x720`: `standard` 가능
-  - `640x480 ~ 1279x719`: `estimate` 상한
-  - `< 640x480`: 측정 reject 후 `user_input` 유도
-- 심한 오클루전 (핵심 점 4개 이상 visibility < 0.3) 시 측정이 차단된다.
-- 강한 역광 (luma ratio < 0.4) 시 측정이 차단된다.
-- 피사체가 프레임 밖이거나 너무 가까움/멀음일 때 측정이 차단된다.
-- 다중 인원 감지 시 측정이 차단된다.
-- 약한 역광, 부분 오클루전 시 경고와 함께 등급이 하향 적용된다.
-- QualityGate 반복 실패 3회 시 `user_input` 유도 상태가 기록된다.
-- `/vision-bootstrap`에서 품질 판정 결과를 실시간으로 확인할 수 있다.
-- 판정 이벤트가 로그 계약으로 기록되어 실측 검증이 가능하다.
-- E1 기존 기능(카메라, 루프, overlay, 복구)이 구조 정리 후에도 동일하게 동작한다.
+```text
+E3-A00  (계획/계약 재베이스) ✅
+  -> E3-A00b (TS 전면 전환 — 순수 리팩토링, 동작 변경 없음) ✅
+  -> E3-A01  (추천 핵심 필드 안정화 + I-1/I-2/I-3) ✅
+  -> E3-A02  (structured input / provenance) ✅ (2026-03-16)
+  -> E3-A03  (MASK/WIDTH 비용 정리 + I-5) ✅ (I-5 코드 검증 완료)
+  -> E3-A04  (harness / 로그 검증 + I-4) ✅ 코드 구현 완료 (2026-03-16)
+  -> E3-03   (측면 포즈 캡처) ✅ 코드 구현 + 코드 검증 완료 (2026-03-16)
+  -> E3-B    backlog 정리
+```
 
-## 7. 다음 연결 작업
+## 8. 완료 기준
 
-- E2 출력(QualityGateVerdict)은 E3의 측정 게이트 입력이 된다. `passed=true`일 때만 측정 파이프라인이 실행된다.
-- E2에서 정리한 품질 기준과 reject 코드는 E6 HW handoff 문서의 품질 기준 섹션으로 그대로 인계된다.
-- 다중 인원 감지(E2-06)는 E4의 PersonLock으로 확장되며, E2에서는 감지/차단만 담당한다.
+- `autofit/frontend/` 전체가 TypeScript strict 모드로 전환되어 있다.
+- Launch 기준이 `추천 핵심 필드 + structured user_input baseline`으로 통일된다.
+- 자동 측정 실패가 곧 추천 실패가 되지 않는다.
+- `user_input` 경로에서 structured baseline result가 생성된다.
+- core 5필드 completeness gate가 적용되어 부분 결과가 성공으로 저장되지 않는다.
+- fallback 전환 시 stale result가 즉시 clear된다.
+- `measurement_method`와 `measurement_provenance`가 로그에서 분리된다.
+- core 5필드와 metadata가 추천 입력으로 안정적으로 사용된다.
+- TASK 로그에 provenance/fallback/stability 서비스 지표가 포함된다.
+- WIDTH overlay가 dev 도구로 격리되고, off 상태 계산 비용이 제거된다.
+- width 추출이 multi-row median 방식으로 jitter가 개선된다.
+- `11개 수동 치수 입력 폼`이 Launch 기본 경로에서 제거된다.
+- 실측 로그 A~E 시나리오가 재현 가능하다.
+
+## 9. 다음 연결 작업
+
+- E3-B에서 확장 6필드와 HW handoff 근거를 보강한다.
+- E4는 E3-A의 `recommendation core + provenance`를 받아 BodyShapeProfile과 PersonLock 보강으로 연결한다.
+- E5는 `auth + consent` 전제를 만족한 세션에서 저장 검증을 수행한다.
