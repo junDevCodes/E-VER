@@ -10,13 +10,34 @@ Most core web frameworks do not come with an opinionated way of fetching or upda
 
 While most traditional state management libraries are great for working with client state, they are not so great at working with async or server state. This is because server state is totally different. For starters, server state:
 
+# Usage
+
 ## Installation
 
 You can install EverFit via NPM
 
 **NPM**
+
 ```sh
 npm i everfit
+```
+
+**PNPM**
+
+```sh
+pnpm add everfit
+```
+
+**YARN**
+
+```sh
+yarn add everfit
+```
+
+**BUN**
+
+```sh
+bun add everfit
 ```
 
 ## Quick Start
