@@ -46,14 +46,18 @@ function normalizeAccuracyGrade(value: unknown, fallback: AccuracyGrade = ACCURA
 
 // ─── QualityGate verdict 타입 ───
 
-export interface QualityGateVerdict {
+/** Minimal verdict shape consumed by measureBody().
+ *  Compatible with the full QualityGateVerdict from quality-gate/contracts. */
+export interface QualityGateVerdictLike {
   passed: boolean
-  grade?: AccuracyGrade
-  gradeCap?: AccuracyGrade
+  grade?: string
+  gradeCap?: string
   confidence?: number
   rejectReasons?: string[]
   warnings?: string[]
 }
+/** @deprecated Use QualityGateVerdictLike — kept for backward compat */
+export type QualityGateVerdict = QualityGateVerdictLike
 
 // ─── MeasurementInput ───
 
@@ -82,7 +86,7 @@ export interface MeasurementInputRaw {
   videoHeight?: number | null
   userHeightCm?: number | null
   userWeightKg?: number | null
-  qualityGateVerdict?: QualityGateVerdict | null
+  qualityGateVerdict?: QualityGateVerdictLike | null
   /** E3-03: 측면 포즈에서 추출한 깊이 데이터 (정면+측면 결합용) */
   sideMeasurementData?: SideMeasurementData | null
 }
@@ -99,7 +103,7 @@ export interface MeasurementInput {
   videoHeight: number | null
   userHeightCm: number | null
   userWeightKg: number | null
-  qualityGateVerdict: QualityGateVerdict | null
+  qualityGateVerdict: QualityGateVerdictLike | null
   sideMeasurementData: SideMeasurementData | null
 }
 

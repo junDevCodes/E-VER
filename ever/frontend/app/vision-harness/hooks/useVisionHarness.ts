@@ -18,10 +18,10 @@ import {
   createPoseLiteSession,
 } from '../../../lib/vision/pose-lite-session'
 import type { FrameContract, LoopSnapshot } from '../../../lib/vision/pose-lite-session'
-import type { MeasurementResult, MeasurementInputRaw } from '../../../lib/vision/body-measurement/contracts'
-import { MEASUREMENT_PROVENANCES } from '../../../lib/vision/body-measurement/constants'
+import type { MeasurementResult, MeasurementInputRaw, SideMeasurementData } from '../../../lib/vision/body-measurement/contracts'
+import { MEASUREMENT_PROVENANCES, EXTENDED_MEASUREMENT_FIELDS } from '../../../lib/vision/body-measurement/constants'
 import type { MeasurementProvenance } from '../../../lib/vision/body-measurement/constants'
-import { resolveProvenance as resolveProvenanceContract } from '../../../lib/vision/body-measurement/contracts'
+import { detectSidePose } from '../../../lib/vision/body-measurement/side-pose-detector'
 import type { QualityGateVerdict, QualityGateStateData } from '../../../lib/vision/quality-gate/contracts'
 import { createAbortError } from '../../../lib/vision/errors'
 import {
@@ -488,11 +488,6 @@ function computeSilhouetteOverlayData(
   return parts.length > 0 ? parts : null
 }
 
-/** E3-A02: contracts.ts의 resolveProvenance로 위임 */
-function resolveProvenance(measurementResult: MeasurementResult | null, userHeightCm: number | null): MeasurementProvenance {
-  return resolveProvenanceContract(measurementResult, userHeightCm)
-}
-
 function scheduleAsync(callback: () => void): void {
   Promise.resolve().then(callback)
 }
@@ -597,6 +592,10 @@ export function useVisionHarness(): UseVisionHarnessReturn {
   const userHeightCmRef = useRef<number | null>(null)
   const userWeightKgRef = useRef<number | null>(null)
   const measurementUserInputFiredRef = useRef<boolean>(false)
+
+  // E3-03b: side pose capture refs
+  const sideMeasurementDataRef = useRef<SideMeasurementData | null>(null)
+  const frontalShoulderWidthRef = useRef<number | null>(null)
 
   // I-4: 서비스 지표 추적 refs
   const lastGoodMeasurementTsRef = useRef<number | null>(null)
@@ -1081,6 +1080,8 @@ export function useVisionHarness(): UseVisionHarnessReturn {
       measurementHistoryRef.current = []
       measurementPathHistoryRef.current = []
       measurementUserInputFiredRef.current = false
+      sideMeasurementDataRef.current = null
+      frontalShoulderWidthRef.current = null
       setMeasurementResult(null)
       setMeasurementSmoothed(null)
       setMeasurementStable(false)
@@ -1357,9 +1358,57 @@ export function useVisionHarness(): UseVisionHarnessReturn {
               measurementLastAtRef.current = measureNow
               measurementUserInputFiredRef.current = false
 
-              const measureInput = {
-                filteredLandmarks: frameContract.filteredLandmarks?.normalized,
-                rawLandmarks: frameContract.rawLandmarks?.normalized,
+              // E3-03b: 정면 어깨 너비 갱신 + side pose 감지
+              const landmarks = frameContract.filteredLandmarks?.normalized ?? null
+              if (landmarks && landmarks.length > 12) {
+                const lShoulder = landmarks[11]
+                const rShoulder = landmarks[12]
+                if (lShoulder && rShoulder) {
+                  frontalShoulderWidthRef.current = Math.abs(lShoulder.x - rShoulder.x)
+                }
+                const sideSignals = detectSidePose({
+                  landmarks,
+                  frontalShoulderWidth: frontalShoulderWidthRef.current,
+                })
+                if (sideSignals.isSide && maskPixels && maskWidth && maskHeight) {
+                  // 측면 감지 시 depth 추출: 실루엣 너비를 depth로 사용
+                  const chestYNorm = landmarks[11] && landmarks[12] ? (landmarks[11].y + landmarks[12].y) / 2 : NaN
+                  const hipYNorm = landmarks[23] && landmarks[24] ? (landmarks[23].y + landmarks[24].y) / 2 : NaN
+                  const waistYNorm = Number.isFinite(chestYNorm) && Number.isFinite(hipYNorm)
+                    ? chestYNorm + (hipYNorm - chestYNorm) * (1 - WAIST_Y_INTERPOLATION_RATIO)
+                    : NaN
+                  const chestBounds = Number.isFinite(chestYNorm)
+                    ? extractSilhouetteBounds(maskPixels, maskWidth, maskHeight, chestYNorm) : null
+                  const hipBounds = Number.isFinite(hipYNorm)
+                    ? extractSilhouetteBounds(maskPixels, maskWidth, maskHeight, hipYNorm) : null
+                  const waistBounds = Number.isFinite(waistYNorm)
+                    ? extractSilhouetteBounds(maskPixels, maskWidth, maskHeight, waistYNorm) : null
+
+                  // pixel 너비를 cm으로 변환: height pixel 대비 비율 * userHeightCm
+                  const headY = landmarks[0]?.y ?? 0
+                  const footY = Math.max(landmarks[27]?.y ?? 0, landmarks[28]?.y ?? 0)
+                  const heightPxNorm = footY - headY
+                  const heightCm = userHeightCmRef.current || 170
+                  const pxToCm = heightPxNorm > 0.01 ? heightCm / heightPxNorm : 0
+
+                  const chestDepth = chestBounds ? (chestBounds.right - chestBounds.left) * pxToCm : null
+                  const waistDepth = waistBounds ? (waistBounds.right - waistBounds.left) * pxToCm : null
+                  const hipDepth = hipBounds ? (hipBounds.right - hipBounds.left) * pxToCm : null
+
+                  if (chestDepth || waistDepth || hipDepth) {
+                    sideMeasurementDataRef.current = {
+                      chest_depth_cm: chestDepth,
+                      waist_depth_cm: waistDepth,
+                      hip_depth_cm: hipDepth,
+                      timestamp_ms: performance.now(),
+                    }
+                  }
+                }
+              }
+
+              const measureInput: MeasurementInputRaw = {
+                filteredLandmarks: landmarks,
+                rawLandmarks: frameContract.rawLandmarks?.normalized ?? null,
                 segmentationMask: maskPixels,
                 maskTimestampMs: frameContract.maskTimestampMs,
                 frameTimestampMs: frameContract.timestampMs || performance.now(),
@@ -1370,9 +1419,10 @@ export function useVisionHarness(): UseVisionHarnessReturn {
                 userHeightCm: userHeightCmRef.current,
                 userWeightKg: userWeightKgRef.current,
                 qualityGateVerdict: verdict,
+                sideMeasurementData: sideMeasurementDataRef.current,
               }
 
-              const { result, userInputRequired, pathInfo } = measureBody(measureInput as any)
+              const { result, userInputRequired, pathInfo, provenance } = measureBody(measureInput)
 
               if (pathInfo && pathInfo.method !== measurementLastPathRef.current) {
                 measurementLastPathRef.current = pathInfo.method
@@ -1396,11 +1446,11 @@ export function useVisionHarness(): UseVisionHarnessReturn {
 
               if (userInputRequired) {
                 setMeasurementUserInputRequired(true)
-                setMeasurementProvenance(MEASUREMENT_PROVENANCES.user_only)
+                setMeasurementProvenance(provenance)
                 // I-4: user_only fallback provenance 카운트
                 provenanceTotalRef.current += 1
-                provenanceCountsRef.current[MEASUREMENT_PROVENANCES.user_only] =
-                  (provenanceCountsRef.current[MEASUREMENT_PROVENANCES.user_only] || 0) + 1
+                provenanceCountsRef.current[provenance] =
+                  (provenanceCountsRef.current[provenance] || 0) + 1
                 // I-3: clear stale auto results on user_only fallback
                 setMeasurementResult(null)
                 setMeasurementSmoothed(null)
@@ -1412,7 +1462,7 @@ export function useVisionHarness(): UseVisionHarnessReturn {
                   event: BODY_MEASUREMENT_EVENTS.userInputRequired,
                   ts: new Date().toISOString(),
                   reason: pathInfo?.reason || 'no_auto_measurement_path',
-                  measurement_provenance: MEASUREMENT_PROVENANCES.user_only,
+                  measurement_provenance: provenance,
                   lastAttemptedPath: pathInfo?.method || null,
                 })
               } else {
@@ -1421,8 +1471,6 @@ export function useVisionHarness(): UseVisionHarnessReturn {
 
               if (result) {
                 setMeasurementResult(result)
-
-                const provenance = resolveProvenance(result, userHeightCmRef.current)
                 setMeasurementProvenance(provenance)
 
                 // I-4: 서비스 지표 — auto 측정 성공 시점 기록
@@ -1463,6 +1511,11 @@ export function useVisionHarness(): UseVisionHarnessReturn {
                   ...measurementHistoryRef.current,
                 ].slice(0, 30)
 
+                // K-6: 확장 7필드 포함
+                const extendedFields: Record<string, number | null> = {}
+                for (const field of EXTENDED_MEASUREMENT_FIELDS) {
+                  extendedFields[field] = result[field as keyof MeasurementResult] as number | null ?? null
+                }
                 appendEvent({
                   type: 'event',
                   event: BODY_MEASUREMENT_EVENTS.computed,
@@ -1481,6 +1534,7 @@ export function useVisionHarness(): UseVisionHarnessReturn {
                   inseam_right_cm: result.inseam_right_cm,
                   torso_length_cm: result.torso_length_cm,
                   neck_to_hip_cm: result.neck_to_hip_cm,
+                  ...extendedFields,
                   measurement_provenance: provenance,
                   stable: smoothResult?.stable ?? false,
                   smoothingWindowSize: smoothResult?.windowSize ?? 0,
