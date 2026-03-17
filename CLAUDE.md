@@ -66,16 +66,16 @@ docker-compose -f docker-compose.prod.yml up  # 프로덕션
 
 ## Agent 작업 문서 체계
 
-모든 Claude Agents는 작업 시 `docs/` 디렉토리의 **4문서 체계**를 기준으로 작업한다.
+모든 Claude Agents는 작업 시 `docs/plans/` 디렉토리의 **4문서 체계**를 기준으로 작업한다.
 
 ### 4문서 역할
 
 | 문서 | 역할 |
 |---|---|
-| `docs/plan.md` | 전체 완성 계획 및 기획을 큰 단위로 관리하는 **작업 기획서** |
-| `docs/task.md` | plan.md에서 할당된 **바로 다음 진행할 기능 단위** 작업 상세 실행 계획서 |
-| `docs/history.md` | 전체 작업 이력을 누적 기록하는 **영구 맥락 문서** |
-| `docs/checklist.md` | task.md 작업에서 점검할 완료 기준을 정리한 **작업 확인서** |
+| `docs/plans/plan.md` | 전체 완성 계획 및 기획을 큰 단위로 관리하는 **작업 기획서** |
+| `docs/plans/task.md` | plan.md에서 할당된 **바로 다음 진행할 기능 단위** 작업 상세 실행 계획서 |
+| `docs/plans/history.md` | 전체 작업 이력을 누적 기록하는 **영구 맥락 문서** |
+| `docs/plans/checklist.md` | task.md 작업에서 점검할 완료 기준을 정리한 **작업 확인서** |
 
 ### task.md 범위 기준
 
@@ -85,18 +85,18 @@ docker-compose -f docker-compose.prod.yml up  # 프로덕션
 ### 작업 시작 시 (필수)
 
 ```
-1. docs/history.md 읽기  → 이전 맥락 파악
-2. docs/task.md 읽기     → 현재 작업 범위 확인
-3. docs/checklist.md 읽기 → 완료 기준 확인
+1. docs/plans/history.md 읽기  → 이전 맥락 파악
+2. docs/plans/task.md 읽기     → 현재 작업 범위 확인
+3. docs/plans/checklist.md 읽기 → 완료 기준 확인
 ```
 
 ### 작업 완료 시 (필수)
 
 ```
-1. docs/checklist.md 최종 검증 항목 체크
-2. docs/history.md 업데이트 (완료 내용 + 다음 세션 맥락)
-3. docs/task.md 완료 항목 표시
-4. docs/plan.md 해당 Phase 항목 체크
+1. docs/plans/checklist.md 최종 검증 항목 체크
+2. docs/plans/history.md 업데이트 (완료 내용 + 다음 세션 맥락)
+3. docs/plans/task.md 완료 항목 표시
+4. docs/plans/plan.md 해당 Phase 항목 체크
 ```
 
 ### 4문서 생명주기
@@ -109,8 +109,6 @@ docker-compose -f docker-compose.prod.yml up  # 프로덕션
 | `history.md` | 영구 이력 | 초기화 없음. plan/task 완료 내용 모두 흡수. |
 
 ### 참고: 기존 기획 문서
-
-- `docs/plans/` — 원본 4문서 (이전 경로, 하네스 적용 전)
 - `docs/FINAL_PLANNING_DOCUMENT.md` — 프로젝트 최종 기획서
 - `docs/API_SPECIFICATION.md` — API 명세
 - `docs/REQUIREMENTS_SPECIFICATION.md` — 요구사항 명세

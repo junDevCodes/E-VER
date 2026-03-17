@@ -1316,5 +1316,63 @@
   - **J-5 (정보)**: task.md 테스트 수 표기 불일치 — side-pose-detector "12건"(실제 11건), side-measurement "23건"(실제 24건). 전체 합계 35건/472건 정확.
   - **J-6 (정보)**: SideDepthExtractionInput, SideDepthResult 인터페이스가 side-pose-detector.ts에 선언만 되어 있고 사용처 없음(dead export). harness 계약용이나 현재 미사용.
 - 결론: E3-03 코드 검증 통과. 높음 우선순위 이슈 없음. J-1~J-6은 비차단, E3 측정 로직과 premium 등급 전파에 영향 없음.
-- 다음: E5 API 전송 또는 E3-A04 실측 시나리오 A~E 검증.
-- 다음: E5 API 전송 또는 harness 측면 캡처 UI 연동.
+
+## 62. E3 상세 검증 — K-1~K-12 이슈 식별 (2026-03-17)
+
+- 목적: E3 전체 코드(body-measurement 10+11, quality-gate 10+8, camera, useVisionHarness 2042 LOC)의 정합성 검증.
+- 검증 기반: 472건 test 전부 통과, `npm run build` 성공.
+- **K-1 (높음) 발견**: `useVisionHarness.ts:1360-1373`의 `measureInput`에 `sideMeasurementData` 필드 미전달.
+  - E3-03의 side-pose-detector, silhouette_depth 경로, premium 등급이 unit test에서만 동작.
+  - 브라우저에서 silhouette_depth 선택 불가, premium 등급 달성 불가.
+  - 하네스 통합이 코드 구현과 별도 작업으로 필요함을 확인.
+- K-2 (중간): measureBody() 반환 provenance 미사용 (기존 V-3). resolveProvenance() 재호출.
+- K-3 (중간): `measureBody(measureInput as any)` 타입 우회 (기존 V-4). 컴파일 타임 보호 손실.
+- K-4 (중간): widthPx 파라미터명 혼동 (기존 J-1). 동작 정확.
+- K-5 (중간): smoothing.ts가 확장 7필드 미포함. E3-B 범위.
+- K-6 (중간): COMPUTED 이벤트에 확장 7필드 미기록. 실측 시 추적 불가.
+- K-7~K-12 (낮음): median in-place sort, waist Y 인라인 중복, 음수 가드, JSDoc stale, provenance 하드코딩, dead export. 전부 동작 무관.
+- 계약 검증: MeasurementResult 18+α, completeness gate(I-2), user_input baseline(I-1), stale result 정리(I-3), provenance 분리(E3-A02), multi-row median(I-5), overlay off 비용 제거(E3-A03), 서비스 지표(I-4) 모두 정합.
+- 기존 이슈 대조: I-1~I-5 전부 해결, V-3→K-2, V-4→K-3, V-5→K-11, J-1→K-4, J-3→K-9, J-4→K-10, J-6→K-12 승계.
+
+## 63. E5 계획 수립 + E3-03b 선행 결정 (2026-03-17)
+
+- K-1 해소를 위해 `E3-03b` (harness side pose 통합)를 E5 전에 선행.
+- E5 계획 검토에서 7건 추가 이슈 식별:
+  - vitest include 패턴 (`lib/vision/**` → `lib/**`) 확장 필요
+  - 확장 7필드가 API 스키마에 미존재 → 화이트리스트 기반 추출
+  - fetch 타임아웃 미정의 → AbortController 15초
+  - 재시도 대상 500만 → 5xx(500/502/503/504) 확장
+  - API 응답 타입 미정의 → MeasurementApiResponse/MeasurementApiError
+  - CONFIDENCE_MAX 상수 재사용 (매직 넘버 금지)
+  - camera_distance_m/depth_model_version Track W 미사용 → 명시적 제외
+- 실행 순서: E3-03b → E5-01 → E5-02 → E5-03 → E3 브라우저 실측 A~E
+- 4문서 갱신: plan.md(K-1~K-12 이슈, 실행 순서), task.md(E3-03b+E5 통합), checklist.md(E3-03b 6건+E5 16건+실측 18건), history.md(§62-63).
+
+## 64. Phase 0 계획 수립 — dev 병합 + ever/ 마이그레이션 (2026-03-17)
+
+- **dev 브랜치 변경 사항 확인**:
+  - `autofit/` → `ever/` 완전 리네이밍. dev에서 `autofit/` 디렉토리 삭제됨.
+  - `ever/frontend/`: Next.js 16 + pnpm + standalone 모드의 새 프론트엔드 앱 (81개 파일).
+  - `ever/jenkins/`, `ever/nginx/`, `ever/monitoring/` 인프라 이동.
+  - 프론트엔드 서비스 페이지 추가: `/(main)`, `/team`, `/panel`, `/docs/rest`, `/docs/sdk`.
+  - dev에 약 30개 커밋이 앞서 있음.
+- **비전 코드 마이그레이션 결정**:
+  - `autofit/frontend/lib/vision/` (56개 파일) → `ever/frontend/lib/vision/`
+  - `autofit/frontend/app/vision-bootstrap/` → `ever/frontend/app/fit-test/` (라우트명 변경)
+  - 비전 코드(`lib/vision/`)는 순수 TS 모듈이므로 Next.js 16 무관.
+  - 하네스 페이지는 React Client Component, App Router 호환.
+- **기술 변경 대응**:
+  - npm → pnpm: `ever/frontend/package.json`에 비전 의존성 추가 + `pnpm install`
+  - Next.js 14 → 16: `next.config.js` → `next.config.ts` (이미 dev에서 전환), `output: 'standalone'`
+  - vitest.config.ts include → `['lib/**/*.test.ts']` (lib/api/ 포함)
+- **UI 전환**:
+  - FPS/landmark/gate verdict 등 디버그 수치를 접이식 오버레이 패널로 전환.
+  - 카메라 피드 메인 영역 전체 표시, 오버레이는 반투명 배경.
+- **충돌 해소 전략**:
+  - 비전 코드 임시 백업 → dev 병합(autofit 삭제 수용) → ever/frontend/에 복원.
+- **계획 재구성**: checklist 40건 범위 초과(15건 규칙) → 4-phase 분리.
+  - Phase 0: 병합 + 마이그레이션 (checklist 15건)
+  - Phase 1: E3-03b K-1~K-6 (checklist 6건)
+  - Phase 2: E5 API 전송 (checklist 15건)
+  - Phase 3: 브라우저 실측 A~E (checklist 18건)
+- 4문서 갱신: plan.md(Phase 0 진행 상태, 수정 순서), task.md(4-phase 구조), checklist.md(Phase 0 전용 15건), history.md(§64).
