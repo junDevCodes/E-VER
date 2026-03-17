@@ -2,7 +2,7 @@
 
 > **문서 버전**: 2.0
 > **최종 갱신**: 2026-03-17
-> **적용 범위**: T-Pose 정규화 → TRELLIS.2 3D 생성 → SAM3DBody 아바타 생성 → SwiftTry 비디오 VTON → FLUX.2 이미지 VTON → 백엔드 연동
+> **적용 범위**: T-Pose 정규화 → TRELLIS.2 3D 생성 → SAM3DBody 아바타 생성 → FLUX.2 이미지 VTON → 백엔드 연동
 > **운영 환경**: Google Colab (NVIDIA Blackwell 102GB / A100 80GB / RTX PRO 6000 96GB)
 
 ---
@@ -16,7 +16,6 @@
 
 v1.0은 의류 에셋 생성(T-Pose + TRELLIS.2)만 다루었으나, v2.0에서는 다음 파이프라인을 추가한다:
 - **SAM 3D Body**: 전신 사진 → 개인화 리깅 3D 아바타(GLB) 생성
-- **SwiftTry**: 비디오 기반 가상 시착 (사용자 비디오 + 의류 이미지 → 시착 결과 비디오)
 - **FLUX.2 VTON**: 이미지 기반 가상 시착 + 사이즈 제어 (사용자 사진 + 의류 → 사이즈별 시착 이미지)
 
 ### 1.2 Colab GPU 파이프라인 전체 맵
@@ -43,15 +42,14 @@ v1.0은 의류 에셋 생성(T-Pose + TRELLIS.2)만 다루었으나, v2.0에서�
 │                                                                     │
 │  ═══ 가상 시착 경로 (소비자 요청 → 결과 직접 반환) ═══               │
 │                                                                     │
-│  ┌──────────────┐     ┌──────────────┐                              │
-│  │ SwiftTry     │     │ FLUX.2 VTON  │                              │
-│  │ 비디오 VTON   │     │ 이미지 VTON   │                              │
-│  │ (전처리+추론) │     │ 사이즈 제어   │                              │
-│  └──────┬───────┘     └──────┬───────┘                              │
-│         │ MP4                │ PNG                                   │
-│         └────────┬───────────┘                                      │
-│                  ▼                                                   │
-│         소비자 브라우저에 반환                                         │
+│  ┌──────────────┐                                                   │
+│  │ FLUX.2 VTON  │                                                   │
+│  │ 이미지 VTON   │                                                   │
+│  │ 사이즈 제어   │                                                   │
+│  └──────┬───────┘                                                   │
+│         │ PNG                                                       │
+│         ▼                                                           │
+│  소비자 브라우저에 반환                                               │
 └─────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -62,7 +60,6 @@ v1.0은 의류 에셋 생성(T-Pose + TRELLIS.2)만 다루었으나, v2.0에서�
 | flux2-tpose | `/convert` | 정면+후면 의류 이미지 | T-Pose PNG 2장 + 로그 | ~35GB | 10~15초/장 |
 | TRELLIS.2 | Gradio API | RGBA 단일 이미지 1장 | GLB with PBR | ≥24GB | 수십 초 |
 | SAM 3D Body | Gradio API | 전신 사진 1장 | 리깅 GLB + 상태 텍스트 | ≥16GB | 30~50초 |
-| SwiftTry | 전처리 + 추론 | 사용자 비디오 + 의류 이미지 | 시착 결과 MP4 | ~6GB (순차) | 수 분 |
 | FLUX.2 VTON | 계획 중 | 사용자 사진 + 의류 이미지 | 사이즈별 시착 PNG | ~40GB | TBD |
 
 ### 1.4 런타임 인프라: AI OpenSource Harness
@@ -90,14 +87,9 @@ recipes/
 │   ├── notebook_manifest.yaml
 │   ├── recipe.yaml
 │   └── docs/
-├── flux2-vton/                # 이미지 VTON (계획 중)
-│   ├── notebook_manifest.yaml
-│   ├── recipe.yaml
-│   └── docs/
-└── swifttry/                  # 비디오 VTON
+└── flux2-vton/                # 이미지 VTON (계획 중)
     ├── notebook_manifest.yaml
     ├── recipe.yaml
-    ├── patches/
     └── docs/
 
 [SAM3DBody 리포지토리]
@@ -110,7 +102,6 @@ recipes/
 [TPoseTest 리포지토리]
 recipes/
 ├── flux2-tpose/               # T-Pose (별도 운용 인스턴스)
-├── swifttry/                  # SwiftTry (별도 운용 인스턴스)
 └── flux2-vton/                # VTON (별도 운용 인스턴스)
 ```
 
@@ -409,143 +400,16 @@ Method: personalized | Size: 128 KB
 
 ---
 
-## 5. SwiftTry: 비디오 기반 가상 시착
-
-### 5.1 목적
-
-사용자의 **비디오**에 선택한 **의류 이미지**를 입혀 시착 결과 비디오를 생성한다.
-AAAI 2025 SwiftTry (VinAI Research) 모델을 Colab에 포팅하여 Gradio endpoint로 서빙한다.
-
-### 5.2 기술 스택
-
-| 구성 요소 | 모델/라이브러리 | 사양 |
-|-----------|----------------|------|
-| 포즈 추출 | DWPose (ONNX, YOLOX + Wholebody) | 134 키포인트 (18 body + 116 face/hand) |
-| 마스크 생성 | SAM2 Image Predictor (`facebook/sam2.1-hiera-large`) | FP16, per-frame negative points 지원 |
-| 소매 감지 | SegFormer (`mattmdjaga/segformer_b2_clothes`) | 1-shot 의류 소매 비율 분석 |
-| 시착 추론 | SwiftTry (SD1.5 + MotionModules) | ReferenceUNet + DenoisingUNet, 25 DDIM 스텝 |
-| 비디오 인코딩 | ffmpeg (H.264, CRF=18) | yuv420p, OpenCV + imageio |
-| 런타임 | Google Colab (torch 2.9.0+cu126) | ~6GB VRAM (순차 실행) |
-
-### 5.3 데이터 흐름
-
-```
-입력: 사용자 비디오 (.mp4) + 의류 이미지 (.png)
-    │
-    ▼
-═══ [전처리 단계] ═══════════════════════════════════════
-    │
-    ▼
-[H-2a] DWPose 포즈 추출
-    │ ├── YOLOX 인물 검출 + Wholebody 포즈 추정
-    │ └── 출력: pose_frames/{i:05d}.png (134 키포인트)
-    │
-    ▼
-[H-2b] 의류 소매 감지 (SegFormer 1-shot)
-    │ └── arm_ratio = 의류 팔 영역 / 의류 상체 영역
-    │     < 5% → INCLUDE_ARMS = True (긴소매: 마스크에 팔 포함)
-    │     ≥ 5% → INCLUDE_ARMS = False (반소매: 마스크에서 팔 제외)
-    │
-    ▼
-[H-2c] SAM2 Image Predictor (프레임별 마스크)
-    │ ├── Positive points: 목(1), 어깨(2,5), 몸통 중앙(50%, 75%)
-    │ ├── Negative points: 코(0), 눈(14-15), 귀(16-17)
-    │ │   + 반소매 시 손목(4,7)도 negative 추가
-    │ └── 출력: raw_masks[i] (H×W 이진 마스크)
-    │
-    ▼
-[H-2d] 마스크 후처리
-    │ ├── 시간적 스무딩 (median window=3)
-    │ ├── 구멍 채우기 (마스크 면적의 10% 이하)
-    │ ├── 모폴로지 닫기 (선택)
-    │ ├── 엣지 기반 팽창 (Canny edge barrier)
-    │ ├── 인물 바운딩 박스 AND (배경 객체 제거)
-    │ ├── 얼굴/머리카락 제외 (DWPose 타원 마스크)
-    │ └── 최대 블롭 보존
-    │
-    ▼
-[H-2e] ffmpeg 인코딩
-    │ ├── videos_mask/{id}.mp4 (흰색 = 인페인트 영역)
-    │ ├── videos_masked/{id}.mp4 (회색(128) 인페인트 영역)
-    │ ├── videos_dwpose/{id}.mp4 (포즈 시각화)
-    │ └── test_pairs.txt ("video.mp4 garment.png")
-    │
-    ▼
-═══ [추론 단계] ═════════════════════════════════════════
-    │
-    ▼
-[H-3a] TryOnController 파이프라인
-    │ ├── SD1.5 + MotionModules 로드 (globals 기반 캐싱)
-    │ ├── context_scheduler(context_frames=16, random_shift)
-    │ ├── ShiftCaching (attention 캐시 최적화)
-    │ ├── 25 DDIM 스텝, CFG 3.5, v-prediction, zero-SNR
-    │ └── VAE decode
-    │
-    ▼
-[H-3b] Repaint (마스크 외부 원본 블렌딩)
-    │ ├── 마스크 이진화 (≥128 → 255, <128 → 0)
-    │ ├── GaussianBlur(kernel_size=1) — 하드 엣지 유지
-    │ └── result × mask + original × (1-mask)
-    │
-    ▼
-출력: canvas/{video_name}-{garment_name}.mp4 (30fps, 384×512, H.264)
-```
-
-### 5.4 핵심 설계 결정
-
-| # | 결정 | 근거 | 시도 후 폐기된 대안 |
-|---|------|------|-------------------|
-| 1 | SAM2 Image Predictor (per-frame) | negative points 지원 → 얼굴 제외 가능 | SAM2 Video Predictor (negative points 무시, GitHub Issue #695) |
-| 2 | Repaint 이진화 + NEAREST 리사이즈 | H.264 압축이 마스크에 회색 경계 생성 → 이진화 필수 | 원본 마스크 직접 사용 (회색 아티팩트) |
-| 3 | Colab 네이티브 torch 2.9 유지 | diffusers 0.24 패치로 호환, torch 재설치 불필요 | torch 재설치 + diffusers 0.36 (실패) |
-| 4 | 의류 적응형 팔 포함/제외 | 긴소매→팔 포함, 반소매→팔 제외로 마스크 정확도 향상 | 고정 팔 포함/제외 |
-| 5 | SegFormer → SAM2 전환 (마스크 v5) | SegFormer 허리선 불안정 → SAM2 1-shot이 더 정확 | SegFormer 단독, DWPose convex hull |
-
-### 5.5 필수 패치 (Colab 호환성)
-
-SwiftTry를 Colab 환경에서 실행하기 위해 diffusers 0.24→0.36 호환 패치가 필요하다:
-
-| 패치 | 대상 | 설명 |
-|------|------|------|
-| CaptionProjection 이동 | diffusers | 임포트 경로 변경 대응 |
-| AdaLayerNorm 이동 | diffusers | 임포트 경로 변경 대응 |
-| ADDED_KV attention | diffusers | AttnProcessor2_0 호환 |
-| DualTransformer | diffusers | API 변경 대응 |
-| LoRA 호환 | diffusers | LoRA 로더 API 변경 대응 |
-
-### 5.6 Repaint 파라미터 (성능 핵심)
-
-| 파라미터 | 값 | 설명 |
-|---------|-----|------|
-| `REPAINT_KERNEL` | 1 | 하드 엣지 (가상 의류 경계 보존) |
-| `REPAINT_BINARIZE` | True | **필수** — H.264 회색 경계 제거 |
-| `MASK_RESIZE_NEAREST` | True | **필수** — BICUBIC 회색 아티팩트 방지 |
-| `DILATION_ITER` | 3 | 마스크 팽창 반복 |
-| `EDGE_DILATION` | True | Canny 엣지 기반 팽창 |
-| `TEMPORAL_WINDOW` | 3 | 시간적 스무딩 윈도우 |
-
-### 5.7 VRAM 사용량 (순차 실행 기준)
-
-| 모델 | VRAM |
-|------|------|
-| DWPose (ONNX) | ~0.5GB |
-| SAM2 hiera-large (FP16) | ~1.5GB |
-| SegFormer | ~0.85GB |
-| TryOnVideoPipeline (SD1.5 + MotionModules) | ~6.0GB |
-| **순차 최대** | **~6.0GB** (전처리 모델 언로드 후 추론) |
-
----
-
-## 6. FLUX.2 VTON: 이미지 기반 가상 시착 + 사이즈 제어
+## 5. FLUX.2 VTON: 이미지 기반 가상 시착 + 사이즈 제어
 
 > **상태**: 설계 + 연구 단계. 파이프라인 D (Two-Pass Torso Warp)가 주 접근 방식.
 
-### 6.1 목적
+### 5.1 목적
 
 사용자 **정지 사진** 1장에 선택한 의류를 입혀, **사이즈별(M/L/XL/2XL) 시착 결과 이미지**를 생성한다.
 FLUX.2 Klein 9B + VTON LoRA 기반이며, 사이즈 제어를 위한 마스크 기반 방향성 팽창을 적용한다.
 
-### 6.2 기술 스택
+### 5.2 기술 스택
 
 | 구성 요소 | 모델/라이브러리 | 사양 |
 |-----------|----------------|------|
@@ -555,7 +419,7 @@ FLUX.2 Klein 9B + VTON LoRA 기반이며, 사이즈 제어를 위한 마스크 �
 | 의류 세그멘테이션 | SegFormer (`mattmdjaga/segformer_b2_clothes`) | label 4 (upper-clothes) |
 | 런타임 | Google Colab A100-80GB | ~40GB VRAM |
 
-### 6.3 파이프라인 D: Two-Pass Torso Warp
+### 5.3 파이프라인 D: Two-Pass Torso Warp
 
 ```
 입력: 사용자 사진 + 의류 이미지 + 목표 사이즈(M/L/XL/2XL)
@@ -589,7 +453,7 @@ FLUX.2 Klein 9B + VTON LoRA 기반이며, 사이즈 제어를 위한 마스크 �
 출력: 사이즈별 시착 이미지 (PNG)
 ```
 
-### 6.4 FITSPEC 버전 이력
+### 5.4 FITSPEC 버전 이력
 
 | 버전 | 접근 방식 | 결과 |
 |------|----------|------|
@@ -603,7 +467,7 @@ FLUX.2 Klein 9B + VTON LoRA 기반이며, 사이즈 제어를 위한 마스크 �
 - 4개 의류 치수 (어깨너비, 가슴단면, 총장, 소매길이)
 - 계산: `shoulder_ratio`, `chest_ease`, `length_ratio`, `sleeve_ratio`
 
-### 6.5 핵심 설계 결정
+### 5.5 핵심 설계 결정
 
 | # | 결정 | 근거 |
 |---|------|------|
@@ -612,7 +476,7 @@ FLUX.2 Klein 9B + VTON LoRA 기반이며, 사이즈 제어를 위한 마스크 �
 | 3 | Callback latent blending 제거 | 4회 이터레이션 후 sigma/seam/halo 문제 지속 → Poisson 합성으로 전환 |
 | 4 | Two-Pass (VTON + 합성 분리) | "이중 VTON" 과적합 방지, 원본 인물 보존 |
 
-### 6.6 알려진 제한사항
+### 5.6 알려진 제한사항
 
 | # | 제한사항 | 영향 | 현재 상태 |
 |---|---------|------|----------|
@@ -622,19 +486,18 @@ FLUX.2 Klein 9B + VTON LoRA 기반이며, 사이즈 제어를 위한 마스크 �
 
 ---
 
-## 7. 단계별 역할 및 통합 경로
+## 6. 단계별 역할 및 통합 경로
 
-### 7.1 Colab 서비스별 역할
+### 6.1 Colab 서비스별 역할
 
 | 서비스 | 역할 | 호출 주체 | 결과 소비 |
 |--------|------|----------|----------|
 | flux2-tpose | 의류 사진 → T-Pose 표준화 | 운영자/내부 파이프라인 | TRELLIS.2 입력 |
 | TRELLIS.2 | T-Pose → 3D GLB 메쉬 생성 | 운영자/내부 파이프라인 | Blender 후처리 입력 |
 | SAM 3D Body | 전신 사진 → 리깅 아바타 GLB | 운영자/소비자 트리거 | WebAR 피팅 바디 |
-| SwiftTry | 비디오 + 의류 → 시착 비디오 | 소비자 요청 | 브라우저 직접 표시 |
 | FLUX.2 VTON | 사진 + 의류 → 사이즈별 시착 이미지 | 소비자 요청 | 브라우저 직접 표시 |
 
-### 7.2 통합 데이터 흐름
+### 6.2 통합 데이터 흐름
 
 ```
 [의류 에셋 생성 — 운영자/내부]
@@ -643,21 +506,18 @@ FLUX.2 Klein 9B + VTON LoRA 기반이며, 사이즈 제어를 위한 마스크 �
 [바디 아바타 생성 — 운영자/소비자]
 전신 사진 ──▶ SAM 3D Body ──▶ 리깅 GLB ──▶ 에셋 스토리지 or 브라우저 직접 사용
 
-[비디오 시착 — 소비자]
-사용자 비디오 + 의류 이미지 ──▶ SwiftTry 전처리 ──▶ SwiftTry 추론 ──▶ 시착 MP4 반환
-
 [이미지 시착 — 소비자]
 사용자 사진 + 의류 이미지 + 사이즈 ──▶ FLUX.2 VTON ──▶ 사이즈별 시착 PNG 반환
 ```
 
-### 7.3 MVP 기준 문서화 원칙
+### 6.3 MVP 기준 문서화 원칙
 
 - 현재 문서는 **셀프호스트 큐 기반 비동기 파이프라인**이 아니라 **Colab + Gradio + 동기식 round-trip**을 MVP 기준으로 본다.
 - `asset_status`는 별도 job 상태 스트림이 아니라 `pending/processing/ready/failed`의 최소 상태만 기록한다.
 - 의류 실측 치수는 TRELLIS.2 직접 입력이 아니라 Blender 후처리의 스케일 보정/검수 기준으로 사용한다.
 - 멀티뷰 입력은 Hunyuan fallback에서 이미 검증되었고, TRELLIS.2 주 경로는 현재 single-image recipe를 따른다.
 
-### 7.4 향후 전환 포인트
+### 6.4 향후 전환 포인트
 
 | 항목 | 현재 문서 기준 MVP | 후속 전환 가능성 |
 |------|-------------------|------------------|
@@ -666,12 +526,11 @@ FLUX.2 Klein 9B + VTON LoRA 기반이며, 사이즈 제어를 위한 마스크 �
 | 상태 알림 | 요청 중 로딩 UI | 별도 polling / SSE |
 | TRELLIS 입력 | 정면 T-Pose 단일 이미지 | 향후 multi-view 또는 texture-aware 확장 |
 | 바디 아바타 | SAM 3D Body 1장 입력 | 멀티뷰 또는 비디오 기반 체형 추출 |
-| 비디오 VTON | SwiftTry (SD1.5 기반) | 차세대 비디오 생성 모델 전환 |
 | 이미지 VTON | FLUX.2 + LoRA | 전용 VTON 파인튜닝 모델 |
 
 ---
 
-## 8. 주요 실패 기록 및 교훈
+## 7. 주요 실패 기록 및 교훈
 
 | # | 서비스 | 시도 | 실패 원인 | 교훈 |
 |---|--------|------|----------|------|
@@ -679,12 +538,9 @@ FLUX.2 Klein 9B + VTON LoRA 기반이며, 사이즈 제어를 위한 마스크 �
 | 2 | flux2-tpose | 2단계 T-Pose (정면→후면 템플릿) | 색상/소재 정보 손실 | In-context conditioning은 시각 토큰 의존도가 매우 높음 |
 | 3 | TRELLIS.2 | direct pip Colab 포팅 | C extension / Pillow / NumPy ABI 충돌 | 3D 계열은 isolated env + staged install이 사실상 필수 |
 | 4 | 공통 | 입력·출력 계약 없이 모델만 먼저 붙이기 | 파이프라인 단계별 책임이 흐려짐 | endpoint 단위로 분리 설계 필수 |
-| 5 | SwiftTry | SegFormer 단독 마스크 (v1-2) | 허리선 불안정, 30+ 파라미터 튜닝 필요 | SAM2 Image Predictor로 전환 |
-| 6 | SwiftTry | SAM2 Video Predictor | negative points 무시 (얼굴 제외 불가) | Image Predictor per-frame이 정확 |
-| 7 | SwiftTry | diffusers 0.36 직접 설치 | Colab 네이티브 torch와 충돌 | 패치 방식으로 0.24→0.36 호환 유지 |
-| 8 | FLUX.2 VTON | Callback latent blending (4회 시도) | sigma/seam/halo 아티팩트 반복 | 이미지 공간 Poisson 합성으로 전환 |
-| 9 | FLUX.2 VTON | FITSPEC v1-v3 (절대값/정적) | 체형별 미대응 | 비율 기반 동적 프롬프트 (v4) |
-| 10 | SAM 3D Body | pymomentum-gpu 직접 사용 | Linux wheels 미제공, torch 비호환 | TorchScript mhr_model.pt 대체 |
+| 5 | FLUX.2 VTON | Callback latent blending (4회 시도) | sigma/seam/halo 아티팩트 반복 | 이미지 공간 Poisson 합성으로 전환 |
+| 6 | FLUX.2 VTON | FITSPEC v1-v3 (절대값/정적) | 체형별 미대응 | 비율 기반 동적 프롬프트 (v4) |
+| 7 | SAM 3D Body | pymomentum-gpu 직접 사용 | Linux wheels 미제공, torch 비호환 | TorchScript mhr_model.pt 대체 |
 
 ---
 
@@ -695,7 +551,6 @@ FLUX.2 Klein 9B + VTON LoRA 기반이며, 사이즈 제어를 위한 마스크 �
 | flux2-tpose | Colab 기본 | Colab 기본 | diffusers (git HEAD), transformers ≥5.0, gradio ≥5.0, accelerate ≥1.12 | Blackwell torch.compile 최적화 |
 | trellis2 | 3.11 (conda) | 2.6.0+cu124 (conda) | xformers, nvdiffrast, CuMesh, FlexGEMM, spconv | condacolab 격리 환경 필수 |
 | sam3d-body-avatar | 3.12 (Colab 기본) | 2.9.0+cu126 (Colab 기본) | pytorch-lightning, detectron2 @a1ce2f9, MoGe, trimesh, pygltflib | Blender 4.2 portable, networkx==3.2.1 |
-| swifttry | Colab 기본 | 2.9.0+cu126 (Colab 기본) | diffusers 0.24+패치, sam2, onnxruntime-gpu, opencv | diffusers 호환 패치 5개 |
 | flux2-vton | Colab 기본 | Colab 기본 | diffusers (git HEAD), peft ≥0.14, transformers ≥4.47 | A100-80GB VRAM 필요 |
 
 ## 부록 B: 단계별 참고 범위
@@ -705,6 +560,5 @@ FLUX.2 Klein 9B + VTON LoRA 기반이며, 사이즈 제어를 위한 마스크 �
 | T-Pose 정규화 | 입력 이미지 표준화 | 정면/후면 T-Pose 산출 |
 | TRELLIS.2 생성 | Image-to-3D + PBR | GLB 결과물 생성 |
 | SAM 3D Body | 전신 사진 → 리깅 아바타 | 개인화 바디 메쉬 생성 |
-| SwiftTry | 비디오 가상 시착 | 시착 결과 비디오 생성 |
 | FLUX.2 VTON | 이미지 가상 시착 | 사이즈별 시착 이미지 생성 |
 | 백엔드 연동 | 동기식 요청/응답 | 결과 저장 및 API 응답 |

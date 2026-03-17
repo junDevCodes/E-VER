@@ -675,7 +675,6 @@ Launch 카탈로그 시착은 사전 등록된 3D 에셋을 사용하며, 본 �
 | flux2-tpose | 의류 사진 → T-Pose 정규화 | FLUX.2 Klein 9B + Qwen2.5-VL-3B | ~35GB | `/convert` |
 | TRELLIS.2 | T-Pose → 3D GLB 메쉬 | Trellis2ImageTo3DPipeline (DINOv3) | ≥24GB | Gradio API |
 | SAM 3D Body | 전신 사진 → 리깅 3D 아바타 | SAM 3D Body DINOv3 + MHR TorchScript | ≥16GB | Gradio API |
-| SwiftTry | 비디오 + 의류 → 시착 비디오 | DWPose + SAM2 + SD1.5 MotionModules | ~6GB | 전처리+추론 |
 | FLUX.2 VTON | 사진 + 의류 → 사이즈별 시착 이미지 | FLUX.2 Klein 9B + VTON LoRA + Qwen3 | ~40GB | 계획 중 |
 
 ### 5.4 SAM 3D Body (바디 아바타 생성)
@@ -686,16 +685,7 @@ Launch 카탈로그 시착은 사전 등록된 3D 에셋을 사용하며, 본 �
 | T-Pose 생성 | MHR TorchScript (`mhr_model.pt`) | pymomentum-gpu 미호환 → TorchScript 대체 |
 | 리깅 + 익스포트 | Blender 4.2 LTS (헤드리스) | FBX 임포트 → 정점 오버라이드 → GLB 익스포트, 스킨 검증 |
 
-### 5.5 SwiftTry (비디오 VTON)
-
-| 항목 | 선택 | 근거 |
-|------|------|------|
-| 포즈 추출 | DWPose (ONNX, YOLOX + Wholebody) | 134 키포인트, 빠른 추론 |
-| 마스크 생성 | SAM2 Image Predictor (`facebook/sam2.1-hiera-large`) | per-frame negative points 지원 (Video Predictor는 미지원) |
-| 시착 추론 | SwiftTry (SD1.5 + MotionModules, AAAI 2025) | 25 DDIM 스텝, CFG 3.5, v-prediction |
-| Colab 호환 | diffusers 0.24+패치 5개 | Colab 네이티브 torch 2.9 유지, diffusers 호환 패치 |
-
-### 5.6 FLUX.2 VTON (이미지 VTON + 사이즈 제어)
+### 5.5 FLUX.2 VTON (이미지 VTON + 사이즈 제어)
 
 | 항목 | 선택 | 근거 |
 |------|------|------|
@@ -704,7 +694,7 @@ Launch 카탈로그 시착은 사전 등록된 3D 에셋을 사용하며, 본 �
 | 사이즈 제어 | SiCo 방향성 팽창 + Poisson 합성 | 어깨 앵커 고정 + 좌우/하단 차등 확장 |
 | 텍스트 제어 | Qwen3-8B + FITSPEC v4 (비율 기반) | 체형별 동적 프롬프트 생성 |
 
-### 5.7 TRELLIS.2 포팅 상태
+### 5.6 TRELLIS.2 포팅 상태
 
 | 항목 | 상태 |
 |------|------|
@@ -777,8 +767,6 @@ Launch 카탈로그 시착은 사전 등록된 3D 에셋을 사용하며, 본 �
 | FLUX.2 Klein 9B | 확인 필요 | 확인 필요 | Black Forest Labs 모델, 라이선스 조건 별도 확인 |
 | Qwen2.5-VL-3B-Instruct | Apache 2.0 | O | Alibaba Qwen |
 | SAM 3D Body DINOv3 | Meta 라이선스 | 확인 필요 | gated 모델, Meta 라이선스 동의 + HF_TOKEN 필요 |
-| SwiftTry | 확인 필요 | 확인 필요 | VinAI Research, AAAI 2025 |
-| SAM2 (hiera-large) | Apache 2.0 | O | Meta, 마스크 생성 |
 | VTON LoRA (fal) | Apache 2.0 | O | FLUX.2 Klein VTON LoRA |
 | diffusers | Apache 2.0 | O | HuggingFace |
 | transformers | Apache 2.0 | O | HuggingFace |

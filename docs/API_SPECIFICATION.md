@@ -2,7 +2,7 @@
 
 > AutoFit v2 WebAR — 백엔드 REST API 전체 명세
 > **문서 버전**: 1.3 | **최종 갱신**: 2026-03-17
-> **적용 범위**: 1~15장은 Launch MVP 구현 계약이다. 단, Section 7 `generate-3d` 및 Colab GPU 파이프라인 엔드포인트(`body-avatars/generate`, `vton/video`, `vton/image`)는 Post-Launch/internal 참고 계약이며 Launch 범위에 포함되지 않는다. 16장은 Post-MVP 참고 부록이다.
+> **적용 범위**: 1~15장은 Launch MVP 구현 계약이다. 단, Section 7 `generate-3d` 및 Colab GPU 파이프라인 엔드포인트(`body-avatars/generate`, `vton/image`)는 Post-Launch/internal 참고 계약이며 Launch 범위에 포함되지 않는다. 16장은 Post-MVP 참고 부록이다.
 > **스키마 기준**: DB 컬럼/관계/참조 무결성은 `ERD.md`를 단일 기준으로 한다
 
 ## 1. 공통 설계 원칙
@@ -958,7 +958,6 @@ Launch에는 본 엔드포인트가 노출되지 않는다. Post-Launch 승격 �
 COLAB_TPOSE_URL=https://xxxxx.gradio.live          # flux2-tpose
 COLAB_TRELLIS_URL=https://yyyyy.gradio.live         # TRELLIS.2
 COLAB_SAM3D_URL=https://zzzzz.gradio.live           # SAM 3D Body
-COLAB_SWIFTTRY_URL=https://aaaaa.gradio.live        # SwiftTry
 COLAB_VTON_URL=https://bbbbb.gradio.live            # FLUX.2 VTON
 ```
 
@@ -1017,40 +1016,6 @@ def call_colab_endpoint(colab_url: str, api_name: str, **kwargs):
 
 - FBX 정점 수 불일치 시: 비개인화 기본 형상 리깅 GLB 반환 (`method: "stock"`)
 - 스키닝 검증 실패 시: `skinning_verified: false` + `avatar_url`에 `_unverified` 접미사
-
----
-
-### POST /api/v1/vton/video (public) — Post-Launch/internal
-
-> **Launch 범위 아님**: SwiftTry 비디오 가상 시착. Post-Launch/internal 참고 계약.
-
-사용자 비디오 + 의류 이미지를 입력받아 가상 시착 결과 비디오를 생성한다. 백엔드가 Colab SwiftTry Gradio endpoint를 proxy 호출한다.
-
-**요청 (multipart/form-data):**
-
-| 필드 | 타입 | 필수 | 설명 |
-|------|------|------|------|
-| video | File (video/mp4) | O | 사용자 비디오 (30fps 권장, 384×512 내부 리사이즈) |
-| garment_image | File (image/png) | O | 의류 이미지 (PNG, 흰색 배경 권장) |
-
-**응답 (200 OK):**
-
-```json
-{
-  "result_url": "/assets/generated/{session_id}/tryon_result.mp4",
-  "duration_seconds": 180.5,
-  "frame_count": 150,
-  "resolution": "384x512",
-  "elapsed_seconds": 240.3
-}
-```
-
-**에러:**
-
-- `400 VALIDATION_ERROR`: 비디오/이미지 누락 또는 형식 오류
-- `413 REQUEST_ENTITY_TOO_LARGE`: 비디오 크기 초과 (최대 50MB)
-- `500 INTERNAL_ERROR`: Colab 전처리(DWPose/SAM2) 또는 추론 실패
-- `503 SERVICE_UNAVAILABLE`: Colab 세션 비활성
 
 ---
 

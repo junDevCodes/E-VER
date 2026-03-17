@@ -29,7 +29,6 @@
 | T-Pose 정규화 (FLUX.2 Klein, Post-Launch/internal) | - | **O** |
 | VLM 의류 분석 (Qwen2.5-VL, Post-Launch/internal) | - | **O** |
 | 3D 바디 아바타 생성 (SAM 3D Body, Post-Launch/internal) | - | **O** |
-| 비디오 가상 시착 (SwiftTry, Post-Launch/internal) | - | **O** |
 | 이미지 가상 시착 + 사이즈 제어 (FLUX.2 VTON, Post-Launch/internal) | - | **O** |
 | 핏 분석 파이프라인 (Post-Launch/internal) | - | **O** |
 | AR 바디 트래킹 (MediaPipe) | - | 브라우저 클라이언트 |
@@ -126,7 +125,6 @@
 │  │  ├── Image-to-3D (TRELLIS.2 4B) — Gradio API            │   │
 │  │  ├── 의류 인식/분석 (Qwen2.5-VL-3B)                      │   │
 │  │  ├── 3D 바디 아바타 (SAM 3D Body DINOv3) — Gradio API   │   │
-│  │  ├── 비디오 가상 시착 (SwiftTry) — 전처리+추론            │   │
 │  │  ├── 이미지 가상 시착 (FLUX.2 VTON) — 사이즈 제어        │   │
 │  │  ├── 핏 분석 + 착장 이미지 생성 (FLUX.2 Klein Base 9B)    │   │
 │  │  ├── 자동 리깅 (Blender 헤드리스)                         │   │
@@ -168,15 +166,6 @@
                                         │
                                         ▼
                                  리깅 GLB → 에셋 스토리지 or 브라우저 직접 사용
-
-[비디오 가상 시착 흐름 — Post-Launch/internal]
-소비자 → Next.js → Colab SwiftTry Gradio API (비디오 + 의류 이미지)
-                          │
-                          ▼
-                   DWPose + SAM2 전처리 → SwiftTry 추론
-                          │
-                          ▼
-                   시착 결과 비디오 (.mp4) → 브라우저에 반환
 
 [이미지 가상 시착 + 사이즈 제어 흐름 — Post-Launch/internal]
 소비자 → Next.js → Colab FLUX.2 VTON Gradio API (사진 + 의류 + 사이즈)
@@ -319,7 +308,6 @@ server {
 | T-Pose 정규화 (FLUX.2 Klein) | Colab | Gradio API `/convert` |
 | 의류 인식/분석 (Qwen2.5-VL) | Colab | Gradio API |
 | 3D 바디 아바타 생성 (SAM 3D Body) | Colab | Gradio API → 리깅 GLB를 인프라에 업로드 또는 브라우저 직접 반환 |
-| 비디오 가상 시착 (SwiftTry) | Colab | Gradio API → 시착 MP4를 브라우저에 직접 반환 |
 | 이미지 가상 시착 (FLUX.2 VTON) | Colab | Gradio API → 사이즈별 시착 PNG를 브라우저에 직접 반환 |
 | 핏 분석 + 이미지 생성 | Colab | Gradio API → 결과를 브라우저에 직접 반환 |
 | AR 바디 트래킹 | 브라우저 | 서버 연산 없음 |
