@@ -1,5 +1,5 @@
 // ============================================================
-// AutoFit v2 WebAR — PostgreSQL 16 Database Schema (DBML)
+// Ever v2 WebAR — PostgreSQL 16 Database Schema (DBML)
 // 문서 버전: 3.5 | 최종 갱신: 2026-03-17
 // 기반: v3.4 + GPU 파이프라인 에셋 저장 (generated_avatars, T-Pose image_type, fitting_sessions AI 아바타 FK)
 // 역할: Launch MVP + Post-MVP 2D 시착 DB 계약의 DBML 표현

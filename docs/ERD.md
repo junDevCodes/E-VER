@@ -1,6 +1,6 @@
 # 데이터베이스 스키마 설계 (ERD)
 
-> AutoFit v2 WebAR — PostgreSQL 16 데이터베이스 스키마
+> Ever v2 WebAR — PostgreSQL 16 데이터베이스 스키마
 > **문서 버전**: 3.5
 > **최종 갱신**: 2026-03-17
 > **변경 사유**: v3.4 + GPU 파이프라인 에셋 저장 지원 (generated_avatars 테이블 추가, garment_images T-Pose 타입 확장, fitting_sessions AI 아바타 FK 추가)
@@ -1429,7 +1429,7 @@ CREATE EXTENSION IF NOT EXISTS pg_trgm;
 -- 샘플 브랜드
 -- ============================================================
 INSERT INTO brands (name, logo_url, website_url, contact_email) VALUES
-    ('AutoFit 기본', '/assets/brands/autofit_logo.png', 'https://autofit.com', 'contact@autofit.com'),
+    ('Ever 기본', '/assets/brands/ever_logo.png', 'https://ever.com', 'contact@ever.com'),
     ('모던웨어', '/assets/brands/modernwear_logo.png', 'https://modernwear.co.kr', 'biz@modernwear.co.kr'),
     ('스타일랩', '/assets/brands/stylelab_logo.png', 'https://stylelab.kr', 'partner@stylelab.kr');
 
@@ -1470,11 +1470,11 @@ INSERT INTO body_presets (
 -- 관리자 계정
 -- ============================================================
 INSERT INTO users (email, name, role) VALUES
-    ('admin@autofit.com', '관리자', 'admin');
+    ('admin@ever.com', '관리자', 'admin');
 
 -- 관리자 이메일 인증 정보 (비밀번호: admin123! → bcrypt 해시)
 INSERT INTO user_credentials (user_id, password_hash, email_verified, email_verified_at) VALUES
-    ((SELECT id FROM users WHERE email = 'admin@autofit.com'),
+    ((SELECT id FROM users WHERE email = 'admin@ever.com'),
      '$2b$12$LJ3m4ys2YG0h5gHnKzqXxeZbZG9aHmPKjKz3v1A2B3C4D5E6F7G8H',
      TRUE,
      NOW());

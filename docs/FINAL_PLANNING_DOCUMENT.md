@@ -366,7 +366,7 @@ v1(매장 미러)은 NVIDIA GPU가 장착된 전용 디바이스를 전제로 �
 
 | ID | 요구사항 | 수용 기준 |
 |----|---------|----------|
-| FR-010-01 | 가상 시착 기능을 모듈러 ES module SDK로 제공한다 | @autofit/core, @autofit/body-tracker, @autofit/fit-evaluator, @autofit/renderer |
+| FR-010-01 | 가상 시착 기능을 모듈러 ES module SDK로 제공한다 | @ever/core, @ever/body-tracker, @ever/fit-evaluator, @ever/renderer |
 | FR-010-02 | SDK API 키 기반 인증과 도메인 제한을 지원한다 | sdk_configs 테이블 관리, allowed_origins 검증 |
 | FR-010-03 | ONNX 모델과 GLB 에셋을 Service Worker + IndexedDB로 캐시하여 오프라인 시착을 지원한다 | 네트워크 없이 캐시된 에셋으로 시착 가능 |
 | FR-010-04 | SDK 사용량 통계(API 호출 수, 시착 횟수)를 대시보드에 제공한다 | rate_limit 적용, 사용량 모니터링 |
@@ -398,7 +398,7 @@ v1(매장 미러)은 NVIDIA GPU가 장착된 전용 디바이스를 전제로 �
 | NFR-001-14 | Depth 모델 추론 시간 (모바일/WebGL) | < 200ms | ONNX Runtime 프로파일링 |
 | NFR-001-15 | MediaPipe + Depth 결합 FPS (데스크톱) | ≥ 45fps | 병렬 추론 포함 |
 | NFR-001-16 | MediaPipe + Depth 결합 FPS (모바일) | ≥ 25fps | 병렬 추론 포함 |
-| NFR-001-17 | SDK 번들 크기 (@autofit/core, gzip) | < 200KB | Vite tree-shaking 후 |
+| NFR-001-17 | SDK 번들 크기 (@ever/core, gzip) | < 200KB | Vite tree-shaking 후 |
 | NFR-001-18 | ONNX 모델 캐시 크기 | < 150MB | IndexedDB + Service Worker |
 
 **번들 분할 전략** (TECH-01):
