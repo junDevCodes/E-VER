@@ -19,34 +19,34 @@
 - [x] `plan.md`에 E3-A 코드 검증 이슈(I-1~I-5)가 기록되어 있다.
 - [x] `plan.md`에 TS 전환 결정이 기록되어 있다.
 
-## 3. TypeScript 전면 전환 (E3-A00b) ← 현재 착수 대상
+## 3. TypeScript 전면 전환 (E3-A00b) ✅
 
-- [ ] `tsconfig.json`이 strict 모드로 추가되어 있다.
-- [ ] `package.json`에 `typescript` devDependency가 추가되어 있다.
-- [ ] `lib/vision/body-measurement/*.js` → `*.ts` 전환 완료 (JSDoc → interface/type)
-- [ ] `lib/vision/body-measurement/__tests__/*.test.js` → `*.test.ts` 전환 완료
-- [ ] `lib/vision/quality-gate/*.js` → `*.ts` 전환 완료
-- [ ] `lib/vision/quality-gate/__tests__/*.test.js` → `*.test.ts` 전환 완료
-- [ ] `lib/vision/camera.js` → `camera.ts` 전환 완료
-- [ ] `lib/vision/pose-lite-session.js` → `pose-lite-session.ts` 전환 완료
-- [ ] `lib/vision/errors.js` → `errors.ts` 전환 완료
-- [ ] `app/vision-bootstrap/page.js` → `page.tsx` 전환 완료
-- [ ] `app/vision-bootstrap/hooks/*.js` → `*.ts` 전환 완료
-- [ ] `app/vision-bootstrap/components/*.js` → `*.tsx` 전환 완료
-- [ ] `app/vision-bootstrap/constants.js` → `constants.ts` 전환 완료
-- [ ] `vitest.config.js` → `vitest.config.ts` 전환 완료
-- [ ] any 사용이 외부 라이브러리 경계(MediaPipe 등)로만 한정되어 있다.
-- [ ] 기존 export 구조가 유지된다 (import 경로 깨짐 없음).
-- [ ] `npm run build` 통과
-- [ ] `npm run test:unit` 전체 통과 (기존 테스트 케이스 수 유지)
-- [ ] 로직 변경 없음 확인 (타입 추가, 확장자 변경만)
+- [x] `tsconfig.json`이 strict 모드로 추가되어 있다. ✅ strict: true
+- [x] `package.json`에 `typescript` devDependency가 추가되어 있다. ✅ typescript 5.9.3
+- [x] `lib/vision/body-measurement/*.js` → `*.ts` 전환 완료 (JSDoc → interface/type) ✅ 10파일
+- [x] `lib/vision/body-measurement/__tests__/*.test.js` → `*.test.ts` 전환 완료 ✅ 11파일
+- [x] `lib/vision/quality-gate/*.js` → `*.ts` 전환 완료 ✅ 10파일
+- [x] `lib/vision/quality-gate/__tests__/*.test.js` → `*.test.ts` 전환 완료 ✅ 8파일
+- [x] `lib/vision/camera.js` → `camera.ts` 전환 완료 ✅
+- [x] `lib/vision/pose-lite-session.js` → `pose-lite-session.ts` 전환 완료 ✅
+- [x] `lib/vision/errors.js` → `errors.ts` 전환 완료 ✅
+- [x] `app/vision-bootstrap/page.js` → `page.tsx` 전환 완료 ✅
+- [x] `app/vision-bootstrap/hooks/*.js` → `*.ts` 전환 완료 ✅ useVisionHarness.ts
+- [x] `app/vision-bootstrap/components/*.js` → `*.tsx` 전환 완료 ✅ OverlayRenderer.tsx, TaskLogExporter.tsx
+- [x] `app/vision-bootstrap/constants.js` → `constants.ts` 전환 완료 ✅
+- [x] `vitest.config.js` → `vitest.config.ts` 전환 완료 ✅
+- [x] any 사용이 외부 라이브러리 경계(MediaPipe 등)로만 한정되어 있다. ✅
+- [x] 기존 export 구조가 유지된다 (import 경로 깨짐 없음). ✅ .js 잔존 0건
+- [x] `npm run build` 통과 ✅
+- [x] `npm run test:unit` 전체 통과 (기존 테스트 케이스 수 유지) ✅ 472건
+- [x] 로직 변경 없음 확인 (타입 추가, 확장자 변경만) ✅
 
 ## 4. 추천 핵심 필드 계약 + I-1/I-2/I-3 (E3-A01)
 
-- [ ] 추천 핵심 필드가 `shoulder/chest/waist/hip/height + method/grade/confidence`로 정의되어 있다.
-- [ ] 확장 6필드(`arm/inseam/torso/neck_to_hip`)가 `E3-B` 후속 검증 항목으로 분리되어 있다.
-- [ ] 기존 11필드 object shape를 유지할지 여부와 유지 시 비차단 범위가 문서에 명확하다.
-- [ ] E3-A 완료 판정이 `11개 자동 실측치 완성`이 아니라 `추천 핵심 필드 안정화` 기준으로 바뀌었다.
+- [x] 추천 핵심 필드가 `shoulder/chest/waist/hip/height + method/grade/confidence`로 정의되어 있다. ✅ constants.ts CORE_FIELDS + contracts.ts MeasurementResult
+- [x] 확장 6필드(`arm/inseam/torso/neck_to_hip`)가 `E3-B` 후속 검증 항목으로 분리되어 있다. ✅ plan.md E3-B 섹션
+- [x] 기존 11필드 object shape를 유지할지 여부와 유지 시 비차단 범위가 문서에 명확하다. ✅ contracts.ts 11필드 유지, CORE_FIELDS만 blocking
+- [x] E3-A 완료 판정이 `11개 자동 실측치 완성`이 아니라 `추천 핵심 필드 안정화` 기준으로 바뀌었다. ✅ plan.md §E3-A 정의
 - [x] **(I-1)** `user_input` 경로에서 structured baseline result가 생성된다 (`measurement_method: 'user_input'`, height_cm + BMI 기반 추정 둘레). ✅ 코드 검증 완료 (2026-03-16)
 - [x] **(I-1)** `path-selector.test.ts`, `measure-body.test.ts`가 새 동작 기준으로 업데이트됐다. ✅ I-1 전용 10건 통과
 - [x] **(I-2)** `CORE_FIELDS` 상수가 정의되어 있다. ✅ constants.ts L139-147
@@ -107,20 +107,20 @@
 
 ## 8. 완료 체크
 
-- [ ] `autofit/frontend/` 전체가 TypeScript strict 모드다.
-- [ ] Launch 기준이 `추천 핵심 필드 + structured user_input baseline`으로 통일되었다.
-- [ ] 자동 측정 실패가 곧 추천 실패가 되지 않는다.
-- [ ] `user_input` 경로에서 structured baseline result가 생성된다.
-- [ ] core 5필드 completeness gate가 적용되어 부분 결과가 성공으로 저장되지 않는다.
-- [ ] fallback 전환 시 stale result가 즉시 clear된다.
-- [ ] `measurement_method`와 `measurement_provenance`가 분리되어 기록된다.
-- [ ] 추천 핵심 필드가 안정적으로 산출된다.
-- [ ] 확장 6필드는 `E3-B` 후속 범위로 명확히 분리되었다.
-- [ ] TASK 로그에 provenance/fallback/stability 서비스 지표가 포함된다.
+- [x] `autofit/frontend/` 전체가 TypeScript strict 모드다. ✅ tsconfig.json strict: true, .js 잔존 0건
+- [x] Launch 기준이 `추천 핵심 필드 + structured user_input baseline`으로 통일되었다. ✅ plan.md §8 + task.md §5-1
+- [x] 자동 측정 실패가 곧 추천 실패가 되지 않는다. ✅ index.ts user_input fallback + useVisionHarness user_only 경로
+- [x] `user_input` 경로에서 structured baseline result가 생성된다. ✅ createUserInputBaseline() (I-1 해결)
+- [x] core 5필드 completeness gate가 적용되어 부분 결과가 성공으로 저장되지 않는다. ✅ validateCoreFields() (I-2 해결)
+- [x] fallback 전환 시 stale result가 즉시 clear된다. ✅ useVisionHarness setMeasurementResult(null) (I-3 해결)
+- [x] `measurement_method`와 `measurement_provenance`가 분리되어 기록된다. ✅ MEASUREMENT_METHODS vs MEASUREMENT_PROVENANCES
+- [ ] 추천 핵심 필드가 안정적으로 산출된다. (실측 확인 후 판정)
+- [x] 확장 6필드는 `E3-B` 후속 범위로 명확히 분리되었다. ✅ plan.md E3-B 섹션
+- [x] TASK 로그에 provenance/fallback/stability 서비스 지표가 포함된다. ✅ useVisionHarness bodyMeasurementTaskLog (I-4 해결)
 - [x] WIDTH overlay가 dev 도구로 격리되었다. ✅ 코드 검증 완료
 - [x] width 추출이 multi-row median으로 개선되었다. ✅ 코드 검증 완료
-- [ ] `11개 수동 치수 입력 폼`이 Launch 기본 경로에서 제거되었다.
-- [ ] E3-A 실측 로그가 재현 가능하다.
+- [x] `11개 수동 치수 입력 폼`이 Launch 기본 경로에서 제거되었다. ✅ structured input baseline (height_cm + weight_kg)만 사용
+- [ ] E3-A 실측 로그가 재현 가능하다. (실측 수행 후 판정)
 
 ## 9. E3-03 측면 포즈 캡처 코드 검증 ✅ (2026-03-16)
 
@@ -139,7 +139,7 @@
 
 ## 10. 후속 백로그 확인
 
-- [ ] E3-B 범위(확장 6필드 정식 안정화, GT 튜닝, HW handoff 근거)가 문서에 별도 남아 있다.
-- [ ] E4 연결점(`recommendation core + provenance`)이 task/plan에 명시되어 있다.
-- [ ] E5 연결점(`auth + consent` 전제)이 task/plan에 명시되어 있다.
-- [ ] E3-03 코드 검증 이슈 J-1~J-6이 plan.md에 기록되어 있다.
+- [x] E3-B 범위(확장 6필드 정식 안정화, GT 튜닝, HW handoff 근거)가 문서에 별도 남아 있다. ✅ plan.md E3-B + task.md §E3-B
+- [x] E4 연결점(`recommendation core + provenance`)이 task/plan에 명시되어 있다. ✅ plan.md E4 트랙 + task.md §9
+- [x] E5 연결점(`auth + consent` 전제)이 task/plan에 명시되어 있다. ✅ plan.md E5 트랙 + §8 Transmission Precondition
+- [x] E3-03 코드 검증 이슈 J-1~J-6이 plan.md에 기록되어 있다. ✅ plan.md §E3-03 코드 검증 이슈 (J-1~J-6)
