@@ -14,30 +14,30 @@ While most traditional state management libraries are great for working with cli
 
 ## Installation
 
-You can install EverFit via NPM
+You can install Ever via NPM
 
 **NPM**
 
 ```sh
-npm i everfit
+npm i ever
 ```
 
 **PNPM**
 
 ```sh
-pnpm add everfit
+pnpm add ever
 ```
 
 **YARN**
 
 ```sh
-yarn add everfit
+yarn add ever
 ```
 
 **BUN**
 
 ```sh
-bun add everfit
+bun add ever
 ```
 
 ## Quick Start
