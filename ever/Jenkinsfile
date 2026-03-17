@@ -16,8 +16,8 @@
 // │  │  변경 디렉토리 감지  │  git diff로 변경된 파일 목록 추출         │
 // │  └────┬─────────────┘                                            │
 // │       │                                                          │
-// │       ├── frontend/ 변경 ──▶ npm build → frontend_build 볼륨 주입 │
-// │       │                      (Nginx 재시작 불필요, 볼륨 자동 반영) │
+// │       ├── frontend/ 변경 ──▶ docker build (prod 타겟)             │
+// │       │                      → docker compose up -d frontend      │
 // │       │                                                          │
 // │       ├── backend/ 변경 ───▶ docker build (prod 타겟)             │
 // │       │                      → docker compose up -d backend      │
@@ -43,7 +43,7 @@
 // │  핵심 원칙:                                                      │
 // │  ① 이미지 빌드는 Jenkins에서 사전 완료 → compose up에 --build 불필요│
 // │  ② Nginx 설정 변경은 reload만 (zero-downtime)                    │
-// │  ③ 프론트엔드는 볼륨 주입만 (컨테이너 재시작 불필요)               │
+// │  ③ 프론트엔드는 백엔드와 동일한 이미지 빌드 → 재배포 방식          │
 // │  ④ 변경된 서비스만 배포 (불필요한 재시작 최소화)                   │
 // └──────────────────────────────────────────────────────────────────┘
 // ═══════════════════════════════════════════════════════════════════
@@ -53,6 +53,7 @@ pipeline {
 
     environment {
         COMPOSE_PROJECT = 'ever-app'
+        IMAGE_FRONTEND  = 'ever-frontend'
         IMAGE_BACKEND   = 'ever-backend'
         GITLAB_CREDENTIALS = 'gitlab-api-token'
     }
@@ -89,6 +90,7 @@ pipeline {
 
                     // 앱 컨테이너 재생성이 필요한 변경 (compose up -d)
                     env.APP_REDEPLOY = (
+                        env.FRONTEND_CHANGED == 'true' ||
                         env.BACKEND_CHANGED == 'true' ||
                         env.COMPOSE_CHANGED == 'true'
                     ).toString()
@@ -109,10 +111,8 @@ pipeline {
             }
         }
 
-        // ── 프론트엔드 빌드 ──
-        // DooD: workspace가 named volume 내부이므로 호스트 경로 bind mount 불가
-        // → ever_jenkins_data 볼륨을 직접 마운트하여 소스 접근
-        // 빌드 결과는 frontend_build 볼륨에 주입 → Nginx 즉시 반영
+        // ── 프론트엔드 이미지 빌드 ──
+        // Next.js standalone 모드: Docker 이미지로 빌드 후 컨테이너 재생성
         stage('Build Frontend') {
             when {
                 expression { env.FRONTEND_CHANGED == 'true' }
@@ -120,12 +120,11 @@ pipeline {
             steps {
                 dir('ever') {
                     sh """
-                        docker run --rm \
-                            -v ever_jenkins_data:/var/jenkins_home \
-                            -v ever-app_frontend_build:/output \
-                            -w \$(pwd)/frontend \
-                            node:20-alpine \
-                            sh -c "npm install && npm run build && rm -rf /output/* && cp -r out/* /output/"
+                        docker build \
+                            --target prod \
+                            --tag ${IMAGE_FRONTEND}:latest \
+                            --tag ${IMAGE_FRONTEND}:build-${BUILD_NUMBER} \
+                            ./frontend
                     """
                 }
             }
