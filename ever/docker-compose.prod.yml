@@ -5,6 +5,15 @@
 # ═══════════════════════════════════════════════════════════════
 
 services:
+  frontend:
+    build:
+      context: ./frontend
+      target: prod
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+
   backend:
     build:
       context: ./backend
