@@ -1,7 +1,8 @@
-# 인프라 기획서 — AutoFit v2 WebAR
+# 인프라 기획서 — Ever v2 WebAR
 
-> **문서 버전**: 2.0
-> **작성일**: 2026-03-11 (v2.0 개정)
+> **문서 버전**: 2.1
+> **작성일**: 2026-03-17 (v2.1 개정)
+> **v2.0 작성일**: 2026-03-11
 > **v1.0 작성일**: 2026-03-10
 > **프로젝트명**: WebAR 기반 가상 의류 시착 웹 애플리케이션
 > **개발 기간**: 2026.02.19 ~ 2026.04.03 (6주)
@@ -27,6 +28,8 @@
 | 3D 모델 생성 (TRELLIS.2, Post-Launch/internal) | - | **O** |
 | T-Pose 정규화 (FLUX.2 Klein, Post-Launch/internal) | - | **O** |
 | VLM 의류 분석 (Qwen2.5-VL, Post-Launch/internal) | - | **O** |
+| 3D 바디 아바타 생성 (SAM 3D Body, Post-Launch/internal) | - | **O** |
+| 이미지 가상 시착 + 사이즈 제어 (FLUX.2 VTON, Post-Launch/internal) | - | **O** |
 | 핏 분석 파이프라인 (Post-Launch/internal) | - | **O** |
 | AR 바디 트래킹 (MediaPipe) | - | 브라우저 클라이언트 |
 
@@ -36,7 +39,7 @@
 - **인프라 = 정적 서빙 + 데이터 저장소**: 프론트엔드 빌드 결과물 서빙 + 의류 메타데이터/이미지 저장
 - **AR은 클라이언트 사이드**: MediaPipe, Three.js, Kalidokit 등 모든 AR 처리는 사용자 브라우저에서 실행
 - **Post-Launch/internal GPU 경로 분리**: Colab 또는 전용 GPU gateway는 Launch 외부 경로로 분리하고, 생성 에셋만 검수 후 인프라에 반입한다
-- **`/home/` 기반 퍼미션 관리**: 제공 서버에서 시스템 디렉토리(`/data/`, `/mnt/`, `/opt/` 등) 권한을 임의로 변경할 수 없으므로, 모든 프로젝트 데이터와 볼륨은 `/home/ubuntu/autofit/` 하위에 배치한다. 별도 HDD 없이 루트 디스크(SSD 320GB) 단일 구성으로 운영한다
+- **`/home/` 기반 퍼미션 관리**: 제공 서버에서 시스템 디렉토리(`/data/`, `/mnt/`, `/opt/` 등) 권한을 임의로 변경할 수 없으므로, 모든 프로젝트 데이터와 볼륨은 `/home/ubuntu/ever/` 하위에 배치한다. 별도 HDD 없이 루트 디스크(SSD 320GB) 단일 구성으로 운영한다
 - **네트워크 계층 격리**: 앱(프론트엔드 프록시), 백엔드(데이터), CI/CD, 모니터링을 각각 독립 Docker 네트워크로 분리하여 최소 권한 원칙을 적용한다
 
 ---
@@ -102,7 +105,7 @@
 │  └ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ┘  │
 │                                                                  │
 │  ┌──────────────────────────────────────────────────────────┐  │
-│  │  에셋 스토리지 (/home/ubuntu/autofit/data/)               │  │
+│  │  에셋 스토리지 (/home/ubuntu/ever/data/)               │  │
 │  │  ├ assets/  — 의류 이미지, 3D GLB, 바디 프리셋 (서빙용)    │  │
 │  │  ├ archive/ — 원본 이미지 아카이브                         │  │
 │  │  ├ backups/ — DB 백업 (14일 보관)                         │  │
@@ -118,9 +121,11 @@
 │  ┌──────────────────────────────────────────────────────────┐   │
 │  │  AI 파이프라인 (전부 Colab에서 실행)                       │   │
 │  │                                                          │   │
-│  │  ├── T-Pose 정규화 (FLUX.2 Klein 9B)                    │   │
-│  │  ├── Image-to-3D (TRELLIS.2 4B)                         │   │
+│  │  ├── T-Pose 정규화 (FLUX.2 Klein 9B) — /convert          │   │
+│  │  ├── Image-to-3D (TRELLIS.2 4B) — Gradio API            │   │
 │  │  ├── 의류 인식/분석 (Qwen2.5-VL-3B)                      │   │
+│  │  ├── 3D 바디 아바타 (SAM 3D Body DINOv3) — Gradio API   │   │
+│  │  ├── 이미지 가상 시착 (FLUX.2 VTON) — 사이즈 제어        │   │
 │  │  ├── 핏 분석 + 착장 이미지 생성 (FLUX.2 Klein Base 9B)    │   │
 │  │  ├── 자동 리깅 (Blender 헤드리스)                         │   │
 │  │  └── 에셋 최적화 (gltf-transform, Draco, KTX2)           │   │
@@ -153,6 +158,24 @@
                    → 브라우저에서 MediaPipe + Three.js로 AR 시착
                      (서버 연산 없음, 전부 클라이언트)
 
+[바디 아바타 생성 흐름 — Post-Launch/internal]
+운영자/소비자 → 전신 사진 업로드 → Colab SAM 3D Body Gradio API
+                                        │
+                                        ▼
+                                 SAM 3D Body 추론 → MHR T-Pose → Blender 리깅
+                                        │
+                                        ▼
+                                 리깅 GLB → 에셋 스토리지 or 브라우저 직접 사용
+
+[이미지 가상 시착 + 사이즈 제어 흐름 — Post-Launch/internal]
+소비자 → Next.js → Colab FLUX.2 VTON Gradio API (사진 + 의류 + 사이즈)
+                          │
+                          ▼
+                   FLUX.2 Klein + VTON LoRA → 사이즈별 시착 이미지 생성
+                          │
+                          ▼
+                   사이즈별 시착 PNG → 브라우저에 반환
+
 [핏 분석 + 이미지 생성 흐름]
 소비자 → Next.js → Colab Gradio API (전신 사진 + 상품 선택)
                           │
@@ -182,11 +205,11 @@
 ```nginx
 server {
     listen 443 ssl http2;
-    server_name autofit.example.com;
+    server_name ever.example.com;
 
     # TLS 설정
-    ssl_certificate     /etc/letsencrypt/live/autofit.example.com/fullchain.pem;
-    ssl_certificate_key /etc/letsencrypt/live/autofit.example.com/privkey.pem;
+    ssl_certificate     /etc/letsencrypt/live/ever.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/ever.example.com/privkey.pem;
     ssl_protocols TLSv1.3;
 
     # 프론트엔드 (Next.js 프록시)
@@ -256,7 +279,7 @@ server {
 
 | 항목 | 설명 |
 |------|------|
-| 역할 | REST API — 인증, 카탈로그 CRUD, 에셋 관리, 세션/통계 |
+| 역할 | REST API — 인증, 카탈로그 CRUD, 3D/2D 시착 세션, 에셋 관리, 통계 |
 | 프레임워크 | FastAPI (Python 3.11+) |
 | ORM | SQLAlchemy 2.0 + Alembic (마이그레이션) |
 | 인증 | JWT (Access Token 15분, Refresh Token 7일) |
@@ -272,6 +295,7 @@ server {
 | `POST /api/v1/garments/{garment_id}/variants` | 변형 + 사이즈 치수 등록 | 내부적으로 `garment_sizes` upsert |
 | `GET /api/v1/body-presets` | 바디 프리셋 목록 | taxonomy 기반 representative anchor 12종 |
 | `POST /api/v1/fitting-sessions` | 피팅 세션 기록 저장 | 사용자 시착 이력 |
+| `GET/POST /api/v1/image-fitting-sessions*` | 2D 이미지 시착 세션 | Post-MVP experimental, private storage + signed URL |
 | `GET/POST /api/v1/fit-evaluations` | 핏 평가 결과 저장/조회 | 로그인 + 동의 세션만 저장 |
 | `GET /api/v1/favorites/*` | 즐겨찾기 관리 | 사용자별 |
 | `GET /api/v1/stats/fitting-sessions` | 관리 대시보드 통계 | 시착 횟수, 인기 의류 |
@@ -281,10 +305,12 @@ server {
 
 | 기능 | 처리 위치 | 연동 방식 |
 |------|----------|----------|
-| 3D 모델 생성 | Colab | Gradio API → 결과 GLB를 인프라에 업로드 |
-| T-Pose 정규화 | Colab | Gradio API |
-| 의류 인식/분석 | Colab | Gradio API |
-| 핏 분석 + 이미지 생성 | Colab | Gradio API → 결과를 브라우저에 직접 반환 |
+| 3D 의류 모델 생성 (TRELLIS.2) | Colab | Gradio API → 결과 GLB를 인프라에 업로드 |
+| T-Pose 정규화 (FLUX.2 Klein) | Colab | Gradio API `/convert` |
+| 의류 인식/분석 (Qwen2.5-VL) | Colab | Gradio API |
+| 3D 바디 아바타 생성 (SAM 3D Body) | Colab | Gradio API → 리깅 GLB를 인프라에 업로드 또는 브라우저 직접 반환 |
+| 이미지 가상 시착 (FLUX.2 VTON) | Colab | Gradio API → 사이즈별 시착 PNG를 브라우저에 직접 반환 |
+| 핏 분석 + 이미지 생성 | Colab | Gradio API → FastAPI가 private storage 저장 후 signed URL 반환 |
 | AR 바디 트래킹 | 브라우저 | 서버 연산 없음 |
 | 3D 렌더링 | 브라우저 | 서버 연산 없음 |
 
@@ -309,10 +335,13 @@ server {
 | `garment_images` | 상품 이미지 경로 (정면/후면/측면/디테일) | 상품당 3~20장 |
 | `garment_variants` | 사이즈×색상 조합 (SKU, 재고, 3D 모델 URL) | 상품당 7~21개 |
 | `garment_sizes` | 사이즈별 실측 치수 (어깨, 가슴, 허리 등 cm) | 상품당 7개 |
+| `garment_attributes` | 2D 시착용 Fashionpedia 속성 캐시 | 상품당 0~1건 |
 | `body_presets` | 바디 프리셋 (taxonomy 기반 representative anchor) | 12건 (초기 anchor) |
 | `fitting_sessions` | 피팅 세션 기록 | 증가 |
+| `image_fitting_sessions` | 2D 이미지 시착 세션 기록 | Post-MVP 증가 |
 | `body_measurements` | 신체 측정 결과 (11개 치수 + measurement_method + accuracy_grade) | 세션당 1건 |
 | `fit_evaluations` | 핏 평가 결과 (적합도, 핏 타입) | 세션당 1건 |
+| `image_fit_analyses` | 2D Ease 기반 핏 분석 결과 | image session당 N건 |
 | `favorites` | 즐겨찾기 | 사용자당 N건 |
 | `tags`, `garment_tags` | 태그 기반 검색 | 상품당 N개 |
 
@@ -342,17 +371,17 @@ server {
 | 항목 | 설명 |
 |------|------|
 | 역할 | 의류 이미지, 3D GLB 파일, 착장 이미지 저장 |
-| 방식 | 호스트 바인드 마운트 (`/home/ubuntu/autofit/data/assets/`), Nginx에서 `/assets/`로 서빙 |
+| 방식 | 호스트 바인드 마운트 (`/home/ubuntu/ever/data/assets/`), Nginx에서 `/assets/`로 서빙 |
 | 용량 목표 | ~100~150GB (SSD 320GB 단일 구성 내) |
 
 **디렉토리 구조 (루트 디스크 단일 구성):**
 
 > **경로 정책**: 시스템 디렉토리(`/data/`, `/mnt/`, `/opt/` 등)는 권한 제약으로 사용하지 않는다.
-> 모든 프로젝트 데이터는 `/home/ubuntu/autofit/` 하위에 배치한다.
+> 모든 프로젝트 데이터는 `/home/ubuntu/ever/` 하위에 배치한다.
 > 별도 HDD 마운트 없이 루트 디스크(SSD 320GB) 단일 구성으로 운영한다.
 
 ```
-/home/ubuntu/autofit/
+/home/ubuntu/ever/
 ├── data/
 │   ├── assets/                          # 활성 에셋 (Nginx에서 서빙)
 │   │   ├── images/                      # 상품 이미지 썸네일/리사이즈 (서빙용)
@@ -365,10 +394,14 @@ server {
 │   │   │   └── {garment_id}/
 │   │   │       └── {variant_id}.glb     # Draco 압축 + KTX2 텍스처
 │   │   │
-│   │   ├── body-presets/                # 바디 프리셋 VRM (사전 배포)
+│   │   ├── body-presets/                # 바디 프리셋 VRM (사전 배포, 정적 12종)
 │   │   │   ├── body_male_xs_narrow_balanced.vrm
 │   │   │   ├── ...
 │   │   │   └── body_female_xxl_balanced_full.vrm   # representative anchor 12종
+│   │   │
+│   │   ├── avatars/                     # AI 개인화 아바타 GLB (SAM 3D Body, Post-Launch)
+│   │   │   └── {user_id}/
+│   │   │       └── {avatar_id}.glb     # 리깅 GLB (스켈레톤 + 스키닝, 50~200KB)
 │   │   │
 │   │   ├── generated/                   # AI 생성 착장 이미지 (Colab에서 생성)
 │   │   │   └── {session_id}/
@@ -508,7 +541,7 @@ services:
       - ./nginx/conf.d:/etc/nginx/conf.d:ro
       - ./nginx/ssl:/etc/nginx/ssl:ro
       - frontend_build:/usr/share/nginx/html:ro
-      - /home/ubuntu/autofit/data/assets:/data/assets:ro
+      - /home/ubuntu/ever/data/assets:/data/assets:ro
     networks:
       - app_frontend
     depends_on:
@@ -521,13 +554,13 @@ services:
       context: ./backend
       dockerfile: Dockerfile
     environment:
-      - DATABASE_URL=postgresql+asyncpg://autofit:${DB_PASSWORD}@db:5432/autofit
+      - DATABASE_URL=postgresql+asyncpg://ever:${DB_PASSWORD}@db:5432/ever
       - REDIS_URL=redis://redis:6379/0
       - JWT_SECRET_KEY=${JWT_SECRET_KEY}
-      - CORS_ORIGINS=https://autofit.example.com
+      - CORS_ORIGINS=https://ever.example.com
     volumes:
-      - /home/ubuntu/autofit/data/assets:/data/assets
-      - /home/ubuntu/autofit/data/archive:/data/archive
+      - /home/ubuntu/ever/data/assets:/data/assets
+      - /home/ubuntu/ever/data/archive:/data/archive
     networks:
       - app_frontend    # Nginx와 통신
       - app_backend     # DB, Redis와 통신
@@ -542,15 +575,15 @@ services:
   db:
     image: postgres:16-alpine
     environment:
-      - POSTGRES_DB=autofit
-      - POSTGRES_USER=autofit
+      - POSTGRES_DB=ever
+      - POSTGRES_USER=ever
       - POSTGRES_PASSWORD=${DB_PASSWORD}
     volumes:
       - pg_data:/var/lib/postgresql/data
     networks:
       - app_backend     # 백엔드 전용 — Nginx, Jenkins에서 접근 불가
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U autofit"]
+      test: ["CMD-SHELL", "pg_isready -U ever"]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -568,10 +601,10 @@ services:
 
 networks:
   app_frontend:
-    name: autofit_app_frontend
+    name: ever_app_frontend
     driver: bridge
   app_backend:
-    name: autofit_app_backend
+    name: ever_app_backend
     driver: bridge
     internal: true      # 외부 인터넷 접근 차단 (DB/Redis 보호)
 
@@ -608,7 +641,7 @@ services:
 
 networks:
   cicd:
-    name: autofit_cicd
+    name: ever_cicd
     driver: bridge
 
 volumes:
@@ -646,7 +679,7 @@ services:
       - grafana_data:/var/lib/grafana
     environment:
       - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_PASSWORD}
-      - GF_SERVER_ROOT_URL=https://autofit.example.com/grafana/
+      - GF_SERVER_ROOT_URL=https://ever.example.com/grafana/
       - GF_SERVER_SERVE_FROM_SUB_PATH=true
     networks:
       - monitoring
@@ -656,7 +689,7 @@ services:
 
 networks:
   monitoring:
-    name: autofit_monitoring
+    name: ever_monitoring
     driver: bridge
 
 volumes:
@@ -818,7 +851,7 @@ docker compose -f docker-compose.monitoring.yml up -d     # 선택
 
 > **볼륨 배치 전략 (SSD 320GB 단일):**
 > - **PostgreSQL, Redis**: Docker named volume (Docker 엔진이 관리)
-> - **에셋/아카이브/백업/로그**: `/home/ubuntu/autofit/data/` 하위에 호스트 바인드 마운트
+> - **에셋/아카이브/백업/로그**: `/home/ubuntu/ever/data/` 하위에 호스트 바인드 마운트
 > - RAM 16GB이므로 Redis maxmemory를 512MB로 설정 (카탈로그 캐시 여유 확보)
 
 ### 4.7 매니페스트 운영 명령어
@@ -901,7 +934,7 @@ Launch에서는 이 경로를 vendor self-service로 노출하지 않는다. 카
 
 ```
 1. 소비자 → Next.js에서 전신 사진 업로드 + 상품 선택
-2. Next.js → FastAPI experimental endpoint 호출
+2. Next.js → `POST /api/v1/image-fitting-sessions` 호출
 3. FastAPI → 내부 GPU gateway / Colab proxy 호출
    (전신 사진 + 키/몸무게/성별 + 의류 사진 URL + 사이즈 차트)
 4. GPU runtime:
@@ -910,9 +943,11 @@ Launch에서는 이 경로를 vendor self-service로 노출하지 않는다. 카
    c. Phase 2: 신체 치수 추정
    d. Phase 3: Ease 기반 핏 분석
    e. Phase 4: FLUX.2 착장 이미지 생성
-5. FastAPI → Next.js에 결과 반환
-   (사이즈별 착장 이미지 + 핏 분석 결과)
-6. (선택) FastAPI → 결과 TTL 저장 + 삭제 정책 적용
+5. FastAPI → private storage에 사용자 사진/생성 이미지 저장
+   (공개 `/assets/*` 사용 금지, object key + signed URL 정책)
+6. FastAPI → PostgreSQL에 object key/분석 결과로 `image_fitting_sessions` + `image_fit_analyses` 저장
+7. FastAPI → Next.js에 결과 반환
+   (사이즈별 signed image URL + 핏 분석 결과 + guest viewer_token(optional))
 ```
 
 ### 5.4 Colab Gradio API 엔드포인트 (Post-Launch/internal)
@@ -921,7 +956,7 @@ Launch에서는 이 경로를 vendor self-service로 노출하지 않는다. 카
 |-----------|------|------|------|
 | `/convert` | T-Pose 정규화 | front_image, back_image, seed | front_tpose, back_tpose, info |
 | `/generate-3d` | Image-to-3D 생성 | tpose_image, metadata | glb_file, status |
-| `/fit-analysis` | 핏 분석 + 이미지 생성 | person_photo, height, weight, gender, garment_id | fit_result, images[] (Post-MVP 실험 전용) |
+| `/fit-analysis` | 핏 분석 + 이미지 생성 | person_photo, side_photo?, height, weight, gender, garment_id | fit_result, images[] (FastAPI가 signed URL로 변환) |
 
 > `share=True` 공개 URL은 내부 데모/폐쇄형 검증에서는 허용할 수 있으나, Launch MVP의 엔드유저 경로에 노출하지 않는다.
 > Colab 세션이 만료되면 Gradio URL도 무효화되므로, 외부 파일럿/프로덕션 전환 시에는 셀프호스트 GPU 서버 또는 전용 GPU gateway로 대체한다.
@@ -1021,11 +1056,11 @@ Launch에서는 이 경로를 vendor self-service로 노출하지 않는다. 카
 | 용도 | 경로 | 예상 사용량 |
 |------|------|-----------|
 | OS + Docker 엔진 | `/` | ~30~50GB |
-| 프로젝트 전체 | `/home/ubuntu/autofit/` | - |
-| 활성 에셋 (GLB/이미지/VRM) | `/home/ubuntu/autofit/data/assets/` | ~100~150GB |
-| 원본 이미지 아카이브 | `/home/ubuntu/autofit/data/archive/` | ~20~30GB |
-| DB 백업 (14일 보관) | `/home/ubuntu/autofit/data/backups/` | ~5GB |
-| 로그 보관 | `/home/ubuntu/autofit/data/logs/` | ~5GB |
+| 프로젝트 전체 | `/home/ubuntu/ever/` | - |
+| 활성 에셋 (GLB/이미지/VRM) | `/home/ubuntu/ever/data/assets/` | ~100~150GB |
+| 원본 이미지 아카이브 | `/home/ubuntu/ever/data/archive/` | ~20~30GB |
+| DB 백업 (14일 보관) | `/home/ubuntu/ever/data/backups/` | ~5GB |
+| 로그 보관 | `/home/ubuntu/ever/data/logs/` | ~5GB |
 | Docker 볼륨 (PG/Redis) | Docker 관리 | ~5~10GB |
 | Jenkins 워크스페이스 | Docker 관리 | ~10~20GB |
 | **여유** | - | **~50~140GB** |
@@ -1040,11 +1075,11 @@ sudo apt update && sudo apt install -y docker.io docker-compose-v2
 sudo usermod -aG docker $USER  # 로그아웃 후 재접속
 
 # 2. 프로젝트 디렉토리 준비 (/home/ 하위에 배치)
-mkdir -p /home/ubuntu/autofit/data/{assets,archive,backups,logs}
-mkdir -p /home/ubuntu/autofit/data/assets/{images,garments,body-presets,generated,tpose}
+mkdir -p /home/ubuntu/ever/data/{assets,archive,backups,logs}
+mkdir -p /home/ubuntu/ever/data/assets/{images,garments,body-presets,generated,tpose}
 
 # 3. 프로젝트 클론
-cd /home/ubuntu/autofit
+cd /home/ubuntu/ever
 git clone <repo-url> .
 
 # 4. 환경 변수 설정
@@ -1056,14 +1091,14 @@ cd frontend && pnpm install && pnpm build
 # 빌드 결과물을 Docker 볼륨으로 복사
 
 # 6. 앱 코어 서비스 시작 (프로덕션 오버라이드 적용)
-cd /home/ubuntu/autofit
+cd /home/ubuntu/ever
 docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
 
 # 7. DB 마이그레이션
 docker compose exec backend alembic upgrade head
 
 # 8. 바디 프리셋 배포 (사전 제작된 representative anchor 12종 VRM)
-cp assets/body-presets/*.vrm /home/ubuntu/autofit/data/assets/body-presets/
+cp assets/body-presets/*.vrm /home/ubuntu/ever/data/assets/body-presets/
 
 # 9. CI/CD 서비스 시작 (독립 매니페스트)
 docker compose -f docker-compose.cicd.yml up -d
@@ -1072,7 +1107,7 @@ docker compose -f docker-compose.cicd.yml up -d
 docker compose -f docker-compose.monitoring.yml up -d
 
 # 11. TLS 인증서 설정 (Let's Encrypt)
-certbot --nginx -d autofit.example.com
+certbot --nginx -d ever.example.com
 ```
 
 ### 7.3 모노레포 구조
@@ -1080,7 +1115,7 @@ certbot --nginx -d autofit.example.com
 프론트엔드와 백엔드를 단일 레포에서 관리한다.
 
 ```
-autofit-v2/                          # 모노레포 루트
+ever-v2/                          # 모노레포 루트
 ├── frontend/                        # Next.js + R3F 프론트엔드
 │   ├── src/
 │   ├── package.json
@@ -1136,9 +1171,9 @@ pipeline {
     agent any
 
     environment {
-        DOCKER_REGISTRY = 'autofit'
+        DOCKER_REGISTRY = 'ever'
         DEPLOY_SERVER   = credentials('deploy-server-ssh')
-        DEPLOY_PATH     = '/home/ubuntu/autofit'
+        DEPLOY_PATH     = '/home/ubuntu/ever'
     }
 
     stages {
@@ -1294,7 +1329,7 @@ Jenkins는 **독립 매니페스트(`docker-compose.cicd.yml`)** 로 Docker 컨�
 
 ```bash
 # Jenkins 시작 (독립 매니페스트)
-cd /home/ubuntu/autofit
+cd /home/ubuntu/ever
 docker compose -f docker-compose.cicd.yml up -d
 
 # 초기 비밀번호 확인
@@ -1313,7 +1348,7 @@ docker compose -f docker-compose.cicd.yml exec jenkins cat /var/jenkins_home/sec
 
 | Git 서비스 | 설정 |
 |-----------|------|
-| GitLab | Settings → Webhooks → `https://autofit.example.com/jenkins/project/<job-name>` |
+| GitLab | Settings → Webhooks → `https://ever.example.com/jenkins/project/<job-name>` |
 
 > main 브랜치 push 시 자동 트리거. develop 브랜치는 테스트만 실행하고 배포하지 않도록 `when { branch 'main' }` 조건 적용.
 
@@ -1354,8 +1389,8 @@ docker compose -f docker-compose.monitoring.yml down
 
 | 대상 | 방법 | 주기 | 보관 기간 |
 |------|------|------|----------|
-| PostgreSQL | `pg_dump` → gzip 압축 → `/home/ubuntu/autofit/data/backups/` | 매일 03:00 | 14일 (디스크 절약) |
-| 에셋 스토리지 | `/home/ubuntu/autofit/data/assets/` → 동일 디스크 내 아카이브 복사 | 매일 04:00 | 최신 1회분 |
+| PostgreSQL | `pg_dump` → gzip 압축 → `/home/ubuntu/ever/data/backups/` | 매일 03:00 | 14일 (디스크 절약) |
+| 에셋 스토리지 | `/home/ubuntu/ever/data/assets/` → 동일 디스크 내 아카이브 복사 | 매일 04:00 | 최신 1회분 |
 | Redis | 별도 백업 불필요 (캐시이므로 유실 허용) | - | - |
 
 > **루트 디스크 단일 구성 주의사항:**
@@ -1369,7 +1404,7 @@ docker compose -f docker-compose.monitoring.yml down
 #!/bin/bash
 # scripts/backup.sh — DB 백업 + 에셋 아카이브 (루트 디스크 내)
 DATE=$(date +%Y%m%d_%H%M%S)
-DEPLOY_HOME=/home/ubuntu/autofit
+DEPLOY_HOME=/home/ubuntu/ever
 BACKUP_DIR=$DEPLOY_HOME/data/backups
 ARCHIVE_DIR=$DEPLOY_HOME/data/archive
 
@@ -1377,7 +1412,7 @@ mkdir -p $BACKUP_DIR $ARCHIVE_DIR
 
 # PostgreSQL 백업
 docker compose -f $DEPLOY_HOME/docker-compose.yml exec -T db \
-  pg_dump -U autofit autofit | gzip > $BACKUP_DIR/db_$DATE.sql.gz
+  pg_dump -U ever ever | gzip > $BACKUP_DIR/db_$DATE.sql.gz
 
 # 활성 에셋 아카이브 (증분 복사)
 rsync -az $DEPLOY_HOME/data/assets/ $ARCHIVE_DIR/assets_mirror/
@@ -1391,11 +1426,11 @@ echo "[$(date)] Backup completed: db_$DATE.sql.gz"
 ### 9.3 복구 절차
 
 ```bash
-DEPLOY_HOME=/home/ubuntu/autofit
+DEPLOY_HOME=/home/ubuntu/ever
 
 # DB 복구
 gunzip -c $DEPLOY_HOME/data/backups/db_20260310_030000.sql.gz | \
-  docker compose -f $DEPLOY_HOME/docker-compose.yml exec -T db psql -U autofit autofit
+  docker compose -f $DEPLOY_HOME/docker-compose.yml exec -T db psql -U ever ever
 
 # 에셋 복구 (아카이브 → 활성 에셋)
 rsync -az $DEPLOY_HOME/data/archive/assets_mirror/ $DEPLOY_HOME/data/assets/
@@ -1423,7 +1458,7 @@ EC2 xlarge (4 vCPUs, 16GB RAM, 320GB SSD)
 │  ├── Prometheus    (monitoring)
 │  └── Grafana       (monitoring)
 │
-└─ 데이터: /home/ubuntu/autofit/data/ (에셋 + 아카이브 + 백업)
+└─ 데이터: /home/ubuntu/ever/data/ (에셋 + 아카이브 + 백업)
 ```
 
 - 동시 접속 100명 목표
@@ -1476,14 +1511,14 @@ Colab은 프로토타입/MVP 단계에서 비용 효율적이나, 다음 한계�
 
 ### 배포 전 체크리스트
 
-- [ ] `/home/ubuntu/autofit/data/` 디렉토리 구조 생성 확인
+- [ ] `/home/ubuntu/ever/data/` 디렉토리 구조 생성 확인
 - [ ] 앱 코어 서비스 기동 확인 (`docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d`)
 - [ ] CI/CD 서비스 기동 확인 (`docker compose -f docker-compose.cicd.yml up -d`)
 - [ ] 네트워크 격리 확인 — Jenkins 컨테이너에서 DB 접근 불가 테스트
 - [ ] HTTPS 인증서 설정 (Let's Encrypt)
 - [ ] .env 파일 민감정보 설정 (DB_PASSWORD, JWT_SECRET_KEY, GRAFANA_PASSWORD)
 - [ ] DB 마이그레이션 완료 (Alembic upgrade head)
-- [ ] 바디 프리셋 VRM 12종 배포 (`/home/ubuntu/autofit/data/assets/body-presets/`)
+- [ ] 바디 프리셋 VRM 12종 배포 (`/home/ubuntu/ever/data/assets/body-presets/`)
 - [ ] Nginx 라우팅 정상 동작 확인 (/, /api/v1/*, /assets/*, /jenkins/*, /grafana/*)
 - [ ] CORS 설정 확인
 - [ ] Rate Limiting 동작 확인
@@ -1498,7 +1533,7 @@ Colab은 프로토타입/MVP 단계에서 비용 효율적이나, 다음 한계�
 - [ ] 14일 이전 DB 백업 자동 삭제 확인
 - [ ] API 에러율 모니터링 (< 1%)
 - [ ] Colab 세션 상태 확인 (Gradio URL 유효성)
-- [ ] 에셋 스토리지 용량 확인 (`du -sh /home/ubuntu/autofit/data/assets/`)
+- [ ] 에셋 스토리지 용량 확인 (`du -sh /home/ubuntu/ever/data/assets/`)
 
 ---
 

@@ -1,22 +1,48 @@
-# ═══════════════════════════════════════════════════════════════
-# frontend/Dockerfile
+# ═══════════════════════════════════════════════
+# Frontend Dockerfile — Next.js Standalone (pnpm)
 #
-# 개발:  docker compose up -d           (override → target: dev)
-# 빌드:  docker build --target build .  (Jenkins 파이프라인)
-# ═══════════════════════════════════════════════════════════════
+# 타겟:
+#   dev  — next dev + 핫 리로드 (override.yml)
+#   prod — standalone Node.js 서버 (prod.yml)
+# ═══════════════════════════════════════════════
 
-FROM node:18-alpine AS base
+# ── Base: pnpm 활성화 ──
+FROM node:20-alpine AS base
+RUN corepack enable && corepack prepare pnpm@latest --activate
 WORKDIR /app
 
-# ── 개발: next dev + 핫 리로드 ──
-# 소스코드는 bind mount로 주입, node_modules는 anonymous volume으로 격리
-FROM base AS dev
-EXPOSE 3000
-CMD ["sh", "-c", "npm install && exec npx next dev --hostname 0.0.0.0"]
+# ── 의존성 설치 ──
+FROM base AS deps
+COPY package.json pnpm-lock.yaml ./
+RUN pnpm install --frozen-lockfile
 
-# ── 프로덕션 빌드: static export → /app/out ──
+# ── 빌드 ──
 FROM base AS build
-COPY package*.json ./
-RUN npm ci
+COPY --from=deps /app/node_modules ./node_modules
 COPY . .
-RUN npm run build
+RUN mkdir -p public && pnpm build
+
+# ── 개발 ──
+FROM base AS dev
+COPY --from=deps /app/node_modules ./node_modules
+COPY . .
+EXPOSE 3000
+CMD ["pnpm", "dev"]
+
+# ── 프로덕션 ──
+FROM node:20-alpine AS prod
+WORKDIR /app
+
+RUN addgroup --system --gid 1001 nodejs && \
+    adduser --system --uid 1001 nextjs
+
+COPY --from=build /app/public ./public
+COPY --from=build --chown=nextjs:nodejs /app/.next/standalone ./
+COPY --from=build --chown=nextjs:nodejs /app/.next/static ./.next/static
+
+USER nextjs
+EXPOSE 3000
+ENV PORT=3000
+ENV HOSTNAME="0.0.0.0"
+
+CMD ["node", "server.js"]

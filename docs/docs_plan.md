@@ -332,7 +332,7 @@ SRS (요구사항 원천)
 | 이슈 없음 | CS-01 | P0 SkinnedMesh 설계 OK |
 | Normal Map | CS-02 | ASSET_PIPELINE 연동 경로 명시 (베이킹 → GLB 확장) |
 | VAT | CS-03 | "LOD0 기준 ~4096 버텍스" 명시 |
-| glTF 확장 | CS-04 | P1 진입 시 `AUTOFIT_wrinkle_maps` 파서 구현 계획 |
+| glTF 확장 | CS-04 | P1 진입 시 `EVER_wrinkle_maps` 파서 구현 계획 |
 | 이슈 없음 | CS-05 | fit_type 분류 문서 간 일관 OK |
 | 본 매핑 neck | CS-06 | Section 2.2b 테이블에 `neck` 행 추가 (고정 핀과 정합) |
 | 관통 문제 | CS-07 | "MVP 미해결, P3 Rapier.js 보완 예정" 명시 |

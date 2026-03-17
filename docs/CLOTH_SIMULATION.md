@@ -1230,7 +1230,7 @@ class PhysicsScheduler {
 ```json
 {
   "extensions": {
-    "AUTOFIT_cloth_physics": {
+    "EVER_cloth_physics": {
       "material": "cotton",
       "pinVertices": [0, 1, 2, 50, 51, 52],
       "pinBones": ["LeftShoulder", "RightShoulder", "Neck"],
@@ -1238,7 +1238,7 @@ class PhysicsScheduler {
       "bendingCompliance": 1e-5,
       "particleMass": 0.3
     },
-    "AUTOFIT_vat": {
+    "EVER_vat": {
       "sequences": [
         {
           "id": "idle",
@@ -1256,7 +1256,7 @@ class PhysicsScheduler {
         }
       ]
     },
-    "AUTOFIT_wrinkle_maps": {
+    "EVER_wrinkle_maps": {
       "sets": [
         {
           "joint": "leftElbow",

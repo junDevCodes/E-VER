@@ -3,6 +3,7 @@
 > 문서 목적: 현재까지 확정된 핵심 기획 결정을 한 곳에 압축 정리한 운영 기준 문서
 > 기준 일자: 2026-03-11
 > 적용 범위: WebAR 실시간 3D 가상 피팅 MVP/P1 중심
+> 단, 카탈로그/에셋 계약은 후속 2D 보조 시착과 공유되므로 `image_fit_status`, 공용 `garment_images`, `try_on_support` 메타데이터를 함께 고려한다.
 
 ---
 
@@ -199,7 +200,7 @@
 
 ### 8.3 백엔드
 
-- 책임 범위: fitting session, preset/garment metadata API, 계약 전달, 저장/오케스트레이션
+- 책임 범위: fitting session, preset/garment metadata API, `asset_status`/`image_fit_status`/`try_on_support` 전달, 저장/오케스트레이션
 
 ### 8.4 공동 계약
 
@@ -224,3 +225,4 @@
 ## 10. 한 줄 기준
 
 이 MVP는 `고사양 데스크톱의 캐주얼 상의/상하의 범위에서 거의 실사급에 근접한 라이브 피팅`을 우선 달성하고, 모바일은 `설득력 있는 실시간 피팅 + graceful fallback`을 제공하는 방향으로 확정한다.
+graceful fallback에는 카탈로그 폴백과, `image_fit_status='available'`인 상품의 2D 보조 시착 진입점이 포함된다.

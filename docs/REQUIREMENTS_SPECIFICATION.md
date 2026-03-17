@@ -1,4 +1,4 @@
-# 요구사항 명세서 (SRS) — AutoFit v2 WebAR
+# 요구사항 명세서 (SRS) — Ever v2 WebAR
 
 > **문서 버전**: 1.2
 > **최종 갱신**: 2026-03-11
@@ -11,7 +11,7 @@
 
 ### 1.1 목적
 
-AutoFit v2는 웹 브라우저에서 실시간 바디 트래킹과 3D 의류 렌더링을 통해
+Ever v2는 웹 브라우저에서 실시간 바디 트래킹과 3D 의류 렌더링을 통해
 사용자가 온라인으로 의류를 가상 시착할 수 있는 WebAR 애플리케이션이다.
 
 ### 1.2 타겟 사용자
@@ -26,7 +26,9 @@ AutoFit v2는 웹 브라우저에서 실시간 바디 트래킹과 3D 의류 렌
 ### 1.3 시스템 범위
 
 - **포함**: 실시간 바디 트래킹, 3D 의류 시착, 의류 카탈로그, 사전 등록 에셋 관리, 사용자 관리, 관리 대시보드
-- **미포함**: 결제 시스템, 재고 관리, 배송 추적 (외부 쇼핑몰 시스템 연동), 개인 의류 사진 업로드 기반 3D 생성/시착 (`generate-3d`, Post-Launch 실험 범위), 전신 사진 업로드 기반 2D 착장 이미지 생성 (`IMAGE_PIPELINE.md` 실험 범위)
+- **미포함**: 결제 시스템, 재고 관리, 배송 추적 (외부 쇼핑몰 시스템 연동), 개인 의류 사진 업로드 기반 3D 생성/시착 (`generate-3d`, Post-Launch 실험 범위), 전신 사진 업로드 기반 2D 착장 이미지 생성 실행 경로 (`IMAGE_PIPELINE.md` 실험 범위)
+
+> 단, 카탈로그/에셋 관리 계약에는 후속 2D 보조 시착과의 호환성을 위해 `image_fit_status`와 공유 `garment_images` 메타데이터를 포함한다.
 
 ### 1.4 연동 대상
 
@@ -93,6 +95,7 @@ AutoFit v2는 웹 브라우저에서 실시간 바디 트래킹과 3D 의류 렌
 | FR-002-09 | 백그라운드에서 주기적으로 신체 재측정하여 품질을 점진적으로 향상시킨다 | 최초 측정 후 5초 간격(품질 좋음일 때만) 재측정, 내부 `confidence_score` 상한 0.99, UI 표시값 최대 99% |
 | FR-002-10 | 다중 인원 상태(감지 수, 잠금 여부)를 시착 화면에 표시한다 | 기준 사용자 외 감지 시 "다른 사람이 화면에 보입니다" 경고 |
 | FR-002-11 | 3D 의류 렌더링 조명을 설정한다 | **P0**: 고정 조명 — AmbientLight(0.6) + DirectionalLight(0.4, 상단 45°). 카메라 auto-exposure로 절대 밝기 추정이 불가하므로 실시간 매칭 대신 고정값 사용. **P2**: Pose keypoints(0-10) face ROI 좌/우 luma 비율로 dominant light 방향 추정(auto-exposure에 불변인 방향성 비율 활용) → DirectionalLight 방향 조정(primary) + 강도 미세 조정(secondary, ±0.1 범위). 방향이 강도보다 시각적 영향이 크고 추정 안정성이 높음 |
+| FR-002-12 | `image_fit_status = available`인 상품은 3D 시착 화면에서 2D 보조 패널 진입점을 제공한다 | 3D가 준비된 상품은 3D를 primary로 유지하면서 "2D 이미지로도 보기" 패널/탭 노출. 3D 미준비 상품은 `image_2d`를 fallback primary로 사용 |
 
 ---
 
@@ -114,6 +117,7 @@ AutoFit v2는 웹 브라우저에서 실시간 바디 트래킹과 3D 의류 렌
 | FR-003-04 | 의류 상세 정보를 표시한다 | 이름, 가격, 소재, 사이즈 가이드 |
 | FR-003-05 | 의류 검색 기능을 제공한다 | 이름, 카테고리, 태그 기반 검색 |
 | FR-003-06 | 의류 목록을 페이지네이션/무한 스크롤로 제공한다 | 한 페이지 최대 20개, 스크롤 시 추가 로드 |
+| FR-003-07 | 의류별 3D/2D 시착 가능 상태를 함께 제공한다 | API가 `asset_status`, `image_fit_status`, 파생 `try_on_support`를 반환하고 프론트는 이를 그대로 사용 |
 
 ---
 
@@ -137,6 +141,7 @@ AutoFit v2는 웹 브라우저에서 실시간 바디 트래킹과 3D 의류 렌
 | FR-004-06 | 최종 3D 에셋을 상품에 연결한다 | model_url 설정, 시착 화면에서 로드 가능 |
 | FR-004-07 | 카메라 없이도 3D 모델 뷰어로 상품을 확인한다 | 마네킹 뷰, 360도 회전 |
 | FR-004-08 | 의류 이미지(앞/뒤) + 실측 치수를 에셋 검수 기준으로 유지한다 | Launch에서는 이미지/실측 치수를 사전 제작 에셋의 품질 검수 기준으로 사용한다. 자동 `generate-3d` 경로는 Post-Launch 승격 후보로 별도 관리 |
+| FR-004-09 | 동일한 상품 이미지를 3D/2D 공용 원본 에셋으로 관리한다 | `garment_images` 1세트를 3D 생성/검수, 2D 속성 인식/보조 패널 미리보기에서 공용 사용하고 `asset_status`와 `image_fit_status`만 분리 관리 |
 
 > **Launch 경계**: 카탈로그용 의류는 Launch 전에 `상품 + 이미지 + 3D 에셋`을 사전 등록한다. 개인 사용자의 의류 사진 업로드 기반 `generate-3d`는 Launch 범위에서 제외하며, 안정 GPU gateway와 async job/status 인프라 확보 후 승격한다.
 
@@ -275,7 +280,7 @@ AutoFit v2는 웹 브라우저에서 실시간 바디 트래킹과 3D 의류 렌
 
 | ID | 요구사항 | 수용 기준 |
 |----|---------|----------|
-| FR-010-01 | 가상 시착 기능을 모듈러 ES module SDK로 제공한다 | @autofit/core, @autofit/body-tracker, @autofit/fit-evaluator, @autofit/renderer |
+| FR-010-01 | 가상 시착 기능을 모듈러 ES module SDK로 제공한다 | @ever/core, @ever/body-tracker, @ever/fit-evaluator, @ever/renderer |
 | FR-010-02 | SDK API 키 기반 인증과 도메인 제한을 지원한다 | sdk_configs 테이블 관리, allowed_origins 검증 |
 | FR-010-03 | ONNX 모델과 GLB 에셋을 Service Worker + IndexedDB로 캐시하여 오프라인 시착을 지원한다 | 네트워크 없이 캐시된 에셋으로 시착 가능 |
 | FR-010-04 | SDK 사용량 통계(API 호출 수, 시착 횟수)를 대시보드에 제공한다 | rate_limit 적용, 사용량 모니터링 |
@@ -336,7 +341,7 @@ AutoFit v2는 웹 브라우저에서 실시간 바디 트래킹과 3D 의류 렌
 | NFR-001-19 | Depth 모델 초기화 시간 | Cold: < 8초, Warm(IndexedDB 캐시): < 3초 *(Python baseline 실측: ~8.9초)* | IndexedDB 모델 캐싱(idb-keyval) + 세션 warm-up 추론 1회. 측정 화면 진입 전 백그라운드 프리로드(prefetch). FP16 모델 ~25MB로 다운로드 시간 단축 |
 | NFR-001-15 | MediaPipe + Depth 결합 FPS (데스크톱) | Pose ≥ 45fps (Depth 무영향) | Depth는 Web Worker에서 독립 실행 → MediaPipe Pose FPS에 영향 없음. Depth 자체는 측정 캡처 시 1-10회 추론(temporal fusion용). 실시간 프레임 추론 아님 |
 | NFR-001-16 | MediaPipe + Depth 결합 FPS (모바일) | Pose ≥ 25fps (Depth 무영향) | 동일. Depth Worker 분리 전제. 모바일에서 Depth 추론 불가 시 고정 ratio 폴백 |
-| NFR-001-17 | SDK 번들 크기 (@autofit/core, gzip) | < 200KB | Vite tree-shaking 후 |
+| NFR-001-17 | SDK 번들 크기 (@ever/core, gzip) | < 200KB | Vite tree-shaking 후 |
 | NFR-001-18 | ONNX 모델 캐시 크기 | < 150MB | IndexedDB + Service Worker |
 
 ---
@@ -359,7 +364,7 @@ AutoFit v2는 웹 브라우저에서 실시간 바디 트래킹과 3D 의류 렌
 | MediaPipe 초기화 실패 | WASM 로드 timeout(10초) 또는 OOM | 카탈로그 전용 모드 (3D 미사용) | "기기 호환성 문제로 가상 시착을 지원하지 않습니다" |
 | 트래킹 소실 | visibility < 0.3 전체 키포인트, 3초 지속 | 일시 정지 + 재감지 대기 | "화면에 전신이 보이도록 서주세요" |
 | 측정 품질 미달 | QualityGate 반복 실패 (3회) | 수동 입력 유도 UI | "정확한 추천을 위해 키를 입력해주세요" |
-| 의류 에셋 로드 실패 | 네트워크 에러 / GLB 파싱 에러 | 재시도(1회) + 카탈로그 이미지 폴백 | "로딩에 실패했어요. 다시 시도하거나 다른 옷을 선택하세요" |
+| 의류 에셋 로드 실패 | 네트워크 에러 / GLB 파싱 에러 | 재시도(1회) + `image_fit_status='available'`면 2D 보조 패널/대체 CTA, 아니면 카탈로그 이미지 폴백 | "로딩에 실패했어요. 다시 시도하거나 다른 옷을 선택하세요" |
 | GPU 컨텍스트 소실 | WebGL context lost 이벤트 | 씬 리셋 + 경량 모드(P0 only) 전환 | "그래픽 리소스를 정리하고 있어요" |
 | Depth 모델 실패 | ONNX 초기화 실패 / 추론 에러 | Depth 비활성화 → standard/estimate 유지 | 사용자 무안내 (백그라운드 처리) |
 | Thermal throttling | FPS < 목표의 50% 지속 5초 | 경량 모드 전환 (아래 NFR-002-07 참조) | "기기 성능에 맞춰 일부 효과를 줄였어요" |
@@ -374,7 +379,7 @@ AutoFit v2는 웹 브라우저에서 실시간 바디 트래킹과 3D 의류 렌
 | Level 0 (정상) | FPS ≥ 목표의 80% | 모든 기능 활성 | — |
 | Level 1 (경고) | FPS < 목표의 80%, 3초 지속 | Depth 추론 주기 ½ 감소 + 주름 표현(P1) 비활성화 | FPS ≥ 목표의 85%, 5초 지속 |
 | Level 2 (절전) | FPS < 목표의 60%, 5초 지속 | Depth 완전 비활성화 + 렌더 해상도 75% + P1 효과 비활성화 | FPS ≥ 목표의 70%, 10초 지속 |
-| Level 3 (비상) | FPS < 목표의 50%, 5초 지속 | 3D 오버레이 비활성화 → 카탈로그 이미지 + 수동 입력 모드 | 사용자 수동 복구 (새로고침) |
+| Level 3 (비상) | FPS < 목표의 50%, 5초 지속 | 3D 오버레이 비활성화 → `image_fit_status='available'`면 2D 보조/대체 모드, 아니면 카탈로그 이미지 + 수동 입력 모드 | 사용자 수동 복구 (새로고침) |
 
 > Level 간 전환에는 **히스테리시스(hysteresis)**를 적용하여 빈번한 모드 전환(ping-pong)을 방지한다. 복구 임계값이 트리거 임계값보다 높고 유지 시간이 길어야 상위 레벨로 복귀한다.
 
@@ -460,7 +465,7 @@ AutoFit v2는 웹 브라우저에서 실시간 바디 트래킹과 3D 의류 렌
 
 ```
 ┌─────────────────────────────────────────────────────┐
-│                    AutoFit v2 WebAR                  │
+│                    Ever v2 WebAR                  │
 │                                                     │
 │  ┌──────────┐                    ┌──────────────┐   │
 │  │ 가상시착  │◄──── 일반 사용자 ──▶│ 카탈로그 탐색│   │
@@ -502,7 +507,7 @@ AutoFit v2는 웹 브라우저에서 실시간 바디 트래킹과 3D 의류 렌
 ### 5.1 핵심 엔티티
 
 - 상세 스키마/제약/인덱스: `ERD.md`와 `dbdiagram.dbml`을 단일 소스로 사용한다.
-- 핵심 엔티티: users, brands, garments, garment_images, garment_sizes, garment_variants, body_presets, user_body_profiles, fitting_sessions, body_measurements, fit_evaluations, favorites, sdk_configs, refresh_tokens
+- 핵심 엔티티: users, brands, garments, garment_images, garment_sizes, garment_variants, body_presets, user_body_profiles, fitting_sessions, body_measurements, fit_evaluations, favorites, sdk_configs, refresh_tokens, garment_attributes(Post-MVP), image_fitting_sessions(Post-MVP), image_fit_analyses(Post-MVP)
 
 ---
 
@@ -520,7 +525,7 @@ AutoFit v2는 웹 브라우저에서 실시간 바디 트래킹과 3D 의류 렌
 
 | 인터페이스 | 프로토콜 | 설명 |
 |-----------|---------|------|
-| FE → BE API | REST (HTTPS) | 카탈로그, 사용자, 세션 CRUD |
+| FE → BE API | REST (HTTPS) | 카탈로그, 사용자, 3D/2D 시착 세션 CRUD |
 | BE → DB | TCP | PostgreSQL 연결 (SQLAlchemy) |
 | BE → Redis | TCP | 캐시 조회/저장, Pub/Sub |
 
