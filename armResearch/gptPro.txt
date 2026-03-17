@@ -1,0 +1,87 @@
+자료를 넓게 훑되, 바로 쓸 수 있는 쪽으로 정리하겠습니다. 우선은 닫힌 AI 생성 의류 메쉬에서 팔 각도를 어떻게 뽑을지부터 보고, 그다음 bone 회전/FK 워크플로우까지 연결하겠습니다.
+
+닫힌 watertight 의류라면 armhole opening 검출은 사실상 배제하고, 소매 돌출부를 분할해 축을 추정한 뒤 상완 본 회전 델타로 연결하는 방향으로 정리하겠습니다. 두 메시는 같은 전역 좌표계에 있다고 가정하고, 아니라면 마지막에 rigid alignment 단계를 추가하겠습니다.
+
+이제는 구현 관점으로 좁혀서, 경계 루프 탐지는 예외 처리로만 두고 튜브 축 + 단면 변화와 좌우 대칭성을 함께 써서 소매 축을 안정적으로 추정하는 쪽을 우선 검증하겠습니다.
+
+한 가지 운영상 결론도 거의 정리됐습니다. matched pose에서 weight transfer를 했다면 나중에 스켈레톤만 원래 포즈로 되돌리면 bind 관계가 틀어지므로, bind까지 함께 다시 맞추는 전제로 설명을 마무리하겠습니다.
+
+Thought for 39m 7s
+
+결론부터 말하면, 지금 케이스는 “armhole opening 검출”보다 “왼/오른쪽 소매 branch의 축(axis) 검출”로 바꿔서 푸는 게 맞습니다. 이유는 TRELLIS2 같은 AI 생성 hoodie가 watertight/closed mesh이면 진짜 경계 루프가 없어서, boundary_loop/outline류의 위상 기반 armhole 검출은 그대로는 성립하지 않기 때문입니다. trimesh.outline()도 watertight mesh에서는 빈 경로이고, libigl의 boundary_facets/boundary_loop도 본질적으로 “경계가 있는” 메시에 의미가 있습니다. 문헌 쪽도 raw closed garment mesh에서 seam/armhole을 직접 찾기보다, SMPL/body prior, canonical pose, feature-line annotation을 많이 씁니다.
+
+즉, 네 목표를 실무적으로 다시 쓰면 이겁니다.
+(1) 옷을 아바타 몸통에 강체 정렬하고, (2) 좌/우 소매의 “뿌리(root)”와 “축(axis)”을 찾고, (3) 그 축에 맞게 l_uparm/r_uparm을 회전한 뒤, (4) 그 pose에서 weight transfer를 하는 것. 정확한 sewing seam은 AI marching-cubes 메쉬에는 아예 관측 불가능할 수 있으니, 대신 virtual shoulder seam = torso-sleeve junction curve를 쓰면 충분합니다.
+
+문헌을 보면, CLOTH3D는 pose/shape/topology 다양성이 큰 synthetic garment dataset이고, GarmentNets는 CLOTH3D의 인체 T-pose 착용 상태를 canonical space로 써서 garment correspondence를 정의합니다. DeepFashion3D는 shoulder/elbow/wrist/cuff 같은 feature-line을 따로 주석하고, CloSe-Net은 3D clothing segmentation에 body-clothing correlation을 넣습니다. 다시 말해, “소매가 어디냐”는 문제는 pure geometry-only보다 body prior나 supervised labels를 같이 쓰는 게 정석에 가깝습니다.
+
+가장 추천하는 방법은 closed-mesh curve skeleton + branch 분석입니다. CGAL의 mean-curvature-flow skeletonization은 경계가 없는 단일 connected triangulated mesh에서 1D curve skeleton을 뽑고, skeleton vertex와 입력 mesh vertex의 대응도 제공합니다. Python에선 romicgal이 CGAL extract_mean_curvature_flow_skeleton 바인딩을 제공합니다. 이 방식은 네 메쉬처럼 닫힌 hoodie를 몸통 + 양쪽 소매 + 후드 + 아래단의 분기 구조로 보는 데 잘 맞습니다.
+
+실행 순서는 이렇습니다. 먼저 detection용 복사본을 decimate한 뒤, 옷을 아바타 몸통에 강체 정렬합니다. trimesh에는 principal inertia 축 정렬과 ICP 기반 register()가 있고, section/section_multiplane도 있어서 후처리에 좋습니다. 정렬 후 skeleton graph를 만들고, branch endpoint들을 점수화해서 좌/우 소매 branch를 고릅니다. 보통 소매 branch는 |x|가 크고, 위쪽 절반에 있으며, branch 길이가 충분하고, 방향이 lateral 쪽으로 나갑니다. 후드는 +y/+z 쪽, 밑단은 아래쪽이라 제외됩니다. 그런 다음 branch root 부근을 torso branch와 만나는 분기점으로 잡고, root→cuff 구간 skeleton points나 cross-section centroid들에 국소 PCA/직선 적합을 하면 소매 축이 나옵니다. 여기서 중요한 건 PCA는 전체 옷에 하는 게 아니라, 분리된 sleeve branch에 해야 한다는 점입니다. 네가 이미 실패한 global PCA는 torso가 지배해서 안 되는 게 정상입니다.
+
+Skeleton을 쓰기 싫으면 차선책은 SDF(thickness) + geodesic + cross-section입니다. PyMeshLab에는 shape diameter function, geodesic distance, harmonic field, principal curvature directions가 있고, libigl에는 exact geodesic와 facet connected components가 있습니다. 이걸 이용해서 상반신 영역에서 좌우 lateral extreme seed를 잡고, 그 주변의 얇고(thin) 몸통에서 돌출된 영역을 geodesic로 확장한 뒤, 선택된 face component에 대해서 section_multiplane을 돌려 단면 중심선을 추정하면 됩니다. root 위치는 단면 면적/둘레가 급격히 변하는 지점으로 잡으면 됩니다. curvature는 1차 detector로는 약하고, 이미 찾은 sleeve-root ring을 정교화할 때만 쓰는 편이 낫습니다.
+
+질문에 있던 방법들을 한 줄로 판정하면 이렇습니다.
+connected component analysis는 전체 hoodie에 바로 쓰면 한 덩어리라 무의미하고, 후보 소매 face를 먼저 고른 다음 component를 나눌 때만 유효합니다. topological hole detection은 open thin garment에는 좋지만, 지금처럼 closed mesh에는 주력 기법이 아닙니다. PCA는 sleeve region이 분리된 뒤엔 매우 유효하지만, whole mesh PCA는 거의 항상 실패합니다. curvature analysis는 seam이 살아있는 tailoring mesh에는 도움이 되지만, diffusion/SDF 생성 메쉬처럼 seam 정보가 죽어 있으면 보조적입니다.
+
+반대로, 나중에 진짜 open garment mesh를 다루게 되면 위상 기반 방법이 다시 살아납니다. DeepFashion3D도 의류를 thin/open surface와 feature lines로 다루고, GarmentNets는 TSDF가 neck/waist/sleeve opening 주변에 인공 표면을 만들 수 있어서 winding number field가 openings를 더 잘 구분한다고 설명합니다. 즉 open garment에선 boundary loops와 generalized winding 쪽이 의미가 있지만, 네 현재 closed hoodie에는 branch/skeleton 쪽이 더 맞습니다.
+
+머신러닝 쪽으로 가면, 지금 바로 가져다 쓸 만한 건 3D mesh zero-shot segmentation 계열입니다. MeshSegmenter는 text-guided zero-shot 3D mesh segmentation을, SAMesh는 untextured mesh에서도 multi-view render + 2D-to-3D lifting으로 part segmentation을 합니다. 이미지 렌더 기반 semantic keypoint라면 CLASP가 “left sleeve”, “right shoulder” 같은 keypoint를 open-category로 뽑는 방향이고, 3D clothing segmentation 데이터/모델로는 CloSe가 있습니다. Hugging Face 쪽은 내가 확인한 범위에선 3D mesh sleeve segmenter보다 segformer_b2_clothes 같은 2D human/clothes parsing 모델이 먼저 보였습니다. 그래서 HF를 쓰더라도 보통은 mesh를 multi-view render → 2D segmentation/keypoint → 3D로 lift 형태가 현실적입니다.
+
+Bone 회전은 SciPy로 충분합니다. Rotation.align_vectors()는 두 벡터 집합을 맞추는 회전을 주고, 벡터 1개씩 넣으면 shortest-rotation 특수 케이스로 동작합니다. SciPy quaternion 기본은 scalar-last (x, y, z, w)이고, 회전 합성은 p * q = q 다음 p 순서입니다. 그래서 upper-arm 현재 방향 d_cur와 sleeve 축 d_tgt를 world space에서 만든 뒤, R_delta_world를 구하고, 이를 parent world rotation으로 similarity transform 해서 local delta로 바꾼 다음 R_new_local = R_delta_local * R_old_local로 업데이트하면 됩니다.
+
+import numpy as np
+from scipy.spatial.transform import Rotation as R
+
+def nrm(v, eps=1e-8):
+    v = np.asarray(v, dtype=float)
+    return v / (np.linalg.norm(v) + eps)
+
+def rotate_upper_arm_to_sleeve(
+    parent_world_quat_xyzw,
+    upperarm_local_quat_xyzw,
+    shoulder_world,
+    elbow_world,
+    sleeve_axis_world,
+):
+    Rp = R.from_quat(parent_world_quat_xyzw)   # parent world rot
+    Rl = R.from_quat(upperarm_local_quat_xyzw) # current local rot
+
+    d_cur = nrm(np.asarray(elbow_world) - np.asarray(shoulder_world))
+    d_tgt = nrm(np.asarray(sleeve_axis_world))
+
+    # opposite-vector safeguard
+    if np.dot(d_cur, d_tgt) < -0.999:
+        aux = np.array([1.0, 0.0, 0.0]) if abs(d_cur[0]) < 0.9 else np.array([0.0, 1.0, 0.0])
+        axis = nrm(np.cross(d_cur, aux))
+        R_delta_world = R.from_rotvec(np.pi * axis)
+    else:
+        R_delta_world, _ = R.align_vectors([d_tgt], [d_cur])
+
+    # world delta -> local delta
+    R_delta_local = Rp.inv() * R_delta_world * Rp
+    Rl_new = R_delta_local * Rl
+
+    return Rl_new.as_quat()  # xyzw
+
+forearm은 처음엔 건드리지 않는 쪽을 권합니다. static hoodie rest pose에서는 upper arm swing만 맞춰도 weight transfer 품질이 꽤 좋아집니다. 게다가 garment fitting 논문들도 joint rotation을 swing/twist로 분리해서 다루고, motionless pose에서는 twist 보정이 없어도 파이프라인이 동작한다고 적고 있습니다. 네 문제는 “옷이 약간 drop-shoulder다”이지 “소매가 팔꿈치에서 굽어 있다”가 아니므로, 1차 버전은 l_uparm/r_uparm만 돌리고 twist는 유지하세요. 소매 중심선이 실제로 꺾여 있으면 그때만 2-segment fit을 해서 proximal segment는 upper arm, distal segment는 forearm에 나누면 됩니다.
+
+파이프라인 위치는 반드시 weight transfer 전입니다. Scan2Cloth도 garment parts를 body joint에 강체 결합한 뒤 body를 rest pose로 unpose하는 흐름을 씁니다. 네 경우엔
+
+옷을 몸통에 rigid align
+
+소매 축 검출
+
+아바타 팔을 그 축으로 FK
+
+그 pose에서 weight transfer
+순서가 맞습니다.
+
+그다음 선택지는 둘입니다. 가장 깔끔한 건 matched arm pose를 bind/rest pose로 채택하는 겁니다. 반대로 MakeHuman 원래 rest pose를 꼭 유지해야 하면, transfer 직후 팔을 그냥 되돌리면 안 되고, inverse bind/bind pose를 같이 다시 맞추거나, 새로 스킨된 의류에 대해 한 번의 inverse-pose bake를 해야 합니다. weight만 옮겨놓고 뼈만 reset하면 bind 기준이 바뀌어서 skinning이 어긋납니다. 이건 “옷 mesh를 detection 전에 비틀지 않는다”는 조건과는 충돌하지 않습니다. detection은 끝까지 rigid + bone pose만 바꾸고, 필요하면 마지막에만 skinning 수학에 맞춰 bind를 정리하면 됩니다. Jiang 쪽도 정렬한 관절 회전을 quaternion으로 저장해 두었다가 나중에 posture restoration을 합니다.
+
+내가 네 상황이면 이렇게 갑니다.
+우선 detection 전용 decimated mesh를 만들고, CGAL/romicgal skeleton branch 방식으로 좌우 sleeve axis를 뽑습니다. 그 축으로 l_uparm/r_uparm만 먼저 맞추고, forearm은 고정합니다. 그 pose에서 weight transfer를 해 본 뒤, export를 matched bind pose로 유지할 수 있으면 그대로 끝냅니다. 원래 MakeHuman bind를 꼭 유지해야 할 때만 마지막에 inverse-pose bake를 추가합니다. 이게 네 목표인 “옷 mesh는 안 건드리고, 팔 bone만 옮겨서 맞춘 뒤 transfer”에 가장 가깝고, 문헌/툴체인과도 가장 잘 맞습니다.
+
+원하면 다음 답변에서 바로 Python 구현 스켈레톤으로 이어서,
+trimesh + romicgal + scipy 기준으로
+sleeve axis detection -> upper-arm quaternion update -> JSON/GLB용 pose 반영까지 함수 단위로 써드리겠습니다.

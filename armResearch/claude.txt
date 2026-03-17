@@ -1,0 +1,226 @@
+# Automatic sleeve detection and arm-matching for unrigged closed meshes
+
+**The most practical solution combines curve skeleton extraction via `skeletor` with cross-section analysis in `trimesh`** to detect sleeve direction from a closed clothing mesh, then uses `scipy.spatial.transform.Rotation.align_vectors()` to compute the bone rotation delta — all in pure Python with no Blender dependency. The core challenge — that the mesh is closed (no armhole openings) and unlabeled — eliminates most garment-processing academic methods but is exactly the input that topological shape analysis algorithms like curve skeletons and Reeb graphs are designed for. Below is a complete technical breakdown of every viable approach, ranked by practicality, with code patterns, library recommendations, and the full end-to-end pipeline.
+
+---
+
+## Why PCA fails and what actually works on closed garment meshes
+
+PCA on all clothing vertices fails because it computes global principal axes of the entire shape. A hoodie's torso dominates the vertex distribution, drowning out the much smaller sleeve signal. **The fundamental problem is segmentation, not direction computation** — once you isolate the sleeve vertices, PCA trivially gives you a direction vector. Every method below is really a different strategy for answering: "Which vertices belong to the sleeves?"
+
+The closed-mesh constraint (marching cubes from SDF, no boundary loops) eliminates boundary-loop detection and traditional armhole-finding. However, closed meshes are actually *ideal* input for several geometry-processing algorithms: Shape Diameter Function requires a watertight solid, curve skeleton extraction via mesh contraction assumes no borders, and Reeb graphs are defined on compact manifolds. The lack of holes is a feature, not a bug, for topological analysis.
+
+Seven viable geometric approaches exist, ranging from trivial to implement (cross-section sweeping) to mathematically sophisticated (spectral decomposition). The three most practical for a **272K-vertex closed hoodie mesh in a Python pipeline** are curve skeleton extraction, cross-section topology tracking, and SDF-based thickness segmentation.
+
+---
+
+## Curve skeleton extraction gives you the answer directly
+
+Curve skeletons reduce a 3D shape to a 1D graph that captures its topology. For a hoodie, the skeleton produces a central trunk (torso) with branches for each sleeve and possibly the hood. **Branch points in the skeleton are exactly the armhole junctions**, and the direction of each branch is the sleeve direction vector. This is the most robust and semantically meaningful approach.
+
+The **`skeletor` library** (pip install skeletor) is the recommended implementation. It's pure Python, works directly with `trimesh.Trimesh` objects, and offers five skeletonization algorithms:
+
+```python
+import skeletor as sk
+import trimesh as tm
+import networkx as nx
+import numpy as np
+
+mesh = tm.load_mesh('hoodie.obj')
+# Decimate first for speed — topology is preserved
+mesh = mesh.simplify_quadric_decimation(face_count=50000)
+fixed = sk.pre.fix_mesh(mesh, remove_disconnected=5, inplace=False)
+
+# Method A: Wavefront (fast, good for tubular shapes)
+skel = sk.skeletonize.by_wavefront(fixed, waves=1, step_size=1)
+
+# Method B: Laplacian contraction + vertex clustering (more robust)
+contracted = sk.pre.contract(fixed, epsilon=0.1)
+skel = sk.skeletonize.by_vertex_clusters(contracted, sampling_dist=0.05)
+
+skel = sk.post.clean_up(skel)
+```
+
+The skeleton object provides `.vertices` (Nx3), `.edges` (Mx2), and a `.mesh_map` linking each original mesh vertex to its nearest skeleton node. To extract sleeve directions:
+
+```python
+G = nx.Graph()
+G.add_edges_from(skel.edges)
+for i, v in enumerate(skel.vertices):
+    G.nodes[i]['pos'] = v
+
+# Branch points have degree >= 3
+branch_points = [n for n in G.nodes if G.degree(n) >= 3]
+
+# Trace each branch and classify by orientation
+for bp in branch_points:
+    bp_pos = np.array(G.nodes[bp]['pos'])
+    for neighbor in G.neighbors(bp):
+        leaf = trace_to_leaf(G, bp, neighbor)  # DFS to leaf node
+        leaf_pos = np.array(G.nodes[leaf]['pos'])
+        direction = leaf_pos - bp_pos
+        direction /= np.linalg.norm(direction)
+        # Sleeves extend laterally; hood/hem extend vertically
+        horizontal = np.sqrt(direction[0]**2 + direction[2]**2)
+        if horizontal > abs(direction[1]):
+            angle = np.degrees(np.arctan2(-direction[1], horizontal))
+            print(f"Sleeve branch: direction={direction}, angle={angle}° below horizontal")
+```
+
+The underlying algorithm (Au et al. 2008, "Skeleton Extraction by Mesh Contraction") iteratively contracts the mesh along mean curvature flow until it collapses to a curve, then extracts the 1D skeleton graph. It is **specifically designed for closed meshes without borders**. CGAL also implements this as `extract_mean_curvature_flow_skeleton()`, but Python bindings are impractical — `skeletor` reimplements the core math in scipy sparse solvers.
+
+**Performance**: For a 272K-vertex mesh decimated to 50K faces, expect **5–30 seconds** depending on the method. The `by_wavefront` method is fastest; `by_vertex_clusters` after contraction is most robust. Skeletor was originally designed for neuron meshes (similar tube-branch topology to clothing), so it handles hoodie geometry well with default parameters.
+
+---
+
+## Cross-section sweeping is the simplest fallback
+
+If skeleton extraction proves finicky with a particular mesh, cross-section analysis requires **zero additional dependencies** beyond trimesh and provides a geometric intuition that's easy to debug. The idea: sweep a cutting plane across the mesh and track when the cross-section topology changes from one connected component (torso) to three (torso + two sleeves).
+
+```python
+import trimesh
+import numpy as np
+
+mesh = trimesh.load('hoodie.obj')
+
+# Sweep planes perpendicular to X-axis (left-right)
+x_min, x_max = mesh.bounds[:, 0]
+heights = np.linspace(0, x_max - x_min, 200)
+sections = mesh.section_multiplane(
+    plane_origin=mesh.bounds[0],
+    plane_normal=[1, 0, 0],
+    heights=heights
+)
+
+# Find where topology splits
+for i, section in enumerate(sections):
+    if section is None:
+        continue
+    path_2d, to_3d = section.to_planar()
+    n_bodies = len(path_2d.polygons_full)
+    if n_bodies >= 2:  # Sleeve separated from torso
+        split_x = x_min + heights[i]
+        # Track the smaller polygon (sleeve) across subsequent slices
+        break
+```
+
+Once you identify the split point, **track sleeve cross-section centroids across 15–20 subsequent slices** and fit a line through them via PCA. The first principal component of these centroids is the sleeve direction vector. This works because each slice beyond the split point captures an isolated sleeve cross-section whose centroid traces out the sleeve axis.
+
+The key consideration is **which axis to sweep along**. For a hoodie with sleeves at ~35° below horizontal, sweeping along the X-axis (left-right) catches the outermost sleeve sections first. Sweeping along Y (up-down) or Z (front-back) may also work depending on the mesh orientation. A robust implementation tries multiple sweep directions and selects the one producing the cleanest 1→3 topology transition.
+
+**Performance**: ~200 slices on a 272K mesh takes **under 2 seconds** with trimesh's BVH-accelerated plane intersection. This is by far the fastest approach.
+
+---
+
+## SDF thickness analysis and spectral methods round out the toolkit
+
+**Shape Diameter Function** measures local mesh thickness by casting rays inward from each face. Sleeves are tubular (small diameter, ~**5–10 cm**) while the torso is bulky (large diameter, ~**30–40 cm**). After computing per-face SDF values, GMM clustering separates thin regions (sleeves) from thick regions (torso), and PCA on each thin cluster yields direction vectors. CGAL's implementation (`sdf_values()` + `segmentation_from_sdf_values()`) is the gold standard, but it lacks practical Python bindings. A simplified version using trimesh ray casting:
+
+```python
+centroids = mesh.triangles_center
+normals = mesh.face_normals
+# Cast rays inward from each face
+locations, index_ray, _ = mesh.ray.intersects_location(
+    ray_origins=centroids + normals * 0.001,
+    ray_directions=-normals
+)
+# Distance = local diameter
+sdf = np.full(len(mesh.faces), np.inf)
+for loc, ray_idx in zip(locations, index_ray):
+    d = np.linalg.norm(loc - centroids[ray_idx])
+    sdf[ray_idx] = min(sdf[ray_idx], d)
+```
+
+SDF is **pose-invariant** (thickness doesn't change with sleeve angle), making it uniquely valuable. However, ray casting on 500K+ faces is slow without CGAL's optimized implementation — expect minutes rather than seconds.
+
+**Spectral methods** use the mesh's cotangent Laplacian eigenvectors for part decomposition. The **Fiedler vector** (second-smallest eigenvector) naturally bisects the mesh along its most prominent geometric feature. For a hoodie, the first 3–4 non-trivial eigenvectors roughly separate sleeves from torso. The `robust-laplacian` package (pip install robust-laplacian) computes this efficiently even on non-manifold meshes:
+
+```python
+import robust_laplacian
+import scipy.sparse.linalg as sla
+L, M = robust_laplacian.mesh_laplacian(vertices, faces)
+evals, evecs = sla.eigsh(L, 10, M, sigma=1e-8)
+# evecs[:,1] bisects mesh; evecs[:,1:4] give 3D spectral embedding
+# K-means on spectral embedding separates parts
+```
+
+**Reeb graphs** (via the TTK topology toolkit, `conda install -c conda-forge topologytoolkit`) track level-set topology changes and produce a graph whose branches correspond to sleeves — similar in spirit to cross-section analysis but mathematically formalized through Morse theory. Geodesic distance methods using `potpourri3d` (heat method, very fast) can identify sleeve tips as extremal points farthest from the mesh centroid.
+
+---
+
+## Academic garment papers mostly don't solve this problem
+
+A thorough search of the garment modeling literature reveals that **most papers assume access to body models, sewing patterns, or category-specific templates** — none of which apply to an arbitrary AI-generated closed mesh. Here is the landscape:
+
+- **GarmentNets** (Columbia, ICCV 2021) maps garment point clouds to canonical coordinates via PointNet++, implicitly defining part regions. Open-source with pre-trained models for 6 garment categories. Could work by sampling your closed mesh as a point cloud, but it was trained on open garments and expects RGBD partial views — significant domain gap.
+- **ISP / Implicit Sewing Patterns** (NeurIPS 2023) and **NeuralTailor** (SIGGRAPH 2022) decompose garments into 2D sewing panels, which implicitly define parts (front panel, back panel, sleeve panels). NeuralTailor accepts 3D point clouds and has pre-trained models on GitHub. This is the closest academic approach to garment part segmentation from raw geometry, but both assume open-surface garments.
+- **TailorNet**, **BCNet**, **DrapeNet**, **DIG** all predict deformations or separate body-from-cloth but perform **no part segmentation**. They use fixed SMPL-topology templates.
+- **CLOTH3D** provides garment-level labels (shirt vs. pants) but not part-level labels (sleeve vs. torso). **GarmentCodeData** (ECCV 2024, 115K garments) does provide panel-to-body-part correspondence labels and could serve as training data for a learned segmentation model.
+- **Find3D** (ICLR 2025) is the most promising recent work: text-queried 3D part segmentation ("query: left sleeve") on arbitrary point clouds, with pre-trained models on HuggingFace (`ziqima/find3d-checkpt0`). Worth testing but garment-specific performance is unvalidated.
+
+The practical takeaway: **geometric methods (skeleton, cross-section, SDF) are more reliable than learned methods for this task**, because the mesh is out-of-distribution for every existing garment model. No retraining needed, no domain gap, deterministic results.
+
+---
+
+## The arm rotation pipeline from detection to GLB export
+
+Once a sleeve direction vector is detected, the full pipeline proceeds in nine steps. The critical insight: **the clothing mesh is never deformed — only the avatar skeleton is temporarily adjusted** so that weight transfer occurs in an aligned configuration.
+
+**Step 1–2: Parse the avatar skeleton.** Use `pygltflib` to read the GLB file and extract the node hierarchy, joint transforms, and inverse bind matrices. GLTF stores bone rotations as quaternions (xyzw) and parent-child relationships via `node.children`.
+
+**Step 3–4: Compute current arm direction and delta rotation.** Extract the world-space direction of the upper arm bone from FK traversal, then compute the rotation that aligns it with the detected sleeve direction:
+
+```python
+from scipy.spatial.transform import Rotation as R
+
+# Current arm: ~40° below horizontal
+arm_dir = np.array([0.766, -0.643, 0.0])  # example, from FK
+sleeve_dir = np.array([0.819, -0.574, 0.0])  # detected ~35°
+
+rot, _ = R.align_vectors(
+    sleeve_dir.reshape(1, 3),
+    arm_dir.reshape(1, 3)
+)
+# rot.apply(arm_dir) ≈ sleeve_dir
+```
+
+**Step 5: Rotate only the upper arm bone.** In FK, rotating a parent automatically propagates to all children. Rotating `upperarm01.L` by the **5° delta** moves the entire arm chain (forearm, wrist, hand, fingers) into the sleeve-matched pose. **Do not independently adjust the forearm** unless the sleeve has a visible elbow bend differing from the avatar.
+
+**Step 6–7: Weight transfer in matched configuration.** With the avatar's arms now at ~35° (matching the hoodie), run RSWT. The **Robust Surface Weight Transfer** method (Abdrashitov et al., SIGGRAPH Asia 2023) uses two stages: nearest-point matching with normal-angle filtering for high-confidence vertices, then Laplacian inpainting for the rest. Implementation requires `igl` (point-mesh distance, min_quad_with_fixed) and `robust_laplacian`. Reference code exists at `github.com/rin-23/RobustSkinWeightsTransferCode`.
+
+**Step 8–9: Set bind pose and export.** The matched pose (arms at 35°) becomes the **clothing's bind pose**. Compute inverse bind matrices from the matched-pose world transforms, not the avatar's original rest pose. This means the clothing vertices are stored as-is (undeformed), and when the avatar animates, LBS deforms the clothing correctly relative to the pose in which it was bound:
+
+```python
+# Inverse bind matrices for clothing = inverse of matched-pose world transforms
+for j, joint_name in enumerate(skin_joints):
+    inv_bind[j] = np.linalg.inv(matched_world_transforms[joint_name])
+```
+
+Export via `pygltflib` with `JOINTS_0` (VEC4 unsigned short), `WEIGHTS_0` (VEC4 float, normalized to sum=1.0), and `inverseBindMatrices` (MAT4 per joint).
+
+---
+
+## Recommended library stack and implementation order
+
+The complete pipeline runs on **six pip-installable packages** with no compiled dependencies beyond numpy/scipy:
+
+| Package | Role | Install |
+|---|---|---|
+| `trimesh[easy]` | Mesh I/O, cross-section slicing, ray casting, decimation | `pip install trimesh[easy]` |
+| `skeletor` | Curve skeleton extraction from closed meshes | `pip install skeletor` |
+| `pygltflib` | GLB/GLTF skeleton parsing and export | `pip install pygltflib` |
+| `scipy` | Rotation math, sparse solvers, FK computation | `pip install scipy` |
+| `igl` | RSWT core (point-mesh distance, Laplacian solve) | `pip install libigl` |
+| `robust-laplacian` | RSWT inpainting, spectral segmentation | `pip install robust-laplacian` |
+
+Optional but useful: `potpourri3d` for fast geodesic distances, `coacd` for approximate convex decomposition, `pytransform3d` for transform chain management, `networkx` for skeleton graph analysis (auto-installed by skeletor).
+
+**Implementation priority**: Start with cross-section sweeping (trimesh only, ~50 lines of code, instant results) as a prototype. If it works reliably across your garment types, ship it. If edge cases arise (unusual sleeve angles, very puffy sleeves where cross-sections don't cleanly separate), add curve skeleton extraction as the robust fallback. SDF and spectral methods serve as validation — if two methods agree on the sleeve angle, confidence is high.
+
+---
+
+## Conclusion
+
+The closed-mesh constraint that initially seems problematic actually enables the most powerful geometric analysis tools. **Curve skeleton extraction** (via `skeletor`) provides the most semantically rich output — a graph whose branches literally are the sleeves — while **cross-section topology tracking** (via `trimesh.section_multiplane`) offers the fastest, simplest implementation with zero additional dependencies. SDF thickness analysis provides a pose-invariant validation signal.
+
+The critical architectural decision is **using the matched pose as the clothing's bind pose** rather than attempting inverse skinning. This keeps the clothing mesh undeformed (as required), avoids numerical issues with inverse LBS, and produces correct deformation under animation. The entire pipeline — from sleeve detection through weight transfer to GLB export — runs in pure Python in under a minute, making it viable for the real-time AR try-on system context. The 5° mismatch between a 40° avatar arm and 35° sleeve is small enough that RSWT might tolerate it without pre-alignment, but for garments with more extreme poses (e.g., sleeves at 0° horizontal from a T-pose mesh), arm matching becomes essential for clean weight transfer at the shoulder-armpit transition zone.

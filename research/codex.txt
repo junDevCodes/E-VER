@@ -1,0 +1,188 @@
+ Bottom Line
+
+  Direct KDTree(body verts -> cloth verts) on a raw 272K TRELLIS mesh is the wrong
+  level of abstraction for this problem. The closest production match to your use case
+  is Epic’s weight transfer via inpainting: copy weights only where the cloth/body
+  match is high-confidence, then solve the rest over the cloth mesh with a Laplacian-
+  style diffusion. That is also what current Unreal cloth tooling exposes.
+
+  The pipeline I would recommend is:
+
+  1. Clean + decimate the clothing to a proxy mesh first.
+  2. Do transfer on the proxy using closest point on body surface triangles, not
+     nearest body vertices.
+  3. Add normal filtering, search radius, and forced inpaint masks for bad regions.
+  4. Solve weights on the proxy with cotangent/intrinsic-Delaunay Laplacian diffusion.
+  5. Transfer proxy weights back to the original 272K mesh by closest point on proxy
+     surface + barycentric interpolation.
+  6. Clamp to top-4 only at the very end.
+
+  What To Use
+
+  - Best-fit algorithm right now
+      - Unreal’s current cloth path explicitly exposes InpaintWeights, documented as
+        based on Robust Skin Weights Transfer via Weight Inpainting (SIGGRAPH Asia
+        2023). Its transfer API also exposes the exact knobs you are missing:
+        SearchRadius, NormalThreshold, MatchedVertices, ForceInpaint,
+        LayeredMeshSupport, NumSmoothingIterations, and bUseIntrinsicLaplacian.
+      - This is a much better template than raw KDTree averaging.
+  - What your current pipeline is missing
+      - Surface correspondence: use closest point on source triangles + barycentric
+        interpolation, not nearest source vertices.
+      - Normal gating: Unreal documents NormalThreshold, with ~30° working well in
+        practice.
+      - Matched/unmatched split: vertices with weak correspondence should not get
+        fallback weights; they should be inpainted.
+      - Layered cloth handling: Unreal has LayeredMeshSupport to retry with flipped
+        normals, which is relevant for hood/cuff inner/outer shells.
+      - Intrinsic Laplacian: Unreal’s bUseIntrinsicLaplacian and libigl’s intrinsic
+        Delaunay cotmatrix both exist because poor mesh quality destabilizes
+        diffusion.
+  - Open-source building blocks
+      - libigl Python bindings: geodesics, harmonic/biharmonic solves, intrinsic
+        Delaunay, lbs_matrix.
+      - trimesh: closest point, signed distance, thickness, rigid ICP, non-rigid ICP.
+      - PyMeshLab: non-manifold repair, duplicate/unreferenced cleanup, isotropic
+        remeshing.
+      - Epic’s sample repo for robust transfer is the most relevant research codebase,
+        even if its body-to-garment example is limited.
+
+  Practical Recommendations
+
+  - Decimate first
+      - Inference: yes, decimate before transfer. I would use a 10K-25K vertex proxy
+        for hoodies/jackets, often 5K-15K for simpler tops.
+      - Do not solve weights on the 272K mesh directly unless you absolutely must.
+      - Keep the 272K mesh only for final rendering.
+  - Mesh cleanup before transfer
+      - Run: remove duplicate vertices/faces, remove unreferenced verts, repair non-
+        manifold edges/vertices, fix/reorient normals, optionally isotropic remesh on
+        the proxy.
+      - TRELLIS-style meshes are exactly the kind of poor-quality inputs where
+        intrinsic Delaunay Laplacians help.
+  - Armpit tearing
+      - Do not use a hard sleeve/torso whitelist boundary.
+      - Use a soft seam band around the sleeve-torso junction, ideally by cloth
+        geodesic distance from the seam loop.
+      - Inside that band, force vertices into the inpaint set instead of directly
+        copying nearest-body weights.
+      - Professional equivalent: broad shoulder/clavicle/upper-arm blend, not a crisp
+        handoff.
+  - Hood collapse
+      - Treat the hood as its own semantic region.
+      - Allowed bones should usually be a small subset such as upperChest/neck/head,
+        with a smooth axial falloff from neckline to crown.
+      - Do not let lower spine or noisy nearest-body hits decide hood weights.
+  - Torso waist/hem tearing
+      - Same fix as armpit: use a waist transition band and inpaint there.
+      - Inference: with a 126-bone MakeHuman rig, cloth should usually use a reduced
+        active subset of those bones. Letting every tiny helper/twist segment compete
+        everywhere is asking for discontinuities.
+  - Sleeve cuff spikes
+      - If a vertex is far from the body, that is a reason to mark it unmatched, not a
+        reason to fallback to nearest-body weights.
+      - Cuffs should be extrapolated from confident sleeve interior weights along the
+        cloth graph.
+
+  Alternatives
+
+  - Bone heat / Blender automatic weights
+      - Valid, but better for a mesh being skinned from scratch than for loose
+        clothing over a known rigged body.
+      - Blender exposes automatic weights from bones; Blender manual/API describe this
+        as distance-based “bone heat”.
+      - For open garments, cuffs, hoods, and messy AI meshes, transfer-from-body is
+        usually safer than auto-skin-from-skeleton.
+  - Geodesic voxel
+      - Good idea in principle, but Autodesk explicitly requires joints to be inside
+        the mesh volume and normals to point outward.
+      - That makes it a poor fit for open clothing surfaces and layered cloth shells.
+  - Dual quaternion / corrective shapes
+      - DQ helps volume loss and joint collapse, but it does not fix bad
+        correspondences.
+      - Stock THREE.SkinnedMesh docs only describe standard skin indices/weights; I
+        did not find documented stock DQ support, so assume custom shader work if you
+        go that route.
+      - Corrective morphs are useful later, but they are not the first fix for your
+        current tearing.
+  - UV-space transfer
+      - Only viable if body and garment share meaningful semantic UV correspondence.
+        TRELLIS clothing does not.
+  - Neural rigging
+      - RigNet/UniRig are interesting, but they solve “predict a rig for a standalone
+        mesh”.
+      - Your problem is “transfer onto a fixed 126-joint body rig”, so classical
+        geometric transfer is the better fit.
+
+  Blender Without Re-export
+
+  Yes. This is absolutely workable, and it is probably your best short-term fallback.
+
+  - Use Blender headless only as a solver/extractor:
+      - import body + clothing
+      - run Data Transfer or automatic weights
+      - read cloth.vertex_groups and each vertex’s v.groups
+      - save joints/weights to .npz
+      - never export GLB from Blender
+  - Blender’s Python API exposes:
+      - bpy.ops.paint.weight_from_bones(type='AUTOMATIC')
+      - bpy.ops.object.parent_set(type='ARMATURE_AUTO')
+      - bpy.types.VertexGroup
+  - Your local script already follows this pattern in blender_weights.py:136.
+    Extending that script is lower-risk than trying to make Blender round-trip glTF
+    safely.
+
+  Suggested Implementation Order
+
+  - Add closest-point-on-triangle + barycentric transfer on a decimated proxy.
+  - Add normal threshold and matched/unmatched mask.
+  - Force armpit / hood base / waist / cuff vertices into the unmatched set.
+  - Replace your current smoothing with inpainting on cotangent or intrinsic-Delaunay
+    Laplacian.
+  - Transfer proxy weights back to hi-res cloth.
+  - Keep Blender headless extraction as fallback or validation path.
+
+  Sources
+
+  - Unreal FChaosClothAssetTransferSkinWeightsNode and InpaintWeights:
+
+  https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Plugins/ChaosClothAssetDataflowNodes/FChaosClothAssetTransferSkinWeig-/Evaluate
+  - Unreal FTransferBoneWeights:
+
+  https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Plugins/DynamicMesh/FTransferBoneWeights
+  - Unreal NormalThreshold:
+
+  https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Plugins/DynamicMesh/Operations/FTransferBoneWeights/NormalThreshold
+  - Unreal TransferWeightsToPoint:
+
+  https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Plugins/DynamicMesh/Operations/FTransferBoneWeights/TransferWeightsToPoint/2
+  - Epic paper/project:
+    https://www.dgp.toronto.edu/~rinat/projects/RobustSkinWeightsTransfer/
+  - Epic sample code: https://github.com/rin-23/RobustSkinWeightsTransferCode
+  - libigl tutorial: https://libigl.github.io/tutorial/
+  - libigl Python bindings: https://pypi.org/project/libigl/
+  - libigl Python docs: https://libigl.github.io/libigl-python-bindings/igl_docs/
+  - trimesh proximity: https://trimesh.org/trimesh.proximity.html
+  - trimesh repair: https://trimesh.org/trimesh.repair.html
+  - trimesh registration: https://trimesh.org/trimesh.registration.html
+  - PyMeshLab filter list: https://pymeshlab.readthedocs.io/en/latest/filter_list.html
+  - Maya Copy Skin Weights:
+
+  https://help.autodesk.com/cloudhelp/2015/ENU/MayaLT/files/Skin__Edit_Smooth_Skin__Copy_Skin_Weights.htm
+  - Maya Geodesic Voxel:
+
+  https://help.autodesk.com/cloudhelp/2024/ENU/Maya-CharacterAnimation/files/GUID-E9FC4C94-CDEB-41DC-AF8E-95469EC69BEE.htm
+  - Mixamo upload/rig docs:
+    https://helpx.adobe.com/creative-cloud/help/mixamo-rigging-animation.html
+  - Mixamo FAQ: https://helpx.adobe.com/creative-cloud/faq/mixamo-faq.html
+  - Blender VertexGroup API:
+    https://docs.blender.org/api/current/bpy.types.VertexGroup.html
+  - Blender paint operators: https://docs.blender.org/api/current/bpy.ops.paint.html
+  - Three.js SkinnedMesh: https://threejs.org/docs/pages/SkinnedMesh.html
+  - Unity SkinnedMeshRenderer:
+
+  https://docs.unity3d.com/2021.3/Documentation/Manual/class-SkinnedMeshRenderer.html
+  - RigNet: https://github.com/zhan-xu/RigNet
+
+  If you want, the next useful step is not more research. It is to turn this into a
+  concrete proxy-mesh transfer implementation plan for weight_transfer.py.

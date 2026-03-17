@@ -1,0 +1,219 @@
+# 리깅된 아바타에서 언리깅 의류 메시로 본 스키닝 가중치 전송 심층 리서치
+
+## 문제 정의와 런타임 제약의 핵심
+
+가중치 전송의 목표는 “의류 메시의 각 정점이 어떤 관절(뼈) 변환을 얼마나 섞어 따라가야 하는가”를 결정해, 런타임에서 스키닝 변형이 **찢어지지 않고(연속적)** **일관되게(부위별로 합리적)** 일어나도록 만드는 것입니다. 이때 Web 런타임(VTON 뷰어)에서 사용하는 스키닝 방식은 사실상 **Linear Blend Skinning(LBS)** 이며, glTF도 LBS를 표준 스키닝 개념으로 정의합니다. 즉 각 정점의 변환은 “관절 변환 행렬들의 가중합”으로 계산됩니다. citeturn5view0turn6view0
+
+glTF 2.0 관점에서 “가중치 전송”이 곧바로 출력 포맷 제약으로 연결됩니다.
+
+- 스키닝을 위해 메시 프리미티브에는 `JOINTS_n`, `WEIGHTS_n` 정점 속성이 필요하고, 여기서 `JOINTS_n`는 해당 스킨의 `skin.joints` 배열에 대한 인덱스를 담습니다. citeturn6view0  
+- 한 세트(`_0`)에서 한 정점이 받을 수 있는 관절 영향 수는 4개로 제한(= `VEC4`)되며, 더 많은 영향을 담으려면 `JOINTS_1/WEIGHTS_1` 같은 “추가 세트”를 사용합니다. 다만 스펙은 클라이언트가 **단일 세트만 지원해도 된다**고 명시해, 실제 생태계에서는 4개 영향으로 압축/클램핑이 흔히 강제됩니다. citeturn6view0  
+- 가중치는 음수가 아니어야 하고(Non-negative), float일 때는 합이 1에 가깝도록 정규화해야 하며, 정규화된 정수 타입을 쓰면 합(정규화 전)이 255/65535가 되도록 요구합니다. 이 규칙을 어기면 작은 오차가 관절 위치에 곱해져 큰 변형 차이를 만들 수 있다고 스펙이 경고합니다. citeturn6view0  
+- 좌표계/단위도 중요합니다. glTF는 **오른손 좌표계**, +Y up, 단위는 **미터**를 사용하므로(거리 임계값을 “절대 미터 값”으로 두면 자산 스케일에 매우 민감해짐) 임계값을 메시의 bbox 크기 등에 비례시키는 설계가 더 안전합니다. citeturn24view0  
+
+렌더러 측(Three.js)에서도 스키닝 메시를 구동하려면 기하 데이터에 스킨 인덱스/가중치 버퍼 속성이 있어야 한다고 문서가 명시합니다. citeturn0search4turn7search2
+
+요약하면, 질문에서 제시한 “정점당 최대 4관절(Top-4), glTF 2.0, Python-only” 제약은 단순한 구현 편의가 아니라 **스펙/런타임 호환성**에 직접 연결된 현실적인 제약입니다. citeturn6view0turn0search4
+
+## 현재 KDTree·화이트리스트·스무딩이 ‘찢어짐’을 만드는 구조적 이유
+
+질문에서 겪는 증상(겨드랑이 찢어짐, 후드 붕괴, 허리/스파인 경계 찢어짐, 소매 끝 스파이크)은 모두 공통적으로 **“가중치 필드(weight field)의 공간적 불연속/비일관성”** 에서 출발합니다. LBS는 관절 변환을 선형 결합하므로, 인접한 두 정점이 **서로 다른 관절 집합** 또는 **급격히 다른 비율**로 변환을 섞으면 삼각형 내부가 큰 전단/늘어남을 겪고, 결과적으로 tearing처럼 보입니다. citeturn6view0turn35view0  
+
+특히 KDTree 근접 전송(정점-정점 KNN 평균)은 다음의 “나쁜 매칭”을 구조적으로 피하기 어렵습니다.
+
+1) **유클리드 거리(3D 공간) 근접 ≠ 메시/의복의 의미적 근접**  
+의류(특히 겨드랑이/가랑이/팔-몸통 접합부)는 기하적으로 가까워 보여도(유클리드 거리) 실제로는 “shape space”나 토폴로지 관점에서 멀 수 있습니다. 이 때문에 팔 소매 정점이 몸통 쪽으로 매칭되거나, 반대로 몸통 정점이 팔 관절 영향으로 끌려가는 일이 일어납니다. citeturn12view0turn14view1  
+
+2) **경계에서 ‘관절 집합이 갈라지는’ 현상**  
+가까운 점 기반(closest point / nearest neighbor) 전송은 겨드랑이 같은 접합부에서 “몸통 뼈 vs 팔 뼈”로 정점들이 **양분**되기 쉽고, 그 결과 두 영역을 잇는 엣지가 서로 다른 변환을 따라가면서 과도하게 늘어나 수작업 정리가 필요해진다고 보고됩니다. citeturn14view1turn13view1  
+
+3) **하드 화이트리스트(부위별 관절 제한)의 ‘가중치 절벽’**  
+부위별로 허용 관절을 강제하면, 접합부에서 원래 필요한 “겹침(overlap)”이 제거되어 경계가 더 날카로워집니다. 즉 tearing을 줄이려면 경계가 넓게 블렌딩되어야 하는데, 화이트리스트는 반대로 **블렌딩 폭을 0에 가깝게** 만들 수 있습니다(특히 Top-4로 추가 압축까지 하면 더 심화).
+
+4) **라플라시안 스무딩만으로는 ‘전이 폭(transition width)’을 설계할 수 없음**  
+일반 라플라시안 스무딩 반복은 “얼마나 넓게” 전이 폭이 퍼질지 메시의 연결 구조/에지 길이/반복 횟수에 민감하고, 또한 Top-4 클램프 이후에는 작은 기여(경계에서 전이를 부드럽게 만드는 낮은 가중치들)가 잘려나가 전이가 더 얇아질 수 있습니다. 반면 최신 실무/연구는 스무딩을 “사후 블러”가 아니라 **제약조건이 있는 최적화(Quadratic Problem)** 로 재정식화해 전이 폭과 연속성을 더 직접적으로 제어합니다. citeturn14view0turn35view0  
+
+이 관찰이 중요한 이유는, 질문에서 이미 시도한 방식(KNN 평균, BFS 인페인팅, 단순 스무딩)은 “근접 전송의 부작용(나쁜 매칭)”을 원천적으로 차단하지 못한 채, 결과만 조금 완화하려는 접근이기 때문입니다. 반대로 최근의 실무적 대안은 **(A) 신뢰도 높은 곳만 ‘복사’하고, (B) 나머지는 ‘해석적으로 매끄럽게 푸는’** 방향으로 설계가 바뀌고 있습니다. citeturn13view1turn14view0  
+
+image_group{"layout":"carousel","aspect_ratio":"16:9","query":["skin weight transfer armpit tearing example","weight painting armpit shoulder smooth transition","geodesic voxel binding visualization","dual quaternion skinning vs linear blend skinning"],"num_per_query":1}
+
+## 견고한 가중치 전송 알고리즘 스펙트럼과 Python 구현 가능성
+
+이 섹션은 “실무 도구가 실제로 쓰는 패턴”과 “Python에서 재현 가능한 구현 루트”를 중심으로 정리합니다.
+
+### 신뢰도 기반 복사 + 가중치 인페인팅
+
+최근 가장 직접적으로 질문의 실패 모드를 겨냥하는 방법은, (가) 모든 정점에 대해 무조건 복사하지 않고 (나) 복사해도 안전한 정점만 seed로 삼아 (다) 나머지는 메시 위에서 매끄러운 해를 푸는 방식입니다.
+
+**Abdrashitov 등(entity["people","Rinat Abdrashitov","computer graphics researcher"], entity["company","Epic Games","game company"] 소속 저자들)** 은 “Robust Skin Weights Transfer via Weight Inpainting”에서 다음과 같은 2단계 파이프라인을 제시합니다. citeturn13view1turn14view0turn14view1  
+
+- **1단계(매칭/복사)**: 타깃(의류) 각 정점에 대해 소스(몸) 메시의 **closest point**를 구하되,  
+  - 거리 임계값 D 이내이고  
+  - 법선 편차가 Θ 이하인 경우만 “좋은 매칭”으로 간주합니다. (기본값 예: D를 bbox 대각선에 비례시키고, Θ=35°로 둠) citeturn12view0turn13view1  
+  - closest point가 삼각형 위에 있으므로, 그 삼각형의 **바리센트릭 보간**으로 소스 가중치를 타깃 정점에 복사합니다. citeturn12view0turn13view1  
+  - 의류가 이중면/다층 구조라서 “안쪽 레이어” 법선이 반대로 향하는 경우를 위해, 필요 시 **법선을 뒤집은 추가 패스**로 매칭을 시도할 수 있다고 명시합니다. citeturn12view0turn13view1  
+
+- **2단계(인페인팅/최적화)**: 1단계에서 매칭이 불확실한 정점들은 가중치를 “복사”하지 않고,  
+  - Dirichlet 에너지와 Laplacian 에너지 조합을 최소화하는 **Quadratic Problem**으로 정식화해,  
+  - 1단계에서 복사한 정점들을 경계조건(고정값)으로 두고 나머지를 풀어 **부드럽고 연속적인 가중치 필드**를 복원합니다. citeturn14view0turn13view1  
+  - 구현 관점에서 이 문제는 각 본(관절)별로 선형시스템을 푸는 형태로 정리되며, 저자들은 **Cholesky 분해**로 효율적으로 풀 수 있음을 설명합니다. citeturn14view0turn12view0  
+  - 비음수 제약을 엄밀히 넣는 대신, 실험에서는 약간의 음수만 나와서 **음수 클램프 후 재정규화**로 처리했다고 보고합니다. citeturn14view0  
+
+이 방법이 질문의 “겨드랑이 tearing”에 특히 강한 이유는, 겨드랑이처럼 애매한 영역을 (화이트리스트처럼) 강제로 둘로 쪼개지 않고, 아예 “복사하지 말아야 할 영역”으로 분류해(= Snomeatch) **최적화로 자연스러운 전이 폭을 만들어내기** 때문입니다. 실제로 저자들은 기존 closest point 방식에서 겨드랑이 정점이 몸통/팔 뼈로 갈라져 엣지가 늘어나는 문제를 지적하고, 제안법이 이를 완화한다고 서술합니다. citeturn14view1turn13view1  
+
+**오픈소스 구현**도 공개되어 있어 Python 파이프라인에 직접 참고/이식이 가능합니다.  
+- SIGGRAPH Asia 2023 TC 논문 구현 샘플 코드가 공개되어 있으며, 의존성으로 libigl Python 바인딩 등을 사용합니다. citeturn26view0  
+- 해당 구현을 기반으로 한 Blender 애드온(추가적으로 flipped normals, disconnected mesh 대응 등을 언급)도 공개되어 있어, 실무적 예외처리 포인트를 얻기 좋습니다. citeturn27view0  
+
+> Python-only 관점의 실무적 함의: 질문의 “BFS 인페인팅”은 토폴로지 기반 최단거리 확산에 가깝지만, 위 논문은 **에너지 최소화(PDE/변분)** 형태로 “전이 폭/연속성”을 훨씬 더 강하게 보장하는 쪽에 가깝습니다. citeturn14view0turn14view1  
+
+### Voxel/Geodesic 계열
+
+가중치 전송이 아니라 “의류 메시를 스켈레톤에 바인딩”하는 방법에도 중요한 힌트가 있습니다. 대표적으로 **Geodesic Voxel Binding(GVB)** 는 토폴로지/비정상 메시에서 자동 바인딩이 깨지는 이슈를 해결하기 위해 설계된 계열입니다.
+
+GVB에 대해 entity["company","Autodesk","3d software company"] 문서는 다음을 명시합니다.
+
+- 비매니폴드, 비워터타이트, 교차 삼각형, 다중 컴포넌트 등 “퇴화/문제 메시”에서도 동작하도록 설계되었고, Heatmap bind 같은 자동 바인딩이 실패하는 원인들이 GVB에서는 덜 치명적일 수 있음을 설명합니다. citeturn29view0  
+- 입력 지오메트리를 voxelize한 뒤, 스켈레톤과 메시 사이의 **voxel 상 지오데식 거리**에서 바인딩 가중치를 계산한다고 합니다. citeturn29view0turn11search6  
+- 여러 메시를 한 번에 선택해 “단일 볼륨처럼” 취급함으로써 연속적인 가중치를 얻는 기능을 언급하며, LBS뿐 아니라 dual-quaternion 스키닝과도 호환되는 가중치를 만든다고 적습니다. citeturn29view0  
+
+학술적으로도 Dionne & de Lasa의 “Geodesic voxel binding for production character meshes”는 “비워터타이트/교차/비매니폴드/다중 컴포넌트 등 production mesh 문제를 다루도록 설계”되었다고 명시합니다. (저자: entity["people","Olivier Dionne","computer graphics researcher"], entity["people","Martin de Lasa","computer graphics researcher"]) citeturn11search0turn9search17  
+
+다만 질문의 맥락(VTON 의류)에서는 “의류를 직접 바인딩”하는 것이 항상 안전한 해법은 아닙니다. 위의 weight-inpainting 논문은, 스켈레톤에 직접 자동 바인딩한 결과가 의류-바디 **관통(interpenetration)** 을 유발할 가능성이 있고, 비워터타이트 의류에 대해 테트라 메쉬 기반 기법이 실무적으로 곤란할 수 있음을 지적합니다. citeturn13view1turn13view1  
+
+즉, GVB는 “메시가 더럽다/토폴로지가 이상하다”라는 입력 조건에 매우 강하지만, “의류는 바디와 다르게 움직여야 한다(특히 루즈핏)” 같은 의복 고유 문제는 별도로 고려해야 합니다.
+
+### 변분/PDE 기반 스키닝 가중치 생성
+
+가중치 자체를 “좋은 수학적 성질”로 만들기 위해 널리 인용되는 계열이 **Bounded Biharmonic Weights(BBW)** 입니다. entity["people","Alec Jacobson","computer graphics researcher"] 등은 BBW에서 라플라시안 에너지를 최소화하면서 비음수/합1 같은 제약을 걸어 부드럽고 직관적인 가중치를 만들고, 이를 실시간 변형에 쓰는 방법을 제안했습니다. citeturn1search1turn35view0  
+
+libigl 튜토리얼은 BBW를 “스키닝 가중치 자동 계산”의 대표 기법으로 설명하며, smoothness(라플라시안 에너지 최소화)와 non-negativity, partition of unity 등의 제약을 함께 언급합니다. citeturn35view0  
+
+하지만 의류 메시(특히 open surface, 비워터타이트, self-intersection 가능)에 대해서는 BBW의 전형적 파이프라인이 **테트라hedralization** 같은 볼륨 메싱에 의존해 실패하거나 아티팩트를 만들 수 있다는 점이 알려진 병목입니다. 실제로 weight-inpainting 논문은 “비워터타이트 의류에 대해 테트라 메쉬를 만드는 것(Jacobson et al. 2011)이 실무적으로 어렵다”는 취지로 언급합니다. citeturn13view1  
+
+이 방향의 최신 연구로는 “Robust Biharmonic Skinning Using Geometric Fields”가 “볼륨 테트라 메쉬 없이(open surfaces/triangle soups에서도) 작동하는” 자동 스키닝을 목표로 한다고 밝힙니다. citeturn10search14turn10search6  
+(이 접근은 의류처럼 watertight가 보장되지 않는 상황에 특히 흥미롭지만, 실제 프로덕션 투입을 위해서는 구현/성능/라이선스/의존성 검토가 필요합니다.)
+
+### Auto-rigger 계열과 학습 기반
+
+- 고전적 자동 리깅/가중치 산출의 대표로 **Baran & Popović 2007**(저자: entity["people","Ilya Baran","computer graphics researcher"], entity["people","Jovan Popović","computer graphics researcher"], 소속: entity["organization","Massachusetts Institute of Technology","research university"])의 “Automatic Rigging and Animation of 3D Characters”가 있고, 논문 PDF가 널리 배포됩니다. citeturn1search0  
+- 이 계열의 구현으로 “Pinocchio” 라이브러리 소스 릴리즈가 공개되어 있으며, 해당 저장소는 SIGGRAPH 2007 논문을 기술 설명으로 명시합니다. citeturn9search0  
+- 학습 기반으로는 SIGGRAPH 2019 **NeuroSkinning**(코드 공개) citeturn10search1, SIGGRAPH 2020 **RigNet**(코드 공개) citeturn10search0turn10search4, CVPR 2022 **SkinningNet**(논문 공개) citeturn10search13 등이 “메시(+스켈레톤) → 가중치” 예측을 다룹니다.
+
+다만 질문의 요구는 “스켈레톤 추정”이 아니라 **이미 주어진 126-joint 스켈레톤에 대해, 바디에서 의류로 ‘전송’**하는 문제입니다. 이 경우 학습 기반은 (1) 스켈레톤 정의/본 이름/휴먼 리그 다양성, (2) 의류-바디 관계(루즈핏/겹침/다층) 같은 데이터셋 편향을 어떻게 다루는지에 따라 실용성이 크게 달라질 수 있습니다. 반면 앞서 소개한 weight-inpainting 접근은 이 문제를 “전송”으로 직접 모델링한다는 점에서 적용 난이도가 낮습니다. citeturn13view1turn26view0  
+
+## TRELLIS2 고폴리 의류 메시 전처리
+
+질문에서 의류 메시가 272k verts로 매우 고폴리이며, 생성형 메시 특성상 토폴로지 결함(비매니폴드/교차/작은 조각)이 존재할 수 있다고 했습니다. entity["company","Microsoft","software company"] 의 TRELLIS.2 저장소는 TRELLIS.2가 고품질 3D 생성 모델이며 복잡한 토폴로지를 다룬다고 설명합니다. citeturn8search0turn8search2  
+
+이 조건에서는 “가중치 전송 알고리즘”만큼이나, **알고리즘이 실패하지 않도록 메시를 전처리하는 것**이 성공률을 크게 좌우합니다.
+
+### 결함(비매니폴드 등) 수리와 컴포넌트 정리
+
+- PyMeshLab은 MeshLab 필터들을 Python에서 호출할 수 있는데, 예를 들어 `Repair non Manifold Edges` 필터는 “면을 제거”하거나 “정점을 분리”하는 방식으로 non-manifold edge를 처리한다고 문서가 설명합니다. citeturn3search0  
+- 이 전처리는 weight-inpainting처럼 **라플라시안/질량행렬**을 만들고 메시 위에서 최적화를 푸는 계열에서 특히 중요합니다(연결성이 깨지면 선형시스템이 퇴화/분리될 수 있음). Blender 기반 robust-weight-transfer 애드온도 disconnected mesh에서 인페인팅 과정이 실패하는 경우를 언급하며, 이를 우회하기 위한 리메시/라플라시안 처리 변경을 “변경점”으로 기록합니다. citeturn27view0  
+
+또한 weight-inpainting 논문 자체도 “의류 파트가 모두 연결되어 있다고 가정”하며, 소매/몸통이 분리된 패턴이나 버튼 같은 작은 부품을 future work로 남긴다고 명시합니다. citeturn14view1  
+→ 따라서 TRELLIS2 출력이 다중 컴포넌트라면, 최소한 **컴포넌트별로 가중치 전송/인페인팅을 따로 수행**하거나, (가능하다면) 의복 구성요소를 “연결된 그래프”로 만드는 전처리가 필요합니다.
+
+### 디케이메이션을 ‘가중치 계산’과 분리하는 전략
+
+실무에서 흔한 패턴은 “로우폴에서 가중치 계산 → 하이폴로 전송”입니다. Maya 문서도 “low res mesh에서 high res mesh로 가중치를 복사”하는 예를 명시합니다. citeturn20view0  
+
+이 전략이 질문의 상황에 특히 유리한 이유는:
+
+- 272k 정점 × 126 joints의 전체 가중치 행렬을 직접 다루는 것은 메모리/시간 측면에서 부담이 큽니다.
+- 반면 로우폴(예: 수만 정점)로 의류를 단순화하면  
+  - 매칭/최적화(인페인팅) 비용이 크게 줄고,  
+  - 하이폴로 올릴 때는 “closest point + 바리센트릭 보간”으로 다시 전송하면 됩니다(바로 이것이 기존 production baseline으로 언급되는 전송 방식입니다). citeturn13view1turn15view0  
+
+PyMeshLab 문서는 Quadric Edge Collapse 기반 디케이메이션 필터가 목표 face 수(`targetfacenum`)나 비율(`targetperc`) 등을 파라미터로 갖는다고 설명합니다. citeturn19search3turn19search0  
+
+### “전송 매칭”의 품질을 올리는 기하 질의
+
+가까운 정점(KDTree) 대신 “삼각형 표면으로의 closest point”를 쓰면, (1) 바리센트릭 보간이 가능하고 (2) 법선/거리 필터를 적용하기 쉬워집니다. Python에서는 `trimesh`가 “주어진 점들에 대해 메시 삼각형 표면의 closest point / distance / triangle id”를 제공한다고 문서화되어 있습니다. citeturn3search1turn3search18  
+
+이 구성이 weight-inpainting 논문의 1단계(closest point + 삼각형 보간 + 법선 테스트)를 구현하기 위한 기반이 됩니다. citeturn13view1turn12view0  
+
+## 증상별 해결 패턴
+
+여기서는 “완전 자동”을 유지하면서도 질문의 4개 증상군에 직접 대응되는 패턴을 정리합니다. 핵심은 **문제 구간을 ‘복사 금지 영역’으로 만들고, 그 구간에서 전이 폭이 넓게 형성되도록 최적화/확산으로 채우는 것**입니다. citeturn14view0turn14view1  
+
+### 겨드랑이 tearing
+
+가장 강력한 레버는 “접합부에서 하드 경계(화이트리스트, top-4 급절단)를 만들지 말 것”입니다. weight-inpainting 논문은 closest point 전송이 겨드랑이 정점을 몸통/팔 뼈로 갈라 놓고, 그 사이 엣지가 늘어나 수작업 정리가 필요해지는 현상을 문제로 지적합니다. citeturn14view1turn13view1  
+
+따라서 자동화 관점에서의 설계는 다음 형태가 됩니다.
+
+- **매칭 신뢰도가 높은 곳만 seed로 복사**: 겨드랑이 근처는 거리/법선 기준에서 “매칭 실패”로 만들고(= Snomeatch), 그 주변의 확실한 영역에서만 바리센트릭으로 복사합니다. citeturn13view1turn12view0  
+- **해당 영역을 최적화로 인페인팅**: Dirichlet+Laplacian 에너지 최소화를 통해 접합부의 전이가 넓고 연속적으로 복원되도록 합니다. citeturn14view0  
+- **“아티스트 마스크”의 자동화 버전**: 논문은 사용자가 마스크로 “복사하지 말고 자동 계산하라”는 영역을 지정할 수 있다고 설명합니다. citeturn14view0turn14view1  
+  질문의 Python 파이프라인에서는 이를 수작업 대신 휴리스틱으로 대체할 수 있습니다(예: 매칭된 가중치가 팔/몸통으로 급변하는 영역을 자동 감지해 Snomeatch로 이동).
+
+### 후드(hood) 붕괴/뒤틀림
+
+후드는 머리/목/상부 스파인 가중치가 섞이는 영역이라, LBS의 고질적 “회전 섞기” 문제와 가중치 불연속이 동시에 나타나기 쉽습니다. libigl 튜토리얼은 LBS가 회전 행렬을 선형 결합하는 과정에서 회전이 아닌(퇴화한) 변환이 생길 수 있고, 그 결과 관절 주변에서 수축/붕괴가 나타날 수 있음을 설명하며, 이를 완화하는 대안으로 **Dual Quaternion Skinning(DQS)** 를 소개합니다. citeturn35view0  
+DQS 자체는 Kavan 등(entity["people","Ladislav Kavan","computer graphics researcher"])의 논문에서 LBS 아티팩트를 해결하는 스키닝으로 제시됩니다. citeturn4search0turn4search2  
+
+하지만 질문의 런타임은 glTF+Three.js이고, glTF 스펙은 스키닝을 “joint 변환의 가중 선형합”으로 정의합니다. citeturn6view0turn5view0 또한 Three.js 생태계에서는 DQS 도입이 “이슈/제안” 형태로 논의될 만큼 기본 내장 기능은 표준 LBS라는 점을 시사합니다. citeturn23search1  
+
+따라서 “가중치 전송” 단계에서 후드 붕괴를 줄이려면 현실적으로는:
+
+- 후드 정점이 턱/얼굴 쪽으로 잘못 매칭되는 것을 막기 위해 **법선/거리 기반 신뢰도 필터**를 강화하고, 불확실 영역은 인페인팅으로 채우는 것이 우선입니다. citeturn13view1turn12view0  
+- collar/hood 같은 부위는 “가까운 곳(턱/목) 가중치를 그대로 물려받으면 원치 않는 변형”이 생긴다는 점을 논문이 지적하며, 실제 리깅에서는 보정 본(corrective bones) 등을 쓴다고 언급합니다. citeturn14view1turn14view1  
+  → 자동화에서는 논문이 제안한 것처럼 해당 부위를 “복사 금지→인페인팅”으로 돌리는 방식이 가장 직접적입니다. citeturn14view0turn14view1  
+
+### 허리/밑단의 스파인 회전에 따른 tearing
+
+허리/밑단 tearing은 사실상 “스파인 체인(여러 척추 본) 경계에서 weight cliff가 생김” 문제로 환원됩니다. 여기에도 동일한 처방(신뢰도 기반 복사 + 인페인팅)이 적용됩니다. citeturn14view0turn14view1  
+
+추가로 실무적 관점에서 중요한 포인트는, 의복의 밑단이 꼭 “부드러운 분포”를 가져야만 하는 것은 아니라는 점입니다. 예를 들어 스커트/코트 밑단이 실제로는 비교적 강체처럼 움직이길 원한다면, 논문이 말하는 “아티스트 컨트롤(마스크)”처럼 밑단을 특정 본에 더 강하게 붙이거나, 적절한 영역만 매끄럽게 만들 수 있습니다. citeturn14view0turn14view1  
+
+### 소매 커프(끝단) 스파이크/노이즈
+
+소매 끝단은 바디 표면에서 멀어질 수 있고, 그럴수록 “가까운 바디 정점” 기반 전송이 노이즈를 만들기 쉽습니다. weight-inpainting 접근의 장점은 이런 정점이 애초에 **거리 임계값에서 매칭 실패(Snomeatch)** 로 들어가고, 소매 안쪽의 “확실한 영역”에서부터 매끄럽게 확산되므로 스파이크가 줄어드는 방향으로 작동한다는 점입니다. citeturn13view1turn14view0  
+
+또한 다층/안쪽 법선 반전 같은 실제 의류 메시 특성을 고려해 “flipped normals” 패스를 두는 것이 유효하다고 논문이 언급하고, Blender 애드온도 이를 변경점으로 포함합니다. citeturn12view0turn27view0  
+
+보정 블렌드셰이프(= morph target)를 병행하는 전략도 가능합니다. glTF는 morph target을 “정점 속성의 차분값(difference values)”으로 정의하고, 타깃 개수 자체는 제한이 없으며, 클라이언트는 최소 8개 morphed attributes 지원을 권장합니다. citeturn6view0 Three.js에서는 morph targets가 “morphTargetInfluences / morphTargetDictionary” 등으로 접근된다고 안내됩니다. citeturn4search7  
+다만 이는 “가중치 전송”만으로 자동 해결되기보다는, 특정 포즈(팔 들기/고개 회전)에 대한 보정량을 런타임에서 구동하는 별도 시스템이 필요합니다.
+
+## Blender를 재내보내기 없이 ‘가중치 계산기’로 쓰는 워크플로
+
+질문에서 “Blender Data Transfer는 품질이 좋은데 glTF 재내보내기가 bind pose를 망가뜨린다”는 제약이 핵심입니다. 이 상황에서는 Blender를 “최종 포맷 변환기”로 쓰지 않고, **가중치만 추출**하는 계산 엔진으로만 쓰는 접근이 가장 합리적입니다.
+
+### 원리: Blender 내부의 Vertex Group 가중치를 외부로 덤프
+
+Blender에서 스키닝 가중치는 결국 “정점 그룹(Vertex Groups)”로 저장됩니다. Blender Python API는 `VertexGroup`를 “armature deform에 쓰이는 정점 그룹”으로 설명합니다. citeturn18search8  
+
+또한 `DataTransferModifier`는 전송 가능한 데이터 레이어 중 `VGROUP_WEIGHTS`(Vertex Groups weights)를 명시적으로 포함합니다. citeturn18search0turn18search1  
+
+즉 다음이 가능합니다.
+
+1) Blender(백그라운드)에서 원본 바디 glTF를 **import만** 하고  
+2) 의류 메시를 import한 뒤  
+3) (A) Automatic Weights(바인딩) 또는 (B) Data Transfer/Transfer Weights로 가중치를 계산/전송하고  
+4) 의류 오브젝트의 vertex group 가중치를 Python으로 순회해 `.npz` 같은 파일로 저장한 다음  
+5) Python 파이프라인에서 원본 스켈레톤/바인딩을 유지한 채, 의류 glTF에 `JOINTS_0/WEIGHTS_0`를 주입합니다. (이때 `skin.joints` 순서 매핑이 핵심) citeturn6view0turn18search0  
+
+### glTF로 되돌릴 때 반드시 지켜야 하는 매핑/정규화 규칙
+
+- glTF에서 관절 인덱스는 `skin.joints` 배열의 순서를 따르며, `inverseBindMatrices`의 순서도 이에 맞아야 합니다. citeturn6view0  
+- `JOINTS_0/WEIGHTS_0`는 세트당 최대 4개 영향(=VEC4)이며, float 가중치 합은 1에 가깝게 유지해야 합니다. citeturn6view0  
+- 스펙상 추가 세트(`_1`)도 가능하지만, 클라이언트가 단일 세트만 지원해도 된다는 문구가 있어 엔진 호환성을 위해 Top-4 압축은 여전히 현실적인 선택입니다. citeturn6view0  
+
+검증 단계에서는 Khronos glTF Validator가 “정점 가중치 정규화/비음수” 같은 규칙을 체크한다는 점이 문서/이슈에서 반복적으로 나타납니다. citeturn34search20turn34search3  
+
+### 실무 구현 옵션: 순수 Python glTF 편집
+
+가중치 덤프를 의류 glTF에 주입하려면 glTF 재작성 도구가 필요합니다. Python에서는 `pygltflib`가 “glTF v2 파일을 읽고/쓰는 라이브러리”로 배포됩니다. citeturn34search0turn34search1  
+(정점 속성 버퍼/버퍼뷰/액세서/바이트 오프셋을 정확히 관리해야 하므로, 이런 라이브러리를 쓰는 편이 안전합니다.)
+
+### “Blender 자동 바인딩(heat/bone heat)”을 쓸지, “Data Transfer”를 쓸지
+
+Blender의 자동 가중치(Automatic Weights)가 흔히 “bone heat” 계열로 언급되며, 본-정점 거리 기반 영향 계산을 한다는 설명이 Blender 문서 스니펫에 나타납니다. citeturn0search17turn0search14  
+다만 의복은 신체와 다른 표면/층 구조를 갖기 때문에, 무작정 자동 바인딩을 하면 관통이나 비의도적 변형이 생길 수 있다는 지적이 weight-inpainting 논문에도 있습니다. citeturn13view1  
+
+따라서 질문의 목표(“바디에서 의류로 전송”)에 가장 맞는 Blender 활용은,  
+- 바디(소스)의 가중치를 **Data Transfer로 의류에 전송**하고,  
+- 전송이 불확실한 영역을 weight-inpainting처럼 “자동 계산/확산”으로 채우는 방향입니다. citeturn18search0turn14view0

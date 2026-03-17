@@ -1,0 +1,196 @@
+ 자료를 정리했다. 결론은 명확하다. closed SDF hoodie에서는 armhole “구멍” 검출보다
+  torso trunk + sleeve branches 분해가 맞고, 가장 실용적인 구현은 proxy mesh ->
+  skeleton/branch detection -> sleeve axis -> upper-arm delta rotation 순서다.
+
+• 핵심 결론
+
+  지금 조건에서는 armhole opening 검출보다 closed hoodie mesh를 torso trunk + left/
+  right sleeve branch로 분해하는 쪽이 맞다.
+  이건 자료 기반으로 꽤 명확하다. boundary loop / hole detection은 open garment에는 유
+  효하지만, 당신 케이스처럼 TRELLIS2가 만든 watertight closed mesh에는 armhole 경계가
+  아예 없다. 따라서 목표를 구멍 찾기에서 소매 축(sleeve axis) + 어깨 접합점(armhole
+  proxy) 추정으로 바꿔야 한다.
+
+  가장 실용적인 파이프라인은 이거다.
+
+  1. 옷을 low-res proxy로 만든다.
+  2. proxy에서 curve skeleton 또는 tubular branch를 뽑는다.
+  3. torso의 주간선(trunk)에서 갈라지는 좌/우 branch를 sleeve로 고른다.
+  4. 각 branch의 중심선으로 sleeve 방향 벡터를 추정한다.
+  5. 그 벡터에 맞게 avatar l_uparm / r_uparm을 임시 회전한다.
+  6. 그 임시 posed body를 donor로 써서 weight transfer를 수행한다.
+  7. avatar pose는 다시 원래대로 되돌리고, clothing mesh는 건드리지 않는다.
+
+  왜 이 방향이 맞는가
+
+  - libigl의 boundary_loop는 경계가 있는 mesh에서만 의미가 있다. euler_characteristic
+    나 boundary 기반 방법은 watertight hoodie에서는 sleeve/armhole을 직접 주지 못한다.
+  - Plumber는 삼각형 mesh에서 tubular protrusion을 찾고, 각 tube의 skeletal line과 평
+    균 cross-section을 만든다. sleeve 검출에 가장 가까운 고전 기하 알고리즘이다.
+  - Cylindrical Shape Decomposition (CSD)도 curve skeleton 기반으로 tubular components
+    를 semantic part로 나눈다. hoodie에서는 torso + sleeve 가지 분해에 그대로 맞는다.
+  - Mean Curvature Skeletons, CGAL skeletonization, skeletor는 closed mesh에서 중심선
+    을 뽑는 데 바로 쓸 수 있다.
+
+  즉, 소매는 hole이 아니라 lateral tubular branch로 잡는 것이 맞다.
+
+  권장 알고리즘
+
+  - 1. Proxy mesh
+      - 272K 그대로 하지 말고 5K-20K 정도 proxy를 만든 뒤 검출.
+      - 목적은 topology/branch 찾기지, 디테일 보존이 아니다.
+  - 2. 전처리
+      - normals 정리, disconnected debris 제거, self-intersection이 심하면 remesh.
+      - trimesh.repair와 PyMeshLab 필터로 충분히 가능하다.
+  - 3. Torso trunk 추정
+      - PCA만으로 sleeve/torso를 바로 나누지 말고, 먼저 전체 mesh의 대략적인 up axis를
+        잡는다.
+      - 그 뒤 skeleton에서 가장 길고 세로 성분이 큰 경로를 torso trunk로 잡는다.
+      - 이 부분은 geometry inference다.
+  - 4. Sleeve branch 검출
+      - trunk에서 갈라지는 branch 중:
+          - mesh 상단 절반에 붙어 있고
+          - |x| 성분이 크고
+          - y가 약간 내려가며
+          - 길이가 충분한 branch
+            를 left/right sleeve 후보로 선택.
+      - Plumber/CSD 관점으로 보면 torso는 body, sleeves는 tubular protrusions다.
+  - 5. Sleeve angle 추정
+      - 제일 robust한 건 branch centerline 방향이다.
+      - skeleton branch의 점들에 robust line fit을 하거나, proximal half와 distal half
+        를 따로 fit한다.
+      - Y-up, X=armspan이면 angle_down = atan2(-d_y, abs(d_x))로 “수평에서 몇 도 내려
+        갔는지” 계산 가능.
+      - hoodie면 보통 upper arm만 맞추는 데 proximal half 방향만 써도 충분하다.
+  - 6. Shoulder seam / armhole proxy
+      - closed mesh에는 seam이 없으니 “exact seam”은 못 찾는다.
+      - 대신 branch가 trunk에 붙는 junction을 shoulder root로 본다.
+      - 더 정교하게 하려면 branch를 따라 직교 단면을 잘라서 단면 둘레/면적이 급격히 커
+        지는 첫 지점을 armhole proxy로 둔다.
+      - trimesh.section이 이 단계에 맞다.
+
+  Forearm까지 돌릴지
+
+  - 기본은 upper arm only가 맞다.
+  - 이유:
+      - hoodie sleeve는 elbow가 명확하지 않은 경우가 많다.
+      - forearm까지 자동 회전하면 오히려 오검출 리스크가 커진다.
+  - 예외:
+      - sleeve 중심선이 분명히 꺾이면, 최대 곡률 지점을 elbow proxy로 보고
+      - proximal segment → uparm
+      - distal segment → lowarm
+        로 나눌 수 있다.
+  - 이건 실무적 heuristic이고, 현재 목표에는 uparm only가 우선이다.
+
+  Bone rotation 계산
+
+  bone이 parent-local quaternion이면 보통 이렇게 한다.
+
+  - world-space에서 avatar upper-arm rest 방향 u_body 계산
+  - clothing sleeve 방향 u_cloth 계산
+  - u_body -> u_cloth 회전 R_delta 계산
+      - scipy.spatial.transform.Rotation로 axis-angle/quat 처리 가능
+  - parent world rotation이 R_parent면
+      - R_local_delta = R_parent.inv() * R_delta * R_parent
+  - 새 local bone rotation:
+      - R_upperarm_local_new = R_local_delta * R_upperarm_local_old
+
+  twist는 보통 제거하는 게 낫다.
+  즉, bone axis를 sleeve axis로 맞추는 swing만 적용하고 roll/twist는 유지하는 편이 안
+  전하다. 이것도 실무 inference다.
+
+  파이프라인에서 어디에 넣을지
+
+  당신 케이스에서는 이 순서가 맞다.
+
+  1. clothing에서 sleeve axis 검출
+  2. avatar arm bones를 임시로만 회전
+  3. 그 posed avatar body를 donor로 weight transfer
+  4. clothing weights 저장
+  5. avatar pose는 원래대로 reset
+  6. 최종 GLB는 원본 skeleton/bind 그대로 사용
+
+  즉, 옷은 안 건드리고 donor body만 잠깐 포즈를 맞춘다.
+  bake clothing vertices는 지금 목표에선 비추천이다. 그건 clothing rest shape 자체를
+  바꾸는 쪽이라, 당신이 피하고 싶은 경로다.
+
+  ML 쪽 현실성
+
+  - GarmentNets는 garment pose를 canonical space로 보내는 연구라 방향은 맞지만, 지금
+    문제엔 너무 무겁다.
+  - DeepFashion3D는 upper-body garment에 left/right shoulder, elbow, wrist feature-
+    line annotation이 있다. 직접 학습한다면 가장 관련성이 높다.
+  - CloSe는 pretrained segmentation code가 공개돼 있고 fine-grained clothing
+    segmentation용이지만, raw watertight AI hoodie에 바로 꽂는 plug-and-play sleeve-
+    angle detector는 아니다.
+  - 검색 기준으로는 Hugging Face에 바로 쓰는 성숙한 mesh-only sleeve detector는 못 찾
+    았다. 공개 구현은 GitHub/별도 weight 배포 쪽이 주류였다.
+
+  바로 쓰기 좋은 오픈소스
+
+  - romicgal
+      - CGAL mean-curvature-flow skeletonization Python binding
+      - closed mesh에 바로 맞음
+  - skeletor
+      - Python mesh skeletonization
+      - trimesh와 같이 쓰기 편함
+  - trimesh
+      - repair, connectivity, section/cross-section
+  - libigl
+      - exact_geodesic, principal_curvature, topology utilities
+  - PyMeshLab
+      - curvature principal directions, principal-axis alignment, normal
+        reorientation, remeshing
+
+  실무 추천안
+
+  지금 바로 구현한다면 이렇게 가는 게 맞다.
+
+  - A안: geometry-only
+      - proxy decimate
+      - romicgal 또는 skeletor로 skeleton 추출
+      - torso trunk + sleeve branches 선택
+      - branch tangent로 sleeve angle 추정
+      - upper arm만 임시 회전
+      - transfer
+  - B안: learned fallback
+      - category가 hoodie/top으로 고정이면
+      - DeepFashion3D feature lines 또는 CloSe segmentation을 이용해 sleeve points를
+        먼저 예측
+      - 그 점들에 line fit
+      - 다만 바로 붙는 ready-made pipeline은 아니다
+
+  내 판단
+
+  현재 목적에는 A안이 맞다.
+  논문적으로도 sleeve를 tubular protrusion으로 보는 게 가장 자연스럽고, 구현 난이도도
+  Python-only 환경에서 감당 가능하다.
+
+  소스
+
+  - libigl Python docs: https://libigl.github.io/libigl-python-bindings/igl_docs/
+  - libigl tutorial: https://libigl.github.io/tutorial/
+  - trimesh docs: https://trimesh.org/
+  - trimesh sections: https://trimesh.org/section.html
+  - trimesh repair: https://trimesh.org/trimesh.repair.html
+  - PyMeshLab filter list: https://pymeshlab.readthedocs.io/en/latest/filter_list.html
+  - Mean Curvature Skeletons:
+    https://diglib.eg.org/items/7e96d6b7-c88b-4786-9e13-3ea14a534881
+  - romicgal: https://github.com/romi/romicgal
+  - skeletor: https://github.com/navis-org/skeletor
+  - Plumber PDF: https://faculty.cc.gatech.edu/~jarek/papers/Plumber.pdf
+  - CSD paper: https://arxiv.org/abs/1911.00571
+  - GarmentNets: https://garmentnets.cs.columbia.edu/
+  - CLOTH3D: https://github.com/hbertiche/CLOTH3D
+  - DeepFashion3D paper: https://arxiv.org/abs/2003.12753
+  - DeepFashion3D repo: https://github.com/GAP-LAB-CUHK-SZ/deepFashion3D
+  - SIZER: https://virtualhumans.mpi-inf.mpg.de/sizer/
+  - CloSe paper: https://arxiv.org/abs/2401.12051
+  - CloSe repo: https://github.com/anticdimi/CloSe
+  - NeuralTailor repo: https://github.com/maria-korosteleva/Garment-Pattern-Estimation
+  - SciPy Rotation docs:
+
+  https://docs.scipy.org/doc/scipy/reference/generated/scipy.spatial.transform.Rotation.html
+  - SciPy from_rotvec:
+
+  https://docs.scipy.org/doc/scipy/reference/generated/scipy.spatial.transform.Rotation.from_rotvec.html
