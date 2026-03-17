@@ -20,19 +20,25 @@ export default function MarkdownRenderer({ content }: { content: string }) {
               </div>
             );
           },
-          code({ inline, className, children, ...props }: any) {
+          code({ className, children, ...props }) {
             const match = /language-(\w+)/.exec(className || "");
             const language = match ? match[1] : "";
-            const isBlock = !inline && match;
+            const isBlock = match;
 
             if (isBlock) {
               return (
-                <CodeBlock language={language} code={String(children).replace(/\n$/, "")} />
+                <CodeBlock
+                  language={language}
+                  code={String(children).replace(/\n$/, "")}
+                />
               );
             }
 
             return (
-              <code className="bg-gray-100 px-1.5 py-0.5 rounded text-sm text-pink-600 font-mono" {...props}>
+              <code
+                className="bg-gray-100 px-1.5 py-0.5 rounded text-sm text-pink-600 font-mono"
+                {...props}
+              >
                 {children}
               </code>
             );

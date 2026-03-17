@@ -1,7 +1,7 @@
 "use client";
 
 import { useScrollSpy } from "@/hooks/useScrollSpy";
-import { useEffect, useState, useMemo } from "react";
+import { useEffect, useState, useMemo, useRef } from "react";
 import GithubSlugger from "github-slugger";
 
 type TOCItem = {
@@ -15,11 +15,12 @@ interface TableOfContentsProps {
 }
 
 export default function TableOfContents({ content }: TableOfContentsProps) {
+  const slugger = useMemo(() => new GithubSlugger(), []);
+
   const headings = useMemo(() => {
-    const slugger = new GithubSlugger();
     const headingRegex = /^(#{1,3})\s+(.+)$/gm;
     const items: TOCItem[] = [];
-    
+
     let match;
     while ((match = headingRegex.exec(content)) !== null) {
       const level = match[1].length;
@@ -31,21 +32,25 @@ export default function TableOfContents({ content }: TableOfContentsProps) {
   }, [content]);
 
   // We track h1, h2, h3 and update the URL when the active hash changes
-  const activeId = useScrollSpy(headings.map((h) => h.id), 150);
+  const activeId = useScrollSpy(
+    headings.map((h) => h.id),
+    50,
+  );
 
   const handleClick = (e: React.MouseEvent<HTMLAnchorElement>, id: string) => {
     e.preventDefault();
     const element = document.getElementById(id);
     const container = document.getElementById("docs-scroll-container");
-    
+
     if (element && container) {
       const containerRect = container.getBoundingClientRect();
       const elementRect = element.getBoundingClientRect();
-      
-      const relativeTop = elementRect.top - containerRect.top + container.scrollTop;
-      
+
+      const relativeTop =
+        elementRect.top - containerRect.top + container.scrollTop;
+
       container.scrollTo({ top: relativeTop - 30, behavior: "smooth" });
-      
+
       window.history.pushState(null, "", `#${id}`);
     }
   };
@@ -57,7 +62,7 @@ export default function TableOfContents({ content }: TableOfContentsProps) {
           const isH1 = heading.level === 1;
           const fontSizeClass = isH1 ? "text-[24px]" : "text-[18px]";
           const isActive = activeId === heading.id;
-          
+
           return (
             <li key={heading.id} className="w-full text-right">
               <a
