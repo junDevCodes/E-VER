@@ -5,7 +5,7 @@ import { LINKS } from "./constants";
 export default function Sidebar() {
   return (
     <aside 
-      className="h-full bg-[url('/images/nav-bg.svg')] bg-cover bg-center shrink-0 flex flex-col justify-center gap-[100px] py-[12px] w-[248px]"
+      className="h-full bg-[url('/images/nav-bg.svg')] bg-cover bg-center shrink-0 flex flex-col justify-center gap-[100px] py-[12px] w-[248px] z-50"
     >
       {/* 2. 사이드바 위에 위치한 로고의 배경 및 3. 로고 글자 */}
       <div className="h-20 w-full flex items-center justify-center bg-[url('/images/film.png')] bg-cover bg-center relative shrink-0">
