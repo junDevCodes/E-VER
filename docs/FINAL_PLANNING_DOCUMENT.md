@@ -119,8 +119,10 @@ v1(매장 미러)은 NVIDIA GPU가 장착된 전용 디바이스를 전제로 �
 - 재고 관리
 - 배송 추적 (외부 쇼핑몰 시스템 연동)
 - 개인 사용자의 의류 사진 업로드 기반 3D 생성/시착 (`generate-3d`, Post-Launch 실험 범위)
-- 전신 사진 업로드 기반 2D 착장 이미지 생성 기능 (`IMAGE_PIPELINE.md` 실험 범위)
+- 전신 사진 업로드 기반 2D 착장 이미지 생성 실행 경로 (`IMAGE_PIPELINE.md` 실험 범위)
 - SDK 모듈화 및 오프라인 지원 (P3 스코프 아웃)
+
+> 단, 카탈로그/에셋 관리 계약에는 후속 2D 보조 시착과의 호환성을 위해 `image_fit_status`와 공유 `garment_images` 메타데이터를 포함한다.
 
 ### 3.3 연동 대상
 
@@ -184,6 +186,7 @@ v1(매장 미러)은 NVIDIA GPU가 장착된 전용 디바이스를 전제로 �
 | FR-002-09 | 백그라운드에서 주기적으로 신체 재측정하여 품질을 점진적으로 향상시킨다 | 최초 측정 후 5초 간격(품질 좋음일 때만) 재측정, 내부 `confidence_score` 상한 0.99, UI 표시값 최대 99% |
 | FR-002-10 | 다중 인원 상태(감지 수, 잠금 여부)를 시착 화면에 표시한다 | 기준 사용자 외 감지 시 "다른 사람이 화면에 보입니다" 경고 |
 | FR-002-11 | 추정된 조명 방향에 맞춰 3D 의류 렌더링 조명을 매칭한다 | **P0**: 고정 AmbientLight + DirectionalLight (기본 조명). **P2**: LightEstimator Luma 분석 → AmbientLight 강도 조절 + 방향 추정 → DirectionalLight 매칭. LightEstimator 전체 미구현 상태. |
+| FR-002-12 | `image_fit_status = available`인 상품은 3D 시착 화면에서 2D 보조 패널 진입점을 제공한다 | 3D가 준비된 상품은 3D를 primary로 유지하면서 "2D 이미지로도 보기" 패널/탭 노출. 3D 미준비 상품은 `image_2d`를 fallback primary로 사용 |
 
 ---
 
@@ -205,6 +208,7 @@ v1(매장 미러)은 NVIDIA GPU가 장착된 전용 디바이스를 전제로 �
 | FR-003-04 | 의류 상세 정보를 표시한다 | 이름, 가격, 소재, 사이즈 가이드 |
 | FR-003-05 | 의류 검색 기능을 제공한다 | 이름, 카테고리, 태그 기반 검색 |
 | FR-003-06 | 의류 목록을 페이지네이션/무한 스크롤로 제공한다 | 한 페이지 최대 20개, 스크롤 시 추가 로드 |
+| FR-003-07 | 의류별 3D/2D 시착 가능 상태를 함께 제공한다 | API가 `asset_status`, `image_fit_status`, 파생 `try_on_support`를 반환하고 프론트는 이를 그대로 사용 |
 
 ---
 
@@ -228,6 +232,7 @@ v1(매장 미러)은 NVIDIA GPU가 장착된 전용 디바이스를 전제로 �
 | FR-004-06 | 최종 3D 에셋을 상품에 연결한다 | model_url 설정, 시착 화면에서 로드 가능 |
 | FR-004-07 | 카메라 없이도 3D 모델 뷰어로 상품을 확인한다 | 마네킹 뷰, 360도 회전 |
 | FR-004-08 | 의류 이미지(앞/뒤) + 실측 치수를 에셋 검수 기준으로 유지한다 | Launch에서는 이미지/실측 치수를 사전 제작 에셋의 품질 검수 기준으로 사용한다. 자동 `generate-3d` 경로는 Post-Launch 승격 후보로 별도 관리 |
+| FR-004-09 | 동일한 상품 이미지를 3D/2D 공용 원본 에셋으로 관리한다 | `garment_images` 1세트를 3D 생성/검수, 2D 속성 인식/보조 패널 미리보기에서 공용 사용하고 `asset_status`와 `image_fit_status`만 분리 관리 |
 
 > **Launch 경계**: 카탈로그용 의류는 Launch 전에 `상품 + 이미지 + 3D 에셋`을 사전 등록한다. 개인 사용자의 의류 사진 업로드 기반 `generate-3d`는 Launch 범위에서 제외하며, 안정 GPU gateway와 async job/status 인프라 확보 후 승격한다.
 
@@ -539,9 +544,10 @@ v1(매장 미러)은 NVIDIA GPU가 장착된 전용 디바이스를 전제로 �
 3. 카메라 권한을 허용한다 (최초 1회)
 4. 시착 화면에서 웹캠 피드 위에 3D 의류가 오버레이된다
 5. 사용자 움직임에 따라 의류가 실시간으로 추종한다
-6. 사이즈/색상/핏 타입을 변경하며 비교한다
-7. 핏 평가 결과(적합도%, 핏 타입)를 확인한다
-8. 즐겨찾기에 추가하거나 쇼핑몰 상세 페이지로 이동한다
+6. `image_fit_status = available`이면 "2D 이미지로도 보기" 보조 패널/탭을 연다
+7. 사이즈/색상/핏 타입을 변경하며 비교한다
+8. 핏 평가 결과(적합도%, 핏 타입)를 확인한다
+9. 즐겨찾기에 추가하거나 쇼핑몰 상세 페이지로 이동한다
 ```
 
 #### 시나리오 2: 업체 상품 등록 → 3D 에셋 생성
@@ -1642,14 +1648,17 @@ assets/
 |--------|------|
 | users | 사용자 (role: user/vendor/manager/admin) |
 | brands | 업체/브랜드 |
-| garments | 의류 기본 정보 (카테고리, 에셋 상태) |
-| garment_images | 상품 이미지 (다각도: front/back/side 등) |
+| garments | 의류 기본 정보 (카테고리, 3D/2D 시착 상태) |
+| garment_images | 상품 이미지 (다각도: front/back/side 등, 3D/2D 공용 원본 에셋) |
 | garment_sizes | 의류 사이즈별 실측 치수 (어깨, 가슴, 허리, 힙 등) |
 | garment_variants | 의류 변형 (색상, 핏 타입, garment_sizes 참조) |
+| garment_attributes | 2D 이미지 시착용 Fashionpedia 속성 캐시 (Post-MVP) |
 | body_presets | 바디 프리셋 (taxonomy 기반 representative anchor VRM 모델) |
 | fitting_sessions | 피팅 세션 로그 |
+| image_fitting_sessions | 2D 이미지 시착 세션 로그 (Post-MVP) |
 | body_measurements | 신체 측정 결과 (11개 치수, 측정 방식, accuracy_grade) |
 | fit_evaluations | 핏 평가 결과 (핏 타입, 적합도, 항목별 차이) |
+| image_fit_analyses | 2D Ease 기반 핏 분석 결과 (Post-MVP) |
 | favorites | 의류 즐겨찾기 (users ↔ garments N:M) |
 | sdk_configs | SDK 설정 (API 키, 도메인 제한) |
 | refresh_tokens | Refresh Token 관리 (회전/폐기) |
@@ -1662,6 +1671,11 @@ brands ──< garments ──< garment_images
                ├──< garment_sizes ──< garment_variants
                │                          └──< fit_evaluations
                │
+               ├──|| garment_attributes                 (Post-MVP)
+               │
+               └──< image_fitting_sessions >── users    (Post-MVP)
+                                   └──< image_fit_analyses
+
 users ──< favorites >── garments
 
 users ──< fitting_sessions >── garment_variants
@@ -1690,7 +1704,7 @@ brands ──< sdk_configs ──< fitting_sessions (선택)
 
 | 인터페이스 | 프로토콜 | 설명 |
 |-----------|---------|------|
-| FE → BE | REST (HTTPS) | 카탈로그, 사용자, 세션 CRUD |
+| FE → BE | REST (HTTPS) | 카탈로그, 사용자, 3D/2D 시착 세션 CRUD |
 | BE → DB | TCP | PostgreSQL 연결 (SQLAlchemy) |
 | BE → Redis | TCP | 캐시 조회/저장, Pub/Sub |
 
@@ -1703,11 +1717,11 @@ brands ──< sdk_configs ──< fitting_sessions (선택)
 
 | 상황 | 트리거 | 복구 전략 | 사용자 메시지 |
 |------|--------|----------|-------------|
-| 카메라 권한 거부 | getUserMedia reject | 마네킹 뷰 폴백 + 권한 안내 | "카메라 접근 권한이 필요합니다" |
+| 카메라 권한 거부 | getUserMedia reject | 마네킹 뷰 폴백 + `image_fit_status='available'`면 2D 보조/대체 CTA 제공 | "카메라 접근 권한이 필요합니다" |
 | 카메라 해상도 부족 | < 640×480 | 수동 입력 모드 전환 | "카메라 해상도가 낮아 수동 입력으로 전환합니다" |
 | MediaPipe 모델 로드 실패 | WASM/모델 fetch 실패 | CDN 재시도 (최대 3회) → 카탈로그 only | "AI 모델 로딩 중 오류가 발생했습니다" |
 | 포즈 감지 실패 (사람 없음) | visibility < 0.3, 3초 | 마지막 유효 포즈 유지 → 초기 포즈 | "전신이 카메라에 보이도록 해주세요" |
-| FPS 급락 | Thermal Level 1-3 진입 | Depth 비활성 → 렌더 축소 → 카탈로그 전환 | "성능 최적화 중..." |
+| FPS 급락 | Thermal Level 1-3 진입 | Depth 비활성 → 렌더 축소 → `image_fit_status='available'`면 2D 보조/대체 모드, 아니면 카탈로그 전환 | "성능 최적화 중..." |
 | WebGL 컨텍스트 손실 | GPU 리소스 해제 | 씬 재초기화 | "화면을 다시 로딩합니다" |
 | Depth 추론 실패 | ONNX 세션 오류 | Depth 비활성화 + standard/estimate 폴백 | (무음 — 등급만 변경) |
 | 네트워크 오프라인 | navigator.onLine=false | 캐시된 에셋으로 계속, 저장은 로컬 큐잉 | "오프라인 상태입니다" |
