@@ -4,7 +4,7 @@ import ClothingList from "@/components/home/ClothingList";
 
 export default function Home() {
   return (
-    <div className="relative w-full h-full">
+    <div className="w-full h-full">
       {/* 1. 바닥에 깔리는 웹캠 연동 레이어 */}
       <WebcamBackground />
       
