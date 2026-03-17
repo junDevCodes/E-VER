@@ -1,0 +1,15 @@
+.scrollbar-docs::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+.scrollbar-docs::-webkit-scrollbar-track {
+  background: transparent;
+}
+.scrollbar-docs::-webkit-scrollbar-thumb {
+  background-color: var(--color-primary);
+  border-radius: 4px;
+}
+.scrollbar-docs {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-primary) transparent;
+}

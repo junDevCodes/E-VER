@@ -9,7 +9,15 @@ const nextConfig: NextConfig = {
         hostname: "via.placeholder.com",
       }
     ]
-  }
+  },
+  turbopack: {
+    rules: {
+      "*.md": {
+        loaders: ["raw-loader"],
+        as: "*.js",
+      },
+    },
+  },
 };
 
 export default nextConfig;

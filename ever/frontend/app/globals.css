@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@plugin "@tailwindcss/typography";
 
 :root {
   --background: #ffffff;
@@ -10,6 +11,14 @@
   --color-foreground: var(--foreground);
   --font-pretendard: var(--font-pretendard);
   --font-sans: var(--font-pretendard), ui-sans-serif, system-ui, sans-serif;
+
+  /* Custom Color Palette */
+  --color-primary: #A1C349;
+  --color-secondary: #CAD593;
+  --color-tertiary: #87A330;
+  --color-eggshell-white: #F0EBD8;
+  --color-white: #FCFBF8;
+  --color-ink-black: #0D1321;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -23,4 +32,8 @@ body {
   background: var(--background);
   color: var(--foreground);
   font-family: var(--font-sans);
+}
+
+button {
+  cursor: pointer;
 }
