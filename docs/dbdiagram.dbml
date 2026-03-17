@@ -1,8 +1,8 @@
 // ============================================================
 // AutoFit v2 WebAR — PostgreSQL 16 Database Schema (DBML)
-// 문서 버전: 3.2 | 최종 갱신: 2026-03-11
-// 기반: v3.1 최종 확정 (merge conflict 제거, ERD.md와 동기화)
-// 역할: Launch MVP 기준 DB 계약의 DBML 표현
+// 문서 버전: 3.4 | 최종 갱신: 2026-03-16
+// 기반: v3.3 후속 정합성 보강 (ERD.md v3.4과 동기화)
+// 역할: Launch MVP + Post-MVP 2D 시착 DB 계약의 DBML 표현
 // ============================================================
 
 Table brands {
@@ -108,6 +108,7 @@ Table garments {
   model_url VARCHAR(500) [note: '기본 3D 모델 URL (glTF/GLB)']
   asset_status VARCHAR(20) [not null, default: 'pending', note: 'pending/processing/ready/failed']
   asset_error_message TEXT [note: '3D 에셋 생성 실패 사유']
+  image_fit_status VARCHAR(20) [not null, default: 'none', note: '2D 이미지 시착 지원 상태 (Post-MVP)']
   is_active BOOLEAN [not null, default: true, note: '활성화 여부 (소프트 삭제용)']
   created_at TIMESTAMPTZ [default: `NOW()`, note: '생성 일시']
   updated_at TIMESTAMPTZ [default: `NOW()`, note: '수정 일시']
@@ -115,6 +116,7 @@ Table garments {
   Note: '''
   CHECK: category IN ('top','bottom','dress','outer','accessory')
   CHECK: asset_status IN ('pending','processing','ready','failed')
+  CHECK: image_fit_status IN ('none','available','disabled')
   CHECK: price IS NULL OR price >= 0
   CHECK: asset_status <> 'failed' OR asset_error_message IS NOT NULL (failed면 에러 사유 필수)
   '''
@@ -131,7 +133,7 @@ Table garment_images {
   updated_at TIMESTAMPTZ [default: `NOW()`, note: '수정 일시']
 
   Note: '''
-  상품 이미지 (다각도).
+  상품 이미지 (다각도). 3D asset_status와 2D image_fit_status가 함께 사용하는 canonical source asset.
   CHECK: image_type IN ('front','back','side_left','side_right','detail','multi_angle','flat_lay')
   CHECK: sort_order >= 0
   의류당 대표 이미지 1장 강제 (PostgreSQL DDL):
@@ -407,6 +409,117 @@ Table fit_evaluations {
 }
 
 // ============================================================
+// Post-MVP: 2D 이미지 시착 테이블
+// ============================================================
+
+Table garment_attributes {
+  id UUID [pk, default: `gen_random_uuid()`, note: '속성 고유 ID']
+  garment_id UUID [unique, not null, note: '소속 의류 ID (1:1)']
+  fashionpedia_category_id SMALLINT [not null, note: 'Fashionpedia 메인 카테고리 ID (0~12)']
+  category_name VARCHAR(50) [not null, note: '카테고리명 (예: jacket)']
+  category_confidence FLOAT [note: '카테고리 인식 confidence (0~1)']
+  nickname VARCHAR(100) [note: '닉네임 세부 분류 (예: bomber jacket)']
+  nickname_confidence FLOAT [note: '닉네임 인식 confidence (0~1)']
+  silhouette VARCHAR(50) [note: '실루엣/핏 (예: regular fit)']
+  neckline VARCHAR(50) [note: '넥라인 (예: crew neck)']
+  opening_type VARCHAR(50) [note: '오프닝 (예: zip-up)']
+  textile_pattern VARCHAR(50) [note: '패턴 (예: plain)']
+  waistline VARCHAR(50) [note: '허리선 (예: normal waist) — 하의/원피스용']
+  primary_color VARCHAR(50) [note: '주요 색상']
+  is_stretch BOOLEAN [not null, default: false, note: '스트레치 소재 여부']
+  body_region VARCHAR(20) [not null, note: 'upper/lower/whole']
+  layer_level SMALLINT [note: 'ECWCS 레이어 (0~3)']
+  raw_attributes JSONB [note: 'VLM 원본 응답 전체 (디버깅/감사용)']
+  recognized_at TIMESTAMPTZ [default: `NOW()`, note: '인식 수행 일시']
+  recognized_model VARCHAR(100) [default: 'qwen2.5-vl-3b-instruct', note: '인식에 사용된 모델']
+  created_at TIMESTAMPTZ [default: `NOW()`, note: '생성 일시']
+  updated_at TIMESTAMPTZ [default: `NOW()`, note: '수정 일시']
+
+  Note: '''
+  Post-MVP 2D 이미지 시착. Fashionpedia 속성 캐싱 (garments 1:1).
+  CHECK: fashionpedia_category_id BETWEEN 0 AND 12
+  CHECK: category_confidence IS NULL OR (category_confidence >= 0 AND category_confidence <= 1)
+  CHECK: nickname_confidence IS NULL OR (nickname_confidence >= 0 AND nickname_confidence <= 1)
+  CHECK: body_region IN ('upper','lower','whole')
+  CHECK: layer_level IS NULL OR layer_level BETWEEN 0 AND 3
+  '''
+}
+
+Table image_fitting_sessions {
+  id UUID [pk, default: `gen_random_uuid()`, note: '세션 고유 ID']
+  user_id UUID [note: '사용자 ID (비회원 NULL, 회원 탈퇴 시 세션/사진 동시 삭제)']
+  garment_id UUID [not null, note: '선택한 의류 ID']
+  user_photo_url VARCHAR(500) [not null, note: '사용자 전신 사진 object key (legacy 컬럼명)']
+  user_side_photo_url VARCHAR(500) [note: '사용자 측면 사진 object key (선택, legacy 컬럼명)']
+  height_cm NUMERIC [not null, note: '입력된 키 (cm)']
+  weight_kg NUMERIC [note: '입력된 몸무게 (kg, 선택)']
+  gender VARCHAR(10) [not null, note: 'male/female']
+  selected_size VARCHAR(10) [note: '선택한 사이즈 (NULL=전 사이즈 분석)']
+  operation VARCHAR(20) [not null, default: 'replace', note: 'replace/layer_outside/layer_under']
+  outfit_state JSONB [note: '시착 시점의 착장 상태 (레이어 state)']
+  generated_image_urls JSONB [note: '생성 결과 object key/메타데이터 JSON (legacy 컬럼명)']
+  prompt_used TEXT [note: 'FLUX에 전달된 최종 프롬프트']
+  measurement_method VARCHAR(20) [not null, default: 'silhouette_front', note: 'silhouette_front/silhouette_side/user_input']
+  accuracy_grade VARCHAR(20) [note: 'premium/standard/estimate']
+  body_data_consent BOOLEAN [not null, default: false, note: '신체 데이터 저장 동의']
+  duration_seconds INTEGER [note: '전체 처리 소요 시간 (초)']
+  created_at TIMESTAMPTZ [default: `NOW()`, note: '세션 생성 일시']
+  updated_at TIMESTAMPTZ [default: `NOW()`, note: '수정 일시']
+
+  indexes {
+    (id, garment_id) [unique, name: 'uq_image_fitting_sessions_id_garment_id']
+  }
+
+  Note: '''
+  Post-MVP 2D 이미지 시착 세션. 3D fitting_sessions와 분리.
+  현재 공개 경로는 주로 standard/estimate를 반환하고 premium은 reserved value.
+  `*_url`/`generated_image_urls`는 레거시 컬럼명을 유지하지만 실제 저장값은 private object key/JSON metadata다.
+  signed URL은 API 응답 시마다 재발급한다.
+  CHECK: gender IN ('male','female')
+  CHECK: weight_kg IS NULL OR weight_kg > 0
+  CHECK: selected_size IS NULL OR selected_size IN ('XS','S','M','L','XL','XXL','FREE')
+  CHECK: operation IN ('replace','layer_outside','layer_under')
+  CHECK: measurement_method IN ('silhouette_front','silhouette_side','user_input')
+  CHECK: accuracy_grade IS NULL OR accuracy_grade IN ('premium','standard','estimate')
+  CHECK: duration_seconds IS NULL OR duration_seconds >= 0
+  CHECK: body_data_consent = false OR user_id IS NOT NULL (동의 저장은 로그인 사용자만)
+  (id, garment_id) 복합 유니크: image_fit_analyses Composite FK 참조 대상
+  '''
+}
+
+Table image_fit_analyses {
+  id UUID [pk, default: `gen_random_uuid()`, note: '분석 고유 ID']
+  session_id UUID [not null, note: '세션 ID']
+  garment_id UUID [not null, note: '세션/사이즈가 속한 의류 ID']
+  garment_size_id UUID [not null, note: '분석 대상 사이즈']
+  is_wearable BOOLEAN [not null, note: '착용 가능 여부']
+  overall_fit_label VARCHAR(30) [not null, note: '종합 핏 라벨']
+  shoulder_ease_cm NUMERIC [note: '어깨 ease (cm)']
+  chest_ease_cm NUMERIC [note: '가슴 ease (cm)']
+  waist_ease_cm NUMERIC [note: '허리 ease (cm)']
+  hip_ease_cm NUMERIC [note: '힙 ease (cm)']
+  thigh_ease_cm NUMERIC [note: '허벅지 ease (cm)']
+  shoulder_fit_label VARCHAR(30) [note: '어깨 핏 라벨']
+  chest_fit_label VARCHAR(30) [note: '가슴 핏 라벨']
+  waist_fit_label VARCHAR(30) [note: '허리 핏 라벨']
+  hip_fit_label VARCHAR(30) [note: '힙 핏 라벨']
+  sleeve_length_label VARCHAR(30) [note: '소매 길이 라벨']
+  garment_length_label VARCHAR(30) [note: '총장 길이 라벨']
+  unwearable_reason TEXT [note: '착용 불가 사유']
+  body_measurements_used JSONB [note: '분석에 사용된 신체 치수 스냅샷']
+  created_at TIMESTAMPTZ [default: `NOW()`, note: '생성 일시']
+
+  indexes {
+    (session_id, garment_size_id) [unique, name: 'uq_image_fit_analysis']
+  }
+
+  Note: '''
+  Post-MVP 2D 이미지 시착 Ease 기반 핏 분석 결과.
+  garment_id는 session과 garment_size가 같은 garment를 가리키도록 강제하기 위한 중복 저장 컬럼.
+  '''
+}
+
+// ============================================================
 // 관계 (References)
 // ============================================================
 
@@ -461,3 +574,10 @@ Ref fk_body_measurements_session: body_measurements.session_id > fitting_session
 // fit_evaluations 관계
 Ref fk_fit_evaluations_measurement: fit_evaluations.measurement_id > body_measurements.id [delete: cascade]
 Ref fk_fit_evaluations_garment_size: fit_evaluations.garment_size_id > garment_sizes.id [delete: cascade]
+
+// ── Post-MVP: 2D 이미지 시착 관계
+Ref fk_garment_attributes_garment: garment_attributes.garment_id > garments.id [delete: cascade]
+Ref fk_image_fitting_sessions_user: image_fitting_sessions.user_id > users.id [delete: cascade]
+Ref fk_image_fitting_sessions_garment: image_fitting_sessions.garment_id > garments.id [delete: restrict]
+Ref fk_image_fit_analyses_session_same_garment: image_fit_analyses.(session_id, garment_id) > image_fitting_sessions.(id, garment_id) [delete: cascade]
+Ref fk_image_fit_analyses_size_same_garment: image_fit_analyses.(garment_id, garment_size_id) > garment_sizes.(garment_id, id) [delete: cascade]

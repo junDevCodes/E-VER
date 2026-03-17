@@ -564,6 +564,12 @@ Refresh Token으로 Access Token을 재발급한다.
       "thumbnail_url": "/assets/thumbnails/top_tshirt_white.jpg",
       "model_url": "/assets/garments/550e8400-e29b-41d4-a716-446655440001/660e8400-e29b-41d4-a716-446655440010.glb",
       "asset_status": "ready",
+      "image_fit_status": "available",
+      "try_on_support": {
+        "available_modes": ["ar_3d", "image_2d"],
+        "primary_mode": "ar_3d",
+        "show_image_fit_panel": true
+      },
       "brand": {
         "id": "aa0e8400-e29b-41d4-a716-446655440001",
         "name": "모던웨어",
@@ -587,6 +593,14 @@ Refresh Token으로 Access Token을 재발급한다.
 }
 ```
 
+> 카탈로그 응답은 같은 `garment_images`를 3D/2D 경로가 공유한다는 전제를 가진다.
+> - `asset_status`: 3D GLB 시착 가용 상태
+> - `image_fit_status`: 2D 이미지 시착 가용 상태
+> - `try_on_support`: 프론트엔드 편의를 위한 파생 계약
+>   - `available_modes`: `ar_3d`, `image_2d` 조합
+>   - `primary_mode`: `asset_status='ready'`면 `ar_3d`, 아니면 `image_fit_status='available'`일 때 `image_2d`, 둘 다 아니면 `none`
+>   - `show_image_fit_panel`: 3D와 2D가 모두 가능할 때 `true`이며, 3D 시착 화면의 보조 패널/탭을 노출한다
+
 ---
 
 ### GET /api/v1/garments/{id}
@@ -609,6 +623,12 @@ Refresh Token으로 Access Token을 재발급한다.
   "thumbnail_url": "/assets/thumbnails/top_tshirt_white.jpg",
   "model_url": "/assets/garments/550e8400-e29b-41d4-a716-446655440001/660e8400-e29b-41d4-a716-446655440010.glb",
   "asset_status": "ready",
+  "image_fit_status": "available",
+  "try_on_support": {
+    "available_modes": ["ar_3d", "image_2d"],
+    "primary_mode": "ar_3d",
+    "show_image_fit_panel": true
+  },
   "brand": {
     "id": "aa0e8400-e29b-41d4-a716-446655440001",
     "name": "모던웨어",
@@ -674,6 +694,8 @@ Refresh Token으로 Access Token을 재발급한다.
 **에러:**
 - `404 NOT_FOUND`: 해당 ID의 의류 없음
 
+> `images`는 3D 에셋 생성/검수, 2D 보조 시착 프롬프트 참조, 카탈로그 미리보기에 공용 사용되는 canonical source asset이다.
+
 ---
 
 ### POST /api/v1/garments (vendor|manager|admin)
@@ -711,6 +733,12 @@ Refresh Token으로 Access Token을 재발급한다.
   "thumbnail_url": "/assets/thumbnails/top_tshirt_white.jpg",
   "model_url": null,
   "asset_status": "pending",
+  "image_fit_status": "none",
+  "try_on_support": {
+    "available_modes": [],
+    "primary_mode": "none",
+    "show_image_fit_panel": false
+  },
   "brand": {
     "id": "aa0e8400-e29b-41d4-a716-446655440001",
     "name": "모던웨어",
@@ -739,6 +767,9 @@ Refresh Token으로 Access Token을 재발급한다.
 
 모든 필드는 선택적이며, 전달된 필드만 업데이트된다.
 
+> `image_fit_status`는 시스템 계산값이 기본이며, 운영자는 필요 시 `disabled`로 수동 비활성화할 수 있다.
+> 프론트엔드는 이미지 존재 여부만으로 2D 가용성을 추론하지 말고 항상 `image_fit_status`/`try_on_support`를 사용한다.
+
 **응답 (200 OK):** 수정된 의류 객체 반환
 
 ---
@@ -758,6 +789,7 @@ Refresh Token으로 Access Token을 재발급한다.
 상품 이미지 업로드. 멀티파트 파일 업로드로 다중 파일을 지원한다. vendor/manager/admin 권한 필요.
 
 > 3D 생성의 공식 최소 입력은 `front` 1장 + `back` 1장이다. `detail` 이미지는 선택이며, 사람 착용샷은 허용하지 않는다.
+> 업로드된 `garment_images`는 3D 에셋 생성 입력이면서 동시에 2D 이미지 시착의 속성 인식/프롬프트 참조/보조 패널 미리보기 자산으로 공유된다.
 
 **경로 파라미터:**
 
@@ -796,6 +828,8 @@ Refresh Token으로 Access Token을 재발급한다.
 - `404 NOT_FOUND`: 해당 ID의 의류 없음
 - `413 REQUEST_ENTITY_TOO_LARGE`: 파일 크기 초과
 - `415 UNSUPPORTED_MEDIA_TYPE`: 지원하지 않는 파일 형식
+
+> `front/back` 이미지와 사이즈 차트, Fashionpedia 속성이 모두 준비되면 백엔드는 `image_fit_status`를 `available`로 승격할 수 있다.
 
 ---
 
@@ -1327,6 +1361,7 @@ Launch에는 본 엔드포인트가 노출되지 않는다. Post-Launch 승격 �
 ```
 
 > Launch MVP에서는 standalone `asset_id` 리소스를 생성하지 않는다. 업로드 결과는 `asset_url`로만 참조하며, 파일 수명주기는 `garments`, `body_presets` 등 소유 리소스의 갱신/비활성화로 관리한다.
+> 소비자 전신 사진이나 2D 시착 생성 결과 이미지는 본 엔드포인트를 사용하지 않으며, private storage + 단기 서명 URL 정책을 따른다.
 
 **에러:**
 - `413 REQUEST_ENTITY_TOO_LARGE`: 파일 크기 초과
@@ -1651,7 +1686,200 @@ Launch에는 본 엔드포인트가 노출되지 않는다. Post-Launch 승격 �
 
 ---
 
-## 16. 부록 — Post-MVP SDK 설정 API (SDK Configs)
+## 16. Post-MVP 2D 이미지 시착 API (Image Fitting)
+
+> 본 장은 Launch MVP 공개 API 범위에 포함되지 않는다.
+> 다만 `GET /api/v1/garments*`의 `image_fit_status`와 `try_on_support`는 Launch 시점에도 내려줄 수 있으며,
+> 실제 `/image-fitting-sessions` 호출은 Post-MVP feature flag 뒤에서만 활성화한다.
+
+### POST /api/v1/image-fitting-sessions
+
+2D 이미지 시착 세션을 생성하고, 업로드된 사용자 사진과 선택한 의류를 기반으로 Ease 기반 핏 분석 + 가상 착장 이미지를 생성한다.
+
+- **인증**: `(public)` 또는 JWT Bearer
+- 인증 없이 호출하면 `user_id = NULL`인 게스트 세션으로 생성된다.
+- `body_data_consent = true`는 **로그인 사용자만** 설정할 수 있다.
+- 사용자 전신 사진과 생성 이미지는 공개 `/assets/*` 경로가 아니라 **private storage + 단기 서명 URL**로 관리한다.
+- DB에는 signed URL이 아니라 private object key/메타데이터를 저장하고, 응답 시마다 fresh signed URL을 발급한다.
+- 인증 없이 생성한 게스트 세션은 후속 조회용 `viewer_token`을 함께 반환한다.
+
+**요청:** `multipart/form-data`
+
+| 필드 | 타입 | 필수 | 설명 |
+|------|------|------|------|
+| garment_id | UUID | O | 시착할 의류 ID |
+| user_photo | file | O | 사용자 정면 전신 사진 (JPEG/PNG) |
+| user_side_photo | file | X | 사용자 측면 사진 (선택) |
+| height_cm | number | O | 키 (cm) |
+| weight_kg | number | X | 몸무게 (kg) |
+| gender | string | O | `male` 또는 `female` |
+| selected_size | string | X | 특정 사이즈만 분석할 경우 (`XS`/`S`/`M`/`L`/`XL`/`XXL`/`FREE`) |
+| operation | string | X | 착장 모드 (`replace`, `layer_outside`, `layer_under`) |
+| outfit_state | string(JSON) | X | 현재 착장 상태. `layer_outside`/`layer_under`일 때 기준 의류/슬롯 정보를 전달 |
+| body_data_consent | boolean | X | 신체 데이터/생성 결과 저장 동의 여부. 로그인 사용자만 `true` 가능 |
+| manual_measurements | string(JSON) | X | 구조화된 직접 입력 치수. 존재 시 서버가 `measurement_method = user_input`으로 저장 |
+
+> `measurement_method`는 서버가 자동 결정한다.
+> - `manual_measurements` 존재 → `user_input`
+> - `user_side_photo` 존재 → `silhouette_side`
+> - 그 외 → `silhouette_front`
+>
+> `operation = layer_outside | layer_under`인 경우 `outfit_state`가 필수다.
+> 서버는 현재 착장 맥락 없이 레이어링 합성을 추론하지 않으며, 누락 시 `422 UNPROCESSABLE_ENTITY`를 반환한다.
+>
+> `accuracy_grade`는 3D 경로와 동일한 enum(`premium`/`standard`/`estimate`)을 사용한다.
+> 현재 2D 공개 경로에서 일반적으로 반환되는 값은 `standard`와 `estimate`이며, `premium`은 reserved value다.
+
+**응답 (201 Created):**
+```json
+{
+  "id": "a80e8400-e29b-41d4-a716-446655440199",
+  "garment_id": "550e8400-e29b-41d4-a716-446655440001",
+  "measurement_method": "silhouette_side",
+  "accuracy_grade": "standard",
+  "selected_size": "M",
+  "operation": "replace",
+  "outfit_state": {
+    "top": null,
+    "bottom": null
+  },
+  "viewer_token": "ift_guest_opaque_token",
+  "signed_url_expires_at": "2026-03-16T12:15:00Z",
+  "generated_images": [
+    {
+      "garment_size_id": "770e8400-e29b-41d4-a716-446655440010",
+      "size": "M",
+      "image_url": "https://signed.example.com/image-fit/generated/m-session-m.png",
+      "is_recommended": true
+    }
+  ],
+  "analyses": [
+    {
+      "id": "b80e8400-e29b-41d4-a716-446655440201",
+      "garment_id": "550e8400-e29b-41d4-a716-446655440001",
+      "garment_size_id": "770e8400-e29b-41d4-a716-446655440010",
+      "size": "M",
+      "is_wearable": true,
+      "overall_fit_label": "regular",
+      "shoulder_ease_cm": 2.8,
+      "chest_ease_cm": 3.5,
+      "waist_ease_cm": 1.0,
+      "hip_ease_cm": null,
+      "unwearable_reason": null
+    }
+  ],
+  "created_at": "2026-03-16T12:00:00Z"
+}
+```
+
+> `viewer_token`은 비로그인(게스트) 생성 요청에서만 반환한다.
+> 이후 `GET /api/v1/image-fitting-sessions/{id}` 또는 `/analyses`를 호출할 때
+> `X-Image-Fitting-Viewer-Token` 헤더 또는 `viewer_token` 쿼리 파라미터로 전달할 수 있다.
+> `generated_images[].image_url`은 응답 시마다 새로 서명되며, DB에는 object key만 저장된다.
+
+**에러:**
+- `400 VALIDATION_ERROR`: 키/성별/사진 형식 등 입력 검증 실패
+- `403 FORBIDDEN`: 게스트 또는 타 사용자 세션에 대해 `body_data_consent = true` 요청
+- `404 NOT_FOUND`: 해당 의류 없음
+- `409 CONFLICT`: `image_fit_status != 'available'`인 의류에 2D 시착 요청
+- `422 UNPROCESSABLE_ENTITY`: 전신 인식 실패, 측면 사진 불일치 등 파이프라인 사전 조건 미충족
+
+---
+
+### GET /api/v1/image-fitting-sessions/{id}
+
+저장된 2D 이미지 시착 세션 상세 조회.
+
+- **인증**: JWT Bearer 또는 게스트 `viewer_token`
+- 본인 세션 또는 `manager|admin`, 혹은 해당 세션 생성 시 발급된 guest `viewer_token`만 조회 가능
+- 응답 시 `generated_images[].image_url`과 관련 preview URL은 fresh signed URL로 재발급된다.
+
+**응답 (200 OK):** `POST /api/v1/image-fitting-sessions` 응답과 동일 형식
+
+**에러:**
+- `403 FORBIDDEN`: 타 사용자 세션 접근 또는 잘못된 `viewer_token`
+- `404 NOT_FOUND`: 해당 ID의 세션 없음
+
+---
+
+### GET /api/v1/image-fitting-sessions/{id}/analyses
+
+특정 2D 이미지 시착 세션의 사이즈별 분석 결과만 조회한다.
+
+- **인증**: JWT Bearer 또는 게스트 `viewer_token`
+- 본인 세션 또는 `manager|admin`, 혹은 해당 세션 생성 시 발급된 guest `viewer_token`만 조회 가능
+
+**응답 (200 OK):**
+```json
+[
+  {
+    "id": "b80e8400-e29b-41d4-a716-446655440201",
+    "garment_id": "550e8400-e29b-41d4-a716-446655440001",
+    "garment_size_id": "770e8400-e29b-41d4-a716-446655440010",
+    "size": "M",
+    "is_wearable": true,
+    "overall_fit_label": "regular",
+    "shoulder_ease_cm": 2.8,
+    "chest_ease_cm": 3.5,
+    "waist_ease_cm": 1.0,
+    "hip_ease_cm": null,
+    "unwearable_reason": null,
+    "created_at": "2026-03-16T12:00:05Z"
+  }
+]
+```
+
+**에러:**
+- `403 FORBIDDEN`: 타 사용자 세션 접근 또는 잘못된 `viewer_token`
+- `404 NOT_FOUND`: 해당 ID의 세션 없음
+
+---
+
+### GET /api/v1/image-fitting-sessions (user)
+
+현재 로그인 사용자의 2D 이미지 시착 이력 조회.
+
+- **인증**: JWT Bearer
+
+**쿼리 파라미터:**
+
+| 파라미터 | 타입 | 필수 | 기본값 | 설명 |
+|----------|------|------|--------|------|
+| page | integer | X | 1 | 페이지 번호 |
+| per_page | integer | X | 20 | 페이지당 항목 수 |
+
+**응답 (200 OK):**
+```json
+{
+  "items": [
+    {
+      "id": "a80e8400-e29b-41d4-a716-446655440199",
+      "garment": {
+        "id": "550e8400-e29b-41d4-a716-446655440001",
+        "name": "기본 티셔츠",
+        "thumbnail_url": "/assets/thumbnails/top_tshirt_white.jpg"
+      },
+      "measurement_method": "silhouette_side",
+      "accuracy_grade": "standard",
+      "preview_image_url": "https://signed.example.com/image-fit/generated/m-session-m-thumb.png",
+      "preview_image_expires_at": "2026-03-16T12:15:00Z",
+      "created_at": "2026-03-16T12:00:00Z"
+    }
+  ],
+  "total": 4,
+  "page": 1,
+  "per_page": 20
+}
+```
+
+> `preview_image_url`도 응답 시마다 새로 서명된다.
+
+**에러:**
+- `401 UNAUTHORIZED`: 로그인 필요
+
+---
+
+## 17. 부록 — Post-MVP SDK 설정 API (SDK Configs)
 
 > 본 장은 Launch MVP 구현 범위에 포함되지 않는다. `sdk_configs`는 후속 임베드/파트너 연동을 위한
 > 확장 스키마이므로, 실제 런칭 계약은 1~15장을 기준으로 판단한다.
