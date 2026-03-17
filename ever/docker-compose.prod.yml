@@ -26,6 +26,9 @@ services:
           memory: 2G
 
   nginx:
+    build:
+      context: ./nginx
+      target: prod
     ports:
       - "80:80"
       - "443:443"
@@ -36,7 +39,6 @@ services:
     depends_on:
       - frontend
     volumes:
-      - ./nginx/conf.d/prod.conf:/etc/nginx/conf.d/default.conf:ro
       # TLS 인증서 (Let's Encrypt 심볼릭 링크 해소를 위해 archive 포함 전체 마운트)
       - /etc/letsencrypt:/etc/letsencrypt:ro
     # Nginx가 Jenkins/Grafana 컨테이너에 직접 접근하기 위해

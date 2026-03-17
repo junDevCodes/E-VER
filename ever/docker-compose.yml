@@ -7,7 +7,7 @@
 
 services:
 
-  # ─── Frontend: Next.js standalone ───
+  # ─── Frontend: Next.js Standalone ───
   frontend:
     build:
       context: ./frontend
@@ -19,7 +19,9 @@ services:
 
   # ─── Nginx: 단일 진입점 ───
   nginx:
-    image: nginx:1.25-alpine
+    build:
+      context: ./nginx
+    image: ever-nginx:latest
     container_name: ever-nginx
     volumes:
       - /home/ubuntu/ever/data/assets:/data/assets:ro
