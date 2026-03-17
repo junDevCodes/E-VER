@@ -1,7 +1,0 @@
-{
-	"dependencies": {
-		"@react-three/fiber": "^9.5.0",
-		"@react-three/drei": "^10.7.7",
-		"three": "^0.183.2"
-	}
-}
