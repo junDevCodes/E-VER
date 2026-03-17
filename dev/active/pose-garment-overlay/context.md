@@ -1,65 +1,69 @@
 # Context: Weight Transfer Pipeline
 
-## Current State (Session 33: 2026-03-17)
+## Current State (Session 34: 2026-03-17)
 
-### 핵심 발견 — Avatar GLB 좌표계
+### 세션 34 핵심 진전
 
-| 항목 | 값 |
-|------|-----|
-| `rigged_avatar.glb` body_mesh raw verts | X=[-0.653,0.653] Y=[0,1.726] Z=[-0.139,0.256] (이미 Y-up, meters) |
-| body_world node | scale=0.01, rotation=90°X (quat [0.707,0,0,0.707]) |
-| world-space body verts | TINY (0.013m) — 하지만 Three.js skinning이 내부적으로 상쇄하여 원래 크기로 렌더 |
-| bone world positions | root=(0,0.924,0), l_uparm=(0.176,1.419,-0.032) — body_world transform 적용된 결과 |
-| 126 joints | [0]=root, [1-16]=L leg, [17-32]=R leg, [33-36]=spine, [37-72]=R arm, [73-108]=L arm, [109-125]=neck/head |
+1. **Blender headless weight extraction (re-export 없이)**
+   - blender_weights.py → garment_weights.npz (272K verts, 100% coverage, 3.6 bones/vert)
+   - blender_inject.py: NPZ weights + 원본 geometry → GLB (mesh re-export 안 함 → bind pose 보존)
+   - bone name 매핑: NPZ 126개 = avatar skin.joints 126개 **완벽 1:1 매칭** (리매핑 불필요)
 
-### 치명적 교훈들
+2. **Voxel skeleton sleeve detection (detect_sleeves.py)**
+   - trimesh voxelize → skimage.skeletonize → graph branch analysis
+   - 결과: sleeve 29.2° below horizontal, body arm 40.7° → **delta 11.5° 자동 감지**
+   - sleeve_detection.json으로 저장 → blender_weights.py가 읽어서 arm FK 적용
 
-1. **`person_0 (2).glb` ≠ `rigged_avatar.glb`**: 다른 GLB, 다른 노드 구조. `SAM3D_TO_VRM` 매핑은 person_0용이라 avatar에서 완전히 틀림
-2. **Y-flip 불필요**: `rigged_avatar.glb`는 이미 Y-up. 이전 v3의 `bv[:,1] = -bv[:,1]`은 person_0 전용이었음
-3. **body_world scale=0.01**: skinned mesh는 shader에서 bindMatrix/bindMatrixInverse가 상쇄하여 원래 크기. 하지만 static mesh를 body_world 아래 놓으면 0.01배로 축소됨
-4. **clothing은 scene root에 배치**: body_world 아래 X. body와 동일한 vertex scale에서 직접 렌더
-5. **`c.bind(avatarSkeleton)` 주의**: `calculateInverses()` 호출하면 avatar의 기존 boneInverses 덮어쓸 수 있음 → `bind(skeleton, explicitMatrix)` 사용
+3. **Avatar arm matching in Blender**
+   - blender_weights.py: sleeve_detection.json 읽기 → l_uparm/r_uparm ±11.5° 회전
+   - matched pose에서 Data Transfer (VNORPROJ 74.3% + NEAREST fallback 100%)
+   - pose clear → weight만 npz dump
 
-### weight_transfer.py v5 (현재)
+4. **Viewer 개선**
+   - vton_viewer.html v2: SkinnedMesh + bone sliders (l_uparm, r_uparm, spine, neck)
+   - clothing을 scene root + identity bindMatrix로 배치 (body_world 아래 X)
+   - Y +0.12m shift로 hoodie 어깨선 → body 어깨 높이 정렬
 
-- `rigged_avatar.glb`에서 body verts + existing JOINTS_0/WEIGHTS_0 직접 읽기
-- Y-flip 없음, VRM 변환 없음
-- 126-joint avatar 인덱스 그대로 사용
-- align_clothing: body X width 기준 scale, head_y 기준 Y 정렬, Z-flip 없음
-- BFS segmentation + region whitelist + confident copy + Laplacian inpaint
-- export_glb: 126 dummy bone nodes + avatar IBM
+### 남은 문제들
 
-### Static mesh 테스트 결과 (성공)
+1. **Drop-shoulder 비율 불일치**: hoodie 어깨 seam이 body shoulder보다 12cm 낮음. Y shift로 완화했지만 근본적으로 TRELLIS2 생성 비율이 avatar와 다름
+2. **Armpit tearing 개선**: Blender VNORPROJ weights가 KDTree보다 훨씬 나음, 하지만 bone 크게 움직이면 여전히 약간 tearing
+3. **Weight 품질 한계**: implicit biharmonic diffusion (RSWT Phase 2)로 추가 개선 가능
 
-- clothing을 scene root에 static mesh로 추가 → body와 크기/위치 대략 일치
-- 문제: 옷이 살짝 큼, 팔 각도 불일치 (hoodie=T-pose, body=semi-T)
+### 10가지 실패 교훈 (이번 세션)
 
-### 다음 단계: arm pose matching
-
-유저 제안 (확정된 방향):
-1. 아바타 어깨 ↔ 의류 어깨 정렬
-2. PCA로 소매 각도 감지
-3. body arm vertex를 shoulder 기준으로 소매 각도로 회전 (Python에서, Blender 없이)
-4. 회전된 body에서 clothing으로 KDTree weight transfer
-5. skinning 복원: scene root + `bind(avatarSkeleton, identityMatrix)`
+| 시도 | 결과 | 교훈 |
+|------|------|------|
+| Python KDTree k=8 dist=0.15 | 39.8% confident, 심한 tearing | nearest vertex ≠ nearest surface |
+| Region whitelist (hard) | 날카로운 경계 → tearing 악화 | 경계에서 blend 필요, hard cut X |
+| Soft whitelist (0.1x) | 경계 완화 but 여전히 tearing | whitelist 자체가 문제 |
+| Laplacian 8회 α=0.5 | 2cm 전이폭, 10cm 필요 | explicit smoothing은 √n 한계 |
+| clothing under body_world + bodyBindMatrix | 위치 왜곡 | body_world scale=0.01이 clothing에도 적용 |
+| align_clothing torso width 추정 | 5.5x scale 폭발 | percentile 기반 추정 불안정 |
+| vertex inflation (body surface 밖으로 밀기) | 옷 폴리곤 찌그러짐 | mesh deformation = 기하 파괴 |
+| PCA on whole clothing | sleeve/torso 구분 불가 | 분리 후 PCA만 유효 |
+| arm span 기준 scale | 어깨 안 맞음 | drop-shoulder hoodie는 arm span ≠ shoulder |
+| Python 정렬 vs Blender 정렬 불일치 | 어깨 위치 계속 안 맞음 | Blender 좌표 그대로 쓰는 게 정답 |
 
 ## Key Files
 
 | File | Purpose |
 |------|---------|
-| `services/inference/weight_transfer.py` | v5: avatar-native weight transfer pipeline |
-| `services/inference/blender_weights.py` | v2: Blender headless path (BFS+PCA+VNORPROJ) |
-| `services/inference/test_output/render/vton_viewer.html` | Debug viewer (static mesh test) |
+| `services/inference/weight_transfer.py` | v5: Python-only weight transfer (KDTree, arm matching, alignment) |
+| `services/inference/blender_weights.py` | v2: Blender headless (arm matching + VNORPROJ + npz dump) |
+| `services/inference/blender_inject.py` | NPZ weights → 원본 geometry → GLB (re-export 없이) |
+| `services/inference/detect_sleeves.py` | Voxel skeleton sleeve direction detection |
+| `services/inference/check_avatar.py` | Avatar GLB debug utility |
+| `services/inference/test_output/render/vton_viewer.html` | Skinned viewer v2 (bone sliders) |
 | `services/inference/test_output/render/rigged_avatar.glb` | 원본 아바타 (re-export 금지!) |
-| `services/inference/test_output/render/rigged_clothing_vton.glb` | v5 출력 clothing |
-| `services/inference/research/weight_transfer_research_results.md` | 3대 문제 리서치 통합 |
-| `services/inference/check_avatar.py` | avatar GLB 디버그 스크립트 |
+| `services/inference/test_output/render/garment_weights.npz` | Blender VNORPROJ weights |
+| `services/inference/test_output/render/sleeve_detection.json` | Sleeve angle detection result |
 
-## Viewer 좌표계 정리
+## 다음 단계 (Phase 2: RSWT)
 
-```
-Avatar body: raw verts Y-up meters → skinning shader에서 body_world 상쇄 → 원래 크기 렌더
-Clothing: raw verts Y-up meters → scene root (identity) → 원래 크기 렌더
-Camera: (0, center_y, dist) auto-fit to avatar bbox
-Bone sliders: avatar의 MHR bone names (c_spine0, l_uparm, r_uparm 등)
-```
+리서치 합의 (research/ + armResearch/ 10개 소스):
+1. **PyMeshLab 전처리**: non-manifold repair, degenerate 제거, decimate to 25K proxy
+2. **RSWT Stage 1**: trimesh closest-point-on-triangle + 법선 필터(35°) → confident/unmatched
+3. **RSWT Stage 2**: `igl.cotmatrix` + `scipy.sparse.linalg.spsolve` biharmonic inpainting (t=0.02~0.05)
+4. **Proxy → 원본**: 25K weights → 272K 바리센트릭 보간
+5. **마지막에만** top-4 clamp + renormalize

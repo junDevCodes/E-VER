@@ -1,24 +1,33 @@
-# Tasks: Weight Transfer Pipeline (Session 33)
+# Tasks: Weight Transfer Pipeline
 
 ## Completed (Session 33)
 - [x] Deep research 3개 병렬: pose mismatch, Blender bind pose, reverse approach
-- [x] 외부 리서치 결과 통합 → `research/weight_transfer_research_results.md`
-- [x] blender_weights.py v2: BFS segmentation + PCA sleeve + VNORPROJ
-- [x] weight_transfer.py v4: region whitelist + confident copy + Laplacian inpaint
-- [x] weight_transfer.py v5: avatar-native (rigged_avatar.glb에서 직접 body weights 읽기)
-- [x] Avatar GLB 좌표계 완전 분석 (body_world scale=0.01, rot 90°X, skinning 상쇄)
-- [x] Static mesh 테스트: clothing scene root 배치 → body와 크기/위치 대략 일치 확인
+- [x] weight_transfer.py v5: avatar-native (126-joint, no VRM)
+- [x] Avatar GLB 좌표계 완전 분석
+- [x] Static mesh 테스트: scene root 배치 성공
 
-## In Progress: Arm Pose Matching + Skinning
-- [ ] PCA로 clothing 소매 각도 감지
-- [ ] body arm angle vs sleeve angle delta 계산
-- [ ] body arm vertex를 shoulder 기준으로 delta 회전 (Python forward kinematics)
-- [ ] 회전된 body에서 clothing으로 KDTree weight transfer
-- [ ] skinning 복원: scene root + `bind(avatarSkeleton, identity)`
-- [ ] bone slider 테스트 (tearing 확인)
+## Completed (Session 34)
+- [x] Python KDTree weight transfer (100% coverage, but tearing)
+- [x] Blender headless weight extraction (VNORPROJ → npz, NO re-export)
+- [x] Bone name mapping 검증 (NPZ 126 = avatar 126 exact match)
+- [x] blender_inject.py: NPZ → original geometry → GLB
+- [x] Voxel skeleton sleeve detection (detect_sleeves.py)
+- [x] Sleeve angle 자동 감지: 29.2° (body 40.7°, delta 11.5°)
+- [x] Blender arm matching: ±11.5° FK rotation before Data Transfer
+- [x] Viewer v2: SkinnedMesh + bone sliders
+- [x] Y +0.12m shoulder align shift
+- [x] 10개 외부 리서치 정독 + 분석 (research/ + armResearch/)
+- [x] Blender Z-up → Y-up 좌표 변환 (옷 geometry)
+
+## In Progress: Weight Quality 개선
+- [ ] RSWT Phase 2 구현 (libigl cotmatrix + biharmonic inpainting)
+- [ ] PyMeshLab 전처리 (non-manifold repair, decimate to proxy)
+- [ ] Proxy 25K에서 solve → 272K 바리센트릭 전송
+- [ ] implicit biharmonic diffusion (t=0.02~0.05) 테스트
 
 ## Next: 미세 조정
-- [ ] 스케일 축소 (옷이 살짝 큼)
-- [ ] 어깨선 정밀 정렬
-- [ ] confident copy dist_thresh 조정 (현재 36% → 목표 60%+)
+- [ ] Drop-shoulder 비율 보정 (hoodie 어깨 ↔ body 어깨)
+- [ ] Armpit/hood/waist corrective blend
+- [ ] Bone slider tearing 추가 개선
 - [ ] 다양한 의류 형태 테스트 (티셔츠, 자켓 등)
+- [ ] DQS custom shader (Three.js, optional)
