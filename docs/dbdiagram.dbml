@@ -1,7 +1,7 @@
 // ============================================================
-// AutoFit v2 WebAR — PostgreSQL 16 Database Schema (DBML)
-// 문서 버전: 3.4 | 최종 갱신: 2026-03-16
-// 기반: v3.3 후속 정합성 보강 (ERD.md v3.4과 동기화)
+// Ever v2 WebAR — PostgreSQL 16 Database Schema (DBML)
+// 문서 버전: 3.5 | 최종 갱신: 2026-03-17
+// 기반: v3.4 + GPU 파이프라인 에셋 저장 (generated_avatars, T-Pose image_type, fitting_sessions AI 아바타 FK)
 // 역할: Launch MVP + Post-MVP 2D 시착 DB 계약의 DBML 표현
 // ============================================================
 
@@ -126,7 +126,7 @@ Table garment_images {
   id UUID [pk, default: `gen_random_uuid()`, note: '이미지 고유 ID']
   garment_id UUID [not null, note: '소속 의류 ID']
   image_url VARCHAR(500) [not null, note: '이미지 URL']
-  image_type VARCHAR(30) [not null, note: 'front/back/side_left/side_right/detail/multi_angle/flat_lay']
+  image_type VARCHAR(30) [not null, note: 'front/back/side_left/side_right/detail/multi_angle/flat_lay/tpose_front/tpose_back']
   sort_order INTEGER [not null, default: 0, note: '정렬 순서']
   is_primary BOOLEAN [not null, default: false, note: '대표 이미지 여부']
   created_at TIMESTAMPTZ [default: `NOW()`, note: '생성 일시']
@@ -134,7 +134,7 @@ Table garment_images {
 
   Note: '''
   상품 이미지 (다각도). 3D asset_status와 2D image_fit_status가 함께 사용하는 canonical source asset.
-  CHECK: image_type IN ('front','back','side_left','side_right','detail','multi_angle','flat_lay')
+  CHECK: image_type IN ('front','back','side_left','side_right','detail','multi_angle','flat_lay','tpose_front','tpose_back')
   CHECK: sort_order >= 0
   의류당 대표 이미지 1장 강제 (PostgreSQL DDL):
     CREATE UNIQUE INDEX uq_garment_primary_image ON garment_images (garment_id) WHERE is_primary;
@@ -319,13 +319,39 @@ Table sdk_configs {
   '''
 }
 
+Table generated_avatars {
+  id UUID [pk, default: `gen_random_uuid()`, note: '아바타 고유 ID']
+  user_id UUID [unique, not null, note: '사용자 ID (유저당 1개)']
+  source_photo_url VARCHAR(500) [not null, note: '입력 전신 사진 경로']
+  avatar_url VARCHAR(500) [note: '생성된 GLB 파일 경로']
+  status VARCHAR(20) [not null, default: 'pending', note: 'pending/processing/ready/failed']
+  method VARCHAR(20) [note: 'personalized/stock']
+  shape_params JSONB [note: 'SAM 3D Body 45차원 shape 파라미터 (재생성용)']
+  vertices INTEGER [note: '메쉬 정점 수']
+  joints INTEGER [note: '관절 수']
+  skinning_verified BOOLEAN [note: '스키닝 검증 통과 여부']
+  file_size_kb INTEGER [note: 'GLB 파일 크기 (KB)']
+  error_message TEXT [note: '실패 시 사유']
+  created_at TIMESTAMPTZ [default: `NOW()`, note: '생성 일시']
+  updated_at TIMESTAMPTZ [default: `NOW()`, note: '수정 일시']
+
+  Note: '''
+  SAM 3D Body AI 개인화 아바타. 유저당 최대 1개 (user_id UNIQUE).
+  재생성 시 UPDATE. shape_params 보존으로 사진 없이 재생성 가능.
+  CHECK: status IN ('pending','processing','ready','failed')
+  CHECK: method IS NULL OR method IN ('personalized','stock')
+  CHECK: status <> 'failed' OR error_message IS NOT NULL
+  '''
+}
+
 Table fitting_sessions {
   id UUID [pk, default: `gen_random_uuid()`, note: '세션 고유 ID']
   user_id UUID [note: '사용자 ID (비회원/게스트 시 NULL)']
   sdk_config_id UUID [note: 'SDK 설정 ID (SDK 경유 시)']
   garment_id UUID [note: '피팅한 의류 ID']
   variant_id UUID [note: '선택한 변형 ID']
-  body_preset_id UUID [note: '바디 프리셋 ID']
+  body_preset_id UUID [note: '바디 프리셋 ID (정적 12종)']
+  generated_avatar_id UUID [note: 'AI 개인화 아바타 ID (SAM 3D Body)']
   body_profile_id UUID [note: '사용자 신체 프로필 ID (로그인 사용자)']
   measurement_id UUID [note: '최종 신체 측정 ID (역정규화 — 성능 최적화)']
   depth_distance_m FLOAT [note: '카메라-사용자 거리 (m, 세션 레벨 스냅샷)']
@@ -341,6 +367,7 @@ Table fitting_sessions {
   CHECK: depth_distance_m IS NULL OR depth_distance_m > 0
   CHECK: duration_seconds IS NULL OR duration_seconds >= 0
   CHECK: variant_id IS NULL OR garment_id IS NOT NULL (변형 선택 시 의류 필수)
+  CHECK: NOT (body_preset_id IS NOT NULL AND generated_avatar_id IS NOT NULL) (정적 프리셋과 AI 아바타 동시 사용 불가)
   CHECK: body_profile_id IS NULL OR user_id IS NOT NULL (프로필 사용 시 로그인 필수)
   CHECK: body_data_consent = false OR user_id IS NOT NULL (동의 저장은 로그인 사용자만)
   CHECK: body_data_consented_at IS NULL OR body_data_consent = true
@@ -537,6 +564,9 @@ Ref fk_refresh_tokens_replaced_by: refresh_tokens.replaced_by > refresh_tokens.i
 // users — 신체 프로필
 Ref fk_user_body_profiles_user: user_body_profiles.user_id > users.id [delete: cascade]
 
+// users — AI 개인화 아바타
+Ref fk_generated_avatars_user: generated_avatars.user_id > users.id [delete: cascade]
+
 // garments 관계
 Ref fk_garment_images_garment: garment_images.garment_id > garments.id [delete: cascade]
 Ref fk_garment_sizes_garment: garment_sizes.garment_id > garments.id [delete: cascade]
@@ -560,6 +590,7 @@ Ref fk_fitting_sessions_sdk_config: fitting_sessions.sdk_config_id > sdk_configs
 Ref fk_fitting_sessions_garment: fitting_sessions.garment_id > garments.id [delete: set null]
 Ref fk_fitting_sessions_variant: fitting_sessions.variant_id > garment_variants.id [delete: set null]
 Ref fk_fitting_sessions_body_preset: fitting_sessions.body_preset_id > body_presets.id [delete: set null]
+Ref fk_fitting_sessions_generated_avatar: fitting_sessions.generated_avatar_id > generated_avatars.id [delete: set null]
 Ref fk_fitting_sessions_body_profile: fitting_sessions.body_profile_id > user_body_profiles.id [delete: set null]
 Ref fk_fitting_sessions_measurement: fitting_sessions.measurement_id > body_measurements.id [delete: set null]
 

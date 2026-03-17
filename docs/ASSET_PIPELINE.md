@@ -1,17 +1,18 @@
 # 에셋 파이프라인 설계 문서
 
-> AutoFit v2 WebAR — 3D 의류 에셋 생성부터 런타임 배포까지
-> **문서 버전**: 1.2 | **최종 갱신**: 2026-03-16
+> Ever v2 WebAR — 3D 의류 에셋 생성부터 런타임 배포까지
+> **문서 버전**: 1.3 | **최종 갱신**: 2026-03-17
 
 ## 1. 개요
 
-AutoFit v2의 3D 의류 에셋 문서는 두 경로를 함께 다룬다.
+Ever v2의 3D 에셋 문서는 세 경로를 함께 다룬다.
 업로드된 `garment_images`는 3D 전용 자산이 아니라, 2D 이미지 시착(`image_fit_status`) 경로와 프론트 보조 패널이 함께 사용하는 공용 원본 에셋이다.
 
 - **Launch 경로**: 사전 제작/검수된 GLB를 업로드해 카탈로그에 연결
-- **Post-Launch/internal 경로**: T-Pose + TRELLIS 기반 자동 생성 파이프라인
+- **Post-Launch/internal 의류 경로**: T-Pose + TRELLIS 기반 의류 3D 자동 생성 파이프라인
+- **Post-Launch/internal 아바타 경로**: SAM 3D Body 기반 개인화 리깅 아바타 자동 생성 파이프라인
 
-아래 도식은 후자의 내부 GPU 파이프라인을 설명하며, Launch 공식 사용자 경로는 이 파이프라인에 의존하지 않는다.
+아래 도식은 내부 GPU 파이프라인을 설명하며, Launch 공식 사용자 경로는 이 파이프라인에 의존하지 않는다.
 
 ```
 운영자 내부 에셋 생성 파이프라인 (Post-Launch/internal)
@@ -42,11 +43,36 @@ gltf-transform (자동화)
     │ Draco 압축 + KTX2 텍스처 + 최적화
     ↓
 최종 GLB → CDN 서빙 → 브라우저 로드
+
+
+바디 아바타 생성 파이프라인 (Post-Launch/internal)
+    │
+    ▼
+사용자/운영자 전신 사진 업로드
+    │ 정면, 서 있는 자세, 좋은 조명
+    ↓
+SAM 3D Body 추론 (Google Colab + Gradio)
+    │ Meta SAM 3D Body DINOv3로 체형 파라미터 추출
+    │ MHR TorchScript로 T-Pose 정점 생성
+    ↓
+Blender 헤드리스 리깅 + GLB 익스포트 (Colab 내)
+    │ LOD FBX 정점 오버라이드 + 스켈레톤/스키닝 보존
+    │ pygltflib 스키닝 검증
+    ↓
+리깅 GLB 아바타 → 에셋 스토리지 or 브라우저 직접 사용
 ```
 
+**의류 에셋:**
 - **입력**: 업체가 업로드한 실제 상품 사진 (정면/후면 필수, 디테일 선택, 단일 의류 사진만 허용)
 - **출력**: Draco 압축된 GLB + KTX2 텍스처
 - **목표**: 모바일 기기에서 60fps 렌더링 가능한 경량 에셋
+
+**바디 아바타:**
+- **입력**: 사용자 전신 사진 1장 (정면, 서 있는 자세)
+- **출력**: 리깅된 GLB 아바타 (스켈레톤 + 스키닝 웨이트, 50~200KB)
+- **목표**: 사용자 체형이 반영된 개인화 아바타로 피팅 정확도 향상
+
+> **바디 아바타 상세 설계**: `docs/AI_VTON_PROTOTYPE.md` Section 4 참조
 
 > 상태 분리 원칙:
 > - `asset_status`: 3D GLB 가용 상태
@@ -631,6 +657,21 @@ assets/optimized/garments/<garment_id>/<variant_id>.glb
 | `female_xxl_balanced_full` | `body_female_xxl_balanced_full.vrm` | female | XXL |
 
 **사이즈 범위**: XS, S, M, L, XL, XXL, FREE
+
+### AI 개인화 바디 아바타 (SAM 3D Body, Post-Launch/internal)
+
+정적 프리셋 12종을 보완하는 경로로, 사용자 전신 사진 1장으로 개인화된 체형의 리깅 GLB 아바타를 자동 생성한다.
+
+| 항목 | 설명 |
+|------|------|
+| 생성 방식 | SAM 3D Body DINOv3 (`facebook/sam-3d-body-dinov3`) + MHR TorchScript |
+| 입력 | 전신 사진 1장 (정면, 서 있는 자세) |
+| 출력 | 리깅 GLB (스켈레톤 + 스키닝 웨이트, 50~200KB) |
+| 서빙 형태 | Google Colab + Gradio endpoint |
+| 장점 | 사용자 고유 체형(45차원 shape params) 반영, 정적 프리셋 대비 피팅 정확도 향상 |
+| 폴백 | 인물 미검출/추론 실패 시 정적 프리셋으로 폴백 |
+
+> **상세 기술 설계**: `docs/AI_VTON_PROTOTYPE.md` Section 4 참조
 
 ### 바디 메쉬 사양
 - 폴리곤: 5,000~10,000 삼각형

@@ -1,12 +1,12 @@
 # WebAR v2 아키텍처 설계 문서
 
-> AutoFit v2 — 브라우저 기반 가상 피팅 시스템 아키텍처
+> Ever v2 — 브라우저 기반 가상 피팅 시스템 아키텍처
 > **문서 버전**: 1.1 | **최종 갱신**: 2026-03-11
 > **문서 역할**: 엔지니어링 설계 문서. Launch 범위/계약 판단은 `FINAL_PLANNING_DOCUMENT.md`, `REQUIREMENTS_SPECIFICATION.md`, `API_SPECIFICATION.md`, `ERD.md`를 우선한다.
 
 ## 1. 개요
 
-AutoFit v2는 기존 PySide6 네이티브 파이프라인을 **WebAR 기반 브라우저 가상 피팅 시스템**으로 전환한다. 사용자는 별도 앱 설치 없이 모바일/데스크톱 브라우저에서 의류를 가상 착용할 수 있다.
+Ever v2는 기존 PySide6 네이티브 파이프라인을 **WebAR 기반 브라우저 가상 피팅 시스템**으로 전환한다. 사용자는 별도 앱 설치 없이 모바일/데스크톱 브라우저에서 의류를 가상 착용할 수 있다.
 
 ### 핵심 목표
 - **접근성**: 별도 설치 없이 브라우저에서 즉시 피팅
@@ -62,7 +62,7 @@ AutoFit v2는 기존 PySide6 네이티브 파이프라인을 **WebAR 기반 브�
 │  └──────────────────────────────────────────────┘               │
 │                                                                 │
 │  ┌──────────────────────────────────────────────┐              │
-│  │  SDK Layer (@autofit/*, 계획)                 │              │
+│  │  SDK Layer (@ever/*, 계획)                 │              │
 │  │  코어 / 바디트래커 / 핏평가 / 렌더러 / UI     │              │
 │  └──────────────────────────────────────────────┘              │
 │               │                         │                      │
@@ -600,9 +600,9 @@ Launch에서는 이 경로를 노출하지 않고, 카탈로그 의류는 사전
 ### 9-1. 모듈 구조
 
 ```
-@autofit/
+@ever/
 ├── core/              # 초기화, 설정, 라이프사이클
-│   ├── AutoFitSDK.ts      # 메인 SDK 클래스
+│   ├── EverSDK.ts      # 메인 SDK 클래스
 │   ├── config.ts          # SDK 설정 타입
 │   └── events.ts          # 이벤트 시스템
 ├── body-tracker/      # MediaPipe + Depth Anything V2 통합
@@ -625,9 +625,9 @@ Launch에서는 이 경로를 노출하지 않고, 카탈로그 의류는 사전
 ### 9-2. SDK 초기화 예시
 
 ```typescript
-import { AutoFitSDK } from '@autofit/core';
+import { EverSDK } from '@ever/core';
 
-const sdk = new AutoFitSDK({
+const sdk = new EverSDK({
   apiKey: 'af_live_abc123...',
   container: document.getElementById('try-on'),
   enableDepth: true,         // Depth Anything V2 활성화

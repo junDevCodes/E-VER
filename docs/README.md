@@ -26,7 +26,7 @@
 | [CLOTH_SIMULATION.md](./CLOTH_SIMULATION.md) | 의류 시뮬레이션 설계 |
 | [INFRA_PLANNING.md](./INFRA_PLANNING.md) | 배포 및 인프라 설계 |
 | [MVP_PLANNING_FINAL.md](./MVP_PLANNING_FINAL.md) | MVP 범위 결정 정리 |
-| [AI_VTON_PROTOTYPE.md](./AI_VTON_PROTOTYPE.md) | AI VTON 프로토타입 검토 문서 |
+| [AI_VTON_PROTOTYPE.md](./AI_VTON_PROTOTYPE.md) | Colab GPU 파이프라인 설계 (T-Pose, TRELLIS.2, SAM3DBody, FLUX.2 VTON) |
 
 ## 3. 빠른 확인 경로
 

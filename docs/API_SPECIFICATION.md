@@ -1,8 +1,8 @@
 # REST API 명세서
 
-> AutoFit v2 WebAR — 백엔드 REST API 전체 명세
-> **문서 버전**: 1.2 | **최종 갱신**: 2026-03-11
-> **적용 범위**: 1~15장은 Launch MVP 구현 계약이다. 단, Section 7 `generate-3d`는 Post-Launch/internal 참고 계약이며 Launch 범위에 포함되지 않는다. 16장은 Post-MVP 참고 부록이다.
+> Ever v2 WebAR — 백엔드 REST API 전체 명세
+> **문서 버전**: 1.3 | **최종 갱신**: 2026-03-17
+> **적용 범위**: 1~15장은 Launch MVP 구현 계약이다. 단, Section 7 `generate-3d` 및 Colab GPU 파이프라인 엔드포인트(`body-avatars/generate`, `vton/image`)는 Post-Launch/internal 참고 계약이며 Launch 범위에 포함되지 않는다. 16장은 Post-MVP 참고 부록이다.
 > **스키마 기준**: DB 컬럼/관계/참조 무결성은 `ERD.md`를 단일 기준으로 한다
 
 ## 1. 공통 설계 원칙
@@ -968,6 +968,130 @@ Launch에는 본 엔드포인트가 노출되지 않는다. Post-Launch 승격 �
 - `failed`: 생성 실패 (`error_message`에 원인 포함)
 
 관리 대시보드 또는 후속 개인 업로드 UX는 `GET /api/v1/garments/{id}` 또는 별도 job status API에서 `asset_status`, `model_url`를 확인한다.
+
+---
+
+### Colab Gradio 동적 URL 관리 패턴
+
+> Gradio `share=True`로 생성되는 공개 URL(예: `https://xxxxx.gradio.live`)은 **Colab 세션마다 변경**된다.
+> 클라이언트가 Gradio URL을 직접 호출하지 않고, **백엔드가 proxy로 중계**하여 URL 변경을 흡수한다.
+
+**설계 원칙:**
+
+| 원칙 | 설명 |
+|------|------|
+| 클라이언트 격리 | 프론트엔드/소비자는 Gradio URL을 알 필요 없음. 모든 호출은 `/api/v1/*` 경유 |
+| URL 설정 방식 | 환경 변수 또는 Redis 키로 관리. Colab 노트북 시작 시 자동 등록 또는 운영자 수동 갱신 |
+| 헬스체크 | 백엔드가 Gradio URL에 주기적 health check → 비정상 시 `503` 반환 + 운영자 알림 |
+| 타임아웃 | Gradio 호출 시 요청별 타임아웃 설정 (기본 120초, 모델에 따라 조정) |
+
+**환경 변수 예시:**
+
+```bash
+# .env (백엔드 서버)
+COLAB_TPOSE_URL=https://xxxxx.gradio.live          # flux2-tpose
+COLAB_TRELLIS_URL=https://yyyyy.gradio.live         # TRELLIS.2
+COLAB_SAM3D_URL=https://zzzzz.gradio.live           # SAM 3D Body
+COLAB_VTON_URL=https://bbbbb.gradio.live            # FLUX.2 VTON
+```
+
+**백엔드 proxy 패턴:**
+
+```python
+# 백엔드에서 Colab Gradio를 호출하는 공통 패턴
+from gradio_client import Client
+
+def call_colab_endpoint(colab_url: str, api_name: str, **kwargs):
+    """Gradio endpoint를 동기식으로 호출한다."""
+    client = Client(colab_url)
+    result = client.predict(**kwargs, api_name=api_name)
+    return result
+```
+
+> **향후 전환**: Colab→셀프호스트 GPU 전환 시, 환경 변수만 내부 GPU 서버 URL로 교체하면 클라이언트 코드 변경 없이 전환 가능.
+
+---
+
+### POST /api/v1/body-avatars/generate (user|manager|admin) — Post-Launch/internal
+
+> **Launch 범위 아님**: SAM 3D Body 기반 개인화 아바타 생성. Post-Launch/internal 참고 계약.
+
+사용자 전신 사진으로부터 개인화된 리깅 3D 아바타(GLB)를 생성한다. 백엔드가 Colab SAM 3D Body Gradio endpoint를 proxy 호출한다.
+
+**요청 (multipart/form-data):**
+
+| 필드 | 타입 | 필수 | 설명 |
+|------|------|------|------|
+| photo | File (image/*) | O | 전신 사진 (정면, 서 있는 자세, PNG/JPG) |
+
+**응답 (200 OK):**
+
+```json
+{
+  "avatar_url": "/assets/avatars/{user_id}/rigged_avatar.glb",
+  "status": "ready",
+  "vertices": 7432,
+  "joints": 53,
+  "skinning_verified": true,
+  "method": "personalized",
+  "file_size_kb": 128,
+  "elapsed_seconds": 42.1
+}
+```
+
+**에러:**
+
+- `400 VALIDATION_ERROR`: 이미지 누락 또는 형식 오류
+- `422 UNPROCESSABLE_ENTITY`: 인물 미검출 ("No person detected. Use a clear full-body photo.")
+- `500 INTERNAL_ERROR`: Colab Gradio 호출 실패 또는 MHR/Blender 오류
+- `503 SERVICE_UNAVAILABLE`: Colab 세션 비활성 (Gradio URL 만료)
+
+**폴백 동작:**
+
+- FBX 정점 수 불일치 시: 비개인화 기본 형상 리깅 GLB 반환 (`method: "stock"`)
+- 스키닝 검증 실패 시: `skinning_verified: false` + `avatar_url`에 `_unverified` 접미사
+
+---
+
+### POST /api/v1/vton/image (public) — Post-Launch/internal
+
+> **Launch 범위 아님**: FLUX.2 VTON 이미지 가상 시착 + 사이즈 제어. Post-Launch/internal 참고 계약. 현재 설계 단계.
+
+사용자 사진 + 의류 이미지 + 목표 사이즈를 입력받아 사이즈별 시착 결과 이미지를 생성한다.
+
+**요청 (multipart/form-data + JSON):**
+
+| 필드 | 타입 | 필수 | 설명 |
+|------|------|------|------|
+| photo | File (image/*) | O | 사용자 전신/상반신 사진 |
+| garment_image | File (image/png) | O | 의류 이미지 |
+| target_sizes | string (JSON array) | X | 목표 사이즈 목록 (기본: `["M"]`). 예: `["M","L","XL"]` |
+
+**응답 (200 OK):**
+
+```json
+{
+  "results": [
+    {
+      "size": "M",
+      "image_url": "/assets/generated/{session_id}/vton_M.png",
+      "fit_type": "regular"
+    },
+    {
+      "size": "L",
+      "image_url": "/assets/generated/{session_id}/vton_L.png",
+      "fit_type": "regular"
+    }
+  ],
+  "elapsed_seconds": 35.2
+}
+```
+
+**에러:**
+
+- `400 VALIDATION_ERROR`: 이미지 누락 또는 형식 오류
+- `500 INTERNAL_ERROR`: Colab FLUX.2 VTON 추론 실패
+- `503 SERVICE_UNAVAILABLE`: Colab 세션 비활성
 
 ---
 
@@ -2017,7 +2141,7 @@ Origin: https://modernwear.co.kr
 # 1. 로그인 (관리자)
 TOKEN=$(curl -s -X POST /api/v1/auth/login \
   -H "Content-Type: application/json" \
-  -d '{"email":"admin@autofit.com","password":"admin123!"}' \
+  -d '{"email":"admin@ever.com","password":"admin123!"}' \
   | jq -r '.access_token')
 
 # 2. 브랜드 등록

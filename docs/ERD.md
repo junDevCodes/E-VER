@@ -1,14 +1,22 @@
 # 데이터베이스 스키마 설계 (ERD)
 
-> AutoFit v2 WebAR — PostgreSQL 16 데이터베이스 스키마
-> **문서 버전**: 3.4
-> **최종 갱신**: 2026-03-16
-> **변경 사유**: v3.3 후속 정합성 보강 — 2D 이미지 시착 무결성/삭제 정책 수정 + 카탈로그 공유 에셋 계약 명확화
+> Ever v2 WebAR — PostgreSQL 16 데이터베이스 스키마
+> **문서 버전**: 3.5
+> **최종 갱신**: 2026-03-17
+> **변경 사유**: v3.4 + GPU 파이프라인 에셋 저장 지원 (generated_avatars 테이블 추가, garment_images T-Pose 타입 확장, fitting_sessions AI 아바타 FK 추가)
 > **스키마 권위 문서**: Launch MVP 기준 DB 단일 진실원본 + Post-MVP 2D 이미지 시착 확장
 
 ---
 
 ## 0. 변경 이력
+
+### v3.4 → v3.5 변경 이력
+
+| 항목 | v3.4 (이전) | v3.5 (현재) | 사유 |
+|------|------------|------------|------|
+| generated_avatars | 미존재 | 신규 테이블 추가 (user_id UNIQUE, 1:1) | SAM 3D Body 개인화 아바타 GLB 저장 + shape_params 보존 |
+| garment_images.image_type | tpose_front/tpose_back 미포함 | + `tpose_front`, `tpose_back` 추가 | T-Pose 정규화 이미지 DB 추적 |
+| fitting_sessions | body_preset_id만 존재 | `generated_avatar_id` FK 추가 | AI 개인화 아바타 기반 피팅 세션 지원 |
 
 ### v3.3 → v3.4 변경 이력
 
@@ -418,7 +426,7 @@ CREATE TABLE garment_images (
     garment_id UUID NOT NULL REFERENCES garments(id) ON DELETE CASCADE,
     image_url VARCHAR(500) NOT NULL,
     image_type VARCHAR(30) NOT NULL CHECK (
-        image_type IN ('front', 'back', 'side_left', 'side_right', 'detail', 'multi_angle', 'flat_lay')
+        image_type IN ('front', 'back', 'side_left', 'side_right', 'detail', 'multi_angle', 'flat_lay', 'tpose_front', 'tpose_back')
     ),
     sort_order INTEGER NOT NULL DEFAULT 0 CHECK (sort_order >= 0),
     is_primary BOOLEAN NOT NULL DEFAULT FALSE,
@@ -705,6 +713,56 @@ CREATE UNIQUE INDEX uq_user_body_profiles_default ON user_body_profiles(user_id)
 
 ---
 
+### generated_avatars — AI 개인화 아바타 (SAM 3D Body)
+
+> SAM 3D Body 기반으로 사용자 전신 사진에서 생성한 개인화 리깅 GLB 아바타.
+> 유저당 최대 1개 (`user_id UNIQUE`). 재생성 시 기존 레코드를 UPDATE한다.
+> `shape_params`(JSONB, 45차원)를 보존하여 사진 재업로드 없이 아바타 재생성이 가능하다.
+> Post-Launch/internal 경로에서 사용하며, Launch MVP에서는 정적 `body_presets`를 우선한다.
+
+| 컬럼 | 타입 | 제약조건 | 설명 |
+|------|------|----------|------|
+| id | UUID | PK, DEFAULT gen_random_uuid() | 아바타 고유 ID |
+| user_id | UUID | FK → users(id) ON DELETE CASCADE, UNIQUE, NOT NULL | 소속 사용자 (유저당 1개) |
+| source_photo_url | VARCHAR(500) | NOT NULL | 입력 전신 사진 경로 |
+| avatar_url | VARCHAR(500) | - | 생성된 GLB 파일 경로 |
+| status | VARCHAR(20) | NOT NULL, DEFAULT 'pending', CHECK | 생성 상태 (pending/processing/ready/failed) |
+| method | VARCHAR(20) | CHECK | 생성 방식 (personalized/stock) |
+| shape_params | JSONB | - | SAM 3D Body 45차원 shape 파라미터 (재생성용) |
+| vertices | INTEGER | - | 메쉬 정점 수 |
+| joints | INTEGER | - | 관절 수 |
+| skinning_verified | BOOLEAN | - | 스키닝 검증 통과 여부 |
+| file_size_kb | INTEGER | - | GLB 파일 크기 (KB) |
+| error_message | TEXT | - | 실패 시 사유 |
+| created_at | TIMESTAMPTZ | DEFAULT NOW() | 생성 일시 |
+| updated_at | TIMESTAMPTZ | DEFAULT NOW() | 수정 일시 |
+
+```sql
+CREATE TABLE generated_avatars (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+    source_photo_url VARCHAR(500) NOT NULL,
+    avatar_url VARCHAR(500),
+    status VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (
+        status IN ('pending', 'processing', 'ready', 'failed')
+    ),
+    method VARCHAR(20) CHECK (
+        method IS NULL OR method IN ('personalized', 'stock')
+    ),
+    shape_params JSONB,
+    vertices INTEGER,
+    joints INTEGER,
+    skinning_verified BOOLEAN,
+    file_size_kb INTEGER,
+    error_message TEXT,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
+    CONSTRAINT chk_avatar_failed_error CHECK (status <> 'failed' OR error_message IS NOT NULL)
+);
+```
+
+---
+
 ### sdk_configs — SDK 설정
 
 | 컬럼 | 타입 | 제약조건 | 설명 |
@@ -750,7 +808,8 @@ CREATE TABLE sdk_configs (
 | sdk_config_id | UUID | FK → sdk_configs(id) ON DELETE SET NULL | SDK 설정 ID (SDK 경유 시) |
 | garment_id | UUID | FK → garments(id) ON DELETE SET NULL | 피팅한 의류 ID |
 | variant_id | UUID | FK → garment_variants(id) ON DELETE SET NULL | 선택한 변형 ID |
-| body_preset_id | UUID | FK → body_presets(id) ON DELETE SET NULL | 바디 프리셋 ID |
+| body_preset_id | UUID | FK → body_presets(id) ON DELETE SET NULL | 바디 프리셋 ID (정적 12종) |
+| generated_avatar_id | UUID | FK → generated_avatars(id) ON DELETE SET NULL | AI 개인화 아바타 ID (SAM 3D Body) |
 | body_profile_id | UUID | FK → user_body_profiles(id) ON DELETE SET NULL | 사용자 신체 프로필 ID (로그인 사용자) |
 | measurement_id | UUID | FK → body_measurements(id) ON DELETE SET NULL | 최종 신체 측정 ID (역정규화 — 성능 최적화) |
 | depth_distance_m | FLOAT | CHECK (> 0) | 카메라-사용자 거리 (m, 세션 레벨 스냅샷) |
@@ -774,6 +833,7 @@ CREATE TABLE fitting_sessions (
     garment_id UUID REFERENCES garments(id) ON DELETE SET NULL,
     variant_id UUID REFERENCES garment_variants(id) ON DELETE SET NULL,
     body_preset_id UUID REFERENCES body_presets(id) ON DELETE SET NULL,
+    generated_avatar_id UUID REFERENCES generated_avatars(id) ON DELETE SET NULL,
     body_profile_id UUID REFERENCES user_body_profiles(id) ON DELETE SET NULL,
     -- measurement_id FK는 body_measurements 생성 후 ALTER TABLE로 추가
     measurement_id UUID,
@@ -786,6 +846,7 @@ CREATE TABLE fitting_sessions (
     updated_at TIMESTAMPTZ DEFAULT NOW(),
     CONSTRAINT chk_fitting_variant_garment CHECK (variant_id IS NULL OR garment_id IS NOT NULL),
     CONSTRAINT chk_fitting_profile_user CHECK (body_profile_id IS NULL OR user_id IS NOT NULL),
+    CONSTRAINT chk_fitting_avatar_exclusive CHECK (NOT (body_preset_id IS NOT NULL AND generated_avatar_id IS NOT NULL)),
     CONSTRAINT chk_fitting_consent_user CHECK (body_data_consent = FALSE OR user_id IS NOT NULL),
     CONSTRAINT chk_fitting_consented_at CHECK (body_data_consented_at IS NULL OR body_data_consent = TRUE)
 );
@@ -1368,7 +1429,7 @@ CREATE EXTENSION IF NOT EXISTS pg_trgm;
 -- 샘플 브랜드
 -- ============================================================
 INSERT INTO brands (name, logo_url, website_url, contact_email) VALUES
-    ('AutoFit 기본', '/assets/brands/autofit_logo.png', 'https://autofit.com', 'contact@autofit.com'),
+    ('Ever 기본', '/assets/brands/ever_logo.png', 'https://ever.com', 'contact@ever.com'),
     ('모던웨어', '/assets/brands/modernwear_logo.png', 'https://modernwear.co.kr', 'biz@modernwear.co.kr'),
     ('스타일랩', '/assets/brands/stylelab_logo.png', 'https://stylelab.kr', 'partner@stylelab.kr');
 
@@ -1409,11 +1470,11 @@ INSERT INTO body_presets (
 -- 관리자 계정
 -- ============================================================
 INSERT INTO users (email, name, role) VALUES
-    ('admin@autofit.com', '관리자', 'admin');
+    ('admin@ever.com', '관리자', 'admin');
 
 -- 관리자 이메일 인증 정보 (비밀번호: admin123! → bcrypt 해시)
 INSERT INTO user_credentials (user_id, password_hash, email_verified, email_verified_at) VALUES
-    ((SELECT id FROM users WHERE email = 'admin@autofit.com'),
+    ((SELECT id FROM users WHERE email = 'admin@ever.com'),
      '$2b$12$LJ3m4ys2YG0h5gHnKzqXxeZbZG9aHmPKjKz3v1A2B3C4D5E6F7G8H',
      TRUE,
      NOW());
@@ -1925,7 +1986,7 @@ ORDER BY fe.suitability_pct DESC;
 ### 구현 현황 요약
 
 - **구현 완료**: 3개 테이블 (users, garments, garment_sizes) — v1 수준 최소 스텁
-- **미구현**: 14개 테이블 (Launch MVP) + 3개 테이블 (Post-MVP 2D 이미지 시착)
+- **미구현**: 15개 테이블 (Launch MVP, v3.5 generated_avatars 포함) + 3개 테이블 (Post-MVP 2D 이미지 시착)
 - **PK 타입 불일치**: ORM `int` → ERD `UUID` 전환 필요 (초기 단계에서 진행 시 비용 최소)
 
 ### 마이그레이션 권장 순서
