@@ -1,7 +1,7 @@
 # 기술 스택 및 아키텍처 결정 근거 문서 (v2.2 — WebAR)
 
-> **문서 버전**: 2.2
-> **최종 갱신**: 2026-03-11
+> **문서 버전**: 2.3
+> **최종 갱신**: 2026-03-17
 > **작성 기준**: 순수 엔지니어링 관점 — 라이선스, 성능, 생태계, 팀 역량
 > **문서 역할**: 구현 근거 문서. Launch 범위/계약 판단은 `FINAL_PLANNING_DOCUMENT.md`, `REQUIREMENTS_SPECIFICATION.md`, `API_SPECIFICATION.md`, `ERD.md`를 우선한다.
 
@@ -626,15 +626,16 @@ function detectRenderTier(): 'full' | 'skinned-normalmap' | 'skinned-only' {
 
 ---
 
-## 5. 에셋 생성 기술 스택 (GPU 서버 사이드, Post-Launch/internal)
+## 5. GPU 파이프라인 기술 스택 (Colab 서버 사이드, Post-Launch/internal)
 
 > **런타임 환경**: Google Colab (NVIDIA Blackwell 102GB / A100 80GB)
-> **서빙 구조**: T-Pose / TRELLIS.2 각각 Gradio endpoint 제공
+> **서빙 구조**: 5개 서비스 각각 Gradio endpoint 제공 (`share=True`)
 > **호출 방식**: Launch 공식 사용자 경로에는 미노출. Post-Launch/internal 파이프라인에서 async job 또는 운영자 트리거 방식으로 사용한다.
+> **상세 설계**: `docs/AI_VTON_PROTOTYPE.md` 참조
 
-에셋 생성 파이프라인에 적용하는 외부 GPU 런타임용 AI 모델 및 라이브러리이다.
+Colab GPU 런타임에서 실행되는 AI 모델 및 서비스이다.
 이들은 클라이언트(브라우저)가 아닌 **Colab / 외부 GPU 런타임**에서 실행된다.
-Launch 카탈로그 시착은 사전 등록된 3D 에셋을 사용하며, 본 절은 Post-Launch/internal `generate-3d` 파이프라인의 참고 기술 스택이다.
+Launch 카탈로그 시착은 사전 등록된 3D 에셋을 사용하며, 본 절은 Post-Launch/internal GPU 파이프라인의 참고 기술 스택이다.
 
 ### 5.1 T-Pose 정규화 모델
 
@@ -658,8 +659,8 @@ Launch 카탈로그 시착은 사전 등록된 3D 에셋을 사용하며, 본 �
 | 항목 | 선택 | 근거 |
 |------|------|------|
 | 런타임 | Google Colab (Blackwell 102GB / A100 80GB) | GPU VRAM 충분, 빠른 실험 반복 |
-| 코드 관리 | Notebook/Recipe 기반 관리 | Colab 환경에서 반복 배포·수정 용이 |
-| API 서빙 | Gradio | 공개 URL 즉시 생성, AI endpoint와 데모를 동일 구조로 운영 가능 |
+| 코드 관리 | Notebook/Recipe 기반 관리 (AI OpenSource Harness) | Colab 환경에서 반복 배포·수정 용이 |
+| API 서빙 | Gradio (`share=True`) | 공개 URL 즉시 생성, AI endpoint와 데모를 동일 구조로 운영 가능 |
 | 호출 방식 | 운영자 트리거 또는 async job | Launch 사용자 경로에는 노출하지 않음 |
 | 운영 방식 | 외부 GPU 런타임 오케스트레이션 | 초기 MVP에서 셀프호스트 GPU 운영 부담 축소 |
 | 의존성 | diffusers (git HEAD), transformers ≥5.0, accelerate ≥1.12 | 최신 모델 파이프라인 호환 |
@@ -667,7 +668,43 @@ Launch 카탈로그 시착은 사전 등록된 3D 에셋을 사용하며, 본 �
 > Launch에서는 카탈로그용 3D 에셋을 사전 등록한다.
 > T-Pose/TRELLIS.2 경로는 Post-Launch/internal `generate-3d` 승격 후보로 유지한다.
 
-### 5.3 TRELLIS.2 포팅 상태
+### 5.3 Colab GPU 서비스 요약
+
+| 서비스 | 용도 | 핵심 모델 | VRAM | Gradio API |
+|--------|------|----------|------|------------|
+| flux2-tpose | 의류 사진 → T-Pose 정규화 | FLUX.2 Klein 9B + Qwen2.5-VL-3B | ~35GB | `/convert` |
+| TRELLIS.2 | T-Pose → 3D GLB 메쉬 | Trellis2ImageTo3DPipeline (DINOv3) | ≥24GB | Gradio API |
+| SAM 3D Body | 전신 사진 → 리깅 3D 아바타 | SAM 3D Body DINOv3 + MHR TorchScript | ≥16GB | Gradio API |
+| SwiftTry | 비디오 + 의류 → 시착 비디오 | DWPose + SAM2 + SD1.5 MotionModules | ~6GB | 전처리+추론 |
+| FLUX.2 VTON | 사진 + 의류 → 사이즈별 시착 이미지 | FLUX.2 Klein 9B + VTON LoRA + Qwen3 | ~40GB | 계획 중 |
+
+### 5.4 SAM 3D Body (바디 아바타 생성)
+
+| 항목 | 선택 | 근거 |
+|------|------|------|
+| 체형 추론 | SAM 3D Body DINOv3 (`facebook/sam-3d-body-dinov3`) | Meta HMR 기반, gated 모델, 45차원 shape params 추출 |
+| T-Pose 생성 | MHR TorchScript (`mhr_model.pt`) | pymomentum-gpu 미호환 → TorchScript 대체 |
+| 리깅 + 익스포트 | Blender 4.2 LTS (헤드리스) | FBX 임포트 → 정점 오버라이드 → GLB 익스포트, 스킨 검증 |
+
+### 5.5 SwiftTry (비디오 VTON)
+
+| 항목 | 선택 | 근거 |
+|------|------|------|
+| 포즈 추출 | DWPose (ONNX, YOLOX + Wholebody) | 134 키포인트, 빠른 추론 |
+| 마스크 생성 | SAM2 Image Predictor (`facebook/sam2.1-hiera-large`) | per-frame negative points 지원 (Video Predictor는 미지원) |
+| 시착 추론 | SwiftTry (SD1.5 + MotionModules, AAAI 2025) | 25 DDIM 스텝, CFG 3.5, v-prediction |
+| Colab 호환 | diffusers 0.24+패치 5개 | Colab 네이티브 torch 2.9 유지, diffusers 호환 패치 |
+
+### 5.6 FLUX.2 VTON (이미지 VTON + 사이즈 제어)
+
+| 항목 | 선택 | 근거 |
+|------|------|------|
+| 베이스 모델 | FLUX.2 Klein 9B | Klein이 Base 대비 구도 보존 우수 |
+| VTON LoRA | `fal/flux-klein-9b-virtual-tryon-lora` (Apache 2.0) | 가상 시착 전용 LoRA |
+| 사이즈 제어 | SiCo 방향성 팽창 + Poisson 합성 | 어깨 앵커 고정 + 좌우/하단 차등 확장 |
+| 텍스트 제어 | Qwen3-8B + FITSPEC v4 (비율 기반) | 체형별 동적 프롬프트 생성 |
+
+### 5.7 TRELLIS.2 포팅 상태
 
 | 항목 | 상태 |
 |------|------|
@@ -739,6 +776,10 @@ Launch 카탈로그 시착은 사전 등록된 3D 에셋을 사용하며, 본 �
 |--------|---------|----------|------|
 | FLUX.2 Klein 9B | 확인 필요 | 확인 필요 | Black Forest Labs 모델, 라이선스 조건 별도 확인 |
 | Qwen2.5-VL-3B-Instruct | Apache 2.0 | O | Alibaba Qwen |
+| SAM 3D Body DINOv3 | Meta 라이선스 | 확인 필요 | gated 모델, Meta 라이선스 동의 + HF_TOKEN 필요 |
+| SwiftTry | 확인 필요 | 확인 필요 | VinAI Research, AAAI 2025 |
+| SAM2 (hiera-large) | Apache 2.0 | O | Meta, 마스크 생성 |
+| VTON LoRA (fal) | Apache 2.0 | O | FLUX.2 Klein VTON LoRA |
 | diffusers | Apache 2.0 | O | HuggingFace |
 | transformers | Apache 2.0 | O | HuggingFace |
 | Gradio | Apache 2.0 | O | API 서빙 |

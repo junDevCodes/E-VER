@@ -1,14 +1,22 @@
 # 데이터베이스 스키마 설계 (ERD)
 
 > AutoFit v2 WebAR — PostgreSQL 16 데이터베이스 스키마
-> **문서 버전**: 3.2
-> **최종 갱신**: 2026-03-11
-> **변경 사유**: v3.1 최종 확정 (merge conflict 제거, 마이그레이션 순서 및 권위 문구 정리) + 인증 체계 분리 (이메일/OAuth) + 사용자 신체 프로필 테이블 추가
+> **문서 버전**: 3.3
+> **최종 갱신**: 2026-03-17
+> **변경 사유**: v3.2 + GPU 파이프라인 에셋 저장 지원 (generated_avatars 테이블 추가, garment_images T-Pose 타입 확장, fitting_sessions AI 아바타 FK 추가)
 > **스키마 권위 문서**: Launch MVP 기준 DB 단일 진실원본
 
 ---
 
 ## 0. 변경 이력
+
+### v3.2 → v3.3 변경 이력
+
+| 항목 | v3.2 (이전) | v3.3 (현재) | 사유 |
+|------|------------|------------|------|
+| generated_avatars | 미존재 | 신규 테이블 추가 (user_id UNIQUE, 1:1) | SAM 3D Body 개인화 아바타 GLB 저장 + shape_params 보존 |
+| garment_images.image_type | front/back/side_left/side_right/detail/multi_angle/flat_lay | + `tpose_front`, `tpose_back` 추가 | T-Pose 정규화 이미지 DB 추적 |
+| fitting_sessions | body_preset_id만 존재 | `generated_avatar_id` FK 추가 | AI 개인화 아바타 기반 피팅 세션 지원 |
 
 ### v3.1 → v3.2 변경 이력
 
@@ -78,11 +86,14 @@ users ──< user_credentials (이메일/비밀번호 인증)
   │
   ├──< user_body_profiles (신체 프로필)
   │
+  ├──── generated_avatars (1:1, AI 개인화 아바타)
+  │
   ├──< favorites >── garments
   │
   ├──< fitting_sessions >── garment_variants
   │         │
-  │         ├── body_presets (참조)
+  │         ├── body_presets (참조, 정적 프리셋)
+  │         ├── generated_avatars (참조, AI 아바타, 선택)
   │         ├── user_body_profiles (참조, 선택)
   │         │
   │         └──< body_measurements ──< fit_evaluations
@@ -102,6 +113,7 @@ brands ──< sdk_configs ──< fitting_sessions (선택)
 - `users` → `user_credentials` (1:0..1) — 이메일/비밀번호 인증 정보 (이메일 로그인 사용자만)
 - `users` → `user_oauth_accounts` (1:N) — OAuth 공급자별 계정 연동 (Google 등)
 - `users` → `user_body_profiles` (1:N) — 사용자 신체 프로필 (다중 프로필 지원)
+- `users` → `generated_avatars` (1:0..1) — SAM 3D Body AI 개인화 아바타 (유저당 최대 1개)
 - `users` ↔ `garments` via `favorites` (N:M) — 즐겨찾기
 - `users` → `fitting_sessions` (1:N) — 피팅 세션
 - `fitting_sessions` → `body_measurements` (1:N) — 신체 측정
@@ -355,7 +367,7 @@ CREATE TABLE garments (
 | id | UUID | PK, DEFAULT gen_random_uuid() | 이미지 고유 ID |
 | garment_id | UUID | FK → garments(id) ON DELETE CASCADE, NOT NULL | 소속 의류 ID |
 | image_url | VARCHAR(500) | NOT NULL | 이미지 URL |
-| image_type | VARCHAR(30) | NOT NULL, CHECK | 이미지 유형 |
+| image_type | VARCHAR(30) | NOT NULL, CHECK | 이미지 유형 (front/back/side_left/side_right/detail/multi_angle/flat_lay/tpose_front/tpose_back) |
 | sort_order | INTEGER | NOT NULL, DEFAULT 0 | 정렬 순서 |
 | is_primary | BOOLEAN | NOT NULL, DEFAULT FALSE | 대표 이미지 여부 |
 | created_at | TIMESTAMPTZ | DEFAULT NOW() | 생성 일시 |
@@ -367,7 +379,7 @@ CREATE TABLE garment_images (
     garment_id UUID NOT NULL REFERENCES garments(id) ON DELETE CASCADE,
     image_url VARCHAR(500) NOT NULL,
     image_type VARCHAR(30) NOT NULL CHECK (
-        image_type IN ('front', 'back', 'side_left', 'side_right', 'detail', 'multi_angle', 'flat_lay')
+        image_type IN ('front', 'back', 'side_left', 'side_right', 'detail', 'multi_angle', 'flat_lay', 'tpose_front', 'tpose_back')
     ),
     sort_order INTEGER NOT NULL DEFAULT 0 CHECK (sort_order >= 0),
     is_primary BOOLEAN NOT NULL DEFAULT FALSE,
@@ -654,6 +666,56 @@ CREATE UNIQUE INDEX uq_user_body_profiles_default ON user_body_profiles(user_id)
 
 ---
 
+### generated_avatars — AI 개인화 아바타 (SAM 3D Body)
+
+> SAM 3D Body 기반으로 사용자 전신 사진에서 생성한 개인화 리깅 GLB 아바타.
+> 유저당 최대 1개 (`user_id UNIQUE`). 재생성 시 기존 레코드를 UPDATE한다.
+> `shape_params`(JSONB, 45차원)를 보존하여 사진 재업로드 없이 아바타 재생성이 가능하다.
+> Post-Launch/internal 경로에서 사용하며, Launch MVP에서는 정적 `body_presets`를 우선한다.
+
+| 컬럼 | 타입 | 제약조건 | 설명 |
+|------|------|----------|------|
+| id | UUID | PK, DEFAULT gen_random_uuid() | 아바타 고유 ID |
+| user_id | UUID | FK → users(id) ON DELETE CASCADE, UNIQUE, NOT NULL | 소속 사용자 (유저당 1개) |
+| source_photo_url | VARCHAR(500) | NOT NULL | 입력 전신 사진 경로 |
+| avatar_url | VARCHAR(500) | - | 생성된 GLB 파일 경로 |
+| status | VARCHAR(20) | NOT NULL, DEFAULT 'pending', CHECK | 생성 상태 (pending/processing/ready/failed) |
+| method | VARCHAR(20) | CHECK | 생성 방식 (personalized/stock) |
+| shape_params | JSONB | - | SAM 3D Body 45차원 shape 파라미터 (재생성용) |
+| vertices | INTEGER | - | 메쉬 정점 수 |
+| joints | INTEGER | - | 관절 수 |
+| skinning_verified | BOOLEAN | - | 스키닝 검증 통과 여부 |
+| file_size_kb | INTEGER | - | GLB 파일 크기 (KB) |
+| error_message | TEXT | - | 실패 시 사유 |
+| created_at | TIMESTAMPTZ | DEFAULT NOW() | 생성 일시 |
+| updated_at | TIMESTAMPTZ | DEFAULT NOW() | 수정 일시 |
+
+```sql
+CREATE TABLE generated_avatars (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+    source_photo_url VARCHAR(500) NOT NULL,
+    avatar_url VARCHAR(500),
+    status VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (
+        status IN ('pending', 'processing', 'ready', 'failed')
+    ),
+    method VARCHAR(20) CHECK (
+        method IS NULL OR method IN ('personalized', 'stock')
+    ),
+    shape_params JSONB,
+    vertices INTEGER,
+    joints INTEGER,
+    skinning_verified BOOLEAN,
+    file_size_kb INTEGER,
+    error_message TEXT,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
+    CONSTRAINT chk_avatar_failed_error CHECK (status <> 'failed' OR error_message IS NOT NULL)
+);
+```
+
+---
+
 ### sdk_configs — SDK 설정
 
 | 컬럼 | 타입 | 제약조건 | 설명 |
@@ -699,7 +761,8 @@ CREATE TABLE sdk_configs (
 | sdk_config_id | UUID | FK → sdk_configs(id) ON DELETE SET NULL | SDK 설정 ID (SDK 경유 시) |
 | garment_id | UUID | FK → garments(id) ON DELETE SET NULL | 피팅한 의류 ID |
 | variant_id | UUID | FK → garment_variants(id) ON DELETE SET NULL | 선택한 변형 ID |
-| body_preset_id | UUID | FK → body_presets(id) ON DELETE SET NULL | 바디 프리셋 ID |
+| body_preset_id | UUID | FK → body_presets(id) ON DELETE SET NULL | 바디 프리셋 ID (정적 12종) |
+| generated_avatar_id | UUID | FK → generated_avatars(id) ON DELETE SET NULL | AI 개인화 아바타 ID (SAM 3D Body) |
 | body_profile_id | UUID | FK → user_body_profiles(id) ON DELETE SET NULL | 사용자 신체 프로필 ID (로그인 사용자) |
 | measurement_id | UUID | FK → body_measurements(id) ON DELETE SET NULL | 최종 신체 측정 ID (역정규화 — 성능 최적화) |
 | depth_distance_m | FLOAT | CHECK (> 0) | 카메라-사용자 거리 (m, 세션 레벨 스냅샷) |
@@ -723,6 +786,7 @@ CREATE TABLE fitting_sessions (
     garment_id UUID REFERENCES garments(id) ON DELETE SET NULL,
     variant_id UUID REFERENCES garment_variants(id) ON DELETE SET NULL,
     body_preset_id UUID REFERENCES body_presets(id) ON DELETE SET NULL,
+    generated_avatar_id UUID REFERENCES generated_avatars(id) ON DELETE SET NULL,
     body_profile_id UUID REFERENCES user_body_profiles(id) ON DELETE SET NULL,
     -- measurement_id FK는 body_measurements 생성 후 ALTER TABLE로 추가
     measurement_id UUID,
@@ -735,6 +799,7 @@ CREATE TABLE fitting_sessions (
     updated_at TIMESTAMPTZ DEFAULT NOW(),
     CONSTRAINT chk_fitting_variant_garment CHECK (variant_id IS NULL OR garment_id IS NOT NULL),
     CONSTRAINT chk_fitting_profile_user CHECK (body_profile_id IS NULL OR user_id IS NOT NULL),
+    CONSTRAINT chk_fitting_avatar_exclusive CHECK (NOT (body_preset_id IS NOT NULL AND generated_avatar_id IS NOT NULL)),
     CONSTRAINT chk_fitting_consent_user CHECK (body_data_consent = FALSE OR user_id IS NOT NULL),
     CONSTRAINT chk_fitting_consented_at CHECK (body_data_consented_at IS NULL OR body_data_consent = TRUE)
 );
@@ -932,6 +997,15 @@ CREATE UNIQUE INDEX uq_garment_variants_default ON garment_variants(garment_id)
 CREATE INDEX idx_garment_tags_tag_id ON garment_tags(tag_id);
 
 -- ============================================================
+-- AI 개인화 아바타
+-- ============================================================
+
+-- user_id는 UNIQUE 제약이 자동 인덱스 생성 — 별도 불필요
+
+-- 생성 상태별 조회 (관리/재처리용)
+CREATE INDEX idx_generated_avatars_status ON generated_avatars(status);
+
+-- ============================================================
 -- 피팅 세션
 -- ============================================================
 
@@ -952,6 +1026,9 @@ CREATE INDEX idx_fitting_sessions_measurement_id ON fitting_sessions(measurement
 
 -- 신체 프로필 기반 세션 조회
 CREATE INDEX idx_fitting_sessions_body_profile_id ON fitting_sessions(body_profile_id);
+
+-- AI 아바타 기반 세션 조회
+CREATE INDEX idx_fitting_sessions_generated_avatar_id ON fitting_sessions(generated_avatar_id);
 
 -- ============================================================
 -- 신체 측정
@@ -1074,7 +1151,8 @@ BEGIN
     FOR tbl IN SELECT unnest(ARRAY[
         'brands', 'users', 'user_credentials', 'user_oauth_accounts',
         'garments', 'garment_images', 'garment_sizes', 'garment_variants',
-        'body_presets', 'user_body_profiles', 'fitting_sessions', 'sdk_configs'
+        'body_presets', 'user_body_profiles', 'generated_avatars',
+        'fitting_sessions', 'sdk_configs'
     ])
     LOOP
         EXECUTE format(
@@ -1351,6 +1429,23 @@ erDiagram
         TIMESTAMPTZ updated_at
     }
 
+    generated_avatars {
+        UUID id PK
+        UUID user_id FK_UK "UNIQUE NOT NULL"
+        VARCHAR source_photo_url "NOT NULL"
+        VARCHAR avatar_url
+        VARCHAR status "NOT NULL DEFAULT 'pending'"
+        VARCHAR method
+        JSONB shape_params
+        INTEGER vertices
+        INTEGER joints
+        BOOLEAN skinning_verified
+        INTEGER file_size_kb
+        TEXT error_message
+        TIMESTAMPTZ created_at
+        TIMESTAMPTZ updated_at
+    }
+
     fitting_sessions {
         UUID id PK
         UUID user_id FK
@@ -1358,6 +1453,7 @@ erDiagram
         UUID garment_id FK
         UUID variant_id FK
         UUID body_preset_id FK
+        UUID generated_avatar_id FK
         UUID body_profile_id FK
         UUID measurement_id FK "역정규화"
         FLOAT depth_distance_m
@@ -1422,6 +1518,7 @@ erDiagram
     users ||--o| user_credentials : "이메일 인증"
     users ||--o{ user_oauth_accounts : "OAuth 연동"
     users ||--o{ user_body_profiles : "신체 프로필"
+    users ||--o| generated_avatars : "AI 아바타"
 
     users ||--o{ favorites : "즐겨찾기"
     garments ||--o{ favorites : "즐겨찾기 대상"
@@ -1432,7 +1529,8 @@ erDiagram
     users ||--o{ fitting_sessions : "피팅 수행"
     garments ||--o{ fitting_sessions : "피팅 대상"
     garment_variants ||--o{ fitting_sessions : "변형 선택"
-    body_presets ||--o{ fitting_sessions : "체형 적용"
+    body_presets ||--o{ fitting_sessions : "체형 적용 (정적)"
+    generated_avatars ||--o{ fitting_sessions : "체형 적용 (AI)"
     user_body_profiles ||--o{ fitting_sessions : "프로필 적용"
 
     fitting_sessions ||--o{ body_measurements : "측정 수행"
@@ -1489,17 +1587,18 @@ Alembic 마이그레이션 실행 순서:
 13. `013_create_favorites` — favorites 테이블 생성
 14. `014_create_body_presets` — body_presets 테이블 생성 (taxonomy 기반 representative anchor 12종)
 15. `015_create_user_body_profiles` — user_body_profiles 테이블 생성 (복합 유니크 포함)
-16. `016_create_sdk_configs` — sdk_configs 테이블 생성 (CHECK 보강: JSONB 배열 검증)
-17. `017_create_fitting_sessions` — fitting_sessions 테이블 생성 (CHECK 보강, measurement_id FK 제외)
-18. `018_create_body_measurements` — body_measurements 테이블 생성 (복합 유니크 + CHECK 보강)
-19. `019_create_fit_evaluations` — fit_evaluations 테이블 생성 (garment_size_id FK)
-20. `020_add_measurement_fk_and_composite_fks` — fitting_sessions에 measurement_id FK + Composite FK 3종 추가 (순환 참조 해결, 교차 무결성)
-21. `021_create_indexes` — 인덱스/부분 유니크 인덱스 생성
-22. `022_create_triggers` — updated_at 트리거 생성
-23. `023_seed_brands` — 브랜드 시드 데이터
-24. `024_seed_body_presets` — 바디 프리셋 시드 데이터 (representative anchor 12종)
-25. `025_seed_admin_user` — 관리자 계정 + user_credentials 시드 데이터
-26. `026_seed_tags` — 기본 태그 시드 데이터
+16. `016_create_generated_avatars` — generated_avatars 테이블 생성 (user_id UNIQUE, SAM 3D Body 아바타)
+17. `017_create_sdk_configs` — sdk_configs 테이블 생성 (CHECK 보강: JSONB 배열 검증)
+18. `018_create_fitting_sessions` — fitting_sessions 테이블 생성 (CHECK 보강, generated_avatar_id FK 포함, measurement_id FK 제외)
+19. `019_create_body_measurements` — body_measurements 테이블 생성 (복합 유니크 + CHECK 보강)
+20. `020_create_fit_evaluations` — fit_evaluations 테이블 생성 (garment_size_id FK)
+21. `021_add_measurement_fk_and_composite_fks` — fitting_sessions에 measurement_id FK + Composite FK 3종 추가 (순환 참조 해결, 교차 무결성)
+22. `022_create_indexes` — 인덱스/부분 유니크 인덱스 생성
+23. `023_create_triggers` — updated_at 트리거 생성
+24. `024_seed_brands` — 브랜드 시드 데이터
+25. `025_seed_body_presets` — 바디 프리셋 시드 데이터 (representative anchor 12종)
+26. `026_seed_admin_user` — 관리자 계정 + user_credentials 시드 데이터
+27. `027_seed_tags` — 기본 태그 시드 데이터
 
 ---
 
@@ -1561,6 +1660,7 @@ ORDER BY fe.suitability_pct DESC;
 | tags, garment_tags | — | ❌ 미구현 | 태그 시스템 |
 | favorites | — | ❌ 미구현 | 즐겨찾기 |
 | body_presets | — | ❌ 미구현 | representative anchor 12종 바디 프리셋 |
+| generated_avatars | — | ❌ 미구현 | SAM 3D Body AI 개인화 아바타 (v3.3 추가) |
 | body_measurements | measurement.py `Measurement` | ⚠️ v1 | 테이블명 `measurements` (ERD: `body_measurements`), session_id 없음, 좌우 분리 없음, measurement_method/confidence 없음 |
 | fit_evaluations | — | ❌ 미구현 | 핏 평가 |
 | fitting_sessions | — | ❌ 미구현 | 피팅 세션 |
@@ -1570,7 +1670,7 @@ ORDER BY fe.suitability_pct DESC;
 ### 구현 현황 요약
 
 - **구현 완료**: 3개 테이블 (users, garments, garment_sizes) — v1 수준 최소 스텁
-- **미구현**: 14개 테이블
+- **미구현**: 15개 테이블 (v3.3: generated_avatars 추가)
 - **PK 타입 불일치**: ORM `int` → ERD `UUID` 전환 필요 (초기 단계에서 진행 시 비용 최소)
 
 ### 마이그레이션 권장 순서

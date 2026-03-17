@@ -1,7 +1,8 @@
 # 인프라 기획서 — AutoFit v2 WebAR
 
-> **문서 버전**: 2.0
-> **작성일**: 2026-03-11 (v2.0 개정)
+> **문서 버전**: 2.1
+> **작성일**: 2026-03-17 (v2.1 개정)
+> **v2.0 작성일**: 2026-03-11
 > **v1.0 작성일**: 2026-03-10
 > **프로젝트명**: WebAR 기반 가상 의류 시착 웹 애플리케이션
 > **개발 기간**: 2026.02.19 ~ 2026.04.03 (6주)
@@ -27,6 +28,9 @@
 | 3D 모델 생성 (TRELLIS.2, Post-Launch/internal) | - | **O** |
 | T-Pose 정규화 (FLUX.2 Klein, Post-Launch/internal) | - | **O** |
 | VLM 의류 분석 (Qwen2.5-VL, Post-Launch/internal) | - | **O** |
+| 3D 바디 아바타 생성 (SAM 3D Body, Post-Launch/internal) | - | **O** |
+| 비디오 가상 시착 (SwiftTry, Post-Launch/internal) | - | **O** |
+| 이미지 가상 시착 + 사이즈 제어 (FLUX.2 VTON, Post-Launch/internal) | - | **O** |
 | 핏 분석 파이프라인 (Post-Launch/internal) | - | **O** |
 | AR 바디 트래킹 (MediaPipe) | - | 브라우저 클라이언트 |
 
@@ -118,9 +122,12 @@
 │  ┌──────────────────────────────────────────────────────────┐   │
 │  │  AI 파이프라인 (전부 Colab에서 실행)                       │   │
 │  │                                                          │   │
-│  │  ├── T-Pose 정규화 (FLUX.2 Klein 9B)                    │   │
-│  │  ├── Image-to-3D (TRELLIS.2 4B)                         │   │
+│  │  ├── T-Pose 정규화 (FLUX.2 Klein 9B) — /convert          │   │
+│  │  ├── Image-to-3D (TRELLIS.2 4B) — Gradio API            │   │
 │  │  ├── 의류 인식/분석 (Qwen2.5-VL-3B)                      │   │
+│  │  ├── 3D 바디 아바타 (SAM 3D Body DINOv3) — Gradio API   │   │
+│  │  ├── 비디오 가상 시착 (SwiftTry) — 전처리+추론            │   │
+│  │  ├── 이미지 가상 시착 (FLUX.2 VTON) — 사이즈 제어        │   │
 │  │  ├── 핏 분석 + 착장 이미지 생성 (FLUX.2 Klein Base 9B)    │   │
 │  │  ├── 자동 리깅 (Blender 헤드리스)                         │   │
 │  │  └── 에셋 최적화 (gltf-transform, Draco, KTX2)           │   │
@@ -152,6 +159,33 @@
                    → Nginx /assets/* (GLB 다운로드)
                    → 브라우저에서 MediaPipe + Three.js로 AR 시착
                      (서버 연산 없음, 전부 클라이언트)
+
+[바디 아바타 생성 흐름 — Post-Launch/internal]
+운영자/소비자 → 전신 사진 업로드 → Colab SAM 3D Body Gradio API
+                                        │
+                                        ▼
+                                 SAM 3D Body 추론 → MHR T-Pose → Blender 리깅
+                                        │
+                                        ▼
+                                 리깅 GLB → 에셋 스토리지 or 브라우저 직접 사용
+
+[비디오 가상 시착 흐름 — Post-Launch/internal]
+소비자 → Next.js → Colab SwiftTry Gradio API (비디오 + 의류 이미지)
+                          │
+                          ▼
+                   DWPose + SAM2 전처리 → SwiftTry 추론
+                          │
+                          ▼
+                   시착 결과 비디오 (.mp4) → 브라우저에 반환
+
+[이미지 가상 시착 + 사이즈 제어 흐름 — Post-Launch/internal]
+소비자 → Next.js → Colab FLUX.2 VTON Gradio API (사진 + 의류 + 사이즈)
+                          │
+                          ▼
+                   FLUX.2 Klein + VTON LoRA → 사이즈별 시착 이미지 생성
+                          │
+                          ▼
+                   사이즈별 시착 PNG → 브라우저에 반환
 
 [핏 분석 + 이미지 생성 흐름]
 소비자 → Next.js → Colab Gradio API (전신 사진 + 상품 선택)
@@ -281,9 +315,12 @@ server {
 
 | 기능 | 처리 위치 | 연동 방식 |
 |------|----------|----------|
-| 3D 모델 생성 | Colab | Gradio API → 결과 GLB를 인프라에 업로드 |
-| T-Pose 정규화 | Colab | Gradio API |
-| 의류 인식/분석 | Colab | Gradio API |
+| 3D 의류 모델 생성 (TRELLIS.2) | Colab | Gradio API → 결과 GLB를 인프라에 업로드 |
+| T-Pose 정규화 (FLUX.2 Klein) | Colab | Gradio API `/convert` |
+| 의류 인식/분석 (Qwen2.5-VL) | Colab | Gradio API |
+| 3D 바디 아바타 생성 (SAM 3D Body) | Colab | Gradio API → 리깅 GLB를 인프라에 업로드 또는 브라우저 직접 반환 |
+| 비디오 가상 시착 (SwiftTry) | Colab | Gradio API → 시착 MP4를 브라우저에 직접 반환 |
+| 이미지 가상 시착 (FLUX.2 VTON) | Colab | Gradio API → 사이즈별 시착 PNG를 브라우저에 직접 반환 |
 | 핏 분석 + 이미지 생성 | Colab | Gradio API → 결과를 브라우저에 직접 반환 |
 | AR 바디 트래킹 | 브라우저 | 서버 연산 없음 |
 | 3D 렌더링 | 브라우저 | 서버 연산 없음 |
@@ -365,10 +402,14 @@ server {
 │   │   │   └── {garment_id}/
 │   │   │       └── {variant_id}.glb     # Draco 압축 + KTX2 텍스처
 │   │   │
-│   │   ├── body-presets/                # 바디 프리셋 VRM (사전 배포)
+│   │   ├── body-presets/                # 바디 프리셋 VRM (사전 배포, 정적 12종)
 │   │   │   ├── body_male_xs_narrow_balanced.vrm
 │   │   │   ├── ...
 │   │   │   └── body_female_xxl_balanced_full.vrm   # representative anchor 12종
+│   │   │
+│   │   ├── avatars/                     # AI 개인화 아바타 GLB (SAM 3D Body, Post-Launch)
+│   │   │   └── {user_id}/
+│   │   │       └── {avatar_id}.glb     # 리깅 GLB (스켈레톤 + 스키닝, 50~200KB)
 │   │   │
 │   │   ├── generated/                   # AI 생성 착장 이미지 (Colab에서 생성)
 │   │   │   └── {session_id}/
