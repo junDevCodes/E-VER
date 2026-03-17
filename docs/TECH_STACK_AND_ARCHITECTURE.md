@@ -629,7 +629,7 @@ function detectRenderTier(): 'full' | 'skinned-normalmap' | 'skinned-only' {
 ## 5. GPU 파이프라인 기술 스택 (Colab 서버 사이드, Post-Launch/internal)
 
 > **런타임 환경**: Google Colab (NVIDIA Blackwell 102GB / A100 80GB)
-> **서빙 구조**: 5개 서비스 각각 Gradio endpoint 제공 (`share=True`)
+> **서빙 구조**: 4개 서비스 각각 Gradio endpoint 제공 (`share=True`)
 > **호출 방식**: Launch 공식 사용자 경로에는 미노출. Post-Launch/internal 파이프라인에서 async job 또는 운영자 트리거 방식으로 사용한다.
 > **상세 설계**: `docs/AI_VTON_PROTOTYPE.md` 참조
 
