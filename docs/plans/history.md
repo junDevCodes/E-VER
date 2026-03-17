@@ -1376,3 +1376,35 @@
   - Phase 2: E5 API 전송 (checklist 15건)
   - Phase 3: 브라우저 실측 A~E (checklist 18건)
 - 4문서 갱신: plan.md(Phase 0 진행 상태, 수정 순서), task.md(4-phase 구조), checklist.md(Phase 0 전용 15건), history.md(§64).
+
+## 65. Phase 0~2 실행 완료 (2026-03-18)
+
+### Phase 0: dev 병합 + ever/ 마이그레이션
+- `git merge origin/dev` 완료, 충돌 해소 (docs/ HEAD 수용, autofit/ dev 삭제 수용, ever/SETUP_GUIDE dev 수용).
+- 비전 코드 48파일 → `ever/frontend/lib/vision/` + `ever/frontend/app/vision-harness/` 복원.
+- 라우트명: `/vision-harness` (dev `/(main)/fit-test` 충돌 회피).
+- `.gitignore`: `lib/` → `/lib/` (Python 전용 스코프).
+- `vitest.config.ts` + `test:unit` 스크립트 추가 (pnpm).
+- 472건 테스트 통과, `pnpm build` 성공.
+
+### Phase 1: E3-03b (K-1~K-6 해소)
+- K-1: `detectSidePose()` → 실루엣 depth 추출 → `sideMeasurementDataRef` → `measureBody()` 전달.
+- K-2: `measureBody()` 반환 `provenance` destructure 통일 (resolveProvenance 재호출 제거).
+- K-3: `measureBody(measureInput as any)` → `measureBody(measureInput)` 타입 정합.
+- K-6: `BODY_MEASUREMENT_COMPUTED` 이벤트에 EXTENDED_MEASUREMENT_FIELDS 7개 포함.
+- V-5: userInputRequired 경로 provenance 하드코딩 → destructured provenance 통일.
+- `QualityGateVerdictLike` 도입: body-measurement 인터페이스가 quality-gate의 `"reject"` grade를 string으로 수용.
+
+### Phase 2: E5 (payload + API 전송)
+- `ever/frontend/lib/api/measurement-api.ts` 신규:
+  - `buildMeasurementPayload()`: 11필드 화이트리스트, 확장 7필드/camera_distance_m/depth_model_version 제외.
+  - `mapMethodForApi()`: `silhouette_depth` → `silhouette_bmi` MVP 매핑.
+  - `submitMeasurement()`: JWT Bearer + AbortController 15초 + 5xx 1회 재시도.
+  - `classifyError()`: 7분류.
+  - CONFIDENCE_MAX 상수 재사용.
+- 29건 단위 테스트 통과.
+- 전체 501건 테스트 통과, `pnpm build` 성공.
+
+### 다음: Phase 3 (브라우저 실측 A~E)
+- `/vision-harness` 페이지에서 시나리오별 이벤트 로그 캡처 + 판정.
+- 실측은 사용자 브라우저에서 수행.
