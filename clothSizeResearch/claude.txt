@@ -1,0 +1,183 @@
+# Solving clothing-body mesh penetration for AI-generated garments
+
+**The most effective approach combines SDF-based selective vertex projection with cotangent Laplacian smoothing — fixing only penetrating vertices while preserving the rest of the mesh.** This solves the core tension in your current pipeline: low push leaves penetration, high push crushes geometry. The key insight is that your current uniform Laplacian and cloth-normal-based methods fail specifically *because* of the irregular AI mesh topology; switching to `igl.signed_distance` for detection and `robust_laplacian` cotangent weighting for smoothing addresses both root causes simultaneously. A runtime stencil buffer pass in Three.js serves as a zero-cost safety net for any residual artifacts.
+
+## Why the current clearance solve fails and what to fix
+
+Your iterative push approach has the right structure but three critical weaknesses. First, **uniform Laplacian smoothing** treats all edges equally regardless of triangle size, which on TRELLIS2's wildly non-uniform mesh (some triangles 100× larger than neighbors) causes small triangles to bunch up while large ones stay flat. Cotangent Laplacian weighting from `robust_laplacian` respects actual geometry and produces dramatically better results on irregular meshes. Second, using a single `max_push` clamp per iteration forces a tradeoff between undershoot and overshoot — the SDF approach computes the *exact* push needed per vertex. Third, explicit smoothing (`v += λ·Lv`) has a stability limit of λ < 1 and converges at √n, while **implicit smoothing** (`solve (M + λL)v' = Mv`) is unconditionally stable and converges in 1-3 iterations.
+
+The recommended replacement algorithm uses `igl.signed_distance(cloth_v, body_v, body_f, sign_type=0)` which returns exact signed distances, closest face indices, and closest surface points in **1–3 seconds for 117K query points** against a 19K-face body via an optimized AABB tree. Sign type `0` (PSEUDONORMAL) is fastest for watertight meshes; use `4` (FAST_WINDING_NUMBER) if the body mesh has any open boundaries.
+
+## The hybrid SDF selective-push algorithm
+
+This approach only modifies vertices that are penetrating or too close, leaving the rest of the hoodie untouched. It uses smooth Hermite blending at the transition boundary to prevent visible seams.
+
+```python
+import numpy as np
+import igl
+from robust_laplacian import mesh_laplacian
+from scipy.sparse.linalg import spsolve
+
+def fix_penetrations(cloth_v, cloth_f, body_v, body_f,
+                     target_offset=0.005, blend_width=0.005, smooth_lambda=0.002):
+    v = cloth_v.copy()
+    L, M = mesh_laplacian(v, cloth_f)  # robust cotangent Laplacian
+
+    for iteration in range(15):
+        S, I, C = igl.signed_distance(v, body_v, body_f, sign_type=0)
+        # S: negative = inside body, positive = outside
+        face_normals = igl.per_face_normals(body_v, body_f, np.zeros(3))
+        outward = face_normals[I]
+
+        # Compute blend weight: 1.0 for penetrating, smooth falloff to 0.0
+        weight = np.zeros(len(v))
+        weight[S < target_offset] = 1.0
+        in_blend = (S >= target_offset) & (S < target_offset + blend_width)
+        t = (S[in_blend] - target_offset) / blend_width
+        weight[in_blend] = 1.0 - (3*t**2 - 2*t**3)  # smoothstep
+
+        if np.sum(weight > 0) == 0:
+            break
+
+        # Push penetrating vertices to body surface + offset along body normal
+        target_pos = C + outward * target_offset
+        needs_fix = weight > 0
+        v[needs_fix] = ((1 - weight[needs_fix, None]) * v[needs_fix]
+                       + weight[needs_fix, None] * target_pos[needs_fix])
+
+        # Implicit cotangent Laplacian smoothing: (M + λL)v' = Mv
+        lam = smooth_lambda * (0.9 ** iteration)
+        A = (M + lam * L).tocsc()
+        for dim in range(3):
+            v[:, dim] = spsolve(A, M @ v[:, dim])
+
+    return v
+```
+
+**Critical parameter guidance**: For a hoodie, `target_offset` of **3–5mm** provides natural clearance without visible gap. The `blend_width` of **5–8mm** ensures smooth transitions. The `smooth_lambda` should be **0.001–0.005** with cotangent Laplacian (note: this is much smaller than your current 0.15 with uniform Laplacian — cotangent weighting is far more effective per unit λ). The `robust_laplacian` library produces a **positive semi-definite** Laplacian with positive diagonal, opposite sign convention from `igl.cotmatrix`, so the implicit solve is `(M + λL)v' = Mv` with a plus sign.
+
+## ARAP deformation offers the highest quality alternative
+
+For cases where the SDF push still produces visible distortion (particularly at the armpits and cuffs where curvature is high), **As-Rigid-As-Possible deformation with collision anchors** provides superior results. ARAP minimizes per-cell rotation deviation, meaning the mesh deforms as if made of rigid tiles connected by hinges — exactly the behavior you want for preserving wrinkle geometry while moving vertices outward.
+
+The approach sets penetrating vertices as positional constraints (anchors) at their SDF-corrected positions, then solves the ARAP system to distribute the deformation globally while preserving local rigidity. Using libigl's C++-backed ARAP solver:
+
+```python
+import igl
+
+# Detect penetrating vertices
+S, I, C = igl.signed_distance(cloth_v, body_v, body_f, sign_type=0)
+pen_mask = S < target_offset
+face_normals = igl.per_face_normals(body_v, body_f, np.zeros(3))
+
+# Anchor positions: body surface + offset
+b = np.where(pen_mask)[0]  # anchor vertex indices
+bc = C[pen_mask] + face_normals[I[pen_mask]] * target_offset  # target positions
+
+# Solve ARAP
+arap = igl.ARAP(cloth_v, cloth_f, 3, b)
+v_deformed = arap.solve(bc, cloth_v)
+
+# Re-check and iterate 3-5 times
+```
+
+Pre-factorization for 117K vertices takes **2–5 seconds** (one-time), with each subsequent solve at **0.5–2 seconds**. The main limitation is that changing the anchor set (as penetrating vertices shift between iterations) requires re-factorization. For your mesh, expect **3–5 iterations** to converge.
+
+## Remeshing the AI mesh first addresses the root cause
+
+The irregular topology from TRELLIS2 is the fundamental reason vertex-level operations produce distortion. **Isotropic remeshing normalizes edge lengths and triangle quality** before any offset operation, dramatically improving results for all downstream algorithms. Using PyMeshLab:
+
+```python
+import pymeshlab
+ms = pymeshlab.MeshSet()
+ms.load_new_mesh('hoodie_ai.glb')
+
+# Clean first
+ms.meshing_remove_duplicate_vertices()
+ms.meshing_repair_non_manifold_edges()
+
+# Isotropic remesh to ~40K uniform triangles
+ms.meshing_isotropic_explicit_remeshing(
+    iterations=5,
+    targetlen=pymeshlab.PercentageValue(1.2),  # 1.2% of bbox diagonal
+    adaptive=True, checksurfdist=True,
+    maxsurfdist=pymeshlab.PercentageValue(0.3),
+    splitflag=True, collapseflag=True, swapflag=True,
+    smoothflag=True, reprojectflag=True
+)
+```
+
+The tradeoff is significant: **isotropic remeshing destroys UV coordinates.** You must re-UV the mesh afterward (Blender Smart UV Project or xatlas) and bake textures from the original mesh. For an AR virtual try-on pipeline where texture quality matters, weigh this cost against the geometric improvement. If preserving UVs is essential, skip full remeshing and instead apply the SDF hybrid approach directly — it works on point positions, making it topology-agnostic.
+
+## Blender headless shrinkwrap as a pragmatic fast path
+
+Blender 3.0.1's shrinkwrap modifier with vertex groups provides a one-shot solution that requires minimal custom code. The key is to **shrinkwrap only penetrating vertices** using a vertex group, not the entire mesh:
+
+```python
+# blender --background --python fix_penetration.py
+import bpy
+
+# Load meshes, set up scene...
+# Create vertex group from externally-computed penetrating indices
+vg = garment_obj.vertex_groups.new(name='Penetrating')
+vg.add(penetrating_indices.tolist(), 1.0, 'ADD')
+
+mod = garment_obj.modifiers.new(name='Fix', type='SHRINKWRAP')
+mod.target = body_obj
+mod.wrap_method = 'NEAREST_SURFACEPOINT'
+mod.wrap_mode = 'OUTSIDE_SURFACE'  # confirmed available in Blender 3.0.1
+mod.offset = 0.003  # 3mm from body surface
+mod.vertex_group = 'Penetrating'
+
+bpy.ops.object.modifier_apply(modifier='Fix')
+```
+
+The `OUTSIDE_SURFACE` wrap mode forces vertices to the outside of the target and offsets along the target's outward normal. **`TARGET_PROJECT`** (target normal projection) produces smoother results than `NEAREST_SURFACEPOINT` but is slower. The limitation remains that all shrinkwrapped vertices snap *exactly* to the body surface + offset, which can flatten local details like wrinkle bumps in the corrected regions. This makes it best suited as a quick first pass, refined by subsequent Laplacian smoothing.
+
+## Runtime stencil masking eliminates the last 1–2%
+
+Even the best geometric fix may leave a handful of straggling vertices at extreme pose angles or mesh corners. A **Three.js stencil buffer** pass handles this at zero geometric cost by hiding body fragments wherever clothing is present:
+
+```javascript
+// Render clothing first, writing to stencil
+clothMesh.material.stencilWrite = true;
+clothMesh.material.stencilRef = 1;
+clothMesh.material.stencilFunc = THREE.AlwaysStencilFunc;
+clothMesh.material.stencilZPass = THREE.ReplaceStencilOp;
+clothMesh.renderOrder = 1;
+
+// Body renders only where stencil ≠ 1
+bodyMesh.material.stencilWrite = false;
+bodyMesh.material.stencilRef = 1;
+bodyMesh.material.stencilFunc = THREE.NotEqualStencilFunc;
+bodyMesh.renderOrder = 2;
+
+// Enable stencil on renderer
+const renderer = new THREE.WebGLRenderer({ stencil: true });
+```
+
+This technique is used in production by avatar systems including Roblox's layered clothing and the gl_avatar glTF framework. It's particularly effective for AR try-on where the body mesh is a reference model, not a photorealistic scan — hiding it under clothing has no visual downside.
+
+## Industry patterns confirm the surface-offset-constrain approach
+
+Across **Roblox** (cage mesh deformer with inner/outer cage envelopes), **Unreal Engine** (NVIDIA NvCloth backstop system where vertex can only move toward positive normal), **Second Life** (Blender shrinkwrap + surface deform stacking), and **VRChat** (manual shrinkwrap + weight transfer), the universal pattern is: establish body surface → compute outward offset → constrain garment to offset surface → smooth. No production platform uses pure physics simulation for static clothing fitting.
+
+The backstop concept from NVIDIA's cloth solver is particularly relevant: each vertex has a `backstop_distance` defining a forbidden zone the cloth cannot enter (the body), enforced as a hard constraint along the negative normal. This maps directly to the SDF `target_offset` parameter — a **backstop distance of 0** means the vertex can only move outward from its skinned position, never inward toward the body.
+
+For guaranteed intersection-free results, the **IPC Toolkit** (`pip install ipctk`) provides barrier potential energy computation on CPU with Python bindings. It stacks both meshes, detects collisions via broad/narrow phase, and computes a log-barrier energy `b(d) = -(d - d̂)² ln(d/d̂)` that goes to infinity as distance approaches zero. This can be integrated into a custom Newton solver but requires significant implementation effort beyond your current pipeline.
+
+## Recommended implementation pipeline
+
+The practical order, balancing quality and implementation effort:
+
+1. **Detect** with `igl.signed_distance(sign_type=0)` — exact per-vertex signed distance in 1–3 seconds
+2. **Push selectively** using the hybrid SDF algorithm above — only penetrating + near-penetrating vertices, with smoothstep blending
+3. **Smooth** with `robust_laplacian` implicit cotangent solve — 1–3 iterations at λ=0.002, solving `(M + λL)v' = Mv`
+4. **Verify** with a second `igl.signed_distance` pass — if >0.5% vertices still penetrate, repeat steps 2–3
+5. **Mask at runtime** with Three.js stencil buffer — catches any remaining edge cases
+
+If this leaves visible distortion at armpits or high-curvature regions, substitute step 2 with **ARAP collision anchors** via `igl.ARAP`. If you have time for pipeline changes and can afford UV re-baking, prepend **isotropic remeshing** via PyMeshLab to normalize topology first. The full pipeline runs in **under 30 seconds** on CPU for a 117K vertex mesh.
+
+## Conclusion
+
+The path from 8–10% penetration to zero visible artifacts runs through three upgrades to your existing pipeline: replace uniform Laplacian with **cotangent Laplacian** (`robust_laplacian`), replace iterative clamped push with **exact SDF-guided projection** (`igl.signed_distance`), and add **selective vertex modification with blend falloff** instead of global operations. These changes target the specific failure modes you've documented — mesh crushing from over-push, insufficient clearance from under-push, and meaningless directions for distant vertices — while preserving the hoodie's wrinkles, silhouette, and texture. The runtime stencil mask transforms penetration from a geometric problem requiring perfection into a rendering problem requiring only "good enough" geometry, which is the pragmatic framing every shipping avatar system uses.
