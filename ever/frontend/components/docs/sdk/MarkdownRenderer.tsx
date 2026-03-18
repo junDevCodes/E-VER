@@ -36,7 +36,7 @@ export default function MarkdownRenderer({ content }: { content: string }) {
 
             return (
               <code
-                className="bg-gray-100 px-1.5 py-0.5 rounded text-sm text-pink-600 font-mono"
+                className="bg-gray-100 px-1.5 py-0.5 rounded text-sm text-pink-600 font-d2coding"
                 {...props}
               >
                 {children}
@@ -66,7 +66,7 @@ function CodeBlock({ language, code }: CodeBlockProps) {
   };
 
   return (
-    <div className="flex flex-col w-full font-mono text-sm">
+    <div className="flex flex-col w-full font-d2coding text-sm">
       {/* Header bar (Green) */}
       <div className="flex items-center justify-between px-4 py-2 bg-[#A2C753] text-black">
         <span className="font-semibold">{language || "text"}</span>

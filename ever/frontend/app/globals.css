@@ -10,6 +10,7 @@
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --font-pretendard: var(--font-pretendard);
+  --font-d2coding: var(--font-d2coding), monospace;
   --font-sans: var(--font-pretendard), ui-sans-serif, system-ui, sans-serif;
 
   /* Custom Color Palette */

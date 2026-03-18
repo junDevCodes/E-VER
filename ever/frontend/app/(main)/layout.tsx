@@ -6,11 +6,9 @@ export default function MainLayout({
   children: React.ReactNode;
 }) {
   return (
-    <div className="relative h-screen w-full overflow-hidden flex">
+    <div className="relative h-screen w-full flex">
       <Sidebar />
-      <main className="z-0 overflow-y-auto flex-1">
-        {children}
-      </main>
+      <main className="z-0 flex-1">{children}</main>
     </div>
   );
 }
