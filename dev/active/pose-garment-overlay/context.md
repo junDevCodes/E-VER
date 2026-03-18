@@ -59,11 +59,30 @@
 | `services/inference/test_output/render/garment_weights.npz` | Blender VNORPROJ weights |
 | `services/inference/test_output/render/sleeve_detection.json` | Sleeve angle detection result |
 
-## 다음 단계 (Phase 2: RSWT)
+## Session 35: RSWT Phase 2 완료
 
-리서치 합의 (research/ + armResearch/ 10개 소스):
-1. **PyMeshLab 전처리**: non-manifold repair, degenerate 제거, decimate to 25K proxy
-2. **RSWT Stage 1**: trimesh closest-point-on-triangle + 법선 필터(35°) → confident/unmatched
-3. **RSWT Stage 2**: `igl.cotmatrix` + `scipy.sparse.linalg.spsolve` biharmonic inpainting (t=0.02~0.05)
-4. **Proxy → 원본**: 25K weights → 272K 바리센트릭 보간
-5. **마지막에만** top-4 clamp + renormalize
+### 구현된 파이프라인 (`rswt_transfer.py`)
+1. **PyMeshLab cleanup**: 272K→117K (non-manifold, duplicate, debris 제거)
+2. **fast_simplification proxy**: 117K→21K (50K faces)
+3. **Arm pose matching**: body arm verts → sleeve angle 회전 (RSWT 정확도 향상)
+4. **RSWT Stage 1**: trimesh closest-point-on-surface + 법선 75° → confident 37%
+5. **RSWT Stage 2**: robust_laplacian + biharmonic inpainting (t=0.03, 1.5초)
+6. **Proxy→cleaned**: 바리센트릭 전송 + BFS zero-fill (zero-weight 0개 달성)
+7. **Top-4 clamp**: noise floor 0.05 → renormalize
+8. **Bind pose application**: clothing sleeve → body arm 역회전 (시각적 정렬)
+9. **범용 Y 정렬**: upper-body-only overlap 1D search (모든 상의류 대응)
+10. **Export**: cleaned 117K mesh + bind-posed verts → GLB
+
+### 핵심 성과
+- 스파이크 아티팩트 제거 (cleaned mesh export, debris 제거)
+- 팔 각도 자동 매칭 (~18° delta 보정)
+- 범용 정렬 로직 (hoodie/t-shirt/jacket 대응)
+- pip 복구 → igl, robust_laplacian, rtree, fast_simplification 설치 성공
+
+### 남은 문제
+1. **옷 두께/크기 부족**: TRELLIS2 hoodie가 아바타보다 얇아 뒤에서 body 노출
+   - 원인: TRELLIS2 생성 mesh 자체가 얇음 (Z extent 0.287 → scaled 0.374, body 0.395)
+   - 옵션: Z 비균등 스케일 (의류 변형), 더 두꺼운 TRELLIS 프롬프트, mesh inflation
+2. **Armpit tearing**: biharmonic으로 개선됐지만 일부 잔존
+   - 파트 마스킹 (sleeve→arm, torso→spine) 추가하면 개선 예상
+3. **Hood collapse**: 목/머리 weight 경쟁

@@ -19,15 +19,23 @@
 - [x] 10개 외부 리서치 정독 + 분석 (research/ + armResearch/)
 - [x] Blender Z-up → Y-up 좌표 변환 (옷 geometry)
 
-## In Progress: Weight Quality 개선
-- [ ] RSWT Phase 2 구현 (libigl cotmatrix + biharmonic inpainting)
-- [ ] PyMeshLab 전처리 (non-manifold repair, decimate to proxy)
-- [ ] Proxy 25K에서 solve → 272K 바리센트릭 전송
-- [ ] implicit biharmonic diffusion (t=0.02~0.05) 테스트
+## Completed (Session 35)
+- [x] RSWT Phase 2: libigl + robust_laplacian + biharmonic inpainting
+- [x] PyMeshLab cleanup (272K→117K, debris 제거)
+- [x] fast_simplification proxy decimate (117K→21K, 50K faces)
+- [x] RSWT Stage 1: trimesh closest-point-on-surface + 법선필터(75°)
+- [x] RSWT Stage 2: biharmonic inpainting (t=0.03, ~1.5초)
+- [x] Proxy→cleaned mesh 바리센트릭 전송 + BFS zero-fill
+- [x] Spike artifact 해결: cleaned mesh(117K)로 export, debris 제거
+- [x] 팔 각도 자동 매칭: sleeve→body 역회전 (bind pose application)
+- [x] 범용 Y 정렬: upper-body-only overlap 1D search
+- [x] pip 복구 + igl, robust_laplacian, fast_simplification, rtree 설치
+- [x] Viewer v3: GLB 선택 드롭다운 (RSWT vs VNORPROJ)
+- [x] 5개 리서치(research/) + 5개 리서치(armResearch/) 정독
 
-## Next: 미세 조정
-- [ ] Drop-shoulder 비율 보정 (hoodie 어깨 ↔ body 어깨)
-- [ ] Armpit/hood/waist corrective blend
-- [ ] Bone slider tearing 추가 개선
+## Next: 의류 핏 & 품질 개선
+- [ ] 옷 크기/두께 부족 (뒤에서 보면 아바타 노출) → TRELLIS2 생성 한계 or 스케일 보정
+- [ ] Armpit tearing 추가 개선 (파트 마스킹: sleeve→arm, torso→spine)
 - [ ] 다양한 의류 형태 테스트 (티셔츠, 자켓 등)
 - [ ] DQS custom shader (Three.js, optional)
+- [ ] Hood collapse 개선 (neck/head weight 분리)
