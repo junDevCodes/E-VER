@@ -640,10 +640,10 @@ Refresh Token으로 Access Token을 재발급한다.
       "is_default": true,
       "model_url": "/assets/garments/550e8400-e29b-41d4-a716-446655440001/660e8400-e29b-41d4-a716-446655440010.glb",
       "shoulder_width_cm": 44.0,
-      "chest_cm": 96.0,
+      "chest_width_cm": 96.0,
       "total_length_cm": 68.0,
-      "waist_cm": null,
-      "hip_cm": null,
+      "waist_width_cm": null,
+      "hip_width_cm": null,
       "sleeve_length_cm": 22.0,
       "inseam_cm": null,
       "rise_cm": null
@@ -656,10 +656,10 @@ Refresh Token으로 Access Token을 재발급한다.
       "is_default": false,
       "model_url": "/assets/garments/550e8400-e29b-41d4-a716-446655440001/660e8400-e29b-41d4-a716-446655440011.glb",
       "shoulder_width_cm": 44.0,
-      "chest_cm": 96.0,
+      "chest_width_cm": 96.0,
       "total_length_cm": 68.0,
-      "waist_cm": null,
-      "hip_cm": null,
+      "waist_width_cm": null,
+      "hip_width_cm": null,
       "sleeve_length_cm": 22.0,
       "inseam_cm": null,
       "rise_cm": null
@@ -959,10 +959,10 @@ Launch에는 본 엔드포인트가 노출되지 않는다. Post-Launch 승격 �
     "is_default": true,
     "model_url": "/assets/garments/550e8400-e29b-41d4-a716-446655440001/660e8400-e29b-41d4-a716-446655440010.glb",
     "shoulder_width_cm": 44.0,
-    "chest_cm": 96.0,
+    "chest_width_cm": 96.0,
     "total_length_cm": 68.0,
-    "waist_cm": null,
-    "hip_cm": null,
+    "waist_width_cm": null,
+    "hip_width_cm": null,
     "sleeve_length_cm": 22.0,
     "inseam_cm": null,
     "rise_cm": null
@@ -976,10 +976,10 @@ Launch에는 본 엔드포인트가 노출되지 않는다. Post-Launch 승격 �
     "is_default": false,
     "model_url": "/assets/garments/550e8400-e29b-41d4-a716-446655440001/660e8400-e29b-41d4-a716-446655440011.glb",
     "shoulder_width_cm": 46.0,
-    "chest_cm": 100.0,
+    "chest_width_cm": 100.0,
     "total_length_cm": 70.0,
-    "waist_cm": null,
-    "hip_cm": null,
+    "waist_width_cm": null,
+    "hip_width_cm": null,
     "sleeve_length_cm": 23.0,
     "inseam_cm": null,
     "rise_cm": null
@@ -1008,7 +1008,7 @@ Launch에는 본 엔드포인트가 노출되지 않는다. Post-Launch 승격 �
   "is_default": false,
   "model_url": "/assets/garments/550e8400-e29b-41d4-a716-446655440001/660e8400-e29b-41d4-a716-446655440099.glb",
   "shoulder_width_cm": 46.0,
-  "chest_cm": 100.0,
+  "chest_width_cm": 100.0,
   "total_length_cm": 70.0,
   "sleeve_length_cm": 23.0
 }
@@ -1018,14 +1018,14 @@ Launch에는 본 엔드포인트가 노출되지 않는다. Post-Launch 승격 �
 |------|------|------|------|
 | color | string | O | 색상 (1~50자) |
 | pattern | string | X | 패턴 (무지, 스트라이프 등) |
-| size_label | string | O | 사이즈 라벨 (`XS`, `S`, `M`, `L`, `XL`, `XXL`, `3XL`, `FREE`) — primary identifier |
+| size_label | string | O | 사이즈 라벨 (`XS`, `S`, `M`, `L`, `XL`, `2XL`, `3XL`, `FREE`) — primary identifier |
 | is_default | boolean | X | 기본 변형 여부 (의류당 1개만 true 가능) |
 | model_url | string | X | 변형별 별도 3D 모델 URL |
 | shoulder_width_cm | float | X | `garment_sizes` upsert용 어깨너비 (cm) |
-| chest_cm | float | X | `garment_sizes` upsert용 가슴둘레 (cm) |
+| chest_width_cm | float | X | `garment_sizes` upsert용 가슴단면 (cm) |
 | total_length_cm | float | X | `garment_sizes` upsert용 총장 (cm) |
-| waist_cm | float | X | `garment_sizes` upsert용 허리둘레 (cm) |
-| hip_cm | float | X | `garment_sizes` upsert용 힙둘레 (cm) |
+| waist_width_cm | float | X | `garment_sizes` upsert용 허리단면 (cm) |
+| hip_width_cm | float | X | `garment_sizes` upsert용 힙단면 (cm) |
 | sleeve_length_cm | float | X | `garment_sizes` upsert용 소매길이 (cm) |
 | inseam_cm | float | X | `garment_sizes` upsert용 인심 (cm, 하의용) |
 | rise_cm | float | X | `garment_sizes` upsert용 밑위 (cm, 하의용) |
@@ -1042,7 +1042,7 @@ Launch에는 본 엔드포인트가 노출되지 않는다. Post-Launch 승격 �
   "is_default": false,
   "model_url": "/assets/garments/550e8400-e29b-41d4-a716-446655440001/660e8400-e29b-41d4-a716-446655440099.glb",
   "shoulder_width_cm": 46.0,
-  "chest_cm": 100.0,
+  "chest_width_cm": 100.0,
   "total_length_cm": 70.0,
   "sleeve_length_cm": 23.0
 }
@@ -1258,9 +1258,9 @@ Launch에는 본 엔드포인트가 노출되지 않는다. Post-Launch 승격 �
     "torso_or_pelvis_profile": "balanced",
     "model_url": "/assets/body-presets/body_male_m_balanced_balanced.vrm",
     "shoulder_width_cm": 44.0,
-    "chest_cm": 92.0,
-    "waist_cm": 80.0,
-    "hip_cm": 96.0,
+    "chest_circumference_cm": 92.0,
+    "waist_circumference_cm": 80.0,
+    "hip_circumference_cm": 96.0,
     "height_cm": 175.0,
     "arm_length_cm": 60.0,
     "inseam_cm": 78.0,
@@ -1276,9 +1276,9 @@ Launch에는 본 엔드포인트가 노출되지 않는다. Post-Launch 승격 �
     "torso_or_pelvis_profile": "tapered",
     "model_url": "/assets/body-presets/body_female_s_narrow_tapered.vrm",
     "shoulder_width_cm": 36.0,
-    "chest_cm": 82.0,
-    "waist_cm": 64.0,
-    "hip_cm": 88.0,
+    "chest_circumference_cm": 82.0,
+    "waist_circumference_cm": 64.0,
+    "hip_circumference_cm": 88.0,
     "height_cm": 158.0,
     "arm_length_cm": 52.0,
     "inseam_cm": 70.0,
@@ -1549,6 +1549,8 @@ Launch에는 본 엔드포인트가 노출되지 않는다. Post-Launch 승격 �
 > `suitability_pct`, `fit_type` 필드는 deprecated이다.
 >
 > **Size Matching Algorithm 상세**: 4부위 가중 매칭 — shoulder 0.35, chest 0.35, sleeve 0.15, length 0.15. 비대칭 페널티 적용(빡빡한 핏이 헐렁한 핏보다 높은 페널티). 상세 명세는 archive.md §13 참조.
+>
+> **단위 환산**: 매칭 시 신체 둘레 ÷ 2 → 단면 환산 후 의류 단면과 비교
 
 > 핏 평가는 색상/패턴과 무관한 **치수 비교 결과**이므로 `variant_id`가 아니라
 > `garment_size_id`를 저장한다. 시각적 선택 맥락은 `fitting_sessions.variant_id`에서 조회한다.
@@ -1820,7 +1822,7 @@ curl -s /api/v1/garments/$GARMENT_ID \
 curl -s -X POST /api/v1/garments/$GARMENT_ID/variants \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{"color":"white","size_label":"M","shoulder_width_cm":44.0,"chest_cm":96.0,"total_length_cm":68.0,"sleeve_length_cm":22.0}'
+  -d '{"color":"white","size_label":"M","shoulder_width_cm":44.0,"chest_width_cm":96.0,"total_length_cm":68.0,"sleeve_length_cm":22.0}'
 ```
 
 ---

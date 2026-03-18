@@ -200,7 +200,7 @@ v1(매장 미러)은 NVIDIA GPU가 장착된 전용 디바이스를 전제로 �
 | ID | 요구사항 | 수용 기준 |
 |----|---------|----------|
 | FR-003-01 | 카테고리별 의류 목록을 표시한다 | top(상의), bottom(하의), dress(원피스), outer(아우터), accessory(액세서리) 5개 카테고리 |
-| FR-003-02 | 의류별 사이즈를 선택할 수 있다 | XS, S, M, L, XL, XXL, FREE 7개 사이즈 |
+| FR-003-02 | 의류별 사이즈를 선택할 수 있다 | XS, S, M, L, XL, 2XL, FREE 7개 사이즈 |
 | FR-003-03 | 의류별 색상/패턴을 변경할 수 있다 | 텍스처 교체 방식, 최소 3개 색상 옵션 |
 | FR-003-04 | 의류 상세 정보를 표시한다 | 이름, 가격, 소재, 사이즈 가이드 |
 | FR-003-05 | 의류 검색 기능을 제공한다 | 이름, 카테고리, 태그 기반 검색 |
@@ -222,7 +222,7 @@ v1(매장 미러)은 NVIDIA GPU가 장착된 전용 디바이스를 전제로 �
 |----|---------|----------|
 | FR-004-01 | 업체가 상품 기본 정보를 등록한다 | 이름, 카테고리, 소재, 핏, 브랜드 입력 |
 | FR-004-02 | 업체가 상품 이미지를 다중 업로드한다 | **정면(front)+후면(back) 필수**, 디테일(detail) 선택, 최대 20장. 사람 착용샷은 제외하고 단일 의류 사진만 허용 |
-| FR-004-03 | 업체가 사이즈별 실측 치수를 입력한다 | 어깨너비/가슴둘레/총장/허리/힙/소매/인심/밑위, 카테고리별 필수 항목 구분 |
+| FR-004-03 | 업체가 사이즈별 실측 치수를 입력한다 | 어깨너비/가슴단면/총장/허리/힙/소매/인심/밑위, 카테고리별 필수 항목 구분 |
 | FR-004-04 | 업로드된 이미지 기반으로 3D 모델을 자동 생성한다 | Image-to-3D API 호출, 비동기 처리, 상태 추적 (`pending` → `processing` → `ready`/`failed`). `processing` 내부에서는 T-Pose 정규화, TRELLIS.2 생성, 리깅, 최적화가 순차 수행될 수 있다 |
 | FR-004-05 | 생성된 3D 모델을 후처리하여 최적화한다 | Blender 리토폴로지 + gltf-transform Draco 압축 |
 | FR-004-06 | 최종 3D 에셋을 상품에 연결한다 | model_url 설정, 시착 화면에서 로드 가능 |
@@ -291,7 +291,7 @@ v1(매장 미러)은 NVIDIA GPU가 장착된 전용 디바이스를 전제로 �
 | FR-007-01 | 신체 측정 결과와 의류 실측 치수를 매칭하여 사이즈를 추천한다 | Launch 핵심 비교 항목은 어깨/가슴/허리/힙/키이며, 확장 항목(팔 길이, 상체 길이 등)은 세부 핏 보강용으로 사용한다 |
 | FR-007-02 | 4부위 가중 매칭으로 최적 사이즈(S~3XL)를 추천한다 | 어깨 0.35 + 가슴 0.35 + 소매 0.15 + 총장 0.15 가중 매칭 → 최적 사이즈 + confidence 표시 |
 | FR-007-03 | 추천 결과를 시착 화면에 실시간 표시한다 | "M 사이즈 추천 (confidence 87%)" 형태로 표시. > **[설계 변경]** 레귤러핏/적합도% 표현 제거, Size Matching Algorithm confidence로 대체 |
-| FR-007-04 | 사용자가 수동으로 사이즈를 변경할 수 있다 | 추천과 무관하게 S/M/L/XL/XXL/3XL 중 직접 선택 가능 → 해당 사이즈 독립 GLB 로드 |
+| FR-007-04 | 사용자가 수동으로 사이즈를 변경할 수 있다 | 추천과 무관하게 S/M/L/XL/2XL/3XL 중 직접 선택 가능 → 해당 사이즈 독립 GLB 로드 |
 | FR-007-05 | 사이즈 변경 시 사이즈 매칭 결과가 실시간으로 갱신된다 | 사이즈 변경 후 1초 이내 confidence/accuracy_grade 재계산. > **[설계 변경]** 적합도% → confidence |
 
 ---
@@ -987,13 +987,13 @@ PoseMapper는 MediaPipe Pose Landmarker v2의 33개 키포인트를 MHR 126본 �
 | `male_m_balanced_balanced` | male | M | balanced | balanced | 남성 기본 기준형 |
 | `male_m_broad_balanced` | male | M | broad | balanced | 어깨 넓은 M형 |
 | `male_l_broad_full` | male | L | broad | full | 상체/몸통 볼륨형 |
-| `male_xxl_balanced_full` | male | XXL | balanced | full | 대형 몸통형 |
+| `male_2xl_balanced_full` | male | 2XL | balanced | full | 대형 몸통형 |
 | `female_xs_narrow_balanced` | female | XS | narrow | balanced | 소형 여성 기준형 |
 | `female_s_narrow_tapered` | female | S | narrow | tapered | 슬림 상체형 |
 | `female_m_balanced_balanced` | female | M | balanced | balanced | 여성 기본 기준형 |
 | `female_m_broad_balanced` | female | M | broad | balanced | 어깨 넓은 M형 |
 | `female_l_broad_full` | female | L | broad | full | 상체/몸통 볼륨형 |
-| `female_xxl_balanced_full` | female | XXL | balanced | full | 대형 몸통형 |
+| `female_2xl_balanced_full` | female | 2XL | balanced | full | 대형 몸통형 |
 
 **핵심 해석**: 동일 `base_gender + size_band` 안에서도 silhouette/profile이 다른 복수 preset이 존재할 수 있으며, 최종 선택 키는 `preset_id`다.
 
@@ -1086,7 +1086,7 @@ interface BodyShapeProfile {
 interface PresetSelectorOutput {
   preset_id: string;
   preset_score: number;
-  size_band: 'XS' | 'S' | 'M' | 'L' | 'XL' | 'XXL' | 'FREE';
+  size_band: 'XS' | 'S' | 'M' | 'L' | 'XL' | '2XL' | 'FREE';
 }
 
 // note: preset_id는 Level 2/초기 Level 3의 초기 바디 선택용 키이며,
@@ -1105,7 +1105,7 @@ interface BodyMorphResult {
 
 interface GarmentAdjustmentInput {
   garment_id: string;
-  size: 'XS' | 'S' | 'M' | 'L' | 'XL' | 'XXL' | 'FREE';
+  size: 'XS' | 'S' | 'M' | 'L' | 'XL' | '2XL' | 'FREE';
   // fit_type 폐기 — per-size 독립 GLB(S~3XL)로 대체, Size Matching Algorithm이 최적 사이즈 결정
   preset_id: string;
   morph: BodyMorphResult;
@@ -1484,10 +1484,10 @@ gltf-transform (자동화)
 
 | 카테고리 | 필수 치수 항목 |
 |---------|---------------|
-| 상의 (top) | 어깨너비, 가슴둘레, 총장, 소매길이 |
-| 하의 (bottom) | 허리둘레, 힙둘레, 총장, 인심, 밑위 |
-| 원피스 (dress) | 어깨너비, 가슴둘레, 허리둘레, 총장 |
-| 아우터 (outer) | 어깨너비, 가슴둘레, 총장, 소매길이 |
+| 상의 (top) | 어깨너비, 가슴단면, 총장, 소매길이 |
+| 하의 (bottom) | 허리단면, 힙단면, 총장, 인심, 밑위 |
+| 원피스 (dress) | 어깨너비, 가슴단면, 허리단면, 총장 |
+| 아우터 (outer) | 어깨너비, 가슴단면, 총장, 소매길이 |
 | 액세서리 (accessory) | 해당 치수만 |
 
 #### Step 0.5: T-Pose 정규화

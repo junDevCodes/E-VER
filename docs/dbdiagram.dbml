@@ -145,13 +145,13 @@ Table garment_images {
 Table garment_sizes {
   id UUID [pk, default: `gen_random_uuid()`, note: '사이즈 고유 ID']
   garment_id UUID [not null, note: '소속 의류 ID']
-  size_label VARCHAR(10) [not null, note: '사이즈 라벨 (S/M/L/XL/XXL/3XL) — primary identifier']
+  size_label VARCHAR(10) [not null, note: '사이즈 라벨 (S/M/L/XL/2XL/3XL) — primary identifier']
   fit_type VARCHAR(20) [note: 'DEPRECATED — 마이그레이션 시 DROP 예정. slim/regular/oversize → size_label(S~3XL) 독립 GLB로 대체 (archive.md §12). 신규 코드에서 참조 금지.']
   shoulder_width_cm NUMERIC [note: '어깨너비 (cm)']
-  chest_cm NUMERIC [note: '가슴둘레 (cm)']
+  chest_width_cm NUMERIC [note: '가슴단면 (cm) — 의류 실측 단면 기준']
   total_length_cm NUMERIC [note: '총장 (cm)']
-  waist_cm NUMERIC [note: '허리둘레 (cm)']
-  hip_cm NUMERIC [note: '힙둘레 (cm)']
+  waist_width_cm NUMERIC [note: '허리단면 (cm) — 의류 실측 단면 기준']
+  hip_width_cm NUMERIC [note: '힙단면 (cm) — 의류 실측 단면 기준']
   sleeve_length_cm NUMERIC [note: '소매길이 (cm)']
   inseam_cm NUMERIC [note: '인심 (cm, 하의용)']
   rise_cm NUMERIC [note: '밑위 (cm, 하의용)']
@@ -168,7 +168,7 @@ Table garment_sizes {
   size_label(S~3XL)이 primary identifier이며 각 사이즈별 독립 GLB를 사용한다.
   fit_type 컬럼은 DEPRECATED — 다음 마이그레이션에서 DROP 예정. 신규 코드에서 참조 금지.
   의류 사이즈별 치수 (2NF 정규화 핵심). 모든 치수 컬럼 NULL 허용 — 카테고리별 필요 항목 상이.
-  CHECK: size_label IN ('XS','S','M','L','XL','XXL','3XL','FREE')
+  CHECK: size_label IN ('XS','S','M','L','XL','2XL','3XL','FREE')
   (garment_id, id) 복합 유니크: garment_variants Composite FK 참조 대상
   '''
 }
@@ -244,9 +244,9 @@ Table body_presets {
   shape_params JSONB [not null, note: 'SAM3DBody 45-dimension shape parameters']
   model_url VARCHAR(500) [not null, note: '3D 바디 모델 URL (.vrm)']
   height_cm NUMERIC [not null, note: '키 (cm)']
-  chest_cm NUMERIC [not null, note: '가슴둘레 (cm)']
-  waist_cm NUMERIC [not null, note: '허리 둘레 (cm)']
-  hip_cm NUMERIC [not null, note: '엉덩이 둘레 (cm)']
+  chest_circumference_cm NUMERIC [not null, note: '가슴둘레 (cm)']
+  waist_circumference_cm NUMERIC [not null, note: '허리둘레 (cm)']
+  hip_circumference_cm NUMERIC [not null, note: '엉덩이둘레 (cm)']
   shoulder_width_cm NUMERIC [not null, note: '어깨 너비 (cm)']
   arm_length_cm NUMERIC [not null, note: '팔길이 (cm)']
   inseam_cm NUMERIC [not null, note: '다리안쪽 길이 (cm)']
@@ -506,7 +506,7 @@ Table image_fitting_sessions {
   signed URL은 API 응답 시마다 재발급한다.
   CHECK: gender IN ('male','female')
   CHECK: weight_kg IS NULL OR weight_kg > 0
-  CHECK: selected_size IS NULL OR selected_size IN ('XS','S','M','L','XL','XXL','FREE')
+  CHECK: selected_size IS NULL OR selected_size IN ('XS','S','M','L','XL','2XL','FREE')
   CHECK: operation IN ('replace','layer_outside','layer_under')
   CHECK: measurement_method IN ('silhouette_front','silhouette_side','user_input')
   CHECK: accuracy_grade IS NULL OR accuracy_grade IN ('premium','standard','estimate')

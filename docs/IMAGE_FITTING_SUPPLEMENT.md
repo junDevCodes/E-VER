@@ -866,7 +866,7 @@ CREATE TABLE image_fitting_sessions (
     weight_kg NUMERIC(5,1) CHECK (weight_kg IS NULL OR weight_kg > 0),
     gender VARCHAR(10) NOT NULL CHECK (gender IN ('male', 'female')),
     selected_size VARCHAR(10) CHECK (
-        selected_size IS NULL OR selected_size IN ('XS', 'S', 'M', 'L', 'XL', 'XXL', 'FREE')
+        selected_size IS NULL OR selected_size IN ('XS', 'S', 'M', 'L', 'XL', '2XL', 'FREE')
     ),
     operation VARCHAR(20) NOT NULL DEFAULT 'replace' CHECK (
         operation IN ('replace', 'layer_outside', 'layer_under')
@@ -1012,7 +1012,7 @@ users ──< fitting_sessions                                   (3D AR 세션)
 | 몸무게 | 선택 | NUMERIC(5,1) | 20~300 kg |
 | 성별 | 필수 | ENUM | male/female |
 | 상품 ID | 필수 | UUID | garments.id |
-| 사이즈 | 선택 | ENUM | XS/S/M/L/XL/XXL/FREE |
+| 사이즈 | 선택 | ENUM | XS/S/M/L/XL/2XL/FREE |
 | 착장 모드 | 선택 | ENUM | replace/layer_outside/layer_under |
 
 ### 13.2 출력
