@@ -1,0 +1,29 @@
+title: "UniRig — Automatic 3D Mesh Rigging"
+gpu_type: A100
+
+cells:
+  - type: markdown
+    source: |
+      # UniRig: Static 3D Mesh to Rigged GLB
+      Upload a textured 3D mesh → get it auto-rigged with skeleton + skinning weights.
+
+  - type: code
+    source: "#@title A) GPU & Environment Check"
+
+  - type: code
+    source: "#@title B) Install Dependencies"
+
+  - type: code
+    source: "#@title C) Clone UniRig + Specialized Deps"
+
+  - type: code
+    source: "#@title D) Download Checkpoints"
+
+  - type: code
+    source: "#@title E) Upload Mesh & Run Pipeline"
+
+  - type: code
+    source: "#@title F) Verify Rigged GLB"
+
+  - type: code
+    source: "#@title G) Gradio Endpoint"

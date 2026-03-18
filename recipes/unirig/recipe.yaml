@@ -1,0 +1,21 @@
+name: unirig
+version: "1.0.0"
+description: "Automatic skeleton + skinning weight prediction for 3D meshes via UniRig"
+
+upstream:
+  repo: https://github.com/VAST-AI-Research/UniRig.git
+  ref: main
+
+requirements: requirements_opt1.txt
+notebook_manifest: notebook_manifest.yaml
+
+docs:
+  plan: docs/plan.md
+  context: docs/context.md
+  tasks: docs/tasks.md
+
+runtime:
+  gpu: A100
+  python: "3.12"       # Colab 2026.01; UniRig says 3.11 but 3.12 should work
+  disk_gb: 20          # Checkpoints ~2-3GB + repo + working space
+  vram_min_gb: 8       # UniRig inference minimum

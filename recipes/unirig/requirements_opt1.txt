@@ -1,0 +1,24 @@
+# Minimal: only packages NOT in Colab 2026.01 runtime
+# Pre-installed (DO NOT ADD): torch, numpy, transformers, huggingface_hub,
+#   scipy, pillow, opencv-python, pandas, matplotlib
+
+# UniRig core deps (no version pins unless required)
+einops
+omegaconf
+pytorch_lightning
+lightning
+addict
+timm
+fast-simplification
+python-box
+trimesh
+open3d
+pyrender
+wandb
+
+# Specialized (installed separately in notebook due to CUDA matching)
+# spconv-cu126
+# torch_scatter (PyG wheel)
+# torch_cluster (PyG wheel)
+# flash-attn (--no-build-isolation)
+# bpy==4.2 (or Blender 4.2 portable fallback)
