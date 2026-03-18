@@ -21,7 +21,7 @@ Ever v2의 3D 에셋 문서는 세 경로를 함께 다룬다.
 업체 상품 등록 (관리 대시보드)
     │ 상품 사진 업로드 (정면/후면 필수, 디테일 선택)
     │ 사이즈별 실측 치수 입력
-    │ 핏 타입별 변형 정의 (slim/regular/oversize)
+    │ 사이즈별(S~3XL) 독립 GLB 변형 생성 (Lattice Modifier)
     ↓
 T-Pose 정규화 (FLUX.2 Klein 9B + Qwen2.5-VL, Google Colab + Gradio)
     │ VLM 자동 분석 (캡셔닝 + 방향 감지 + 로고 감지)
@@ -35,9 +35,9 @@ Image-to-3D 생성 (TRELLIS.2 4B, Google Colab + Gradio)
     ↓
 후처리 자동화 (Blender 헤드리스 + Python)
     │ Quad Remesher / Instant Meshes 리메쉬 (모바일 3k~8k / 데스크톱 8k~15k tri)
-    │ Robust Weight Transfer (VRM 바디 프리셋 → 의류 본 웨이트 전사)
+    │ Robust Weight Transfer (MHR 아바타 rigged_avatar.glb → 의류 본 웨이트 전사)
     │ 사이즈 검증: 메쉬 치수 vs 입력 치수 ±2cm 이내
-    │ 핏 타입 변형 생성: slim/regular/oversize 스케일링
+    │ 사이즈 변형 생성: Lattice Modifier(6×4×4) S~3XL
     ↓
 gltf-transform (자동화)
     │ Draco 압축 + KTX2 텍스처 + 최적화
@@ -128,7 +128,7 @@ Blender 헤드리스 리깅 + GLB 익스포트 (Colab 내)
 **T-Pose 정규화가 필요한 이유:**
 - 소매가 접히거나 몸통에 붙은 사진은 TRELLIS.2가 소매와 몸통을 하나의 덩어리로 인식하여 **소매가 몸통에 붙은 메쉬**를 생성한다
 - 소매가 몸통에 붙은 메쉬는 리깅 시 **소매 본에 독립적인 웨이트를 할당할 수 없어** 팔 움직임이 몸통과 함께 뭉개진다
-- T-Pose(양팔 수평 펼침)로 정규화하면 소매와 몸통이 분리된 메쉬가 생성되어, VRM Humanoid 본 구조(T-Pose 기준)와 일치하는 **정상적인 리깅이 가능**해진다
+- T-Pose(양팔 수평 펼침)로 정규화하면 소매와 몸통이 분리된 메쉬가 생성되어, MHR 126본 구조(T-Pose 기준)와 일치하는 **정상적인 리깅이 가능**해진다
 
 | 항목 | 설명 |
 |------|------|
@@ -254,7 +254,7 @@ T-Pose 정규화 이미지 (정면 + 후면, 1536×1024 PNG)
 **실측 치수 연동:**
 - 의류 실측 치수(어깨너비, 가슴둘레, 총장 등)는 **TRELLIS.2 직접 입력값이 아니다**
 - 실측 치수는 Step 2의 Blender 후처리에서 메쉬 스케일 보정과 QA 리포트 기준으로 사용된다
-- 핏 타입별 변형(slim/regular/oversize)은 후처리 또는 런타임 스케일링에서 파생하며, MVP는 `regular` 기본 메쉬 1종을 우선 생성한다
+- 사이즈별(S~3XL) 독립 GLB 변형은 Blender Lattice Modifier(6×4×4)로 M 기준 메쉬에서 비균일 변형하여 생성한다 (archive.md §12, §15-8)
 
 ### Step 2: Blender 후처리 (Image-to-3D 결과물 가공)
 
@@ -305,9 +305,9 @@ Blender 3.6+ 기준으로 Image-to-3D 결과물에 대해 다음 작업을 순�
 
 **PBR 머티리얼**: `metallicFactor=0.0`, `roughnessFactor=0.85`, 노멀맵은 UV 아일랜드 경계 아티팩트 방지를 위해 선택적 적용
 
-#### 2-2b. 관절 주름 노멀맵 베이킹 (P1 Normal Map Animation용)
+#### 2-2b. 관절 주름 노멀맵 베이킹 (**P0.5** Normal Map Animation용)
 
-> CLOTH_SIMULATION.md P1과 연동. 의류 타입별 관절 각도 구간에 따른 주름 노멀맵 프리셋을 사전 베이킹한다.
+> CLOTH_SIMULATION.md P0.5와 연동. 의류 타입별 관절 각도 구간에 따른 주름 노멀맵 프리셋을 사전 베이킹한다.
 
 | 관절 | 각도 구간 | 노멀맵 | 설명 |
 |------|----------|--------|------|
@@ -327,11 +327,11 @@ Blender 3.6+ 기준으로 Image-to-3D 결과물에 대해 다음 작업을 순�
 
 #### 2-3. 자동 리깅 (Robust Weight Transfer)
 
-> **[블로커]** 리깅 실패는 VRM 런타임 본 바인딩 전체를 무효화한다. 아래 4-단계 프로세스와 검증 체크리스트를 반드시 준수한다.
+> **[블로커]** 리깅 실패는 런타임 본 바인딩 전체를 무효화한다. 아래 4-단계 프로세스와 검증 체크리스트를 반드시 준수한다.
 
-- **Robust Weight Transfer** (SIGGRAPH Asia 2023, GPL-3.0) 알고리즘으로 VRM 바디 프리셋의 본 웨이트를 의류 메쉬에 자동 전사한다
+- **Weight Transfer** (POLYINTERP_NEAREST) 방식으로 rigged_avatar.glb(MHR 126본)의 본 웨이트를 의류 메쉬에 자동 전사한다 (archive.md §15-7 참조)
 - 2단계 알고리즘:
-  1. **고신뢰 전사**: VRM 바디 메쉬와 의류 메쉬 간 최근접점 대응으로 신뢰도 높은 영역의 웨이트를 직접 복사
+  1. **고신뢰 전사**: MHR 바디 메쉬(rigged_avatar.glb)와 의류 메쉬 간 최근접점 대응으로 신뢰도 높은 영역의 웨이트를 직접 복사
   2. **라플라시안 인페인팅**: 나머지 영역(겨드랑이, 사타구니 등 전사 실패 구간)을 라플라시안 스무딩으로 자동 보간
 - GitHub: `https://github.com/sentfromspacevr/robust-weight-transfer`
 - 의존성: numpy, scipy, libigl
@@ -344,7 +344,7 @@ Blender 3.6+ 기준으로 Image-to-3D 결과물에 대해 다음 작업을 순�
 | **Step 1** | Robust Weight Transfer 실행 | 완전 자동 (CLI) | 종료 코드 0 + 경고 없음 |
 | **Step 2** | 5-포즈 시각 검증 (아래 참조) | 반자동 (Blender 렌더) | 각 포즈 클리핑 없음 |
 | **Step 3** | 폴백 트리거 판정 (Step 2 실패 시) | 자동 판정 + 수동 확인 | 폴백 적용 후 Step 2 재수행 |
-| **Step 4** | VRM 익스포트 + 런타임 검증 | 반자동 | three-vrm T-포즈 로딩 확인 |
+| **Step 4** | GLB 익스포트 + 런타임 검증 | 반자동 | GLTFLoader T-포즈 로딩 확인 |
 
 ##### 5-포즈 검증 체크리스트
 
@@ -360,12 +360,12 @@ Blender 3.6+ 기준으로 Image-to-3D 결과물에 대해 다음 작업을 순�
 Robust Weight Transfer 실행
       │
       ├─ 성공 → 5-포즈 검증
-      │           ├─ 전체 통과 → VRM 익스포트 ✓
+      │           ├─ 전체 통과 → GLB 익스포트 ✓
       │           └─ 1개 이상 실패
       │                   ├─ 폴백 1: Armature Deform with Automatic Weights
-      │                   │          → 5-포즈 재검증 → 통과 → VRM 익스포트 ✓
-      │                   ├─ 폴백 2: UniRig (MIT, SIGGRAPH 2025) + VRM 본 리매핑
-      │                   │          → 5-포즈 재검증 → 통과 → VRM 익스포트 ✓
+      │                   │          → 5-포즈 재검증 → 통과 → GLB 익스포트 ✓
+      │                   ├─ 폴백 2: UniRig (MIT, SIGGRAPH 2025) + MHR 본 리매핑
+      │                   │          → 5-포즈 재검증 → 통과 → GLB 익스포트 ✓
       │                   └─ 폴백 3: CLO3D/Marvelous Designer 소스 파일 존재 시
       │                              → CLO3D FBX 익스포트 → Blender 재임포트
       │                              → Robust Weight Transfer 재시도
@@ -383,24 +383,24 @@ Robust Weight Transfer 실행
 | 폴백 2 | UniRig | MIT | 무료 | SIGGRAPH 2025, 범용 리깅 |
 | 폴백 3 | CLO3D/Marvelous Designer | 상업용 | 유료 (구독) | 소스 파일 필수, 선택적 |
 
-- 의류 타입별 필수 본 구성 (VRM Humanoid 본 이름 기준, **PoseMapper MVP 13본 기준**):
+- 의류 타입별 필수 본 구성 (MHR 본 이름 기준, **126본 전체 사용**):
 
 | 의류 타입 | MVP 필수 본 | P1 확장 본 | P2 확장 본 |
 |----------|-----------|----------|----------|
-| **상의 (반소매)** | spine, chest, **neck**, leftUpperArm, rightUpperArm | upperChest | — |
-| **상의 (긴소매)** | 위 + leftLowerArm, rightLowerArm | upperChest, leftHand, rightHand | — |
-| **하의** | hips, leftUpperLeg, rightUpperLeg, leftLowerLeg, rightLowerLeg | — | leftFoot, rightFoot |
+| **상의 (반소매)** | c_spine0~3, **c_neck**, l_clavicle, r_clavicle, l_uparm, r_uparm | c_head | — |
+| **상의 (긴소매)** | 위 + l_lowarm, r_lowarm | c_head, l_wrist, r_wrist | — |
+| **하의** | root, l_upleg, r_upleg, l_lowleg, r_lowleg | — | l_foot, r_foot |
 | **원피스** | 상의(긴소매) + 하의 전체 | 상의 + 하의 P1 | 하의 P2 |
-| **아우터** | 상의(긴소매)와 동일 | upperChest (레이어링) | — |
+| **아우터** | 상의(긴소매)와 동일 | c_head (레이어링) | — |
 
-> **주의**: `neck` 본은 상의/원피스/아우터의 네크라인 고정점으로 **MVP 필수**이다. 누락 시 카라/넥라인이 본 추종하지 않음.
+> **주의**: `c_neck` 본은 상의/원피스/아우터의 네크라인 고정점으로 **MVP 필수**이다. 누락 시 카라/넥라인이 본 추종하지 않음.
 
 #### 2-4. 물리 시뮬레이션 설정 (VAT 베이킹용)
 - Cloth 시뮬레이션으로 자연스러운 주름 생성
 - VAT(Vertex Animation Texture)로 베이킹하여 런타임 재생
 - 프레임 수: 30~60 프레임 (걷기/회전 동작)
 
-#### 2-5. 사이즈 검증 + 핏 타입 변형 생성
+#### 2-5. 사이즈 검증 + 사이즈별 GLB 변형 생성
 
 **사이즈 검증:**
 Blender에서 후처리된 메쉬의 실제 치수를 측정하여 입력 실측 치수와 비교한다.
@@ -442,31 +442,31 @@ def validate_against_spec(measured, spec, tolerance_cm=2.0):
     return results
 ```
 
-**핏 타입 변형 생성:**
+**사이즈별 GLB 변형 생성:**
 
-> **MVP 스코프 조정**: 핏 타입별 별도 메쉬 생성(slim/regular/oversize)은 에셋 수량이 3배로
-> 증가하므로, MVP에서는 **regular만 제작**한다. slim/oversize는 런타임 스케일링으로 근사하며,
-> 후속 작업에서 별도 메쉬로 교체한다.
+> **설계 변경 (archive.md §12, §15-8)**: FitType 3-variant(slim/regular/oversize) 시스템은 폐기되었다.
+> 사이즈별(S~3XL) 독립 GLB를 Lattice Modifier(6×4×4)로 비균일 변형하여 생성한다.
+> 본 스케일링은 근본적으로 부정확하므로 채택하지 않는다.
 
-하나의 기본 메쉬(regular)에서 slim/oversize 변형을 생성하되, 런타임에서는 의류 메시 단독 스케일링으로 끝내지 않는다. 최종 피팅은 `body preset 선택 -> body mesh coarse morph -> garment fit variant 적용` 순서로 진행한다.
+rigged_avatar.glb 기준 M사이즈 GLB에서 Lattice Modifier(6×4×4)로 S~3XL 변형을 생성한다. 각 사이즈는 사이즈 차트 역산 데이터를 기반으로 어깨/가슴/허리/힙 비율을 독립 조정한다.
 
 ```python
-# 핏 타입별 스케일 팩터
-FIT_SCALE_FACTORS = {
-    'slim': {'x': 0.95, 'y': 0.95, 'z': 1.0},     # body morph 이후 의류 여유량 축소
-    'regular': {'x': 1.0, 'y': 1.0, 'z': 1.0},    # 기준
-    'oversize': {'x': 1.08, 'y': 1.08, 'z': 1.02},  # body morph 이후 의류 여유량 확대
-}
+# 사이즈별 Lattice Modifier 적용 (archive.md §15-8)
+# 실제 변형은 Blender Lattice (6×4×4)로 비균일 수행
+SIZE_LABELS = ['S', 'M', 'L', 'XL', '2XL', '3XL']
+# M = 기준, 나머지는 사이즈 차트 역산 데이터 기반 비균일 변형
 
-def generate_fit_variants(base_obj, output_dir):
-    """regular 메쉬에서 slim/oversize 변형을 생성한다."""
-    for fit_type, scales in FIT_SCALE_FACTORS.items():
+def generate_size_variants(base_obj, output_dir, size_chart_data):
+    """M 기준 메쉬에서 S~3XL 사이즈 변형을 Lattice로 생성한다."""
+    for size_label in SIZE_LABELS:
         variant = base_obj.copy()
         variant.data = base_obj.data.copy()
-        variant.scale = (scales['x'], scales['y'], scales['z'])
         bpy.context.collection.objects.link(variant)
+        # Lattice Modifier (6×4×4) 적용 — 비균일 변형
+        lattice = create_lattice(variant, resolution=(6, 4, 4))
+        apply_size_deformation(lattice, size_chart_data[size_label])
         # GLB 내보내기
-        export_path = f"{output_dir}/{base_obj.name}_{fit_type}.glb"
+        export_path = f"{output_dir}/{base_obj.name}_{size_label}.glb"
         # ... 내보내기 로직
 ```
 
@@ -480,8 +480,8 @@ def generate_fit_variants(base_obj, output_dir):
 주요 자동화 항목:
 - GLB/OBJ 임포트 (TRELLIS.2 GLB / Hunyuan3D 폴백 OBJ) → 스케일/축 보정
 - Quad Remesher / Instant Meshes 리메쉬 (모바일 3k~8k / 데스크톱 8k~15k tri)
-- VRM 바디 프리셋 로드 + Robust Weight Transfer 실행
-- 바디 preset별 기준 의류 적합도 검증 (extreme preset 포함)
+- MHR 아바타(rigged_avatar.glb) 로드 + Robust Weight Transfer 실행
+- rigged_avatar.glb 기준 의류 적합도 검증
 - 머티리얼을 glTF PBR로 변환
 - LOD(Level of Detail) 자동 생성
 - GLB 내보내기 (Draco 미적용 — 다음 단계에서 처리)
@@ -548,13 +548,13 @@ npx gltf-transform inspect output.glb
 
 ## 3. 에셋 규격
 
-| 대상 | 삼각형 수 | 텍스처 해상도 | 핏 타입 변형 | 파일 크기 목표 |
+| 대상 | 삼각형 수 | 텍스처 해상도 | 사이즈 변형 | 파일 크기 목표 |
 |------|-----------|---------------|------------|----------------|
-| 상의/아우터 (모바일) | 3,000~8,000 | 1024x1024 | MVP: regular만 | < 2MB |
-| 상의/아우터 (데스크톱) | 6,000~10,000 | 2048x2048 | MVP: regular만 | < 5MB |
-| 하의/원피스 (모바일) | 3,000~8,000 | 1024x1024 | MVP: regular만 | < 2MB |
-| 하의/원피스 (데스크톱) | 6,000~10,000 | 2048x2048 | MVP: regular만 | < 5MB |
-| 바디 프리셋 (.vrm) | 5,000~10,000 | 1024x1024 | 해당 없음 | < 3MB |
+| 상의/아우터 (모바일) | 3,000~8,000 | 1024x1024 | S~3XL 독립 GLB | < 2MB |
+| 상의/아우터 (데스크톱) | 6,000~10,000 | 2048x2048 | S~3XL 독립 GLB | < 5MB |
+| 하의/원피스 (모바일) | 3,000~8,000 | 1024x1024 | S~3XL 독립 GLB | < 2MB |
+| 하의/원피스 (데스크톱) | 6,000~10,000 | 2048x2048 | S~3XL 독립 GLB | < 5MB |
+| MHR 아바타 (rigged_avatar.glb) | 19,455 vertices, 126 joints | — | 해당 없음 | ~35MB (IndexedDB 캐시) |
 | 액세서리 | 1,000~3,000 | 512x512 | 해당 없음 | < 1MB |
 
 **LOD 전략 (선택사항):**
@@ -596,7 +596,7 @@ assets/optimized/garments/<garment_id>/<variant_id>.glb
 /assets/garments/<garment_id>/<variant_id>.glb
 
 참고(개발/샘플용, 사람 친화적 이름):
-{category}_{name}_{color}_{size}_{fit_type}.glb
+{category}_{name}_{color}_{size_label}.glb
 
 카테고리:
   top     — 상의 (티셔츠, 셔츠 등)
@@ -605,58 +605,51 @@ assets/optimized/garments/<garment_id>/<variant_id>.glb
   outer   — 아우터 (자켓, 코트, 가디건 등)
   acc     — 액세서리 (모자, 가방, 안경 등)
 
-핏 타입:
-  slim    — 슬림핏
-  regular — 레귤러핏(적정핏)
-  oversize — 오버핏
+사이즈 라벨 (size_label):
+  S / M / L / XL / 2XL / 3XL
+  각 사이즈별 독립 GLB (Lattice Modifier로 M 기준 비균일 변형)
 
 예시:
-  top_tshirt_white_M_regular.glb
-  top_tshirt_white_M_slim.glb
-  top_tshirt_white_M_oversize.glb
-  outer_jacket_black_L_regular.glb
-  bottom_jeans_blue_M_slim.glb
-  bottom_skirt_red_S_regular.glb
-  dress_summer_floral_M_regular.glb
-  acc_cap_navy.glb  (액세서리는 핏 타입 없음)
+  top_tshirt_white_S.glb
+  top_tshirt_white_M.glb
+  top_tshirt_white_L.glb
+  outer_jacket_black_XL.glb
+  bottom_jeans_blue_2XL.glb
+  bottom_skirt_red_S.glb
+  dress_summer_floral_M.glb
+  acc_cap_navy.glb  (액세서리는 사이즈 없음)
 ```
 
 ### 텍스처 파일
 ```
-{category}_{name}_{color}_{size}_{fit_type}_{channel}.{ext}
+{category}_{name}_{color}_{size_label}_{channel}.{ext}
 
 예시:
-  top_tshirt_white_M_regular_basecolor.png
-  top_tshirt_white_M_regular_normal.png
-  top_tshirt_white_M_regular_orm.png
+  top_tshirt_white_M_basecolor.png
+  top_tshirt_white_M_normal.png
+  top_tshirt_white_M_orm.png
 ```
 
 ---
 
-## 6. 바디 메쉬 프리셋
+## 6. 바디 메쉬 (MHR 아바타 + SAM3DBody 프리셋 캐시)
 
-사용자 체형에 맞는 바디 메쉬를 선택하여 의류를 피팅한다.
+### 리깅 기준 아바타
 
-### 프리셋 목록
+- **rigged_avatar.glb** (MHR 126본): Weight Transfer 소스 및 런타임 렌더링 기준 아바타
+- 경로: `assets/optimized/rigged_avatar.glb`
+- 사양: 19,455 vertices, 126 joints, ~35MB (IndexedDB 캐시)
 
-경로: `assets/optimized/body-presets/body_{preset_id}.vrm`
+### 바디 프리셋 (SAM3DBody shape_params 캐시)
 
-| preset_id | 파일명 | base_gender | size_band |
-|-----------|--------|-------------|-----------|
-| `male_xs_narrow_balanced` | `body_male_xs_narrow_balanced.vrm` | male | XS |
-| `male_s_narrow_tapered` | `body_male_s_narrow_tapered.vrm` | male | S |
-| `male_m_balanced_balanced` | `body_male_m_balanced_balanced.vrm` | male | M |
-| `male_m_broad_balanced` | `body_male_m_broad_balanced.vrm` | male | M |
-| `male_l_broad_full` | `body_male_l_broad_full.vrm` | male | L |
-| `male_xxl_balanced_full` | `body_male_xxl_balanced_full.vrm` | male | XXL |
-| `female_xs_narrow_balanced` | `body_female_xs_narrow_balanced.vrm` | female | XS |
-| `female_s_narrow_tapered` | `body_female_s_narrow_tapered.vrm` | female | S |
-| `female_m_balanced_balanced` | `body_female_m_balanced_balanced.vrm` | female | M |
-| `female_m_broad_balanced` | `body_female_m_broad_balanced.vrm` | female | M |
-| `female_l_broad_full` | `body_female_l_broad_full.vrm` | female | L |
-| `female_xxl_balanced_full` | `body_female_xxl_balanced_full.vrm` | female | XXL |
+> **설계 변경 (archive.md §14)**: 정적 12종 바디 프리셋은 폐기.
+> SAM3DBody shape_params(45차원)를 사용자별로 캐싱하여 개인화 바디 메쉬를 생성한다.
+> DB 테이블: `body_presets` (user_id별 캐시) + `user_body_profiles` (신체 치수 저장)
 
-**사이즈 범위**: XS, S, M, L, XL, XXL, FREE
+- **소스**: SAM3DBody 45-dimension shape parameters
+- **캐시 저장**: `body_presets` 테이블 (사용자별, `source='sam3d_body'`)
+- **생성 흐름**: 사용자 전신 사진 → SAM3DBody 추론 → shape_params + 치수 추출 → DB 캐시 저장
+- **폴백**: `source='default'` — 측정 데이터만으로 근사 바디 생성
 
 ### AI 개인화 바디 아바타 (SAM 3D Body, Post-Launch/internal)
 
@@ -675,8 +668,8 @@ assets/optimized/garments/<garment_id>/<variant_id>.glb
 
 ### 바디 메쉬 사양
 - 폴리곤: 5,000~10,000 삼각형
-- 리깅: VRM Humanoid 아마처 (VRMHumanBoneName 표준)
-- 블렌드 셰이프: 체형 조절용 (shoulder_width, waist, hip)
+- 리깅: MHR 126본 아마추어 (rigged_avatar.glb 기준)
+- 체형 조절: SAM3DBody shape_params 기반 모핑
 - T-포즈 기준 내보내기
 
 ---
@@ -801,7 +794,7 @@ Image-to-3D 입력 품질을 높이기 위한 상품 이미지 촬영 가이드�
 | # | 검증 항목 | 기준 | 검증 방법 |
 |---|----------|------|----------|
 | 1 | 메쉬 바운딩 박스 치수 | 입력 치수 ±2cm | Blender Python 스크립트 자동 측정 |
-| 2 | 핏 타입 간 크기 차이 | slim < regular < oversize | 세 변형의 바운딩 박스 비교 |
+| 2 | 사이즈별 메쉬 크기 차이 | S < M < L < XL < 2XL < 3XL | 사이즈별 GLB 바운딩 박스 비교 |
 | 3 | 본 가중치 유효성 | 모든 버텍스에 가중치 할당됨 | 가중치 합 > 0 검증 |
 | 4 | UV 겹침 없음 | UV 아일랜드 겹침 0% | Blender UV 검증 도구 |
 | 5 | 법선 방향 | 외부 방향 일관성 | Blender Recalculate Outside 후 검증 |
@@ -810,8 +803,8 @@ Image-to-3D 입력 품질을 높이기 위한 상품 이미지 촬영 가이드�
 
 | # | 검증 항목 | 기준 | 검증 방법 |
 |---|----------|------|----------|
-| 1 | 시각적 비례감 | 자연스러운 의류 비율 | VRM 아바타에 착용 후 목시 검수 |
-| 2 | 핏 타입별 실루엣 | slim=밀착, regular=표준, oversize=넉넉 | 세 변형 나란히 비교 |
+| 1 | 시각적 비례감 | 자연스러운 의류 비율 | MHR 아바타에 착용 후 목시 검수 |
+| 2 | 사이즈별 실루엣 | S~3XL 각 사이즈 비례감 자연스러움 | 사이즈별 GLB 나란히 비교 |
 | 3 | 관절 변형 | 팔/다리 굽힘 시 메쉬 깨짐 없음 | 포즈 변경 테스트 |
 | 4 | 텍스처 정합 | 솔기/패턴 일치 | 텍스처 맵핑 시각 검수 |
 
@@ -825,9 +818,9 @@ assets/
 ├── blender/                    # Blender 프로젝트/템플릿/스크립트
 ├── optimized/                  # 최종 런타임 에셋 (압축 GLB — Git 추적)
 │   ├── garments/               # 의류 GLB ({garment_id}/{variant_id}.glb)
-│   ├── body-presets/           # 바디 프리셋 VRM (body_{gender}_{size}.vrm)
+│   ├── body-presets/           # 바디 프리셋 GLB (SAM3DBody shape_params 캐시)
 │   ├── textures/               # 공유 텍스처 (KTX2)
-│   ├── wrinkle-maps/           # P1 관절 주름 노멀맵 프리셋 (KTX2)
+│   ├── wrinkle-maps/           # P0.5 관절 주름 노멀맵 프리셋 (KTX2)
 │   │   ├── {garment_type}/     #   e.g., tshirt/, jacket/, pants/
 │   │   │   ├── elbow_A.ktx2    #   팔꿈치 0°~30° (주름 없음)
 │   │   │   ├── elbow_B.ktx2    #   팔꿈치 30°~90° (약한 주름)

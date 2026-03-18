@@ -656,8 +656,7 @@ Refresh Token으로 Access Token을 재발급한다.
       "id": "660e8400-e29b-41d4-a716-446655440010",
       "color": "white",
       "pattern": "solid",
-      "size": "M",
-      "fit_type": "regular",
+      "size_label": "M",
       "is_default": true,
       "model_url": "/assets/garments/550e8400-e29b-41d4-a716-446655440001/660e8400-e29b-41d4-a716-446655440010.glb",
       "shoulder_width_cm": 44.0,
@@ -673,8 +672,7 @@ Refresh Token으로 Access Token을 재발급한다.
       "id": "660e8400-e29b-41d4-a716-446655440011",
       "color": "black",
       "pattern": "solid",
-      "size": "M",
-      "fit_type": "regular",
+      "size_label": "M",
       "is_default": false,
       "model_url": "/assets/garments/550e8400-e29b-41d4-a716-446655440001/660e8400-e29b-41d4-a716-446655440011.glb",
       "shoulder_width_cm": 44.0,
@@ -930,14 +928,14 @@ Refresh Token으로 Access Token을 재발급한다.
 ```json
 {
   "include_measurements": true,
-  "target_fit_types": ["slim", "regular", "oversize"]
+  "target_sizes": ["S", "M", "L", "XL", "2XL", "3XL"]
 }
 ```
 
 | 필드 | 타입 | 필수 | 설명 |
 |------|------|------|------|
 | include_measurements | boolean | X | true 시 의류 실측 치수를 Blender 후처리의 스케일 보정/검수 기준으로 사용 |
-| target_fit_types | string[] | X | 생성할 핏 타입 목록. 현재 MVP는 `["regular"]`만 우선 지원 |
+| target_sizes | string[] | X | 생성할 사이즈 목록 (S~3XL). 미지정 시 사이즈 차트에 등록된 전체 사이즈 생성 |
 
 **응답 (200 OK):**
 ```json
@@ -1115,8 +1113,7 @@ def call_colab_endpoint(colab_url: str, api_name: str, **kwargs):
     "garment_size_id": "770e8400-e29b-41d4-a716-446655440010",
     "color": "white",
     "pattern": "solid",
-    "size": "M",
-    "fit_type": "regular",
+    "size_label": "M",
     "is_default": true,
     "model_url": "/assets/garments/550e8400-e29b-41d4-a716-446655440001/660e8400-e29b-41d4-a716-446655440010.glb",
     "shoulder_width_cm": 44.0,
@@ -1133,8 +1130,7 @@ def call_colab_endpoint(colab_url: str, api_name: str, **kwargs):
     "garment_size_id": "770e8400-e29b-41d4-a716-446655440011",
     "color": "white",
     "pattern": "solid",
-    "size": "L",
-    "fit_type": "regular",
+    "size_label": "L",
     "is_default": false,
     "model_url": "/assets/garments/550e8400-e29b-41d4-a716-446655440001/660e8400-e29b-41d4-a716-446655440011.glb",
     "shoulder_width_cm": 46.0,
@@ -1157,8 +1153,8 @@ def call_colab_endpoint(colab_url: str, api_name: str, **kwargs):
 
 의류 변형 추가. vendor/manager/admin 권한 필요.
 
-> **저장 규칙**: 입력 DTO는 대시보드 UX 단순화를 위해 `size`, `fit_type`, 치수 필드를 함께 받는다.
-> 서버는 내부에서 `(garment_id, size, fit_type, 치수)` 기준으로 `garment_sizes`를 upsert한 뒤
+> **저장 규칙**: 입력 DTO는 대시보드 UX 단순화를 위해 `size_label`, 치수 필드를 함께 받는다.
+> 서버는 내부에서 `(garment_id, size_label, 치수)` 기준으로 `garment_sizes`를 upsert한 뒤
 > 생성/조회된 `garment_size_id`를 `garment_variants`에 연결한다.
 
 **요청:**
@@ -1166,8 +1162,7 @@ def call_colab_endpoint(colab_url: str, api_name: str, **kwargs):
 {
   "color": "navy",
   "pattern": "stripe",
-  "size": "L",
-  "fit_type": "regular",
+  "size_label": "L",
   "is_default": false,
   "model_url": "/assets/garments/550e8400-e29b-41d4-a716-446655440001/660e8400-e29b-41d4-a716-446655440099.glb",
   "shoulder_width_cm": 46.0,
@@ -1181,8 +1176,7 @@ def call_colab_endpoint(colab_url: str, api_name: str, **kwargs):
 |------|------|------|------|
 | color | string | O | 색상 (1~50자) |
 | pattern | string | X | 패턴 (무지, 스트라이프 등) |
-| size | string | O | 사이즈 (`XS`, `S`, `M`, `L`, `XL`, `XXL`, `FREE`) |
-| fit_type | string | X | 핏 타입 (`slim`, `regular`, `oversize`), 기본값 `regular` |
+| size_label | string | O | 사이즈 라벨 (`XS`, `S`, `M`, `L`, `XL`, `XXL`, `3XL`, `FREE`) — primary identifier |
 | is_default | boolean | X | 기본 변형 여부 (의류당 1개만 true 가능) |
 | model_url | string | X | 변형별 별도 3D 모델 URL |
 | shoulder_width_cm | float | X | `garment_sizes` upsert용 어깨너비 (cm) |
@@ -1202,8 +1196,7 @@ def call_colab_endpoint(colab_url: str, api_name: str, **kwargs):
   "garment_size_id": "770e8400-e29b-41d4-a716-446655440099",
   "color": "navy",
   "pattern": "stripe",
-  "size": "L",
-  "fit_type": "regular",
+  "size_label": "L",
   "is_default": false,
   "model_url": "/assets/garments/550e8400-e29b-41d4-a716-446655440001/660e8400-e29b-41d4-a716-446655440099.glb",
   "shoulder_width_cm": 46.0,
@@ -1321,7 +1314,7 @@ def call_colab_endpoint(colab_url: str, api_name: str, **kwargs):
       },
       "variant": {
         "color": "white",
-        "size": "M"
+        "size_label": "M"
       },
       "duration_seconds": 45,
       "created_at": "2026-02-27T09:30:00Z"
@@ -1454,7 +1447,7 @@ def call_colab_endpoint(colab_url: str, api_name: str, **kwargs):
 ```
 
 > 응답 필드명은 API 전반의 단위 표기 규칙에 맞춰 `_cm` 접미사를 사용한다.
-> `body_presets`는 `gender x size` 전체 격자가 아니라, taxonomy 기반 representative anchor preset 목록을 반환한다.
+> `body_presets`는 SAM3DBody shape_params 사용자별 캐시를 반환한다 (archive.md §14).
 > `body_presets`는 좌우 대칭을 전제하므로 `arm_length_cm`, `inseam_cm` 단일 필드를 사용한다. 좌우 분리 측정값은 `body_measurements`에서 관리한다.
 
 ---
@@ -1630,8 +1623,7 @@ def call_colab_endpoint(colab_url: str, api_name: str, **kwargs):
   },
   "garment_adjustment_input": {
     "garment_id": "garment_123",
-    "size": "M",
-    "fit_type": "regular",
+    "size_label": "M",
     "preset_id": "female_m_balanced_balanced"
   }
 }
@@ -1712,6 +1704,11 @@ def call_colab_endpoint(colab_url: str, api_name: str, **kwargs):
 
 핏 평가 결과를 저장한다.
 
+> **설계 변경 (archive.md §13)**: 기존 suitability % 기반 핏 평가는 폐기. 4부위 가중 사이즈 매칭(어깨 0.35, 가슴 0.35, 소매 0.15, 총장 0.15)으로 대체. 응답에 recommended_size(S~3XL) + confidence를 포함한다.
+> `suitability_pct`, `fit_type` 필드는 deprecated이다.
+>
+> **Size Matching Algorithm 상세**: 4부위 가중 매칭 — shoulder 0.35, chest 0.35, sleeve 0.15, length 0.15. 비대칭 페널티 적용(빡빡한 핏이 헐렁한 핏보다 높은 페널티). 상세 명세는 archive.md §13 참조.
+
 > 핏 평가는 색상/패턴과 무관한 **치수 비교 결과**이므로 `variant_id`가 아니라
 > `garment_size_id`를 저장한다. 시각적 선택 맥락은 `fitting_sessions.variant_id`에서 조회한다.
 
@@ -1724,8 +1721,6 @@ def call_colab_endpoint(colab_url: str, api_name: str, **kwargs):
 {
   "measurement_id": "990e8400-e29b-41d4-a716-446655440001",
   "garment_size_id": "770e8400-e29b-41d4-a716-446655440010",
-  "fit_type": "regular",
-  "suitability_pct": 87.5,
   "accuracy_grade": "standard",
   "shoulder_diff_cm": 2.8,
   "chest_diff_cm": 3.5,
@@ -1744,8 +1739,6 @@ def call_colab_endpoint(colab_url: str, api_name: str, **kwargs):
 |------|------|------|------|
 | measurement_id | UUID | O | 신체 측정 ID |
 | garment_size_id | UUID | O | 의류 사이즈 ID (`garment_sizes.id`, 치수 비교 기준) |
-| fit_type | string | O | 핏 타입 (`slim`, `regular`, `oversize`) |
-| suitability_pct | float | O | 종합 적합도 (%) |
 | accuracy_grade | string | O | 측정 정확도 등급 (`premium`·±1cm, `standard`·±2cm, `estimate`·±5cm) |
 | shoulder_diff_cm | float | X | 어깨 차이 (cm) |
 | chest_diff_cm | float | X | 가슴 차이 (cm) |
@@ -1759,7 +1752,7 @@ def call_colab_endpoint(colab_url: str, api_name: str, **kwargs):
 
 ### POST /api/v1/garments/{garment_id}/evaluate-fit
 
-특정 의류에 대해 즉석 핏 평가를 수행한다. 신체 측정 결과를 입력받아 모든 사이즈x핏 조합의 적합도를 반환한다.
+특정 의류에 대해 즉석 핏 평가를 수행한다. 신체 측정 결과를 입력받아 모든 사이즈(S~3XL)의 적합도를 반환한다.
 
 - **인증**: `(public)` 또는 JWT Bearer (`X-API-Key`는 Post-MVP SDK 참고)
 - 본 엔드포인트는 **저장 없이 계산 결과만 반환**한다.
@@ -1789,17 +1782,15 @@ def call_colab_endpoint(colab_url: str, api_name: str, **kwargs):
     {
       "garment_size_id": "770e8400-e29b-41d4-a716-446655440010",
       "variant_id": "660e8400-e29b-41d4-a716-446655440010",
-      "size": "M",
-      "fit_type": "regular",
-      "suitability_pct": 92.3,
+      "size_label": "M",
+      "confidence": 0.923,
       "is_recommended": true
     },
     {
       "garment_size_id": "770e8400-e29b-41d4-a716-446655440011",
       "variant_id": "660e8400-e29b-41d4-a716-446655440011",
-      "size": "L",
-      "fit_type": "slim",
-      "suitability_pct": 85.1,
+      "size_label": "L",
+      "confidence": 0.851,
       "is_recommended": false
     }
   ]
@@ -2181,7 +2172,7 @@ curl -s /api/v1/garments/$GARMENT_ID \
 curl -s -X POST /api/v1/garments/$GARMENT_ID/variants \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{"color":"white","size":"M","shoulder_width_cm":44.0,"chest_cm":96.0,"total_length_cm":68.0,"sleeve_length_cm":22.0}'
+  -d '{"color":"white","size_label":"M","shoulder_width_cm":44.0,"chest_cm":96.0,"total_length_cm":68.0,"sleeve_length_cm":22.0}'
 ```
 
 ---
@@ -2250,7 +2241,7 @@ MEASUREMENT_ID=$(curl -s -X POST /api/v1/body-measurements \
 curl -s -X POST /api/v1/fit-evaluations \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
-  -d "{\"measurement_id\":\"$MEASUREMENT_ID\",\"garment_size_id\":\"...\",\"fit_type\":\"regular\",\"suitability_pct\":87.5,\"accuracy_grade\":\"standard\",\"shoulder_diff_cm\":2.8,\"chest_diff_cm\":3.5}"
+  -d "{\"measurement_id\":\"$MEASUREMENT_ID\",\"garment_size_id\":\"...\",\"accuracy_grade\":\"standard\",\"shoulder_diff_cm\":2.8,\"chest_diff_cm\":3.5}"
 
 # 5. 의류별 즉석 핏 평가 (전 사이즈 비교)
 curl -s -X POST /api/v1/garments/550e8400.../evaluate-fit \
