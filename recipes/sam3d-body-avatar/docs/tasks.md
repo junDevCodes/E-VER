@@ -16,6 +16,10 @@
 - [x] Write notebook: T-pose generation via MHR
 - [x] Write notebook: Rigged GLB export via Blender headless
 - [x] Write notebook: Download results
+- [x] Write notebook: Gradio endpoint
 - [x] Create notebook_manifest.yaml
 - [x] Generate .ipynb notebook file
-- [ ] Test in Colab (requires manual verification)
+- [x] Test on Colab A100: inference OK (6.1s, 18439 verts)
+- [x] Test on Colab A100: Blender 4.2 FBX->GLB export with skinning OK
+- [x] Test on Colab A100: skinning verification 5/5 PASS (126 joints)
+- [x] Multiple review rounds (5 rounds of AI review + fix)
