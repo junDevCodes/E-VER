@@ -1408,3 +1408,133 @@
 ### 다음: Phase 3 (브라우저 실측 A~E)
 - `/vision-harness` 페이지에서 시나리오별 이벤트 로그 캡처 + 판정.
 - 실측은 사용자 브라우저에서 수행.
+
+## 66. 작업 범위 전환: 임베디드 비전 → E-VER SDK AR 시착 (2026-03-18)
+
+### 전환 배경
+
+- 임베디드 비전(E0~E5) 501건 테스트 통과, 빌드 통과 — 측정 파이프라인 안정화 완료.
+- 프로젝트 방향이 **E-VER = SDK (외부 쇼핑몰 임베드)** 로 재정의됨.
+- 기존 기획 대비 서비스 재정의 9건 확인 (FitEvaluation P0→P3, 런타임물리 P3→P0, SDK모듈화 P3→P0, Depth/Occlusion/Lighting P2→P0, 렌더링: AR 오버레이 전용, 카탈로그/회원/대시보드 삭제).
+
+### D1 리깅 모델 확정
+
+- **SAM3DBody GLB — MHR 126본 전체 유지** 확정.
+- `docs/archive/rigged_avatar.glb` (35.6MB, 19,455 vertices, 126 joints, 1 skin).
+- twist 본 44개 + face 본 14개 전부 유지 (의류 변형에 필수, CPU < 0.1ms/frame).
+- `@pixiv/three-vrm` 불필요. VRM body_presets 12종 사용 안 함.
+- 최적화 하지 않음 — visible=false (GPU 비용 0), IndexedDB 캐시.
+- `docs/archive/trellis2_output.glb` (272K vertices) — 순수 지오메트리, 리깅 없음, 별도 리깅 필수.
+
+### P0 기술 스택 확정
+
+| Feature | 기술 | 추가 의존성 |
+|---|---|---|
+| AR Overlay | VideoTexture 배경 + 투명 Scene | 없음 |
+| Depth | onnxruntime-web + Depth Anything V2 Small | onnxruntime-web ^1.20 |
+| Occlusion P0 | MediaPipe segmentationMask | 없음 |
+| Lighting | 4분할 luma gradient 자체 구현 | 없음 |
+| Cloth P0 | SkinnedMesh LBS + Normal Map Animation | 없음 |
+| Skeleton | SAM3DBody MHR 126본 | 없음 |
+| Asset Loading | GLTFLoader + DRACOLoader | 없음 |
+
+- WebXR Light Estimation 미사용: immersive-ar 세션 필수 → getUserMedia + MediaPipe 파이프라인 공존 불가.
+- 추가 패키지: **onnxruntime-web ^1.20** 유일.
+
+### F1~F6 기능 요청 통합
+
+| ID | 기능명 | 게이트 | 아키텍처 영향 |
+|---|---|---|---|
+| F1 | T-pose 캡처 | G1-1 | 기준 체형 캐시 |
+| F2 | 피부 인페인팅 | G1-2 | Canvas 2D 중간 컴포지팅 레이어 추가 |
+| F3 | 부위 세그먼트 | GR-2 | garment metadata contract 필요 |
+| F4 | 상반신 피팅 | GR-1 | QualityGate `upper_body` 모드 분기 |
+| F5 | 모션 컨트롤 | G1-3 | HandLandmarker (이미 @mediapipe/tasks-vision에 포함) |
+| F6 | 플레이그라운드 UI | G1-4 | /fit-test 레이아웃 변경 |
+
+### 4문서 체계 전환
+
+- `plan.md`: 임베디드 비전 계획서 → **E-VER SDK 구현 계획서** 로 완전 교체.
+- `task.md`: Phase 0~3 → **Gate Alpha Phase 1: GA-1** 으로 완전 교체.
+- `checklist.md`: Phase 0~2 완료 체크 → **GA-1 점검 체크리스트** (14항목) 로 완전 교체.
+- `history.md`: §66 추가 (본 항목).
+
+### 게이트 구조
+
+```text
+Gate Alpha: AR 기초 + PoseMapper + 에셋 + SkinnedMesh → 의류 1벌 화면 표시
+Gate Beta:  Depth + Occlusion + Lighting + Normal Map → 품질 향상
+Gate RC:    F4 상반신 + F3 부위 + Spring P1 + Occlusion P1 → 서비스 기능
+Gate 1.0:   F1~F6 전체 → 완성
+```
+
+### 다음: GA-1 (/fit-test AR 기초 환경)
+
+- /fit-test 페이지에 비전 파이프라인 연결 (카메라 → 포즈 → QG → 측정).
+- VideoTexture 배경 + 투명 Scene (AR 오버레이 기초).
+- 접이식 디버그 오버레이.
+
+---
+
+## §67. 기획 문서 정합성 전면 수정 (2026-03-18)
+
+### 배경
+
+- archive.md(기획 검토 아카이브) 확정 후, docs/ 전체 14개 문서에 대해 26건 설계 변경 반영 및 3회 검증 수행.
+- archive.md를 single source of truth로 하여 모든 기획/설계 문서의 정합성을 확보.
+
+### 수행 내역
+
+#### Round 1: 26건 타겟 변경 (8개 문서)
+
+대상: CLOTH_SIMULATION, AR_BODY_TRACKING, FINAL_PLANNING_DOCUMENT, TECH_STACK_AND_ARCHITECTURE, ASSET_PIPELINE, API_SPECIFICATION, dbdiagram.dbml, ERD
+
+- VRM 13본 → MHR 126본 (본 이름, 코드 스니펫, 매핑 테이블)
+- FitType slim/regular/oversize → Per-size GLB S~3XL + Lattice Modifier
+- Body presets 12종 → SAM3DBody shape_params 캐시
+- 런타임 물리 P3 → P0 (LBS + Spring), Rapier.js 제거
+- Normal Map P1 → P0.5
+- SDK P3 → P0
+- FitEvaluation P0 → P3 (Size Matching Algorithm 대체)
+
+#### Round 1 검증: 31건 잔여 이슈 발견
+
+- CRITICAL 8, HIGH 10, MEDIUM 8, LOW 5
+- 수정 문서 내 코드 스니펫/검증 테이블 잔존 + 미수정 7개 문서 충돌
+
+#### 미수정 6개 문서 수정
+
+대상: REQUIREMENTS_SPECIFICATION, WEBAR_ARCHITECTURE, MVP_PLANNING_FINAL, BUSINESS_PLANNING_DOCUMENT, IMAGE_FITTING_SUPPLEMENT, INFRA_PLANNING
+
+- [설계 변경] 노트 추가 또는 직접 텍스트 갱신
+
+#### Round 2 검증 → 20건 잔여 → 전량 수정
+
+- CRITICAL 3, HIGH 6, MEDIUM 8, LOW 3
+- ASSET_PIPELINE VRM 잔존, FINAL_PLANNING 적합도% P0 스코프, BUSINESS standalone webapp
+- 본 rotation only 규칙 블록 추가 (CLOTH_SIMULATION, AR_BODY_TRACKING)
+- dbdiagram.dbml suitability_pct/fit_type NULL 전환
+- MVP_PLANNING Two-Phase Hybrid Fitting 섹션 추가
+- REQUIREMENTS_SPECIFICATION Size Matching 명세 추가
+
+#### Round 3 검증 → 8건 잔여 → 전량 수정
+
+- CRITICAL 2: CLOTH_SIMULATION suitabilityPct UI props, TECH_STACK PoseMapper 본 수 설명
+- HIGH 1: WEBAR_ARCHITECTURE FitEvaluation ORM 잔존
+- MEDIUM 3: WEBAR enableFitEvaluation 플래그, Kalidokit 기술 스택, Depth Tier 스코프
+- LOW 2: Ammo.js P3 면책, Normal Map 핏 표현
+
+### 최종 정합성 상태
+
+| 문서 그룹 | 상태 |
+|---|---|
+| Planning 4종 (FINAL, MVP, BUSINESS, REQUIREMENTS) | ✅ PASS — 9개 설계 결정 전항 정합 |
+| Design 6종 (CLOTH_SIM, AR_BODY, TECH_STACK, AI_VTON, WEBAR, ASSET) | ✅ PASS (R3 수정 후) |
+| Schema/API 4종 (API_SPEC, dbdiagram, ERD, IMAGE_FITTING) | ✅ PASS |
+| Infra/기타 (INFRA, IMAGE_PIPELINE, docs_plan) | ✅ PASS |
+
+### 다음
+
+- GA-1 구현 착수 (task.md 기준)
+- 기획 문서는 freeze 상태 — 구현 중 설계 변경 시 archive.md 먼저 갱신 후 문서 반영
+- 기존 501건 테스트 + 빌드 통과 유지.

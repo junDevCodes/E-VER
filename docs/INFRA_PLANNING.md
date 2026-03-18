@@ -1,7 +1,7 @@
 # 인프라 기획서 — E-VER WebAR
 
-> **문서 버전**: 2.0
-> **작성일**: 2026-03-11 (v2.0 개정)
+> **문서 버전**: 2.1
+> **작성일**: 2026-03-18 (v2.1 개정)
 > **v1.0 작성일**: 2026-03-10
 > **프로젝트명**: WebAR 기반 가상 의류 시착 웹 애플리케이션
 > **개발 기간**: 2026.02.19 ~ 2026.04.03 (6주)
@@ -15,7 +15,7 @@
 
 본 인프라는 **Launch 경로에서 최소한의 역할만 수행**하도록 설계한다.
 
-> 아래 Colab/GPU 항목은 `Post-Launch/internal` 경로 기준이며, Launch 카탈로그 시착은 사전 등록된 GLB/VRM 에셋만 사용한다.
+> 아래 Colab/GPU 항목은 `Post-Launch/internal` 경로 기준이며, Launch 카탈로그 시착은 사전 등록된 GLB 에셋만 사용한다. **[설계 변경]** VRM → MHR 126본 GLB(`rigged_avatar.glb`, SAM3DBody 기반). `@pixiv/three-vrm` 사용 안 함.
 
 | 역할 | 인프라 담당 | Colab 담당 |
 |------|:---------:|:---------:|
@@ -34,7 +34,7 @@
 
 - **Launch 경로 GPU 서버 불필요**: 카탈로그 시착은 사전 등록 에셋만 사용하므로 런타임 GPU 서버가 필요 없다
 - **인프라 = 정적 서빙 + 데이터 저장소**: 프론트엔드 빌드 결과물 서빙 + 의류 메타데이터/이미지 저장
-- **AR은 클라이언트 사이드**: MediaPipe, Three.js, Kalidokit 등 모든 AR 처리는 사용자 브라우저에서 실행
+- **AR은 클라이언트 사이드**: MediaPipe, Three.js, 자체 쿼터니언 솔버(PoseMapper) 등 모든 AR 처리는 사용자 브라우저에서 실행. **[설계 변경]** "Kalidokit" 네이밍 폐기 → "자체 쿼터니언 솔버 (PoseMapper)"
 - **Post-Launch/internal GPU 경로 분리**: Colab 또는 전용 GPU gateway는 Launch 외부 경로로 분리하고, 생성 에셋은 검수 후 API를 통해 인프라에 반입한다
 - **`/home/` 기반 퍼미션 관리**: 제공 서버에서 시스템 디렉토리(`/data/`, `/mnt/`, `/opt/` 등) 권한을 임의로 변경할 수 없으므로, 모든 프로젝트 데이터와 볼륨은 `/home/ubuntu/e-ver/` 하위에 배치한다. 별도 HDD 없이 루트 디스크(SSD 320GB) 단일 구성으로 운영한다
 - **네트워크 계층 격리**: 앱(프론트엔드 프록시), 백엔드(데이터), CI/CD, 모니터링을 각각 독립 Docker 네트워크로 분리하여 최소 권한 원칙을 적용한다
@@ -103,7 +103,7 @@
 │                                                                  │
 │  ┌──────────────────────────────────────────────────────────┐  │
 │  │  에셋 스토리지 (/home/ubuntu/e-ver/data/)               │  │
-│  │  ├ assets/  — 의류 이미지, 3D GLB, 바디 프리셋 (서빙용)    │  │
+│  │  ├ assets/  — 의류 이미지, 3D GLB (서빙용)                 │  │
 │  │  ├ archive/ — 원본 이미지 아카이브                         │  │
 │  │  ├ backups/ — DB 백업 (14일 보관)                         │  │
 │  │  └ logs/    — 서비스 로그                                 │  │
@@ -270,12 +270,12 @@ server {
 | `GET/POST /api/v1/garments/*` | 의류 카탈로그 CRUD | 메타데이터 + 이미지 경로 |
 | `POST /api/v1/garments/{id}/images` | 상품 이미지 업로드 | 에셋 스토리지에 저장 |
 | `POST /api/v1/garments/{garment_id}/variants` | 변형 + 사이즈 치수 등록 | 내부적으로 `garment_sizes` upsert |
-| `GET /api/v1/body-presets` | 바디 프리셋 목록 | taxonomy 기반 representative anchor 12종 |
+| ~~`GET /api/v1/body-presets`~~ | ~~바디 프리셋 목록~~ | **[설계 변경]** 정적 바디 프리셋 12종 → SAM3DBody shape_params 동적 캐시로 대체. 이 엔드포인트는 shape_params 캐시 API로 전환 예정 |
 | `POST /api/v1/fitting-sessions` | 피팅 세션 기록 저장 | 사용자 시착 이력 |
 | `GET/POST /api/v1/fit-evaluations` | 핏 평가 결과 저장/조회 | 로그인 + 동의 세션만 저장 |
 | `GET /api/v1/favorites/*` | 즐겨찾기 관리 | 사용자별 |
 | `GET /api/v1/stats/fitting-sessions` | 관리 대시보드 통계 | 시착 횟수, 인기 의류 |
-| `POST /api/v1/assets/upload` | 운영자/내부 파이프라인 에셋 수신 | GLB, body preset, 썸네일 |
+| `POST /api/v1/assets/upload` | 운영자/내부 파이프라인 에셋 수신 | GLB, 썸네일. **[설계 변경]** body preset VRM 업로드 불필요 — SAM3DBody shape_params 동적 생성 |
 
 **인프라에서 담당하지 않는 것:**
 
@@ -309,7 +309,7 @@ server {
 | `garment_images` | 상품 이미지 경로 (정면/후면/측면/디테일) | 상품당 3~20장 |
 | `garment_variants` | 사이즈×색상 조합 (SKU, 재고, 3D 모델 URL) | 상품당 7~21개 |
 | `garment_sizes` | 사이즈별 실측 치수 (어깨, 가슴, 허리 등 cm) | 상품당 7개 |
-| `body_presets` | 바디 프리셋 (taxonomy 기반 representative anchor) | 12건 (초기 anchor) |
+| ~~`body_presets`~~ | ~~바디 프리셋 (taxonomy 기반 representative anchor)~~ | **[설계 변경]** 정적 12건 → SAM3DBody shape_params 동적 캐시로 대체. 테이블 구조 전환 예정 |
 | `fitting_sessions` | 피팅 세션 기록 | 증가 |
 | `body_measurements` | 신체 측정 결과 (11개 치수 + measurement_method + accuracy_grade) | 세션당 1건 |
 | `fit_evaluations` | 핏 평가 결과 (적합도, 핏 타입) | 세션당 1건 |
@@ -335,7 +335,7 @@ server {
 | `garments:{id}` | 10분 | 의류 상세 캐시 |
 | `assets:url:{variant_id}` | 1시간 | 에셋 URL 캐시 |
 | `rate_limit:{ip}` | 1분 | API Rate Limiting |
-| `body_presets:all` | 24시간 | 바디 프리셋 목록 (거의 불변) |
+| ~~`body_presets:all`~~ `shape_params:cache:{hash}` | 24시간 | **[설계 변경]** 정적 프리셋 목록 → SAM3DBody shape_params 동적 캐시 (hash 기반) |
 
 ### 3.5 에셋 스토리지 (로컬 볼륨)
 
@@ -365,10 +365,8 @@ server {
 │   │   │   └── {garment_id}/
 │   │   │       └── {variant_id}.glb     # Draco 압축 + KTX2 텍스처
 │   │   │
-│   │   ├── body-presets/                # 바디 프리셋 VRM (사전 배포)
-│   │   │   ├── body_male_xs_narrow_balanced.vrm
-│   │   │   ├── ...
-│   │   │   └── body_female_xxl_balanced_full.vrm   # representative anchor 12종
+│   │   ├── body-presets/                # [설계 변경] 정적 VRM 12종 → SAM3DBody shape_params 동적 캐시로 대체
+│   │   │   └── (디렉토리 유지, 동적 생성 캐시용 또는 폐기 예정)
 │   │   │
 │   │   ├── generated/                   # AI 생성 착장 이미지 (Colab에서 생성)
 │   │   │   └── {session_id}/
@@ -415,7 +413,7 @@ server {
 |----------|----------|------|
 | 의류 GLB (모바일) | < 2MB | Draco + KTX2 압축 후 |
 | 의류 GLB (데스크톱) | < 5MB | Draco + KTX2 압축 후 |
-| 바디 프리셋 VRM | < 3MB | taxonomy 기반 representative anchor 12종 |
+| ~~바디 프리셋 VRM~~ | ~~< 3MB~~ | **[설계 변경]** 정적 프리셋 VRM 12종 → SAM3DBody shape_params 동적 캐시. 사전 배포 에셋 불필요 |
 | 상품 이미지 | < 10MB/장 | JPEG/PNG/WEBP |
 | 착장 이미지 | ~500KB/장 | 1024×768 PNG |
 
@@ -1022,7 +1020,7 @@ Launch에서는 이 경로를 vendor self-service로 노출하지 않는다. 카
 |------|------|-----------|
 | OS + Docker 엔진 | `/` | ~30~50GB |
 | 프로젝트 전체 | `/home/ubuntu/e-ver/` | - |
-| 활성 에셋 (GLB/이미지/VRM) | `/home/ubuntu/e-ver/data/assets/` | ~100~150GB |
+| 활성 에셋 (GLB/이미지) | `/home/ubuntu/e-ver/data/assets/` | ~100~150GB |
 | 원본 이미지 아카이브 | `/home/ubuntu/e-ver/data/archive/` | ~20~30GB |
 | DB 백업 (14일 보관) | `/home/ubuntu/e-ver/data/backups/` | ~5GB |
 | 로그 보관 | `/home/ubuntu/e-ver/data/logs/` | ~5GB |
@@ -1041,7 +1039,8 @@ sudo usermod -aG docker $USER  # 로그아웃 후 재접속
 
 # 2. 프로젝트 디렉토리 준비 (/home/ 하위에 배치)
 mkdir -p /home/ubuntu/e-ver/data/{assets,archive,backups,logs}
-mkdir -p /home/ubuntu/e-ver/data/assets/{images,garments,body-presets,generated,tpose}
+mkdir -p /home/ubuntu/e-ver/data/assets/{images,garments,generated,tpose}
+# body-presets 디렉토리는 SAM3DBody shape_params 동적 캐시 전환으로 불필요
 
 # 3. 프로젝트 클론
 cd /home/ubuntu/e-ver
@@ -1062,8 +1061,8 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
 # 7. DB 마이그레이션
 docker compose exec backend alembic upgrade head
 
-# 8. 바디 프리셋 배포 (사전 제작된 representative anchor 12종 VRM)
-cp assets/body-presets/*.vrm /home/ubuntu/e-ver/data/assets/body-presets/
+# 8. [설계 변경] 바디 프리셋 VRM 배포 단계 폐기 — SAM3DBody shape_params 동적 캐시로 전환
+# cp assets/body-presets/*.vrm /home/ubuntu/e-ver/data/assets/body-presets/  # 불필요
 
 # 9. CI/CD 서비스 시작 (독립 매니페스트)
 docker compose -f docker-compose.cicd.yml up -d
@@ -1483,7 +1482,7 @@ Colab은 프로토타입/MVP 단계에서 비용 효율적이나, 다음 한계�
 - [ ] HTTPS 인증서 설정 (Let's Encrypt)
 - [ ] .env 파일 민감정보 설정 (DB_PASSWORD, JWT_SECRET_KEY, GRAFANA_PASSWORD)
 - [ ] DB 마이그레이션 완료 (Alembic upgrade head)
-- [ ] 바디 프리셋 VRM 12종 배포 (`/home/ubuntu/e-ver/data/assets/body-presets/`)
+- [ ] ~~바디 프리셋 VRM 12종 배포~~ **[설계 변경]** SAM3DBody shape_params 동적 캐시 전환으로 폐기
 - [ ] Nginx 라우팅 정상 동작 확인 (/, /api/v1/*, /assets/*, /jenkins/*, /grafana/*)
 - [ ] CORS 설정 확인
 - [ ] Rate Limiting 동작 확인
