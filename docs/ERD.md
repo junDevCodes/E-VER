@@ -441,7 +441,7 @@ CREATE TABLE garment_images (
 
 > **설계 변경**: fit_type(slim/regular/oversize) 기반 변형은 폐기, size_label(S~3XL) 독립 GLB로 대체 (archive.md §12)
 
-> **2NF 정규화**: 치수(어깨너비, 가슴둘레 등)는 `(garment_id, size_label)` 에 함수적 종속이다.
+> **2NF 정규화**: 치수(어깨너비, 가슴단면 등)는 `(garment_id, size_label)` 에 함수적 종속이다.
 > 이전 설계에서는 `garment_variants`에 치수 컬럼이 포함되어 같은 사이즈·핏의 다른 색상 변형마다
 > 치수 데이터가 중복 저장되었다. 이를 분리하여 데이터 무결성과 유지보수성을 확보한다.
 
@@ -449,13 +449,13 @@ CREATE TABLE garment_images (
 |------|------|----------|------|
 | id | UUID | PK, DEFAULT gen_random_uuid() | 사이즈 고유 ID |
 | garment_id | UUID | FK → garments(id) ON DELETE CASCADE, NOT NULL | 소속 의류 ID |
-| size_label | VARCHAR(10) | NOT NULL, CHECK | 사이즈 라벨 (XS/S/M/L/XL/XXL/3XL/FREE) — primary identifier |
+| size_label | VARCHAR(10) | NOT NULL, CHECK | 사이즈 라벨 (XS/S/M/L/XL/2XL/3XL/FREE) — primary identifier |
 | fit_type | VARCHAR(20) | NULL | DEPRECATED — 마이그레이션 시 DROP 예정. size_label 독립 GLB로 대체 (archive.md §12) |
 | shoulder_width_cm | NUMERIC(5,1) | - | 어깨너비 (cm) |
-| chest_cm | NUMERIC(5,1) | - | 가슴둘레 (cm) |
+| chest_width_cm | NUMERIC(5,1) | - | 가슴단면 (cm) — 의류 실측 단면 기준 |
 | total_length_cm | NUMERIC(5,1) | - | 총장 (cm) |
-| waist_cm | NUMERIC(5,1) | - | 허리둘레 (cm) |
-| hip_cm | NUMERIC(5,1) | - | 힙둘레 (cm) |
+| waist_width_cm | NUMERIC(5,1) | - | 허리단면 (cm) — 의류 실측 단면 기준 |
+| hip_width_cm | NUMERIC(5,1) | - | 힙단면 (cm) — 의류 실측 단면 기준 |
 | sleeve_length_cm | NUMERIC(5,1) | - | 소매길이 (cm) |
 | inseam_cm | NUMERIC(5,1) | - | 인심 (cm, 하의용) |
 | rise_cm | NUMERIC(5,1) | - | 밑위 (cm, 하의용) |
@@ -463,25 +463,25 @@ CREATE TABLE garment_images (
 | updated_at | TIMESTAMPTZ | DEFAULT NOW() | 수정 일시 |
 
 > 모든 치수 컬럼은 NULL 허용 — 카테고리별 필요 항목이 다르기 때문.
-> - 상의(top): shoulder_width_cm, chest_cm, total_length_cm, sleeve_length_cm 필수 권장
-> - 하의(bottom): waist_cm, hip_cm, total_length_cm, inseam_cm, rise_cm 필수 권장
-> - 원피스(dress): shoulder_width_cm, chest_cm, waist_cm, total_length_cm 필수 권장
-> - 아우터(outer): shoulder_width_cm, chest_cm, total_length_cm, sleeve_length_cm 필수 권장
+> - 상의(top): shoulder_width_cm, chest_width_cm, total_length_cm, sleeve_length_cm 필수 권장
+> - 하의(bottom): waist_width_cm, hip_width_cm, total_length_cm, inseam_cm, rise_cm 필수 권장
+> - 원피스(dress): shoulder_width_cm, chest_width_cm, waist_width_cm, total_length_cm 필수 권장
+> - 아우터(outer): shoulder_width_cm, chest_width_cm, total_length_cm, sleeve_length_cm 필수 권장
 
 ```sql
 CREATE TABLE garment_sizes (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     garment_id UUID NOT NULL REFERENCES garments(id) ON DELETE CASCADE,
     size_label VARCHAR(10) NOT NULL CHECK (
-        size_label IN ('XS', 'S', 'M', 'L', 'XL', 'XXL', '3XL', 'FREE')
+        size_label IN ('XS', 'S', 'M', 'L', 'XL', '2XL', '3XL', 'FREE')
     ),
     -- DEPRECATED: fit_type은 마이그레이션 시 DROP 예정 (archive.md §12)
     fit_type VARCHAR(20),
     shoulder_width_cm NUMERIC(5,1),
-    chest_cm NUMERIC(5,1),
+    chest_width_cm NUMERIC(5,1),
     total_length_cm NUMERIC(5,1),
-    waist_cm NUMERIC(5,1),
-    hip_cm NUMERIC(5,1),
+    waist_width_cm NUMERIC(5,1),
+    hip_width_cm NUMERIC(5,1),
     sleeve_length_cm NUMERIC(5,1),
     inseam_cm NUMERIC(5,1),
     rise_cm NUMERIC(5,1),
@@ -611,9 +611,9 @@ CREATE TABLE favorites (
 | shape_params | JSONB | NOT NULL | SAM3DBody 45-dimension shape parameters |
 | model_url | VARCHAR(500) | NOT NULL | 3D 바디 모델 URL (.vrm) |
 | height_cm | NUMERIC(5,1) | NOT NULL | 키 (cm) |
-| chest_cm | NUMERIC(5,1) | NOT NULL | 가슴둘레 (cm) |
-| waist_cm | NUMERIC(5,1) | NOT NULL | 허리 둘레 (cm) |
-| hip_cm | NUMERIC(5,1) | NOT NULL | 엉덩이 둘레 (cm) |
+| chest_circumference_cm | NUMERIC(5,1) | NOT NULL | 가슴둘레 (cm) |
+| waist_circumference_cm | NUMERIC(5,1) | NOT NULL | 허리 둘레 (cm) |
+| hip_circumference_cm | NUMERIC(5,1) | NOT NULL | 엉덩이 둘레 (cm) |
 | shoulder_width_cm | NUMERIC(5,1) | NOT NULL | 어깨 너비 (cm) |
 | arm_length_cm | NUMERIC(5,1) | NOT NULL | 팔길이 (cm) |
 | inseam_cm | NUMERIC(5,1) | NOT NULL | 다리안쪽 길이 (cm) |
@@ -631,9 +631,9 @@ CREATE TABLE body_presets (
     shape_params JSONB NOT NULL,
     model_url VARCHAR(500) NOT NULL,
     height_cm NUMERIC(5,1) NOT NULL,
-    chest_cm NUMERIC(5,1) NOT NULL,
-    waist_cm NUMERIC(5,1) NOT NULL,
-    hip_cm NUMERIC(5,1) NOT NULL,
+    chest_circumference_cm NUMERIC(5,1) NOT NULL,
+    waist_circumference_cm NUMERIC(5,1) NOT NULL,
+    hip_circumference_cm NUMERIC(5,1) NOT NULL,
     shoulder_width_cm NUMERIC(5,1) NOT NULL,
     arm_length_cm NUMERIC(5,1) NOT NULL,
     inseam_cm NUMERIC(5,1) NOT NULL,
@@ -1443,9 +1443,9 @@ INSERT INTO body_presets (
     torso_or_pelvis_profile,
     model_url,
     height_cm,
-    chest_cm,
-    waist_cm,
-    hip_cm,
+    chest_circumference_cm,
+    waist_circumference_cm,
+    hip_circumference_cm,
     shoulder_width_cm,
     arm_length_cm,
     inseam_cm,
@@ -1457,13 +1457,13 @@ INSERT INTO body_presets (
     ('male_m_balanced_balanced',   'male',   'M',   'balanced', 'balanced', '/assets/body-presets/body_male_m_balanced_balanced.vrm',   175.0,  92.0, 80.0,  96.0, 44.0, 60.0, 78.0, 46.5, 55.0),
     ('male_m_broad_balanced',      'male',   'M',   'broad',    'balanced', '/assets/body-presets/body_male_m_broad_balanced.vrm',      176.0,  95.0, 81.0,  97.0, 46.0, 60.5, 78.0, 46.5, 55.0),
     ('male_l_broad_full',          'male',   'L',   'broad',    'full',     '/assets/body-presets/body_male_l_broad_full.vrm',          179.0, 100.0, 88.0, 102.0, 47.5, 62.0, 80.0, 47.5, 56.0),
-    ('male_xxl_balanced_full',     'male',   'XXL', 'balanced', 'full',     '/assets/body-presets/body_male_xxl_balanced_full.vrm',     183.0, 110.0, 98.0, 108.0, 49.0, 64.0, 82.0, 49.0, 58.0),
+    ('male_2xl_balanced_full',     'male',   '2XL', 'balanced', 'full',     '/assets/body-presets/body_male_2xl_balanced_full.vrm',     183.0, 110.0, 98.0, 108.0, 49.0, 64.0, 82.0, 49.0, 58.0),
     ('female_xs_narrow_balanced',  'female', 'XS',  'narrow',   'balanced', '/assets/body-presets/body_female_xs_narrow_balanced.vrm',  155.0,  78.0, 60.0,  84.0, 36.0, 54.0, 72.0, 40.0, 48.0),
     ('female_s_narrow_tapered',    'female', 'S',   'narrow',   'tapered',  '/assets/body-presets/body_female_s_narrow_tapered.vrm',    158.0,  82.0, 64.0,  88.0, 38.0, 55.0, 73.0, 41.0, 49.0),
     ('female_m_balanced_balanced', 'female', 'M',   'balanced', 'balanced', '/assets/body-presets/body_female_m_balanced_balanced.vrm', 163.0,  86.0, 68.0,  92.0, 40.0, 57.0, 75.0, 42.5, 50.5),
     ('female_m_broad_balanced',    'female', 'M',   'broad',    'balanced', '/assets/body-presets/body_female_m_broad_balanced.vrm',    164.0,  88.0, 69.0,  93.0, 42.0, 57.5, 75.0, 42.5, 50.5),
     ('female_l_broad_full',        'female', 'L',   'broad',    'full',     '/assets/body-presets/body_female_l_broad_full.vrm',        167.0,  94.0, 76.0,  98.0, 43.0, 58.5, 76.0, 43.0, 51.0),
-    ('female_xxl_balanced_full',   'female', 'XXL', 'balanced', 'full',     '/assets/body-presets/body_female_xxl_balanced_full.vrm',   170.0, 104.0, 86.0, 104.0, 44.5, 60.0, 78.0, 44.5, 53.0);
+    ('female_2xl_balanced_full',   'female', '2XL', 'balanced', 'full',     '/assets/body-presets/body_female_2xl_balanced_full.vrm',   170.0, 104.0, 86.0, 104.0, 44.5, 60.0, 78.0, 44.5, 53.0);
 
 -- ============================================================
 -- 관리자 계정
@@ -1584,10 +1584,10 @@ erDiagram
         VARCHAR size_label "NOT NULL"
         VARCHAR fit_type "DEPRECATED"
         NUMERIC shoulder_width_cm
-        NUMERIC chest_cm
+        NUMERIC chest_width_cm
         NUMERIC total_length_cm
-        NUMERIC waist_cm
-        NUMERIC hip_cm
+        NUMERIC waist_width_cm
+        NUMERIC hip_width_cm
         NUMERIC sleeve_length_cm
         NUMERIC inseam_cm
         NUMERIC rise_cm
@@ -1632,9 +1632,9 @@ erDiagram
         JSONB shape_params "NOT NULL SAM3DBody 45-dim"
         VARCHAR model_url "NOT NULL"
         NUMERIC height_cm "NOT NULL"
-        NUMERIC chest_cm "NOT NULL"
-        NUMERIC waist_cm "NOT NULL"
-        NUMERIC hip_cm "NOT NULL"
+        NUMERIC chest_circumference_cm "NOT NULL"
+        NUMERIC waist_circumference_cm "NOT NULL"
+        NUMERIC hip_circumference_cm "NOT NULL"
         NUMERIC shoulder_width_cm "NOT NULL"
         NUMERIC arm_length_cm "NOT NULL"
         NUMERIC inseam_cm "NOT NULL"
@@ -1925,8 +1925,8 @@ Alembic 마이그레이션 실행 순서:
 SELECT
     v.id, v.color, v.pattern, v.model_url, v.is_default,
     s.size_label,
-    s.shoulder_width_cm, s.chest_cm, s.total_length_cm,
-    s.waist_cm, s.hip_cm, s.sleeve_length_cm,
+    s.shoulder_width_cm, s.chest_width_cm, s.total_length_cm,
+    s.waist_width_cm, s.hip_width_cm, s.sleeve_length_cm,
     s.inseam_cm, s.rise_cm
 FROM garment_variants v
 JOIN garment_sizes s ON v.garment_size_id = s.id
@@ -1943,7 +1943,7 @@ SELECT
     fe.shoulder_diff_cm, fe.chest_diff_cm,
     fe.waist_diff_cm, fe.hip_diff_cm,
     gs.size_label,
-    gs.shoulder_width_cm, gs.chest_cm
+    gs.shoulder_width_cm, gs.chest_width_cm
 FROM fit_evaluations fe
 JOIN garment_sizes gs ON fe.garment_size_id = gs.id
 JOIN body_measurements bm ON fe.measurement_id = bm.id
