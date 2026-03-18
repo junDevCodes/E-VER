@@ -11,7 +11,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
   return (
     <div className="h-full">
       {children}
-      <nav className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50">
+      <nav className="fixed bottom-12 left-1/2 -translate-x-1/2 z-50">
         <div className="flex items-start gap-0 bg-white rounded-[10px] outline-1 outline-primary p-1.5 shadow-lg">
           <Link
             href="/docs/sdk"
