@@ -1,0 +1,143 @@
+지금 시점에 mesh only -> humanoid skeleton + skinning weights를 끝까지 자동으로 해주는 오픈소스는 많지 않습니다. 당신의 입력 조건(옷 입은 사람, arbitrary topology, 100K-500K, 비 T-pose 가능)까지 넣으면 실사용 후보는 사실상 RigAnything, Make-It-Animatable, UniRig 중심이고, RigNet은 레거시 baseline, ASMR/HumanRig/MagicArticulate는 아직 직접 쓰기엔 제약이 큽니다. 상용/API 쪽까지 포함하면 Meshy와 Anything World만 자동화 규칙을 통과합니다.
+표기:
+- 예 = 공식 문서/코드로 확인
+- 부분 = 가능하지만 제약 큼
+- 불명 = 공개 문서에서 확인 불가
+- 무효 = 당신의 “API/CLI 없는 웹 업로드는 invalid” 규칙상 제외
+실사용 비교표
+도구	한줄 설명	입력 -> 출력	Skeleton 타입	임의 포즈 입력	Skinning / DQ / 관절 artifact
+RigAnything	template-free, direct rigged GLB 생성	.glb/.obj -> rigged .glb + .npz	자동 예측, template-free	예 (project page가 arbitrary pose 명시)	LBS 계열; DQ 불명; artifact 낮음(논문/데모 기준)
+Make-It-Animatable	humanoid 특화, 매우 빠른 auto-rig	mesh/3DGS(.glb/.obj/.ply 등 via trimesh) -> FBX/BLEND + GLB preview	Mixamo-like humanoid template 기반 예측	예	표준 blend weights + Blender armature export; repo는 paper의 DQ 표현을 ortho6d로 교체; artifact 낮음
+UniRig	범용 2-stage auto-rigging	.obj/.fbx/.glb/.vrm -> skeleton.fbx -> skin.fbx -> rigged .glb/.fbx	자동 예측; skeleton 수정 후 skinning 가능	예	표준 per-vertex weights; DQ 불명; artifact 낮음~중
+Puppeteer	auto-rig + animation까지 연결하는 범용 파이프라인	주로 .obj -> rig.txt -> .fbx	자동 예측	부분/예(diverse-pose subset 학습, 공식 T-pose 요구 없음)	표준 weights; DQ 불명; 품질 좋음
+RigNet	2020 원조 baseline	*_remesh.obj -> _rig.txt -> FBX(Maya)	자동 예측	부분	LBS; DQ 없음; AI clothed mesh에 artifact 중~높음
+HumanRig	humanoid 대규모 데이터셋 기반 방법	논문상 humanoid mesh -> skeleton+weights	고정 Mixamo topology	아니오(T-pose 데이터셋)	LBS 추정; 품질 좋음
+ASMR	source skeleton/motion을 mesh에 맞춰 적응	source mesh + source skeletal motion -> adapted skeleton + weights	사용자/소스 skeleton 입력형	예	skinning weights 예측; DQ 불명
+MagicArticulate	articulation-ready object용 선행작	현재 공개본은 주로 mesh -> skeleton	자동 예측	예	skinning은 논문엔 있으나 공개본은 skeleton 위주
+AccuRig	무료 desktop humanoid auto-rigger	FBX/OBJ -> FBX/USD	고정 humanoid template	부분(T/A/relaxed A/special poses 권장)	black-box; DQ 불명; clean humanoid에 강함
+Mixamo	웹 기반 biped auto-rigger	웹 업로드 -> rigged character/animation download	고정 Mixamo skeleton	부분(default/neutral pose 권장)	black-box; DQ 불명; 큰 clothing/hair/appendage에 약함
+Anything World	hosted rigging API	.obj/.fbx/.dae/.gltf/.glb/.zip -> .fbx/.glb/.gltf/.dae	category-driven template	불명(orientation 제약 강함)	black-box
+Meshy AI	hosted humanoid rigging API	textured humanoid .glb -> rigged .glb/.fbx + walk/run	표준 humanoid internal rig	불명(clear limbs 필요)	black-box
+Blender Rigify + Auto Weights	metarig를 맞춘 뒤 auto-weights	Blender mesh -> rigged FBX/GLB	고정 metarig template	예(하지만 skeleton을 스스로 맞춰야 함)	bone heat weights; Blender deform에서 preserve-volume 사용 가능; clothes에 artifact 높음
+링크 / 라이선스 / 코드 상태
+도구	공식 링크
+UniRig	Repo: https://github.com/VAST-AI-Research/UniRig / Project: https://zjp-shadow.github.io/works/UniRig/
+RigAnything	Repo: https://github.com/Isabella98Liu/RigAnything / Project: https://www.liuisabella.com/RigAnything/
+ASMR	Repo: https://github.com/seokhyeonhong/asmr / Project: https://seokhyeonhong.github.io/projects/asmr/
+Make-It-Animatable	Repo: https://github.com/jasongzy/Make-It-Animatable / Project: https://jasongzy.github.io/Make-It-Animatable/
+RigNet	Repo: https://github.com/zhan-xu/RigNet / Project: https://zhan-xu.github.io/rig-net/
+HumanRig	Repo: https://github.com/c8241998/HumanRig / Project: https://c8241998.github.io/HumanRig/
+MagicArticulate	Repo: https://github.com/Seed3D/MagicArticulate / Site: https://chaoyuesong.github.io/MagicArticulate/
+Puppeteer	Repo: https://github.com/Seed3D/Puppeteer / Site: https://chaoyuesong.github.io/Puppeteer/
+AccuRig	Site: https://actorcore.reallusion.com/auto-rig
+Mixamo	Site: https://www.mixamo.com/ / FAQ: https://helpx.adobe.com/creative-cloud/faq/mixamo-faq.html
+Anything World	API: https://anything.world/anything-world-apis / Docs: https://anything-world.gitbook.io/anything-world/api/rest-api-references
+Meshy AI	API docs: https://docs.meshy.ai/en/api/rigging-and-animation
+Blender Rigify + Auto Weights	Docs: https://docs.blender.org/manual/en/latest/addons/rigging/rigify/index.html / source mirror: https://github.com/blender/blender-addons
+추가로 확인한 커뮤니티 래퍼
+- pKrime/brignet — https://github.com/pKrime/brignet, GPLv3, 2024-03-07, README가 직접 “dead”라고 적음. 역사적 의미는 있지만 추천 불가.
+- L-Medici/Rignet_blender_addon — https://github.com/L-Medici/Rignet_blender_addon, GPLv3, 2021-07-20, 구형 wrapper.
+- shankarsivarajan/bRigNet_load_skeleton — RigNet 결과 import 유틸리티일 뿐, full auto-rigger는 아님.
+핵심 판정
+- 직접 usable OSS: RigAnything, Make-It-Animatable, UniRig, Puppeteer, RigNet
+- 부분 공개 / 직접 unusable: ASMR, HumanRig, MagicArticulate
+- API 유효: Anything World, Meshy AI
+- 자동화 규칙상 무효: AccuRig, Mixamo
+- 세미자동: Blender Rigify + Auto Weights
+Colab에서 바로 쓸 수 있는 TOP 3 추천
+- 1. RigAnything
+  - 당신의 요구와 가장 직접적으로 맞습니다: arbitrary pose, rigged GLB direct output, Py3.11, torch cu126 예시, 2초 미만.
+  - 단점은 비상업 연구용 라이선스와 OBJ texture 손실, 그리고 고해상도는 simplify 옵션을 켜야 할 수 있다는 점입니다.
+- 2. Make-It-Animatable
+  - humanoid-specific이라 clothed human figure에 제일 잘 맞습니다.
+  - PLY까지 처리하기 쉽고, 기존 mesh를 Blender에서 그대로 rigging하기 때문에 geometry/texture 보존성이 좋습니다.
+  - 다만 공식 UX가 Gradio + Blender export라서 UniRig/RigAnything보다 “CLI만으로 깔끔하게 끝”나는 맛은 덜합니다.
+- 3. UniRig
+  - MIT, batch, OBJ/FBX/GLB/VRM, original target GLB merge까지 있어서 장기적으로 가장 실무적입니다.
+  - 단점은 설치 난이도입니다. spconv, flash-attn, torch_scatter 때문에 Colab 셋업이 제일 까다롭습니다.
+보너스:
+- Hosted easiest: Meshy AI
+- Commercial-friendly OSS: UniRig, Make-It-Animatable
+- 연구 benchmark baseline: RigNet
+TOP 3 최소 실행 예시
+먼저, PLY 입력이면 대부분 툴이 바로 못 받으므로 변환하세요.
+import trimesh
+mesh = trimesh.load("/content/input.ply")
+mesh.export("/content/input.glb")
+1) RigAnything
+git clone https://github.com/Isabella98Liu/RigAnything
+cd RigAnything
+python -m venv .venv
+source .venv/bin/activate
+pip install torch torchvision --index-url https://download.pytorch.org/whl/cu126
+pip install -r requirements.txt
+pip install -U "huggingface_hub[cli]"
+hf download Isabellaliu/RigAnything --local-dir ckpt/
+# preserve 우선이면 simplify_flag=0
+# high-poly 안전성 우선이면 simplify_flag=1 target_face_count=8192~20000
+sh scripts/inference.sh /content/input.glb 1 8192
+# 결과:
+# outputs/input/input_simplified_rig.glb
+2) Make-It-Animatable
+git clone https://github.com/jasongzy/Make-It-Animatable --recursive --single-branch
+cd Make-It-Animatable
+python -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+pip install gradio trimesh torch torchvision pytorch3d
+# README대로 weights / data / FBX2glTF 다운로드 필요
+# 가장 쉬운 공식 경로: UI 실행
+python app.py
+headless에 가깝게 돌리려면:
+from app import init_models, DB, prepare_input, preprocess, infer, vis, vis_blender
+db = DB()
+init_models()
+prepare_input("/content/input.glb", db=db, export_temp=False)
+preprocess(db)
+infer(input_normal=False, db=db)
+vis(bw_fix=True, bw_vis_bone="LeftArm", no_fingers=True, db=db)
+vis_blender(
+    reset_to_rest=True,
+    remove_fingers=True,
+    rest_pose_type="No",
+    ignore_pose_parts=[],
+    animation_file=None,
+    retarget=True,
+    inplace=True,
+    db=db,
+)
+print("exported:", db.anim_path)   # FBX / BLEND
+print("preview :", db.anim_vis_path)  # GLB preview
+3) UniRig
+git clone https://github.com/VAST-AI-Research/UniRig
+cd UniRig
+python -m venv .venv
+source .venv/bin/activate
+pip install torch torchvision
+pip install -r requirements.txt
+# README 추가 의존성
+# spconv / torch_scatter / torch_cluster / flash-attn 는
+# 현재 torch+cuda 조합에 맞는 wheel로 설치해야 함
+# 1) skeleton
+bash launch/inference/generate_skeleton.sh \
+  --input /content/input.glb \
+  --output /content/out_skeleton.fbx
+# 2) skinning
+bash launch/inference/generate_skin.sh \
+  --input /content/out_skeleton.fbx \
+  --output /content/out_skin.fbx
+# 3) merge back to original textured mesh
+bash launch/inference/merge.sh \
+  --source /content/out_skin.fbx \
+  --target /content/input.glb \
+  --output /content/input_rigged.glb
+내 추천 결론
+- 연구/프로토타입이면 RigAnything
+- clothed humanoid 품질 우선이면 Make-It-Animatable
+- 장기 실무 + batch + 라이선스면 UniRig
+- 유료 API 허용이면 Meshy AI가 제일 빠른 현실 해법입니다
+- 500K 그대로는 거의 어느 툴도 보장하지 않습니다. 실전에서는 100K 이하로 한 번 정리하는 게 안전합니다
+원하면 다음으로 바로 이어서 해줄 수 있습니다:
+1. 이 표를 기준으로 당신의 입력 조건만 남긴 shortlist 표로 더 압축해주기
+2. RigAnything / Make-It-Animatable / UniRig 각각에 대해 Colab notebook 셀 단위 설치 스크립트 써주기
+3. 500K human mesh -> decimation -> auto-rig -> GLB 검증 파이프라인을 자동화용으로 설계해주기

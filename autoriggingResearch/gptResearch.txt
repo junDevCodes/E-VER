@@ -1,0 +1,214 @@
+# 2026-03-18 기준 단일 텍스처드 3D 인체 메쉬 자동 리깅 도구 전수 조사
+
+## 연구 범위와 평가 기준
+
+본 조사는 “단일 3D 인체 메쉬(옷 포함, static, arbitrary topology)”를 입력으로 받아 **humanoid skeleton(최소 20+ joints)**과 **per-vertex skinning weights(JOINTS_0 + WEIGHTS_0)**를 자동 생성하고, **GLB/FBX/VRM(스킨 포함)**로 내보낼 수 있는 도구를 2026-03-18 기준으로 전수 조사했다. 특히 사용자가 명시한 제약(Colab A100 40GB, Python 3.11–3.12, PyTorch 2.6–2.9 / CUDA 12.4–12.6, 업로드 강제 웹툴은 “자동화 불가”로 처리)을 뼈대로 삼아, 각 도구의 “실제 파이프라인 구성 가능성”을 기준으로 적합/부적합을 가른다.
+
+출력 포맷이 **GLB(glTF 2.0)**인 경우, glTF 2.0 스펙은 스키닝을 **Linear Blend Skinning(LBS)** 기반의 `skin`/`joints` 및 지정된 vertex attributes로 정의한다. 따라서 “rigged GLB”로 출력되는 파이프라인은 원칙적으로 LBS 스키닝 표준을 따른다고 해석하는 것이 타당하다. citeturn46search0
+
+## 도구 지형과 핵심 트레이드오프
+
+2024–2026 구간의 자동 리깅 도구는 크게 세 축으로 나뉜다.
+
+첫째, **로컬 실행 가능한 오픈소스(또는 연구용 공개) ML 리거**다. 이 범주에는 UniRig, RigAnything, Make-It-Animatable, instance-rig, (범용 오브젝트 리깅 쪽으로는) Puppeteer/MagicArticulate, 과거 원조 계열인 RigNet(RigNet 파생/후속인 MoRig 포함) 등이 들어간다. 이 그룹의 장점은 “완전 자동화(배치/CLI/파이썬 통합)”가 가능하다는 점이고, 단점은 (1) 최신 Python/PyTorch/CUDA 조합에서 의존성 충돌이 잦고 (2) 고폴리(100K–500K vertices) 입력을 그대로 통과시키기보다는 내부 샘플링/단순화/리메시를 수행해 **원본 UV/PBR 100% 보존을 보장하기 어렵다**는 점이다. citeturn6view1turn39view0turn12view0turn43view0turn37view0turn46search2
+
+둘째, **클라우드 API 기반 자동 리깅**이다(Anything World API, Meshy Auto-Rigging API). 장점은 (1) Colab에서 가장 빠르게 붙일 수 있고 (2) 배치 처리/비동기 폴링 같은 “대량 처리” 관점의 API UX가 잘 갖춰져 있다는 점이다. 반면 단점은 (1) 비용(크레딧), (2) 입력 폴리곤/페이스 제한(예: Meshy는 특정 경로에서 300k faces 제한), (3) 결과 스켈레톤 표준/리타게팅 호환성이 문서에 명확히 고정돼 있지 않은 경우가 있다는 점이다. citeturn38view0turn35view0turn36view1
+
+셋째, **GUI 중심 상용/웹 서비스**다(AccuRig, Mixamo). 이들은 “한 번 모델을 올려서 결과를 받는” 워크플로는 편하지만, 사용자가 요구한 “자동화 가능한 API/CLI” 관점에서는 상당수가 **부적합**(또는 라이선스/약관상 자동화가 사실상 불가)로 판정된다. citeturn24search2turn24search13turn28view1turn46search1
+
+image_group{"layout":"carousel","aspect_ratio":"16:9","query":["UniRig automatic rigging results skeleton skinning","Make-It-Animatable auto rigging humanoid","RigAnything template-free rigging transformer","Meshy auto rigging API rigged glb"],"num_per_query":1}
+
+## 전체 도구 비교 테이블
+
+아래 표들은 사용자가 요구한 조사 항목(라이선스/입출력/스켈레톤 타입/포즈/스키닝/리소스/추론시간/Colab/자동화/의상 메쉬/커밋 등)과 추가 비교 축(디시메이션/텍스처 보존/배치/리타게팅)을 **세 개의 표로 분해**해 모두 포함한다(가독성 목적).
+
+### 공개성, 자동화, 유지보수 관점
+
+| 도구 | 라이선스/공개성 | API/CLI | 마지막 커밋/릴리즈 신뢰도 | Colab 자동화 적합성(요구 제약 기준) | 배치 처리 |
+|---|---|---|---|---|---|
+| UniRig citeturn6view0turn6view1turn44view0turn40view0 | GitHub 코드 공개(라이선스: GitHub 표기 기준) citeturn6view0 | CLI 제공(다단계 task: skeleton/skin/merge/full, `--input_dir` 등 배치 힌트) citeturn6view1 | 커밋 히스토리 상 2026-01-06까지 업데이트 citeturn44view0 | **유력(로컬 실행)**. 다만 레포가 특정 torch 버전을 예시로 제시(환경 맞춤 필요 가능) citeturn6view1 | 입력 디렉터리 기반 배치 옵션이 문서에 등장 citeturn6view1 |
+| RigAnything citeturn9view0turn10view0turn45view0turn39view0 | **Adobe Research License(연구용/비상업 제한)** citeturn10view0 | CLI/스크립트 형태 제공(레포 구조상) citeturn9view0 | 2025-10-23 커밋까지 확인 citeturn45view0 | **조건부**(라이선스 제약 + 고폴리/텍스처 보존 이슈) citeturn10view0turn39view0 | 문서상 “여러 자산”을 전제로 하지만, 배치 인터페이스는 구현 확인 필요 citeturn39view0 |
+| ASMR citeturn21search1turn23view0 | GitHub 레포는 있으나 “코드 곧 공개” 상태 citeturn23view0 | (현재) 실사용 CLI/API 불가 citeturn23view0 | 코드 미공개로 재현성/운용 신뢰도 낮음 citeturn23view0 | **부적합(현 시점)** citeturn23view0 | N/A |
+| Make-It-Animatable citeturn11view0turn12view0turn45view1turn17view0 | MIT citeturn11view0 | Gradio 데모 + 스크립트/Blender 연동 코드 citeturn11view0turn17view0 | 2025-05-19까지 커밋 확인 citeturn45view1 | **조건부(로컬 실행)**. Blender/FBX2glTF 등 부수 의존성으로 Colab 세팅 난이도↑ citeturn11view0turn17view0 | 명시적 배치 CLI는 문서 확인 필요(코드로는 가능) citeturn17view0 |
+| RigNet (SIGGRAPH 2020) citeturn46search2turn46search5turn46search8turn46search15 | GPL-3.0 또는 상업 라이선스(코드 헤더에 명시) citeturn46search8 | 학술 코드 파이프라인(모델 실행/후처리 스크립트) citeturn46search2turn46search15 | 고전 레포(현대 스택과 호환성은 별도 검증 필요) citeturn46search2 | **제약 큼**: Maya 기반 FBX 조립 스크립트가 포함(Colab에서 곤란) citeturn46search15 | 배치보단 연구용 파이프라인 성격 citeturn46search2 |
+| MoRig (SIGGRAPH Asia 2022) citeturn46search19 | Apache-2.0 citeturn46search19 | 연구용 코드 citeturn46search19 | 후속 작업/데이터 의존(실사용은 추가 검증 필요) citeturn46search19 | **제약 큼(추가 검증 필요)** citeturn46search19 | 미확인 |
+| instance-rig citeturn43view0turn45view2 | MIT + pip 배포 citeturn43view0 | **CLI: `instance-rig`** citeturn43view0 | 2026-02-24 커밋까지 확인 citeturn45view2 | **유력(로컬/간단 설치)**. 다만 포즈/정렬 가정이 강함 citeturn43view0 | zip 업로드/서비스 형태(Gradio)도 제공 citeturn43view0 |
+| Puppeteer (NeurIPS 2025) citeturn37view0 | Apache-2.0 citeturn37view0 | `demo_rigging.sh`, `export.py` 등 제공 citeturn37view0 | Py3.10 + torch2.1.1 + CUDA11.8 예시(요구 스택과 차이) citeturn37view0 | **조건부**(환경/의존성 갭 + “humanoid 전용”이 아님) citeturn37view0 | 예제 폴더 기반 자동화 가능 citeturn37view0 |
+| MagicArticulate (CVPR 2025) citeturn37view1 | Apache-2.0 citeturn37view1 | 연구 코드/체크포인트 다운로드 방식 citeturn37view1 | Py3.10 + torch2.1.1 예시 citeturn37view1 | **조건부**(범용 articulation 중심) citeturn37view1 | 데이터/코드 기반 배치 가능 citeturn37view1 |
+| HumanRig (CVPR 2025 Highlight) citeturn43view1turn41search7 | 레포는 MIT로 표기되나 “TODO: Release code” 상태 citeturn43view1 | 실사용 코드 미공개 citeturn43view1 | 코드 미공개로 운영 불가 citeturn43view1 | **부적합(현 시점)** citeturn43view1 | N/A |
+| Auto-Connect RigFormer (NeurIPS 2025) citeturn42search0turn42search1 | 논문/프로젝트는 확인되나 오픈소스 구현은 미확인 citeturn42search0turn42search1 | 미확인 citeturn42search0 | 연구 결과물 중심 citeturn42search1 | **부적합(“도구” 관점)** citeturn42search0 | N/A |
+| RigMo (CVPR 2026 수용 소식/프로젝트) citeturn42search2turn42search9 | 프로젝트 페이지는 있으나 “메쉬 1개 입력→리그 출력 도구” 형태는 미확인 citeturn42search2turn42search9 | 미확인 citeturn42search2 | 연구 프레임워크 성격 citeturn42search9 | **부적합(현 요구사항 형태로는)** citeturn42search2 | N/A |
+| Meshy Auto-Rigging API citeturn35view0turn36view1turn47search1 | 상용 API(백엔드 폐쇄) citeturn35view0 | **REST API** citeturn35view0 | 문서/스펙이 명확(태스크 기반) citeturn35view0turn36view1 | **매우 유력(Colab에서 HTTP로 즉시)** citeturn35view0turn36view1 | 태스크/큐 기반으로 대량 처리 구조 citeturn35view0turn36view1 |
+| Anything World API citeturn30view0turn38view0turn31search2 | 상용 API(클라이언트는 오픈소스) citeturn30view0turn31search2 | REST API + Python 패키지/CLI citeturn30view0turn31search2 | 문서에 입력 파일 타입/비동기 폴링 명시 citeturn38view0turn34search0 | **유력(HTTP/CLI로 즉시)**. 단 rigging 자체가 약 3분 소요 명시 citeturn34search0 | “다수 모델 at scale”를 전면에 둔 설계 citeturn30view0 |
+| AccuRig citeturn24search1turn24search2turn24search13turn24search8 | 무료 다운로드(상용 서비스/계정 연동) citeturn24search8turn24search1 | GUI 중심(공식 CLI/API 문서 미확인) citeturn24search13turn24search2 | Windows 앱/계정 요구(Export 시) citeturn24search2turn24search8 | **부적합(Colab/Linux 자동화 관점)** citeturn24search2turn24search13 | 배치/자동화는 공식 경로 미확인 citeturn24search13 |
+| Mixamo citeturn46search1turn28view1turn27view0 | 웹 서비스(약관 제약 존재) citeturn27view0 | 공식 API 부재/코딩 접근 불가 답변 사례 citeturn28view1 | 문서/FAQ는 업로드 워크플로 중심 citeturn46search1 | **부적합(요구조건: API/CLI 없음)** citeturn28view1 | N/A |
+| Blender Rigify + Auto Weights citeturn46search13turn37view0 | 오픈소스 생태계(Blender 내 기능/애드온) citeturn46search13 | Blender는 스크립트/헤드리스 운용 사례가 존재(`bpy`를 통한 export 등) citeturn37view0 | Blender 버전에 따라 재현 가능 citeturn46search13 | **부분 적합**: “뼈 자동 생성”은 별도 문제. “오토 웨이트”는 가능 citeturn46search13 | 파이프라인 구현에 따라 가능 citeturn37view0 |
+
+### 입력/출력, 스켈레톤, 포즈, 텍스처 보존 관점
+
+| 도구 | 입력 포맷/제약 | 출력 포맷(스킨 포함) | 스켈레톤 타입 | 비 T-pose(임의 포즈) 지원 | 텍스처/머티리얼 보존 리스크 | 디시메이션 필요성 | 리타게팅 호환성 힌트 |
+|---|---|---|---|---|---|---|---|
+| UniRig citeturn6view1turn40view0 | OBJ/FBX/GLB/VRM 입력을 전제로 파이프라인 제공 citeturn6view1 | 결과물로 rigged GLB를 생성하는 단계가 문서화 citeturn6view1 | 모델이 스켈레톤 트리를 예측 + 스키닝 웨이트 예측(프레임워크 설명) citeturn40view0 | 문서에 T-pose 강제 조건은 명시되지 않음(성능은 입력 분포에 의존 가능) citeturn6view1turn40view0 | “merge로 target mesh에 합성” 형태이므로 원본 보존에 유리하지만, Blender 기반 입출력 단계가 포함될 수 있어 100% 무변환 보장은 별도 실측 필요 citeturn6view1 | 내부 샘플링/전처리 기반일 가능성이 높아 “500K 그대로”는 실측 필요 citeturn40view0 | 논문은 retargeting/템플릿 본 등 논의(스켈레톤 토크나이즈에 bone type 포함) citeturn40view0 |
+| RigAnything citeturn39view0turn10view0 | 다양한 3D 자산을 목표(휴머노이드 전용 아님) citeturn39view0 | “rig-ready” 생성은 논문, 레포는 파일 기반 결과를 제공 citeturn39view0 | **템플릿 프리 오토리그(자가 회귀로 관절/토폴로지 생성 + 웨이트 할당)** citeturn39view0 | 포즈 강제 언급은 적고, 데이터 분포에 의존(휴머노이드에서만 안정적이라 단정 불가) citeturn39view0 | 자동 단순화/포맷 변환이 개입될 수 있어 “UV/PBR 무변경”은 별도 파이프라인 필요 가능 citeturn39view0 | 레포/파이프라인에서 단순화가 중요한 축으로 등장 citeturn39view0 | 스켈레톤이 템플릿 고정이 아니므로 Mixamo/VRM에 직접 맞추기는 추가 매핑 필요 citeturn39view0 |
+| ASMR citeturn21search1turn23view0 | “skeletal motion data”를 사용해 메쉬-스켈레톤 구성 변화에 대응하는 방향 citeturn21search1 | (현 시점) 코드 미공개 citeturn23view0 | **임의 스켈레톤 구성(관절 수/계층) 변이를 다룬다고 명시** citeturn21search1 | 논문 목적상 다양한 구성/비율 적응을 다룸 citeturn21search1 | 코드 부재로 판단 불가 citeturn23view0 | 판단 불가 citeturn23view0 | 판단 불가 citeturn23view0 |
+| Make-It-Animatable citeturn12view0turn15view1turn18view2 | “any 3D humanoid model… regardless of shapes and poses”를 표방 citeturn12view0 | 코드상 GLB/FBX 출력 경로가 존재 citeturn15view1turn18view2 | `mixamorig:` 기반 조인트 인덱싱/본 이름 사용 흔적(사실상 Mixamo 계열 템플릿) citeturn15view1 | **임의 포즈 지원을 명시적으로 주장** citeturn12view0 | Blender export 과정에서 머티리얼 노드(노멀맵 링크) 제거 로직이 존재 → “PBR 무변경” 요구와 충돌 소지 citeturn18view1 | 전처리에서 표면 샘플링/정규화가 들어가며, 초고폴리는 Blender 단계에서 병목 가능 citeturn16view2turn17view0 | Mixamo 본 네이밍을 쓰는 구조라 리타게팅 친화적 가능성(추정이 아니라 코드 흔적 기반) citeturn15view1 |
+| RigNet citeturn46search5turn46search15turn46search2 | 입력 “articulated character 3D model”에서 스켈레톤/스킨웨이트 예측 citeturn46search5 | 예측 rig(.txt)+OBJ를 Maya에서 FBX로 조립하는 스크립트가 포함 citeturn46search15 | 템플릿 고정이 아닌, 메쉬에서 스켈레톤/토폴로지를 예측 citeturn46search5 | “포즈 다양성” 직접 약속보단 범용 articulated에 초점 citeturn46search5 | Maya/FBX 조립 과정에서 재질/텍스처 보존은 파이프라인에 좌우(기본 제공 스크립트는 주로 리그 조립 목적) citeturn46search15 | 현대 생성 메쉬(고폴리/복잡 머티리얼)엔 별도 전처리 필요 가능 citeturn46search5turn46search15 | 표준 템플릿이 아니어서 리타게팅은 후처리 의존 citeturn46search5 |
+| instance-rig citeturn43view0turn45view2 | OBJ 등 메쉬 입력, T/A-pose 및 전면 정렬 가정 citeturn43view0 | GLB/GLTF 출력(DAE는 mesh-only) citeturn43view0 | BodyPix 17 keypoints + spine/neck 등 보간으로 계층 생성 citeturn43view0 | **복잡 포즈는 단일 전면뷰 기반이라 취약**(문서가 제한을 직접 명시) citeturn43view0 | UV를 “world-space XY 정규화”로 내부 생성/사용 → 원본 UV/PBR을 그대로 유지하는 설계는 아님(요구조건과 충돌 소지) citeturn43view0 | ML 추론 자체는 2D 기반이라 고폴리도 가능할 수 있으나, 렌더/레이캐스팅 비용은 실측 필요 citeturn43view0 | **Mixamo 스타일이 아니라고 문서가 명시** citeturn43view0 |
+| Puppeteer citeturn37view0 | OBJ 입력 예시, rig 결과를 FBX로 export 가능 citeturn37view0 | FBX export 스크립트 제공(Blender `bpy==4.2.0` 요구) citeturn37view0 | 범용 오브젝트용 자동 skeleton+weights citeturn37view0 | “다양 포즈 subset” 데이터 언급은 있으나 휴머노이드 전용 보장은 아님 citeturn37view0 | FBX export 경유 → 텍스처/머티리얼 보존은 파이프라인 구성에 좌우 citeturn37view0 | 의존성/환경이 무거워 Colab에서 실사용 시 단순화가 필요할 수 있음 citeturn37view0 | 템플릿 휴머노이드가 아니라 리타게팅은 추가 매핑 필요 citeturn37view0 |
+| MagicArticulate citeturn37view1 | Articulation 데이터/모델 중심 citeturn37view1 | 연구 코드/체크포인트 citeturn37view1 | 범용 articulation skeleton/weights 데이터 구조를 다룸 citeturn37view1 | 휴머노이드 최소 관절(20+) 보장 목적이 아님 citeturn37view1 | 동일 citeturn37view1 | 동일 citeturn37view1 | 동일 citeturn37view1 |
+| Meshy Auto-Rigging API citeturn35view0turn36view1turn47search1 | **텍스처드 humanoid GLB**를 `model_url`로 입력 가능(또는 task id) citeturn35view0 | rigged GLB/FBX URL 제공(기본 애니메이션 옵션) citeturn36view1 | 내부 스켈레톤+바인딩 생성(백엔드) citeturn35view0 | “표준 휴머노이드(사지 명확)”에서 잘 동작한다고 명시 citeturn35view0 | 결과 파일은 GLB/FBX로 제공되나, 처리 과정에서 리메시를 요구할 수 있음(>300k faces) citeturn35view0 | **>300,000 faces 미지원(특정 입력 경로)**, Remesh API 권장 citeturn35view0 | 스켈레톤 표준(Mixamo/VRM) 고정은 문서에 명시되지 않음 citeturn35view0turn36view1 |
+| Anything World API citeturn38view0turn30view0turn34search0 | OBJ/GLB/GLTF/FBX/DAE + MTL + 텍스처를 formdata/zip으로 전송 citeturn38view0 | 처리 완료 시 animated 모델은 기본적으로 FBX+GLB 제공(스테이지 파라미터로 추가 포맷) citeturn34search0turn38view0 | 내부 AI 파이프라인이 rig+animate 수행 citeturn30view0turn38view0 | “지원 타입/요구사항 페이지”를 별도로 두고 있으며 휴머노이드 포함 citeturn38view0 | 업로드한 재질/텍스처를 포함해 처리하도록 설계(단, 결과 보존은 파일 변환 파이프라인에 좌우) citeturn30view0turn38view0 | “rigging 약 3분 / animation 약 10분” 등 비동기 처리 명시 citeturn34search0turn38view0 | 휴머노이드 추가 애니메이션 endpoint 등은 있으나 스켈레톤 표준 고정은 문서에서 명확히 못 박지 않음 citeturn38view0 |
+| AccuRig citeturn24search2turn24search13turn24search8 | Windows 앱(DirectX 11 등) citeturn24search2 | FBX 또는 USD export citeturn24search13 | 휴머노이드용 auto-rig(제품 포지셔닝) citeturn24search1 | 사용은 GUI 워크플로 중심(자동화 전제 문서 없음) citeturn24search13 | DCC export 과정에서 재질/텍스처/쉐이더 호환은 툴체인 의존 citeturn24search13 | 내부 최적화/리덕션 여부는 제품/버전에 따라 다름(문서 기반 확정 어려움) citeturn24search13 | 엔진/툴 체인에 맞는 스켈레톤 호환은 제품 생태계 의존 citeturn24search1 |
+| Mixamo citeturn46search1turn28view1turn27view0 | 업로드 지원: FBX/OBJ/ZIP citeturn46search1 | 다운로드는 주로 FBX 워크플로(웹 UI) citeturn46search1 | “자동 리깅 풀 휴먼 스켈레톤”을 제공하는 서비스 포지셔닝 citeturn29search13 | 일반적으로 T-pose류 업로드 가정이 강함(업로드/리깅 안내가 그 전제) citeturn46search1turn29search13 | OBJ는 텍스처가 없어 zip로 묶는 가이드가 존재 citeturn46search1 | 웹 기반(자동화 불가) citeturn28view1 | Mixamo 스켈레톤 생태계 내 리타게팅은 강점이나, API 부재 citeturn28view1 |
+| Blender Rigify + Auto Weights citeturn46search13turn46search0 | 입력은 Blender가 읽는 포맷이면 가능 | GLB/FBX 등 export는 Blender 기능/애드온에 좌우 | Rigify는 “스켈레톤 생성”을 자동화하지만, 사람 형태 자동 추론은 별개 | Auto Weights는 뼈가 이미 있어야 함(“bone heat”로 웨이트 계산) citeturn46search13 | Blender 재-export 시 재질/노드/텍스처 경로 등 변동 가능성(파이프라인 세팅 의존) | 고폴리 메쉬에서 “bone heat”가 실패/시간 증가 가능 citeturn46search13 | glTF 2.0 출력 시 LBS 스키닝 표준을 따름 citeturn46search0 |
+
+### 성능/리소스/시간/비용 관점
+
+| 도구 | GPU/VRAM 요구 | 추론/처리 시간(문서/예시) | 비용 |
+|---|---|---|---|
+| UniRig citeturn6view1turn44view0 | 문서에서 추론용 VRAM 요구를 안내(예: skeleton generation 최소 VRAM 언급) citeturn6view1 | (공식 수치로 “1분 이내”를 못 박진 않음) 다만 논문은 “s 단위” 자동화 범주로 분류 citeturn40view0 | 오픈소스 실행 자체는 무료(연산비만) citeturn6view0 |
+| RigAnything citeturn39view0turn10view0 | 구체 VRAM 수치 미명시(모델 크기/샘플링에 좌우) citeturn39view0 | 논문 초록: “under a few seconds per shape” citeturn39view0 | 라이선스가 연구용/비상업 제한 citeturn10view0 |
+| Make-It-Animatable citeturn12view0turn17view0 | GPU 사용 전제(HF Spaces GPU 데코레이터 등 코드에 흔적) citeturn15view1 | 프로젝트 페이지: “less than one second” 주장 citeturn12view0 | 오픈소스 실행 자체는 무료(연산비만) citeturn11view0 |
+| instance-rig citeturn43view0turn45view2 | 2D 모델(BodyPix) 기반+렌더/레이캐스트; GPU 필수는 아님(환경에 좌우) citeturn43view0 | 문서: T/A-pose 스캔 환경에서 “under one second” citeturn43view0 | 오픈소스(무료) citeturn43view0 |
+| Meshy Auto-Rigging API citeturn35view0turn36view1turn47search1 | 서버측 처리(클라이언트는 HTTP) citeturn35view0 | 문서 예시 태스크 객체에서 started_at~finished_at 차이가 약 17초 수준(큐 대기 제외) citeturn36view1 | API 가격표: Auto-Rigging **5 credits** citeturn47search1 |
+| Anything World API citeturn38view0turn34search0turn31search2 | 서버측 처리(클라이언트는 HTTP/CLI) citeturn30view0turn31search2 | 문서: rigging 약 **3분**, animation 약 **10분**(비동기 폴링) citeturn34search0turn38view0 | 크레딧 기반(공식 앱은 JS로 상세 열람이 제한될 수 있으나, 검색 스니펫에서 월 크레딧 티어가 노출) citeturn47search2turn38view0 |
+| AccuRig citeturn24search2turn24search13turn24search8 | Windows GPU/DirectX 요구(예: VRAM 2GB 권장) citeturn24search2 | 분 단위 워크플로(제품 성격상) citeturn24search13 | 다운로드 무료 + Export에 ActorCore 계정 필요(보도) citeturn24search8 |
+| Mixamo citeturn46search1turn28view1 | 웹 서비스 citeturn46search1 | 수동 업로드/수동 다운로드 흐름 citeturn46search1turn28view1 | 무료 사용 가능 FAQ가 존재하나 자동화 불가 citeturn29search10turn28view1 |
+
+## Colab A100에서 바로 쓸 수 있는 도구 TOP 3
+
+사용자 조건(Colab에서 **API/CLI 자동화 가능**, 입력이 **텍스처드 humanoid**, 결과는 **rigged GLB/FBX** 중심, “고폴리/비정형/비 T-pose 가능성”을 감안)에 비춰, “지금 당장 파이프라인로 붙일 수 있는” TOP 3는 다음이 현실적이다. 선택 이유는 “기능 충족 + 자동화 가능 + 문서/스펙 명확성 + 유지보수 상태(커밋/문서)”를 가중치로 두었다.
+
+**UniRig**는 로컬 실행 오픈소스 중에서 “스켈레톤+스키닝 가중치+최종 rigged GLB까지”를 한 파이프라인으로 제시하고, 입력 포맷 폭(OBJ/FBX/GLB/VRM)과 배치 옵션까지 문서에 드러난다. 또한 2026-01-06까지 커밋이 이어져 유지보수 신뢰도도 비교적 높다. citeturn6view1turn44view0turn40view0
+
+**Meshy Auto-Rigging API**는 “텍스처드 humanoid GLB” 입력을 문서로 못 박고, rigged GLB/FBX 다운로드 URL을 반환하는 태스크 객체 스키마가 명확하다. 다만 특정 입력 경로에서 300,000 faces 제한이 있어 500K급 메쉬는 리메시/감면이 필요할 수 있다. 자동화(Colab) 관점에선 가장 즉시성이 높다. citeturn35view0turn36view1turn47search1
+
+**Anything World API**는 “메쉬/재질/텍스처를 formdata/zip으로 한 번에” 보내는 REST API가 명확하고, Python 패키지/CLI까지 제공한다. 다만 rigging이 약 3분 소요로 문서에 명시되어 “목표 1분 이내”에는 미달할 수 있다. 그래도 “대량 배치 + 멀티 포맷(GLB/FBX 등)” 파이프라인이라는 점에서 운영 관점의 옵션으로 가치가 있다. citeturn30view0turn38view0turn34search0turn31search2
+
+(참고) Make-It-Animatable은 “임의 포즈”를 정면으로 지원한다고 주장해 연구적으로 매력적이지만, Blender export 과정에서 머티리얼 노드 수정이 들어가 “PBR 변경 없이 보존” 요구와 충돌 리스크가 확인된다. citeturn12view0turn18view1
+
+## TOP 3 최소 실행 레시피
+
+아래 코드는 “Colab에서 바로 실행”을 목표로 한 최소 레시피이며, 각 도구의 문서/스펙에 맞춘 형태로 작성했다. (특히 UniRig는 레포가 제시하는 torch 버전이 사용자의 고정 버전 범위와 다를 수 있으므로, 실사용 시 `pip install` 라인을 Colab 런타임/드라이버에 맞춰 조정하는 것이 안전하다.) citeturn6view1
+
+### UniRig
+
+UniRig 레포는 “task 기반 파이프라인(skeleton/skin/merge/full)”과 입력 포맷(OBJ/FBX/GLB/VRM), rigged GLB 출력 흐름을 문서화한다. citeturn6view1turn40view0
+
+```bash
+# 1) 코드 받기
+git clone https://github.com/VAST-AI-Research/UniRig.git
+cd UniRig
+
+# 2) (예시) 의존성 설치
+# 레포의 requirements/설치 가이드를 따르되, Colab의 CUDA/torch 버전에 맞게 조정하세요.
+pip install -r requirements.txt
+
+# 3) 모델 체크포인트/리소스 설치(레포 지침에 따라)
+# (레포 문서에 따라 HF 다운로드/스크립트가 제공되는 경우가 많습니다.)
+# 예: python scripts/download_models.py  (프로젝트에 따라 명령은 다를 수 있음)
+
+# 4) "full" 파이프라인 실행(예시 형태)
+# 입력: /content/input.glb
+# 출력 디렉터리: /content/out_unirig
+python run.py --task full --input_path /content/input.glb --output_dir /content/out_unirig --device cuda
+```
+
+UniRig는 커밋 히스토리 상 2026-01-06까지 업데이트가 확인된다. citeturn44view0
+
+### Meshy Auto-Rigging API
+
+Meshy 문서는 `POST /openapi/v1/rigging`로 리깅 태스크를 만들고, 완료 후 `rigged_character_glb_url` 또는 `rigged_character_fbx_url`을 내려주는 스키마를 상세히 설명한다. 또한 “텍스처드 humanoid GLB”를 `model_url`(public URL 또는 Data URI)로 넣을 수 있고, 특정 입력 경로에서 300,000 faces 제한을 명시한다. citeturn35view0turn36view1
+
+```python
+import base64, time, requests
+
+API_KEY = "YOUR_MESHY_API_KEY"
+MODEL_PATH = "/content/input.glb"
+
+# 1) GLB를 Data URI로 인코딩 (외부 호스팅 없이 Colab에서 바로)
+with open(MODEL_PATH, "rb") as f:
+    b64 = base64.b64encode(f.read()).decode("ascii")
+data_uri = "data:model/gltf-binary;base64," + b64
+
+# 2) 리깅 태스크 생성
+create_url = "https://api.meshy.ai/openapi/v1/rigging"
+headers = {"Authorization": f"Bearer {API_KEY}", "Content-Type": "application/json"}
+payload = {"model_url": data_uri}
+
+task = requests.post(create_url, headers=headers, json=payload).json()
+task_id = task["result"]["id"] if "result" in task and "id" in task["result"] else task["id"]
+
+# 3) 완료될 때까지 폴링
+get_url = f"https://api.meshy.ai/openapi/v1/rigging/{task_id}"
+while True:
+    t = requests.get(get_url, headers=headers).json()
+    if t.get("status") in ("SUCCEEDED", "FAILED", "CANCELED"):
+        break
+    time.sleep(2)
+
+if t["status"] != "SUCCEEDED":
+    raise RuntimeError(t.get("task_error", {}).get("message", "Rigging failed"))
+
+# 4) 결과 다운로드 URL (GLB/FBX)
+rigged_glb_url = t["result"]["rigged_character_glb_url"]
+rigged_fbx_url = t["result"]["rigged_character_fbx_url"]
+print("GLB:", rigged_glb_url)
+print("FBX:", rigged_fbx_url)
+```
+
+Meshy의 크레딧 비용은 문서에 “Auto-Rigging 5 credits”로 표기돼 있다. citeturn47search1  
+또한 “표준 휴머노이드/팔다리 구조가 명확한 모델에서 잘 동작” 및 “300k faces 제한(특정 입력 경로)”이 명시돼 있어, 500K급 입력은 리메시/감면을 고려해야 한다. citeturn35view0
+
+### Anything World API
+
+Anything World 문서는 `/animate` endpoint로 “자동 rig+animate”를 수행하며, OBJ/GLB/GLTF/FBX/DAE 메쉬와 MTL/텍스처를 formdata 또는 zip으로 전송하는 방법을 명시한다. 또한 처리 결과는 폴링으로 확인하게 되어 있고, rigging은 약 3분이 걸린다고 안내한다. citeturn38view0turn34search0
+
+```python
+import time, requests
+
+API_KEY = "YOUR_ANYTHING_WORLD_API_KEY"
+ANIMATE_URL = "https://api.anything.world/animate"
+STATUS_URL  = "https://api.anything.world/user-processed-model"
+
+MODEL_NAME = "my_humanoid"
+MODEL_TYPE = "humanoid"  # 문서상 model_type 권장(자동 분류보다 정확하다고 안내)
+MESH_PATH  = "/content/input.glb"
+
+# 1) formdata로 업로드(메쉬/재질/텍스처를 함께 보낼 수 있음)
+files = [("files", ("input.glb", open(MESH_PATH, "rb"), "model/gltf-binary"))]
+data = {
+    "key": API_KEY,
+    "model_name": MODEL_NAME,
+    "model_type": MODEL_TYPE,
+    "symmetry": "true",
+    "auto_rotate": "false",
+}
+
+resp = requests.post(ANIMATE_URL, data=data, files=files).json()
+model_id = resp["model_id"]
+
+# 2) 폴링하여 처리 완료 확인
+while True:
+    r = requests.get(STATUS_URL, params={"key": API_KEY, "id": model_id}).json()
+    # 문서에 stage 개념이 있으며, 상황에 따라 완료 조건을 조정할 수 있음
+    if isinstance(r, dict) and "model" in r and "rig" in r["model"]:
+        break
+    time.sleep(5)
+
+# 3) 결과(예: model.rig.FBX / model.rig.GLB 등)를 확인
+rig_obj = r["model"]["rig"]
+print("Rig keys:", rig_obj.keys())
+```
+
+Anything World는 Python 패키지/CLI도 제공한다고 공식 페이지와 PyPI가 안내한다. citeturn30view0turn31search2  
+다만 rigging은 약 3분 소요로 문서에 명시되어 “1분 이내” 목표와는 다를 수 있다. citeturn34search0  
+가격은 크레딧/티어 기반이며, 검색 스니펫에서 월 크레딧/호출량 티어가 노출된다(공식 앱 페이지는 JS 의존으로 열람이 제한될 수 있음). citeturn47search2
+
+## 결론과 빈틈
+
+요구사항(고폴리·비정형·의상 포함·비 T-pose 가능·원본 UV/PBR 무변경)을 “동시에” 강하게 만족시키는 자동 리깅 도구는 2026-03-18 기준으로도 많지 않다. 특히 **원본 메쉬의 UV/PBR을 완전히 건드리지 않으면서** skeleton+weights를 주입하는 것은 “리깅 결과를 어떤 툴체인으로 export하느냐(Blender/FBX 변환/서버 파이프라인)”에 의해 쉽게 깨질 수 있다(예: Make-It-Animatable의 Blender export 코드에 머티리얼 노드 수정 로직이 존재). citeturn18view1
+
+현실적인 선택지는 두 갈래다. 하나는 UniRig처럼 “로컬에서 skeleton+weights를 예측하고, 입력 GLB에 merge하는 파이프라인”을 최대한 활용하는 것이다. citeturn6view1turn40view0 다른 하나는 Meshy/Anything World 같은 API를 통해 빠르게 rigged GLB/FBX를 얻되, **face 제한/비용/스켈레톤 표준 불명확성**을 감안해 후처리(리타게팅/리메시) 파이프라인을 별도로 갖추는 것이다. citeturn35view0turn38view0turn47search1
+
+한편, ASMR과 HumanRig는 논문/프로젝트는 확인되지만 **2026-03-18 시점에서 실사용 가능한 코드가 공개되지 않은 상태**로 확인된다(레포가 “code will be released soon” 또는 “TODO: Release code”로 남아 있음). 따라서 이 둘은 “조사 대상”으로는 반드시 언급되지만, 사용자가 원하는 “Colab에서 바로 돌리는 자동화 도구”로는 현재 포함시키기 어렵다. citeturn23view0turn43view1
