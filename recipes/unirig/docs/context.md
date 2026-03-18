@@ -2,66 +2,69 @@
 
 ## Architecture
 ```
-Input GLB (textured, static)
-  → Stage 1: Skeleton Prediction
-      OPT-125M transformer + Skeleton Tree Tokenization
-      65,536 surface points sampled as point cloud
-      → skeleton.fbx (joint hierarchy)
-  → Stage 2: Skinning Weight Prediction
-      Point Transformer V3 (frozen) + Bone-Point Cross Attention
-      Geodesic distance features
-      → skin.fbx (skeleton + per-vertex weights)
-  → Stage 3: Merge
-      Blender bpy: combine skin.fbx onto original GLB
-      → rigged.glb (original UV/texture preserved)
+Input GLB (textured, static, self-contained)
+  -> Stage 1: Skeleton Prediction (OPT-125M + Skeleton Tree Tokenization)
+  -> Stage 2: Skinning Weight Prediction (Point Transformer V3 + Cross Attention)
+  -> Stage 3: Merge (bpy or Blender portable: skin.fbx + original.glb -> rigged.glb)
 ```
 
 ## Dependency Resolution (Colab 2026.01)
 
 ### Pre-installed (DO NOT TOUCH)
-| Package | Colab Version | UniRig Pin | Action |
-|---------|--------------|------------|--------|
-| torch | 2.9.0+cu126 | >=2.3.1 | Keep Colab (compatible) |
-| numpy | 2.0.2 | ==1.26.4 | **Keep Colab** (test, pin is conservative) |
-| transformers | 4.57.6 | ==4.51.3 | **Keep Colab** (backward compatible) |
-| huggingface_hub | 0.36.0 | latest | Keep Colab |
+| Package | Colab Version | UniRig Pin | Risk |
+|---------|--------------|------------|------|
+| torch | 2.9.0+cu126 | >=2.3.1 | Low (compatible) |
+| numpy | 2.0.2 | ==1.26.4 | **HIGH** (open3d/bpy may break) |
+| transformers | 4.57.6 | ==4.51.3 | Low (backward compatible) |
 
-### Must Install (not in Colab)
-| Package | Version | Notes |
-|---------|---------|-------|
-| spconv-cu126 | latest | Sparse convolution, CUDA 12.6 |
-| torch_scatter | latest | PyG wheel for torch 2.9.0+cu126 |
-| torch_cluster | latest | PyG wheel for torch 2.9.0+cu126 |
-| flash-attn | latest | --no-build-isolation |
-| bpy | ==4.2 | Blender Python module; fallback: Blender 4.2 portable |
-| open3d | latest | 3D processing |
-| trimesh | latest | Mesh I/O |
-| einops | latest | Tensor ops |
-| omegaconf | latest | Config |
-| pytorch_lightning | latest | Training framework |
-| lightning | latest | Training framework |
-| addict | latest | Dict utility |
-| timm | latest | Vision models |
-| fast-simplification | latest | Mesh decimation |
-| python-box | latest | Dict utility |
-| pyrender | latest | Rendering (may need osmesa) |
+### Specialized Dependencies (CUDA-version-sensitive)
+| Package | Strategy | Fallback |
+|---------|----------|----------|
+| spconv | Try cu126 -> cu124 -> cu121 | Hard fail if all miss |
+| torch_scatter | PyG wheel for torch 2.9.0+cu126 | Generic pip install |
+| torch_cluster | PyG wheel for torch 2.9.0+cu126 | Generic pip install |
+| flash-attn | --no-build-isolation | **HARD REQUIREMENT** — no fallback |
+| bpy | pip bpy==4.2.0 | Blender 4.2 portable subprocess |
 
-### bpy Strategy
-- **Primary**: `pip install bpy==4.2` (may not have cp312 wheel)
-- **Fallback**: Use Blender 4.2 portable + subprocess (proven in SAM 3D Body pipeline)
-- Merge step is the only step that needs bpy
+### Input Format: GLB ONLY
+- OBJ/FBX/VRM explicitly NOT supported in this notebook
+- Reason: OBJ needs MTL+textures (multi-file), FBX may not embed textures,
+  VRM needs Blender addon. All break with single files.upload()
+- User must convert to self-contained GLB before upload
 
-## HuggingFace Checkpoints
-- Repo: `VAST-AI/UniRig`
-- Auto-downloaded on first run via `hf_hub_download()`
-- Available: skeleton model (Articulation-XL2.0), skinning model
-- Pending: Rig-XL/VRoid-specific models
+## bpy Strategy (revised)
+- **Primary**: `pip install bpy==4.2.0` — merge.sh works natively
+- **Fallback**: If bpy pip fails (no cp312 wheel), download Blender 4.2 portable
+  and run merge Python script via `blender -b -P merge.py --` subprocess
+- **Both paths set `BPY_VIA_PIP` and `BLENDER_BIN`** — Cell E routes accordingly
 
-## Known Risks
-| Item | Risk | Mitigation |
-|------|------|------------|
-| numpy 2.0 vs 1.26 | open3d/bpy may break | Test first; pin if needed |
-| bpy pip on cp312 | May not have wheel | Blender 4.2 portable fallback |
-| spconv-cu126 | May not have cp312 wheel | Try spconv-cu124 as fallback |
-| 500K vertex mesh | Point cloud sampled to 65K | Should work (no decimation needed) |
-| Skinning checkpoint | May be "experimental" per gptPro | Test quality on humanoid mesh |
+## flash-attn Strategy
+- UniRig's transformer attention layer REQUIRES flash_attn
+- If flash-attn install fails, Cell C prints CRITICAL warning
+- No silent fallback — inference will crash if flash_attn is missing
+- Fix: `pip install flash-attn==2.7.4 --no-build-isolation` or build from source
+
+## Checkpoint Download
+- Repo: `VAST-AI/UniRig` on HuggingFace
+- `snapshot_download()` to `/content/UniRig/checkpoints/`
+- UniRig's scripts use `hf_hub_download()` internally — may use HF cache (~/.cache/huggingface/)
+- If pre-download path doesn't match, UniRig re-downloads on first inference
+
+## Known Risks (honest assessment)
+| Item | Risk | Notes |
+|------|------|-------|
+| numpy 2.0 vs 1.26 | HIGH | open3d may crash. If so, `pip install numpy==1.26.4` (breaks Colab) |
+| bpy cp312 wheel | HIGH | May not exist. Blender portable fallback handles this |
+| flash-attn | HIGH | Hard requirement, no fallback. Build may fail on some CUDA versions |
+| spconv wheel | MEDIUM | May not have cu126. cu124 fallback exists |
+| Python 3.12 vs 3.11 | MEDIUM | UniRig officially requires 3.11. Most code works on 3.12 |
+| 500K vertex mesh | UNKNOWN | UniRig samples 65K points internally. Should work but unverified |
+| Skinning checkpoint quality | UNKNOWN | gptPro reported "experimental" status |
+| Checkpoint path alignment | MEDIUM | snapshot_download vs hf_hub_download cache paths may differ |
+
+## Status: PROTOTYPE
+This recipe is a first-pass port. Runtime verification on Colab is required
+before considering it production-ready. The three blocking unknowns are:
+1. Does flash-attn build succeed on Colab 2026.01 (Python 3.12 + torch 2.9)?
+2. Does bpy 4.2 have a cp312 manylinux wheel?
+3. Does UniRig work with numpy 2.0?

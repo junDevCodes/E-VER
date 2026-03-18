@@ -9,9 +9,14 @@
 - [x] Write notebook: Dependency install (Colab-safe)
 - [x] Write notebook: Clone UniRig + specialized deps
 - [x] Write notebook: HuggingFace checkpoint download
-- [x] Write notebook: Upload mesh + 3-step pipeline
-- [x] Write notebook: Rigged GLB verification
-- [x] Write notebook: Gradio endpoint
+- [x] Write notebook: Upload GLB + 3-step pipeline
+- [x] Write notebook: Output verification (GLB/FBX type-aware)
+- [x] Write notebook: Gradio endpoint (GLB only)
 - [x] Generate .ipynb notebook file
-- [ ] Test in Colab (requires manual verification)
-- [ ] Verify skinning quality on clothed humanoid mesh
+- [x] Review round 1: fix bpy fallback, flash-attn hard req, GLB-only input
+- [x] Review round 2: fix PyG shell precedence, timeout 600s, output type routing
+- [ ] Test in Colab: flash-attn build on Python 3.12 + torch 2.9
+- [ ] Test in Colab: bpy pip vs Blender portable merge
+- [ ] Test in Colab: numpy 2.0 compatibility with open3d/UniRig
+- [ ] Test in Colab: skinning quality on clothed humanoid mesh
+- [ ] Test in Colab: checkpoint auto-download path alignment
