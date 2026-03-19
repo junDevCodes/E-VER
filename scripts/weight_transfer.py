@@ -1,12 +1,20 @@
 """
-Weight Transfer: SAM3D Body skeleton → Clothing mesh
-Reads body GLB (rigged) + clothing GLB (unrigged) → outputs rigged clothing GLB
+Weight Transfer v2: SAM3D Body skeleton → Clothing mesh
+Adapted from S14P21M104 production pipeline (weight_transfer.py v5 + RSWT).
+
+Key improvements over v1:
+- Arm-span alignment instead of height ratio
+- PCA sleeve detection + body arm rotation to match clothing pose
+- BFS segmentation (torso/left_sleeve/right_sleeve) + soft joint whitelisting
+- Laplacian smoothing (8 iters)
+- body_world wrapper node for correct IBM bind-space
 """
 import json, struct, sys, os
 import numpy as np
 from scipy.spatial import cKDTree
+from collections import deque
 
-# ─── GLB read/write helpers ───
+# ─── GLB I/O ───
 
 def read_glb(path):
     with open(path, 'rb') as f:
@@ -17,34 +25,339 @@ def read_glb(path):
         buf = f.read(blen)
     return gltf, buf
 
+COMP = {5120: np.int8, 5121: np.uint8, 5122: np.int16, 5123: np.uint16, 5125: np.uint32, 5126: np.float32}
+TCNT = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
+
 def read_acc(gltf, buf, idx):
     a = gltf['accessors'][idx]
     bv = gltf['bufferViews'][a['bufferView']]
+    dt = COMP[a['componentType']]
+    nc = TCNT[a['type']]
+    n = a['count']
     off = bv.get('byteOffset', 0) + a.get('byteOffset', 0)
-    emap = {'SCALAR': 1, 'VEC2': 2, 'VEC3': 3, 'VEC4': 4, 'MAT4': 16}
-    dmap = {5120: np.int8, 5121: np.uint8, 5122: np.int16,
-            5123: np.uint16, 5125: np.uint32, 5126: np.float32}
-    es = emap[a['type']]
-    dt = dmap[a['componentType']]
-    d = np.frombuffer(buf, dtype=dt, count=a['count'] * es, offset=off)
-    return d.reshape(a['count'], es) if es > 1 else d
+    st = bv.get('byteStride', np.dtype(dt).itemsize * nc)
+    if st == np.dtype(dt).itemsize * nc:
+        arr = np.frombuffer(buf, dtype=dt, count=n * nc, offset=off)
+    else:
+        arr = np.zeros(n * nc, dtype=dt)
+        for i in range(n):
+            arr[i * nc:(i + 1) * nc] = np.frombuffer(buf, dtype=dt, count=nc, offset=off + i * st)
+    return arr.reshape(n, nc) if nc > 1 else arr
 
 def write_glb(gltf, bin_data, path):
     json_bytes = json.dumps(gltf, separators=(',', ':')).encode('utf-8')
-    # Pad JSON to 4-byte boundary
     while len(json_bytes) % 4 != 0:
         json_bytes += b' '
-    # Pad BIN to 4-byte boundary
     bin_pad = bin_data
     while len(bin_pad) % 4 != 0:
         bin_pad += b'\x00'
     total = 12 + 8 + len(json_bytes) + 8 + len(bin_pad)
     with open(path, 'wb') as f:
-        f.write(struct.pack('<III', 0x46546C67, 2, total))  # header
-        f.write(struct.pack('<II', len(json_bytes), 0x4E4F534A))  # JSON chunk
+        f.write(struct.pack('<III', 0x46546C67, 2, total))
+        f.write(struct.pack('<II', len(json_bytes), 0x4E4F534A))
         f.write(json_bytes)
-        f.write(struct.pack('<II', len(bin_pad), 0x004E4942))  # BIN chunk
+        f.write(struct.pack('<II', len(bin_pad), 0x004E4942))
         f.write(bin_pad)
+
+# ─── Joint Region Definitions (rigged_avatar.glb ordering) ───
+
+TORSO_JOINTS = list(range(0, 1)) + list(range(33, 37)) + list(range(109, 126))
+LEFT_ARM_JOINTS = list(range(73, 109))
+RIGHT_ARM_JOINTS = list(range(37, 73))
+LEFT_LEG_JOINTS = list(range(1, 17))
+RIGHT_LEG_JOINTS = list(range(17, 33))
+J_L_UPARM = 74
+J_R_UPARM = 38
+J_C_HEAD = 112
+
+# ─── Geometry Utilities ───
+
+def calc_normals(v, f):
+    n = np.zeros_like(v, dtype=np.float32)
+    for face in f:
+        fn = np.cross(v[face[1]] - v[face[0]], v[face[2]] - v[face[0]])
+        n[face[0]] += fn
+        n[face[1]] += fn
+        n[face[2]] += fn
+    l = np.linalg.norm(n, axis=1, keepdims=True)
+    return n / np.maximum(l, 1e-8)
+
+def build_adj(faces, nv):
+    adj = [[] for _ in range(nv)]
+    seen = [set() for _ in range(nv)]
+    for f in faces:
+        for i in range(len(f)):
+            for j in range(i + 1, len(f)):
+                a, b = int(f[i]), int(f[j])
+                if b not in seen[a]:
+                    seen[a].add(b)
+                    seen[b].add(a)
+                    adj[a].append(b)
+                    adj[b].append(a)
+    return adj
+
+def lap_smooth(W, adj, iters, alpha):
+    for _ in range(iters):
+        Wn = W.copy()
+        for i in range(len(W)):
+            if adj[i]:
+                Wn[i] = (1 - alpha) * W[i] + alpha * np.mean(W[adj[i]], axis=0)
+        rs = Wn.sum(1, keepdims=True)
+        W = Wn / np.maximum(rs, 1e-8)
+    return W
+
+# ─── Arm Pose Matching ───
+
+def rotation_between(v1, v2):
+    v1 = v1 / np.linalg.norm(v1)
+    v2 = v2 / np.linalg.norm(v2)
+    cross = np.cross(v1, v2)
+    sin_a = np.linalg.norm(cross)
+    cos_a = np.dot(v1, v2)
+    if sin_a < 1e-6:
+        return np.eye(3)
+    axis = cross / sin_a
+    K = np.array([[0, -axis[2], axis[1]], [axis[2], 0, -axis[0]], [-axis[1], axis[0], 0]])
+    return np.eye(3) + sin_a * K + (1 - cos_a) * (K @ K)
+
+def detect_sleeve_dir(cloth_v, shoulder_pos, sign):
+    if sign > 0:
+        arm_verts = cloth_v[cloth_v[:, 0] > shoulder_pos[0] + 0.1]
+        if len(arm_verts) < 20:
+            arm_verts = cloth_v[cloth_v[:, 0] > 0]
+        thresh = np.percentile(arm_verts[:, 0], 95)
+        tips = arm_verts[arm_verts[:, 0] >= thresh]
+    else:
+        arm_verts = cloth_v[cloth_v[:, 0] < shoulder_pos[0] - 0.1]
+        if len(arm_verts) < 20:
+            arm_verts = cloth_v[cloth_v[:, 0] < 0]
+        thresh = np.percentile(arm_verts[:, 0], 5)
+        tips = arm_verts[arm_verts[:, 0] <= thresh]
+    tip_center = tips.mean(axis=0)
+    d = tip_center - shoulder_pos
+    return d / max(np.linalg.norm(d), 1e-8)
+
+def body_arm_direction(bone_pos, arm_joints, shoulder_idx):
+    pivot = bone_pos[shoulder_idx]
+    arm_bp = bone_pos[arm_joints]
+    dists = np.linalg.norm(arm_bp - pivot, axis=1)
+    far_idx = np.argsort(dists)[-min(3, len(arm_bp)):]
+    tip = arm_bp[far_idx].mean(axis=0)
+    d = tip - pivot
+    return d / np.linalg.norm(d)
+
+def pose_match_arms(body_v, body_W, bone_pos, cloth_v):
+    modified = body_v.copy()
+    for name, arm_joints, j_shoulder, sign in [
+        ("Left", LEFT_ARM_JOINTS, J_L_UPARM, +1),
+        ("Right", RIGHT_ARM_JOINTS, J_R_UPARM, -1),
+    ]:
+        pivot = bone_pos[j_shoulder]
+        sleeve_dir = detect_sleeve_dir(cloth_v, pivot, sign)
+        body_dir = body_arm_direction(bone_pos, arm_joints, j_shoulder)
+        R = rotation_between(body_dir, sleeve_dir)
+        angle = np.degrees(np.arccos(np.clip(np.dot(body_dir, sleeve_dir), -1, 1)))
+        print(f"    {name}: body→sleeve = {angle:.1f} deg")
+
+        arm_mask = np.zeros(body_W.shape[1], dtype=bool)
+        arm_mask[arm_joints] = True
+        arm_w = body_W[:, arm_mask].sum(axis=1)
+        for i in range(len(body_v)):
+            w = arm_w[i]
+            if w < 0.05:
+                continue
+            blend = min(w, 1.0)
+            off = body_v[i] - pivot
+            rotated = R @ off
+            modified[i] = pivot + (1 - blend) * off + blend * rotated
+    return modified
+
+# ─── Alignment ───
+
+def align_clothing(cloth_v, body_v, bone_pos):
+    a = cloth_v.copy()
+    body_ext = body_v.max(0) - body_v.min(0)
+    body_center = (body_v.min(0) + body_v.max(0)) / 2
+    shoulder_y = (bone_pos[J_L_UPARM, 1] + bone_pos[J_R_UPARM, 1]) / 2
+    cloth_ext = a.max(0) - a.min(0)
+
+    a -= (a.min(0) + a.max(0)) / 2
+    scale = body_ext[0] / cloth_ext[0] * 0.90
+    a *= scale
+    print(f"    Scale: {scale:.3f} (arm span * 0.90)")
+
+    l_shoulder_x = bone_pos[J_L_UPARM, 0]
+    near_shoulder = a[(np.abs(a[:, 0] - l_shoulder_x) < 0.06) |
+                      (np.abs(a[:, 0] + l_shoulder_x) < 0.06)]
+    if len(near_shoulder) > 20:
+        cloth_shoulder_y = np.percentile(near_shoulder[:, 1], 95)
+    else:
+        cloth_shoulder_y = np.percentile(a[:, 1], 85)
+
+    a[:, 0] += body_center[0]
+    a[:, 1] += shoulder_y - cloth_shoulder_y
+    a[:, 2] += body_center[2]
+    print(f"    Aligned: X[{a[:, 0].min():.3f},{a[:, 0].max():.3f}] Y[{a[:, 1].min():.3f},{a[:, 1].max():.3f}]")
+    return a.astype(np.float32)
+
+# ─── Segmentation ───
+
+def segment_clothing(cloth_v, cloth_f, bone_pos):
+    N = len(cloth_v)
+    adj = [set() for _ in range(N)]
+    for f in cloth_f:
+        adj[int(f[0])].add(int(f[1]))
+        adj[int(f[0])].add(int(f[2]))
+        adj[int(f[1])].add(int(f[0]))
+        adj[int(f[1])].add(int(f[2]))
+        adj[int(f[2])].add(int(f[0]))
+        adj[int(f[2])].add(int(f[1]))
+
+    shoulder_y = (bone_pos[J_L_UPARM, 1] + bone_pos[J_R_UPARM, 1]) / 2
+    shoulder_half_x = abs(bone_pos[J_L_UPARM, 0])
+    SEED_Y_MIN = shoulder_y - 0.15
+    SEED_Y_MAX = shoulder_y + 0.15
+    SEED_X = shoulder_half_x * 1.2
+    STOP_X = shoulder_half_x * 0.7
+
+    left_seeds, right_seeds = set(), set()
+    for i in range(N):
+        if SEED_Y_MIN < cloth_v[i, 1] < SEED_Y_MAX:
+            if cloth_v[i, 0] > SEED_X:
+                left_seeds.add(i)
+            elif cloth_v[i, 0] < -SEED_X:
+                right_seeds.add(i)
+
+    def bfs(seeds, sign):
+        visited = set(seeds)
+        queue = deque(seeds)
+        while queue:
+            vi = queue.popleft()
+            for ni in adj[vi]:
+                if ni in visited:
+                    continue
+                if abs(cloth_v[ni, 0]) < STOP_X:
+                    continue
+                if sign > 0 and cloth_v[ni, 0] < -0.02:
+                    continue
+                if sign < 0 and cloth_v[ni, 0] > 0.02:
+                    continue
+                visited.add(ni)
+                queue.append(ni)
+        return visited
+
+    left_sleeve = bfs(left_seeds, +1)
+    right_sleeve = bfs(right_seeds, -1)
+    torso = set(range(N)) - left_sleeve - right_sleeve
+    print(f"    Segments: L={len(left_sleeve)} R={len(right_sleeve)} T={len(torso)}")
+    return left_sleeve, right_sleeve, torso
+
+# ─── Weight Transfer ───
+
+def transfer_weights(body_v, body_W, cloth_v, cloth_f, bone_pos, num_joints, segments):
+    N = len(cloth_v)
+    adj_list = build_adj(cloth_f, N)
+    left_sleeve, right_sleeve, torso = segments
+
+    # Soft whitelists
+    whitelist = {}
+    for vi in left_sleeve:
+        whitelist[vi] = set(LEFT_ARM_JOINTS + TORSO_JOINTS)
+    for vi in right_sleeve:
+        whitelist[vi] = set(RIGHT_ARM_JOINTS + TORSO_JOINTS)
+    for vi in torso:
+        whitelist[vi] = set(TORSO_JOINTS + LEFT_LEG_JOINTS + RIGHT_LEG_JOINTS +
+                            LEFT_ARM_JOINTS[:5] + RIGHT_ARM_JOINTS[:5])
+
+    # KD-tree transfer
+    print("    KDTree (k=16, dist<0.30)...")
+    tree = cKDTree(body_v)
+    dist, idx = tree.query(cloth_v, k=16)
+
+    W = np.zeros((N, num_joints), np.float32)
+    confident = np.zeros(N, dtype=bool)
+
+    for i in range(N):
+        tw = 0.0
+        for j in range(16):
+            d = dist[i][j]
+            if d > 0.30:
+                continue
+            w = 1.0 / (d + 0.01) ** 2
+            tw += w
+            W[i] += body_W[idx[i][j]] * w
+        if tw > 0:
+            W[i] /= tw
+            wl = whitelist.get(i)
+            if wl is not None:
+                for ji in range(num_joints):
+                    if ji not in wl:
+                        W[i, ji] *= 0.1
+                s = W[i].sum()
+                if s > 1e-6:
+                    W[i] /= s
+            confident[i] = True
+
+    print(f"    Confident: {confident.sum()}/{N} ({100 * confident.sum() / N:.1f}%)")
+
+    # BFS inpainting
+    print("    Inpainting...")
+    for iteration in range(50):
+        newly = 0
+        Wn = W.copy()
+        for i in range(N):
+            if confident[i]:
+                continue
+            conf_n = [n for n in adj_list[i] if confident[n]]
+            if not conf_n:
+                continue
+            avg = np.mean(W[conf_n], axis=0)
+            s = avg.sum()
+            if s > 1e-6:
+                Wn[i] = avg / s
+                confident[i] = True
+                newly += 1
+        W = Wn
+        if newly == 0:
+            break
+
+    # Fallback
+    remaining = (~confident).sum()
+    if remaining > 0:
+        print(f"    Fallback: {remaining} vertices")
+        for i in range(N):
+            if confident[i]:
+                continue
+            tw = 0.0
+            for j in range(min(8, 16)):
+                d = dist[i][j]
+                w = 1.0 / (d + 0.05) ** 2
+                tw += w
+                W[i] += body_W[idx[i][j]] * w
+            if tw > 0:
+                W[i] /= tw
+            else:
+                W[i, 0] = 1.0
+
+    # Laplacian smoothing
+    print("    Smoothing (8 iters, alpha=0.5)...")
+    W = lap_smooth(W, adj_list, 8, 0.5)
+
+    # Top-4 clamp + normalize
+    Ws = np.zeros_like(W)
+    for i in range(N):
+        t4 = np.argsort(W[i])[-4:][::-1]
+        tw = W[i, t4]
+        m = tw > 1e-4
+        if m.any():
+            Ws[i, t4[m]] = tw[m]
+        else:
+            Ws[i, 0] = 1.0
+    rs = Ws.sum(1, keepdims=True)
+    Ws /= np.maximum(rs, 1e-8)
+    return Ws
+
+# ─── GLB Construction ───
 
 def add_buffer_view(gltf, offset, length, target=None):
     bv = {"buffer": 0, "byteOffset": offset, "byteLength": length}
@@ -73,157 +386,89 @@ def main():
     out_path = sys.argv[3] if len(sys.argv) > 3 else \
         r'C:\Users\SSAFY\Desktop\gitlab\3DTest\S14P21M104\services\inference\test_output\render\rigged_clothing_wt.glb'
 
-    print("=== Weight Transfer: SAM3D Body → Clothing ===")
+    print("=== Weight Transfer v2 ===")
 
-    # ─── Load body ───
-    print("\nLoading body...")
+    # ── 1. Load body ──
+    print("\n[1] Loading body...")
     bg, bb = read_glb(body_path)
     bprim = bg['meshes'][0]['primitives'][0]
     battrs = bprim['attributes']
-    body_pos = read_acc(bg, bb, battrs['POSITION'])       # (Nb, 3)
-    body_joints = read_acc(bg, bb, battrs['JOINTS_0'])     # (Nb, 4) uint8/16
-    body_weights = read_acc(bg, bb, battrs['WEIGHTS_0'])   # (Nb, 4) float32
+    body_v = read_acc(bg, bb, battrs['POSITION']).copy()
+    body_j = read_acc(bg, bb, battrs['JOINTS_0'])
+    body_w = read_acc(bg, bb, battrs['WEIGHTS_0'])
+    body_f = read_acc(bg, bb, bprim['indices']).reshape(-1, 3) if bprim.get('indices') is not None else None
 
     skin = bg['skins'][0]
     n_joints = len(skin['joints'])
-    ibm = read_acc(bg, bb, skin['inverseBindMatrices']).reshape(-1, 4, 4)
-    joint_names = [bg['nodes'][j].get('name', f'joint_{i}') for i, j in enumerate(skin['joints'])]
-    print(f"  {body_pos.shape[0]:,} verts, {n_joints} joints")
+    ibm_raw = read_acc(bg, bb, skin['inverseBindMatrices']).astype(np.float32)
+    ibm = ibm_raw.reshape(n_joints, 4, 4)
 
-    # ─── Load clothing ───
-    print("Loading clothing...")
+    # Expand body weights to dense (N, n_joints)
+    body_W = np.zeros((len(body_v), n_joints), np.float32)
+    for i in range(len(body_v)):
+        for k in range(4):
+            ji = int(body_j[i, k])
+            body_W[i, ji] += body_w[i, k]
+
+    # Bone positions from IBM (column-major → row-major → inv → position)
+    ibm_rm = ibm_raw.reshape(n_joints, 4, 4).transpose(0, 2, 1)
+    bone_world = np.linalg.inv(ibm_rm)
+    bone_pos = bone_world[:, :3, 3].astype(np.float32)
+    joint_names = [bg['nodes'][j].get('name', '') for j in skin['joints']]
+
+    print(f"  {len(body_v):,} verts, {n_joints} joints")
+    print(f"  l_uparm[{J_L_UPARM}]: ({bone_pos[J_L_UPARM, 0]:+.3f},{bone_pos[J_L_UPARM, 1]:+.3f},{bone_pos[J_L_UPARM, 2]:+.3f})")
+    print(f"  r_uparm[{J_R_UPARM}]: ({bone_pos[J_R_UPARM, 0]:+.3f},{bone_pos[J_R_UPARM, 1]:+.3f},{bone_pos[J_R_UPARM, 2]:+.3f})")
+
+    # ── 2. Load clothing ──
+    print("\n[2] Loading clothing...")
     cg, cb = read_glb(cloth_path)
     cprim = cg['meshes'][0]['primitives'][0]
     cattrs = cprim['attributes']
-    cloth_pos = read_acc(cg, cb, cattrs['POSITION']).copy()  # (Nc, 3) - mutable
+    cloth_v_orig = read_acc(cg, cb, cattrs['POSITION']).copy()
     cloth_norm = read_acc(cg, cb, cattrs['NORMAL']).copy() if 'NORMAL' in cattrs else None
     cloth_uv = read_acc(cg, cb, cattrs['TEXCOORD_0']).copy() if 'TEXCOORD_0' in cattrs else None
+    cloth_indices = read_acc(cg, cb, cprim['indices']).copy() if cprim.get('indices') is not None else None
+    cloth_f = cloth_indices.reshape(-1, 3) if cloth_indices is not None else None
 
-    # Read indices
-    cloth_indices = None
-    if cprim.get('indices') is not None:
-        cloth_indices = read_acc(cg, cb, cprim['indices']).copy()
-
-    n_cloth = cloth_pos.shape[0]
-    print(f"  {n_cloth:,} verts")
-
-    # ─── Read clothing textures/materials from original binary ───
-    # We'll extract image data if present
+    # Extract texture
     cloth_images_data = []
     if cg.get('images'):
         for img in cg['images']:
             if 'bufferView' in img:
                 ibv = cg['bufferViews'][img['bufferView']]
-                ioff = ibv.get('byteOffset', 0)
-                ilen = ibv['byteLength']
-                cloth_images_data.append(cb[ioff:ioff + ilen])
+                cloth_images_data.append(cb[ibv.get('byteOffset', 0):ibv.get('byteOffset', 0) + ibv['byteLength']])
 
-    # ─── Align clothing to body ───
-    print("\nAligning meshes...")
-    body_height = body_pos[:, 1].ptp()
-    cloth_height = cloth_pos[:, 1].ptp()
-    scale = body_height / cloth_height
-    print(f"  Scale: {scale:.3f}x")
+    n_cloth = len(cloth_v_orig)
+    print(f"  {n_cloth:,} verts")
 
-    # Scale clothing
-    cloth_center = cloth_pos.mean(axis=0)
-    cloth_pos = (cloth_pos - cloth_center) * scale
+    # ── 3. Align ──
+    print("\n[3] Aligning clothing to body...")
+    cloth_v = align_clothing(cloth_v_orig, body_v, bone_pos)
 
-    # Translate to match body center
-    body_center_y = (body_pos[:, 1].min() + body_pos[:, 1].max()) / 2
-    cloth_center_y = (cloth_pos[:, 1].min() + cloth_pos[:, 1].max()) / 2
-    cloth_pos[:, 1] += (body_center_y - cloth_center_y)
+    # ── 4. Segment + Arm Pose Match ──
+    print("\n[4] Segmenting + arm pose matching...")
+    segments = segment_clothing(cloth_v, cloth_f, bone_pos)
+    print("  Rotating body arms to match sleeve angles...")
+    body_v_posed = pose_match_arms(body_v, body_W, bone_pos, cloth_v)
 
-    # Also align X and Z centers
-    cloth_pos[:, 0] += (body_pos[:, 0].mean() - cloth_pos[:, 0].mean())
-    cloth_pos[:, 2] += (body_pos[:, 2].mean() - cloth_pos[:, 2].mean())
+    # ── 5. Transfer weights ──
+    print("\n[5] Transferring weights...")
+    cw = transfer_weights(body_v_posed, body_W, cloth_v, cloth_f, bone_pos, n_joints, segments)
 
-    print(f"  Body  Y: [{body_pos[:,1].min():.3f}, {body_pos[:,1].max():.3f}]")
-    print(f"  Cloth Y: [{cloth_pos[:,1].min():.3f}, {cloth_pos[:,1].max():.3f}]")
-    print(f"  Body  X: [{body_pos[:,0].min():.3f}, {body_pos[:,0].max():.3f}]")
-    print(f"  Cloth X: [{cloth_pos[:,0].min():.3f}, {cloth_pos[:,0].max():.3f}]")
+    active = (cw > 0.01).sum(1)
+    print(f"    Active joints: min={active.min()} avg={active.mean():.1f} max={active.max()}")
+    unique_j = np.unique(np.where(cw > 0.01)[1])
+    print(f"    Joint coverage: {len(unique_j)}/{n_joints}")
 
-    # ─── Weight transfer via KD-tree ───
-    print("\nTransferring weights (KD-tree, k=8)...")
-    tree = cKDTree(body_pos)
-    K = 8  # number of nearest neighbors
-    dists, idxs = tree.query(cloth_pos, k=K)
-
-    # Distance-weighted blending
-    # Avoid division by zero
-    dists = np.maximum(dists, 1e-8)
-    inv_dists = 1.0 / dists
-    blend_weights = inv_dists / inv_dists.sum(axis=1, keepdims=True)  # (Nc, K)
-
-    # For each cloth vertex, blend the K nearest body vertices' joint weights
-    # Body has 4 influences per vertex, we accumulate into n_joints bins then pick top 4
-    print("  Accumulating joint weights...")
-    # Accumulate in chunks to save memory
-    chunk_size = 50000
-    cloth_joint_ids = np.zeros((n_cloth, 4), dtype=np.uint16)
-    cloth_joint_wts = np.zeros((n_cloth, 4), dtype=np.float32)
-
-    for start in range(0, n_cloth, chunk_size):
-        end = min(start + chunk_size, n_cloth)
-        chunk_n = end - start
-
-        # Accumulate weights into per-joint buckets
-        accum = np.zeros((chunk_n, n_joints), dtype=np.float32)
-        for ki in range(K):
-            nn_idx = idxs[start:end, ki]  # nearest body vertex indices
-            bw = blend_weights[start:end, ki]  # distance blend weight
-
-            for inf in range(4):  # 4 influences per body vertex
-                j = body_joints[nn_idx, inf].astype(np.int32)
-                w = body_weights[nn_idx, inf] * bw
-                # Scatter add
-                np.add.at(accum, (np.arange(chunk_n), j), w)
-
-        # Pick top 4 joints per vertex
-        top4 = np.argpartition(accum, -4, axis=1)[:, -4:]
-        for ci in range(chunk_n):
-            t4 = top4[ci]
-            w4 = accum[ci, t4]
-            # Sort descending
-            order = np.argsort(-w4)
-            t4 = t4[order]
-            w4 = w4[order]
-            # Normalize
-            wsum = w4.sum()
-            if wsum > 0:
-                w4 /= wsum
-            else:
-                w4[0] = 1.0
-            cloth_joint_ids[start + ci] = t4
-            cloth_joint_wts[start + ci] = w4
-
-        if start % 100000 == 0 and start > 0:
-            print(f"    {start:,} / {n_cloth:,}")
-
-    print(f"  Done. {n_cloth:,} vertices weighted.")
-
-    # ─── Stats ───
-    wsum = cloth_joint_wts.sum(axis=1)
-    unique_j = np.unique(cloth_joint_ids[cloth_joint_wts > 0.01])
-    nz = (cloth_joint_wts > 0.01).sum(axis=1)
-    print(f"\n  Weight sum: min={wsum.min():.4f} max={wsum.max():.4f}")
-    print(f"  Joint coverage: {len(unique_j)}/{n_joints}")
-    print(f"  Avg influences: {nz.mean():.1f}")
-
-    # ─── Build output GLB ───
-    print("\nBuilding output GLB...")
-
-    # We need to construct a new GLB with:
-    # - Skeleton from body (nodes, skin, IBM)
-    # - Mesh from clothing (positions, normals, UVs, indices, textures)
-    # - New joint weights
+    # ── 6. Build output GLB ──
+    print("\n[6] Building GLB...")
 
     bin_parts = []
     bin_offset = 0
 
     def append_data(data_bytes):
         nonlocal bin_offset
-        # Align to 4 bytes
         pad = (4 - len(data_bytes) % 4) % 4
         padded = data_bytes + b'\x00' * pad
         bin_parts.append(padded)
@@ -232,77 +477,49 @@ def main():
         return offset, len(data_bytes)
 
     out_gltf = {
-        "asset": {"version": "2.0", "generator": "weight_transfer.py"},
-        "scene": 0,
-        "scenes": [{"nodes": [0]}],
-        "nodes": [],
-        "meshes": [],
-        "skins": [],
-        "accessors": [],
-        "bufferViews": [],
-        "buffers": [],
-        "materials": [],
-        "textures": [],
-        "images": [],
-        "samplers": [],
+        "asset": {"version": "2.0", "generator": "weight_transfer_v2.py"},
+        "scene": 0, "scenes": [{"nodes": []}],
+        "nodes": [], "meshes": [], "skins": [],
+        "accessors": [], "bufferViews": [], "buffers": [],
+        "materials": [], "textures": [], "images": [], "samplers": [],
     }
 
-    # ─── Build skeleton nodes from body ───
-    # CRITICAL: Body GLB has a body_world wrapper node with scale=0.01 + rotX(90°).
-    # The IBM encodes the full chain INCLUDING body_world. We must reproduce this
-    # in the output, otherwise IBM * jointWorld != identity at rest pose → mesh explodes.
+    # ── Skeleton nodes ──
     body_joint_node_indices = skin['joints']
     body_nodes = bg['nodes']
 
-    # Find body_world node (parent of root joint in body GLB)
+    # Find body_world wrapper
     body_world_node = None
-    root_joint_body_idx = body_joint_node_indices[0]  # root joint's body node index
+    root_joint_body_idx = body_joint_node_indices[0]
     for ni, node in enumerate(body_nodes):
         if 'children' in node and root_joint_body_idx in node['children']:
             if ni not in body_joint_node_indices:
                 body_world_node = node
-                print(f"  Found body_world: node {ni} ({node.get('name', 'unnamed')})")
+                print(f"  Found body_world: {node.get('name', 'unnamed')}")
                 break
 
-    # Output node layout:
-    #   [0] armature (body_world transform) — children: [1 (mesh), 2..N+1 (joints)]
-    #   [1] mesh node (skin ref)
-    #   [2..N+1] joint nodes
     ARMATURE_IDX = 0
     MESH_IDX = 1
-    JOINT_OFFSET = 2  # joint i is at index i + JOINT_OFFSET
-
-    # Map: body node index → output node index
+    JOINT_OFFSET = 2
     node_map = {}
 
-    # Add joint nodes
     joint_nodes_out = []
     for i, bni in enumerate(body_joint_node_indices):
         bn = body_nodes[bni]
         out_node = {"name": bn.get("name", f"joint_{i}")}
-        if "translation" in bn:
-            out_node["translation"] = bn["translation"]
-        if "rotation" in bn:
-            out_node["rotation"] = bn["rotation"]
-        if "scale" in bn:
-            out_node["scale"] = bn["scale"]
-        if "matrix" in bn:
-            out_node["matrix"] = bn["matrix"]
+        for key in ["translation", "rotation", "scale", "matrix"]:
+            if key in bn:
+                out_node[key] = bn[key]
         node_map[bni] = i + JOINT_OFFSET
         joint_nodes_out.append(out_node)
 
-    # Fix children references (only keep joint-to-joint links)
     for i, bni in enumerate(body_joint_node_indices):
         bn = body_nodes[bni]
         if "children" in bn:
-            children = []
-            for c in bn["children"]:
-                if c in node_map:
-                    children.append(node_map[c])
+            children = [node_map[c] for c in bn["children"] if c in node_map]
             if children:
                 joint_nodes_out[i]["children"] = children
 
-    # Find root joints (no parent among joint nodes)
     all_children = set()
     for i, bni in enumerate(body_joint_node_indices):
         bn = body_nodes[bni]
@@ -312,26 +529,18 @@ def main():
                     all_children.add(node_map[c])
     root_joints = [i + JOINT_OFFSET for i in range(n_joints) if (i + JOINT_OFFSET) not in all_children]
 
-    # Build armature node (body_world wrapper)
+    # Armature node with body_world transform
     armature_node = {"name": "Armature", "children": [MESH_IDX] + root_joints}
     if body_world_node:
-        if "rotation" in body_world_node:
-            armature_node["rotation"] = body_world_node["rotation"]
-        if "scale" in body_world_node:
-            armature_node["scale"] = body_world_node["scale"]
-        if "translation" in body_world_node:
-            armature_node["translation"] = body_world_node["translation"]
+        for key in ["rotation", "scale", "translation"]:
+            if key in body_world_node:
+                armature_node[key] = body_world_node[key]
 
-    # Mesh node
     mesh_node = {"name": "ClothMesh", "mesh": 0, "skin": 0}
-
-    # Assemble nodes: [armature, mesh, joint_0, joint_1, ...]
     out_gltf['nodes'] = [armature_node, mesh_node] + joint_nodes_out
-
-    # Scene has single root = armature
     out_gltf['scenes'][0]['nodes'] = [ARMATURE_IDX]
 
-    # ─── Skin ───
+    # ── Skin ──
     ibm_bytes = ibm.astype(np.float32).tobytes()
     ibm_off, ibm_len = append_data(ibm_bytes)
     ibm_bv = add_buffer_view(out_gltf, ibm_off, ibm_len)
@@ -345,113 +554,86 @@ def main():
         "name": "SAM3DBody_Skeleton"
     })
 
-    # ─── Mesh data ───
-    # Positions (scaled+aligned)
-    pos_bytes = cloth_pos.astype(np.float32).tobytes()
+    # ── Mesh data ──
+    pos_bytes = cloth_v.astype(np.float32).tobytes()
     pos_off, pos_len = append_data(pos_bytes)
     pos_bv = add_buffer_view(out_gltf, pos_off, pos_len, target=34962)
-    pos_min = cloth_pos.min(axis=0).tolist()
-    pos_max = cloth_pos.max(axis=0).tolist()
-    pos_acc = add_accessor(out_gltf, pos_bv, 0, 5126, n_cloth, "VEC3", pos_min, pos_max)
-
+    pos_acc = add_accessor(out_gltf, pos_bv, 0, 5126, n_cloth, "VEC3",
+                           cloth_v.min(0).tolist(), cloth_v.max(0).tolist())
     prim_attrs = {"POSITION": pos_acc}
 
-    # Normals
     if cloth_norm is not None:
-        norm_bytes = cloth_norm.astype(np.float32).tobytes()
-        n_off, n_len = append_data(norm_bytes)
+        n_bytes = cloth_norm.astype(np.float32).tobytes()
+        n_off, n_len = append_data(n_bytes)
         n_bv = add_buffer_view(out_gltf, n_off, n_len, target=34962)
-        n_acc = add_accessor(out_gltf, n_bv, 0, 5126, n_cloth, "VEC3")
-        prim_attrs["NORMAL"] = n_acc
+        prim_attrs["NORMAL"] = add_accessor(out_gltf, n_bv, 0, 5126, n_cloth, "VEC3")
 
-    # UVs
     if cloth_uv is not None:
-        uv_bytes = cloth_uv.astype(np.float32).tobytes()
-        u_off, u_len = append_data(uv_bytes)
+        u_bytes = cloth_uv.astype(np.float32).tobytes()
+        u_off, u_len = append_data(u_bytes)
         u_bv = add_buffer_view(out_gltf, u_off, u_len, target=34962)
-        u_acc = add_accessor(out_gltf, u_bv, 0, 5126, n_cloth, "VEC2")
-        prim_attrs["TEXCOORD_0"] = u_acc
+        prim_attrs["TEXCOORD_0"] = add_accessor(out_gltf, u_bv, 0, 5126, n_cloth, "VEC2")
 
-    # JOINTS_0 (uint16 to support >255 joints)
-    j_bytes = cloth_joint_ids.astype(np.uint16).tobytes()
+    # JOINTS_0 + WEIGHTS_0 from cw (dense → top4 sparse)
+    ja = np.zeros((n_cloth, 4), np.uint8)
+    wa = np.zeros((n_cloth, 4), np.float32)
+    for i in range(n_cloth):
+        t4 = np.argsort(cw[i])[-4:][::-1]
+        for k in range(4):
+            if cw[i, t4[k]] > 1e-6:
+                ja[i, k] = t4[k]
+                wa[i, k] = cw[i, t4[k]]
+    ws = wa.sum(1, keepdims=True)
+    wa /= np.maximum(ws, 1e-8)
+
+    j_bytes = ja.tobytes()
     j_off, j_len = append_data(j_bytes)
     j_bv = add_buffer_view(out_gltf, j_off, j_len, target=34962)
-    j_acc = add_accessor(out_gltf, j_bv, 0, 5123, n_cloth, "VEC4")
-    prim_attrs["JOINTS_0"] = j_acc
+    prim_attrs["JOINTS_0"] = add_accessor(out_gltf, j_bv, 0, 5121, n_cloth, "VEC4")
 
-    # WEIGHTS_0
-    w_bytes = cloth_joint_wts.astype(np.float32).tobytes()
+    w_bytes = wa.astype(np.float32).tobytes()
     w_off, w_len = append_data(w_bytes)
     w_bv = add_buffer_view(out_gltf, w_off, w_len, target=34962)
-    w_acc = add_accessor(out_gltf, w_bv, 0, 5126, n_cloth, "VEC4")
-    prim_attrs["WEIGHTS_0"] = w_acc
+    prim_attrs["WEIGHTS_0"] = add_accessor(out_gltf, w_bv, 0, 5126, n_cloth, "VEC4")
 
     # Indices
     prim = {"attributes": prim_attrs, "mode": 4}
     if cloth_indices is not None:
-        # Use uint32 for large meshes
         idx_data = cloth_indices.astype(np.uint32)
         idx_bytes = idx_data.tobytes()
         i_off, i_len = append_data(idx_bytes)
         i_bv = add_buffer_view(out_gltf, i_off, i_len, target=34963)
-        i_acc = add_accessor(out_gltf, i_bv, 0, 5125, len(idx_data), "SCALAR")
-        prim["indices"] = i_acc
+        prim["indices"] = add_accessor(out_gltf, i_bv, 0, 5125, len(idx_data), "SCALAR")
 
-    # ─── Material & Texture ───
+    # Texture
     if cloth_images_data:
         img_bytes = cloth_images_data[0]
         img_off, img_len = append_data(img_bytes)
         img_bv = add_buffer_view(out_gltf, img_off, img_len)
-
-        # Determine mime type
-        mime = "image/png"
-        if img_bytes[:3] == b'\xff\xd8\xff':
-            mime = "image/jpeg"
-        elif img_bytes[:4] == b'\x89PNG':
-            mime = "image/png"
-
+        mime = "image/jpeg" if img_bytes[:3] == b'\xff\xd8\xff' else "image/png"
         out_gltf['images'].append({"bufferView": img_bv, "mimeType": mime})
-        out_gltf['samplers'].append({"magFilter": 9729, "minFilter": 9987, "wrapS": 10497, "wrapT": 10497})
+        out_gltf['samplers'].append({"magFilter": 9729, "minFilter": 9987})
         out_gltf['textures'].append({"sampler": 0, "source": 0})
         out_gltf['materials'].append({
-            "name": "ClothMaterial",
-            "pbrMetallicRoughness": {
-                "baseColorTexture": {"index": 0},
-                "metallicFactor": 0.0,
-                "roughnessFactor": 0.8
-            },
-            "doubleSided": True
-        })
-        prim["material"] = 0
-    elif cg.get('materials'):
-        # Copy material without texture
-        out_gltf['materials'].append({
-            "name": "ClothMaterial",
-            "pbrMetallicRoughness": {"metallicFactor": 0.0, "roughnessFactor": 0.8},
-            "doubleSided": True
+            "name": "Cloth", "doubleSided": True,
+            "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}, "metallicFactor": 0.0, "roughnessFactor": 0.8}
         })
         prim["material"] = 0
 
     out_gltf['meshes'].append({"name": "ClothMesh", "primitives": [prim]})
 
-    # ─── Finalize buffer ───
-    final_bin = b''.join(bin_parts)
-    out_gltf['buffers'] = [{"byteLength": len(final_bin)}]
-
-    # Clean empty arrays
     for key in ['textures', 'images', 'samplers']:
         if not out_gltf[key]:
             del out_gltf[key]
 
-    # Write
+    final_bin = b''.join(bin_parts)
+    out_gltf['buffers'] = [{"byteLength": len(final_bin)}]
+
     write_glb(out_gltf, final_bin, out_path)
-    out_size = os.path.getsize(out_path)
     print(f"\nOutput: {out_path}")
-    print(f"  Size: {out_size / 1024:.0f} KB")
-    print(f"  Mesh: {n_cloth:,} verts")
-    print(f"  Skeleton: {n_joints} joints (SAM3D Body)")
-    print(f"  Texture: {'YES' if cloth_images_data else 'NO'}")
-    print("\nDone!")
+    print(f"  Size: {os.path.getsize(out_path) / 1024:.0f} KB")
+    print(f"  Mesh: {n_cloth:,} verts, Skeleton: {n_joints} joints")
+    print("Done!")
 
 if __name__ == '__main__':
     main()

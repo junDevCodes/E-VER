@@ -1,0 +1,162 @@
+직접 조사해서 정리한 결론입니다.
+
+당신의 문제는 “더 좋은 본 개수”보다 “단일 옷 표면 + 표준 스키닝”의 구조적 한계에 더 가깝습니다. glTF 2.0의 코어 스키닝은 skin object 기반 LBS이고, 최근 의복 애니메이션 연구도 LBS 기반 인체 prior가 몸에서 떨어진 loose clothing에서 잘 깨진다고 지적합니다. 그래서 가장 효과적인 축은 DQS 단독보다 어깨/겨드랑이 local weight 재계산 + pose corrective morph + 더 나은 humanoid auto-rigger 재벤치마크입니다.
+
+아래 평점은 Colab A100 + 자동화 + rigged GLB + Three.js/Unity 호환을 동시에 만족해야 한다는 조건에서 내린 제 판단입니다.
+
+방법	실현 가능성	예상 품질 개선	구현 난이도	추천 우선순위
+1. DQS	중간	낮음	중간	6
+2. Corrective Blend Shapes / PSD	중간	높음	높음	2
+3. Weight Smoothing / 자동 최적화	높음	중간	중간	1
+4. 더 나은 Auto-Rigger	중간	중간	중간	3
+5. Mesh 전처리	높음	낮음	중간	7
+6. 런타임 보정 (DDM/Delta Mush 등)	중간	중간	중간	4
+7. 하이브리드 (UniRig + body prior)	중간	중간	높음	5
+
+참고로 “특정 실패 포즈를 바로 숨기는 힘”만 보면 PSD가 가장 강할 수 있지만, 파이프라인 전체 기준 1순위는 여전히 weight post-process입니다.
+
+1) Dual Quaternion Skinning (DQS)
+
+DQS는 본 변환을 dual quaternion 공간에서 블렌딩해 LBS의 volume loss와 candy-wrapper를 줄이는 방법입니다. Kavan 2008은 DQS가 rigid transform을 더 잘 보존하면서도 실시간 범위의 성능을 유지한다고 보고했고, 후속 연구는 DQS 자체도 bulging-joint / normal artifact를 낼 수 있다고 지적합니다.
+
+단일 옷 입힌 일체형 메쉬에는 부분 적용 가능 수준입니다. 어깨가 납작해지는 현상은 줄일 수 있지만, 당신의 핵심 실패는 “자켓 안쪽이 몸통에 붙은 채 늘어나는 것”이라서, DQS가 cloth-body separation을 새로 만들어주지는 못합니다. 즉 겨드랑이 찢어짐에는 보조 효과는 있어도 근본 해결은 아닙니다.
+
+포맷/엔진 측면에서는 더 보수적으로 봐야 합니다. glTF 2.0 문서는 skin object 기반 LBS를 설명하고, Three.js는 기본 SkinnedMesh와 custom shader 경로는 명확하지만 DQS는 공식 저장/실행 경로가 아니라 현재도 공식 저장소의 기능 요청 이슈로 남아 있습니다. Unity도 내가 확인한 공식 매뉴얼 기준으로는 SkinnedMeshRenderer/BlendShape가 표준 경로라, DQS는 표준 GLB 기능이 아니라 엔진별 custom shader/plugin 문제로 보는 게 안전합니다. 즉 GLB 안에 DQS를 표준 방식으로 담는 것보다는, 같은 skeleton/weights 자산을 넣고 런타임 셰이더에서 dual quaternion으로 해석하는 방식이 현실적입니다.
+
+판정: 실현 가능성 중간 / 예상 개선 낮음 / 구현 난이도 중간 / 우선순위 6
+핵심 참고 자료: Kavan et al. 2008, bulging-free DQS, glTF 2.0, three.js issue #20324.
+
+2) Corrective Blend Shapes / Pose Space Deformation (PSD)
+
+PSD/corrective blend shape는 기본 LBS 위에 **“문제가 나는 특정 포즈의 델타 형상”**을 얹는 방식입니다. PSD의 고전적 목적 자체가 skeleton-driven deformation을 포즈별 shape interpolation으로 보정하는 데 있고, Neural Blend Shapes나 DeePSD는 blend shape와 coefficient를 자동 예측하는 학습 기반 확장입니다. 특히 Neural Blend Shapes는 arbitrary mesh connectivity를 다루면서 rigging/skinning과 residual blend shape를 함께 예측하고, DeePSD도 템플릿 의복에 대해 blend weights와 blend shape matrices를 엔진 친화적인 형식으로 산출합니다.
+
+당신의 케이스에는 이 축이 매우 잘 맞습니다. 겨드랑이 찢어짐이 팔 90° 이상 같은 좁은 포즈 구간에서 집중되므로, shoulder abduction/flexion 몇 개의 corrective만 있어도 체감 개선이 큽니다. 핵심은 자동 생성인데, 꼭 학습 모델이 아니어도 기존 rig 결과를 extreme pose로 샘플링한 뒤 shoulder ROI에 대해 ARAP/Laplacian/DDM 계열의 자동 보정 델타를 만들어 morph target으로 저장하는 방식이 가능합니다. 이 부분은 논문 아이디어를 실무형으로 바꾼 제 제안입니다.
+
+GLB 호환성도 좋습니다. glTF 2.0은 morph target weight와 node transform animation을 저장할 수 있고, Three.js는 morphTargetInfluences, Unity는 SetBlendShapeWeight() 계열로 런타임 제어가 가능합니다. 다만 **“어깨 각도 → 어느 corrective를 얼마나 올릴지”**라는 구동 로직은 코어 glTF 스펙이 아니라 런타임 코드로 두는 편이 현실적입니다. 또 morph target을 너무 많이 만들면 클라이언트가 상위 weight만 사용할 수 있다는 스펙 주의사항이 있으니, corrective 수를 작게 유지하는 것이 좋습니다. Neural Blend Shapes repo는 FBX export 스크립트를 제공하지만 GLB direct drop-in 후처리 도구라기보다는 연구 코드에 가깝습니다.
+
+판정: 실현 가능성 중간 / 예상 개선 높음 / 구현 난이도 높음 / 우선순위 2
+핵심 참고 자료: Pose Space Deformation, Neural Blend Shapes, DeePSD, glTF morph targets.
+
+3) Weight Smoothing / Painting 자동 최적화
+
+가장 실무적인 축은 UniRig skeleton은 유지하고 weight만 후처리하는 것입니다. Geodesic Voxel Binding은 비매니폴드/비watertight/교차 삼각형 같은 production mesh를 위해 voxelization 후 bone-to-voxel geodesic distance를 계산하는 방식이고, Bounded Biharmonic Weights (BBW)는 non-negativity·partition-of-unity 제약 아래 Laplacian 에너지를 최소화하는 weight solve라서, standard LBS와 잘 맞고 vertex shader 친화적입니다. Maya 문서도 geodesic voxel bind가 heat-map bind가 약한 messy mesh에 맞춰 설계됐다고 설명합니다.
+
+단일 옷 입힌 메쉬에도 적용 가능합니다. 특히 Euclidean nearest transfer가 반대쪽 몸통이나 옷 안쪽으로 새는 문제를 일으킬 때, geodesic/volumetric distance는 cross-body leakage를 줄이는 쪽으로 작동합니다. 물론 이것도 자켓이 몸에서 떨어지는 물리 분리를 만들지는 못하지만, 현재 UniRig의 겨드랑이·옆구리 급격한 weight gradient 문제를 줄이는 데는 가장 직접적인 처방입니다.
+
+Colab A100과 GLB 기준 실현 가능성도 가장 높습니다. 실전에서는 233K 원본이 아니라 10k~30k급 proxy mesh에서 local shoulder/hip solve를 한 뒤, barycentric projection으로 원본에 weight를 되돌리는 편이 안정적입니다. 이때 shoulder ROI 밖은 UniRig weight를 유지하고, ROI 안만 geodesic/BBW로 재계산한 뒤 smooth mask로 블렌딩하면 전체 캐릭터를 다시 리깅하지 않고도 품질을 올릴 수 있습니다. RigAnything 공식 코드도 inference 전에 mesh simplification 옵션을 노출하고 있어, **“먼저 단순화해서 rig solve를 안정화”**하는 방향과 맞닿아 있습니다.
+
+판정: 실현 가능성 높음 / 예상 개선 중간 / 구현 난이도 중간 / 우선순위 1
+핵심 참고 자료: Geodesic Voxel Binding, BBW/libigl.
+
+4) 더 나은 Auto-Rigging 모델/도구
+
+대체 auto-rigger는 분명 테스트할 가치가 있습니다. UniRig 공식 저장소도 현재 공개 체크포인트가 초기 릴리스이고, skeleton이 틀리면 결과가 크게 나빠질 수 있으니 skinning 전에 skeleton refinement를 권장합니다. 즉 shoulder joint center/axis가 어긋나 있으면 현재의 찢어짐은 weight뿐 아니라 skeleton placement에서 비롯됐을 가능성도 큽니다.
+
+이 범주에서 MIA (Make-It-Animatable) 가 가장 먼저 시험할 후보입니다. 프로젝트는 임의 shape/pose의 humanoid를 1초 미만으로 animatable하게 만들고 high-quality blend weights, bones, pose transforms를 생성한다고 주장하며, 비교 표에서는 Mixamo·Anything World 같은 상용 서비스가 단순 T/A pose 중심이거나 복잡한 메쉬에서 실패할 수 있다고 평가합니다. 공개 repo는 demo inference와 FBX2glTF 변환 절차를 포함해, Colab A100에서 proxy mesh를 먼저 넣어 GLB 파이프라인까지 이어 보기 쉽습니다. 다만 논문 비교는 통상 8k-vertex급 입력에 가깝고, repo도 논문과 코드 차이를 명시하므로, 233K Trellis 원본은 decimation 전제라고 보는 것이 안전합니다.
+
+RigAnything은 그다음 후보입니다. 2025 논문은 template-free하게 joint, skeleton topology, skin weights를 생성하고, 공식 repo는 .glb 입력과 rigged GLB export, optional simplification, CUDA inference를 명시합니다. 다만 이 방법은 범용 multi-category generalist라서, “옷 입은 humanoid shoulder”라는 좁은 문제에서는 humanoid-specialized MIA보다 반드시 낫다고 보기는 어렵습니다. 그래서 제 권장 순서는 MIA 먼저, RigAnything 나중입니다.
+
+Mixamo는 공식 워크플로우에 손목/팔꿈치/무릎/사타구니 마커 배치가 들어가서 자동화 제약에 맞지 않고, AccuRig도 공개 문서 기준으로는 GUI 기반 joint 배치/보정 흐름이 중심입니다. Anything World는 REST API와 Python/CLI가 있어 자동화 자체는 좋지만, MIA 비교에서는 단순 T/A pose 중심 상용 리거로 분류되고 복잡 메쉬 오류 사례가 보고됩니다. 즉 완전 자동화만 보면 Anything World는 시험할 가치가 있지만, 겨드랑이 찢어짐 감소 관점에서는 MIA/RigAnything보다 우선순위가 낮습니다.
+
+판정: 실현 가능성 중간 / 예상 개선 중간 / 구현 난이도 중간 / 우선순위 3
+핵심 참고 자료: UniRig repo, MIA project/repo, RigAnything project/repo, Mixamo/Anything World/AccuRig docs.
+
+5) Mesh 전처리로 리깅 품질 향상
+
+메쉬 전처리는 보조 수단입니다. 관절부 topology가 좋으면 deform이 부드러워지는 건 맞지만, 지금 입력이 이미 233K verts라면 **“vertex가 적어서 찢어진다”보다 “의미적으로 잘못 묶인 weight와 관절축”**이 더 큰 원인일 가능성이 큽니다. 그래서 edge loop 추가나 density 증가를 1순위로 보지 않습니다.
+
+실제로 지금 더 타당한 전처리는 densify가 아니라 simplify입니다. RigAnything도 rigging 전에 target face count로 simplification 하는 옵션을 노출하고 있습니다. 즉 **“깨끗한 proxy에서 skeleton/weight solve → 원본으로 재투영”**이 자동화 가능성과 품질 모두에서 더 유리합니다. shoulder에 국소 remesh를 넣더라도 그것만으로 cloth-body sticking은 해결되지 않으므로, local reweight나 corrective와 결합될 때만 의미가 큽니다. 이번 조사에서는 “자동 겨드랑이 edge-loop 추가”를 standalone 해결책으로 밀어주는 강한 근거는 찾지 못했습니다.
+
+판정: 실현 가능성 높음 / 예상 개선 낮음 / 구현 난이도 중간 / 우선순위 7
+핵심 참고 자료: RigAnything repo의 simplification 경로.
+
+6) 런타임 보정 (post-processing)
+
+런타임 보정은 viewer를 당신이 통제한다는 점에서 꽤 현실적입니다. Delta Mush는 설정이 단순한데도 품질이 좋기로 유명하지만 원래 per-frame 비용이 컸고, Direct Delta Mush (DDM) 는 이를 direct skinning 형태로 재정식화해 Delta Mush에 가까운 품질을 GPU 친화적으로 달성하려는 계열입니다. libigl 튜토리얼도 Direct Delta Mush를 별도로 다룹니다.
+
+Three.js 기준으로는 표준 GLB 안에 DDM 자체를 담는 게 아니라, LBS GLB를 읽은 뒤 ShaderMaterial/RawShaderMaterial 또는 별도 GPU 패스에서 추가 보정을 넣는 구조가 맞습니다. 즉 자산 포맷은 표준 GLB로 유지하되, 품질은 엔진 코드로 올리는 방식입니다. 이 접근은 shoulder artifact를 시각적으로 꽤 잘 숨길 수 있지만, Unity/Three.js/웹 전반에서 그대로 portable한 순수 GLB는 아닙니다.
+
+실무적으로는 DDM 전체를 다 넣지 않아도 됩니다. 어깨·사타구니 ROI에만 local smoothing/pose-dependent correction shader를 걸어도 되고, 오프라인에서 DDM 결과를 corrective morph로 bake하는 절충안도 가능합니다. 반대로 “찢어짐 감지 → 실시간 vertex 보간” 같은 탐지형 보정보다, DDM이나 명시적 pose-based correction처럼 연속적이고 예측 가능한 보정이 더 안정적입니다.
+
+판정: 실현 가능성 중간 / 예상 개선 중간 / 구현 난이도 중간 / 우선순위 4
+핵심 참고 자료: Direct Delta Mush, libigl tutorial, Three.js custom shader docs.
+
+7) 하이브리드 접근
+
+하이브리드 접근은 “SAM3D body weight를 옷 메쉬 전체에 옮긴다” 가 아니라, body prior를 해부학적 참조로만 쓰는 쪽이 맞습니다. UniRig 공식 repo도 skeleton 정확도가 skinning 품질을 크게 좌우한다고 밝히므로, SAM3D를 shoulder/elbow/hip의 joint center·bone axis·분할 힌트로만 쓰고, 최종 weight는 UniRig topology/GLB 구조에 맞춰 다시 푸는 방식이 더 합리적입니다.
+
+내가 추천하는 hybrid는 이렇습니다. UniRig의 52-joint topology는 유지하되, 어깨/팔/옆구리 ROI에서만 SAM3D landmarks로 bone 위치를 미세 보정하고, 그 ROI의 weight만 geodesic/BBW로 다시 구한 뒤, ROI 밖은 UniRig 원본을 그대로 둡니다. 이렇게 하면 당신이 이미 겪은 global transfer로 인한 rubber human을 피하면서도, shoulder axis misplacement와 local leakage만 선택적으로 고칠 수 있습니다. 이 설계는 기존 연구를 직접 조합한 실무 제안입니다.
+
+판정: 실현 가능성 중간 / 예상 개선 중간 / 구현 난이도 높음 / 우선순위 5
+핵심 참고 자료: UniRig repo + geodesic/BBW 계열.
+
+지금 당장 적용 가능한 가장 효과적인 방법 TOP 3
+TOP 1. UniRig skeleton 유지 + shoulder/hip local weight 재계산
+
+이게 가장 현실적인 1순위입니다. 표준 GLB/LBS를 그대로 유지하고, 문제를 가장 직접적으로 찌릅니다.
+
+구현 방향:
+
+현재처럼 UniRig로 skeleton과 초기 weights를 얻습니다.
+
+원본 233K 메쉬에서 proxy mesh를 하나 만듭니다.
+
+shoulder ROI를 자동 검출합니다. 가장 쉬운 방법은 {UpperArm, Shoulder, Chest/UpperSpine} 영향 합이 큰 정점 + 해당 bone 주변 geodesic neighborhood를 쓰는 것입니다.
+
+calibration pose를 몇 개 만듭니다. 예: 팔 외전 45°, 70°, 90°, 110° / 전방거상 70°, 90°, 110°.
+
+이 포즈들에서 triangle stretch / area flip / normal inversion이 큰 shoulder ROI만 다시 풉니다.
+
+local solve는 geodesic voxel distance 또는 BBW로 하고, torso/shoulder/upperArm/neck만 influence 후보로 제한합니다.
+
+ROI 밖은 UniRig 원본 weights를 유지하고, ROI 안만 smooth mask로 섞습니다.
+
+마지막에 top-4 influence로 prune/normalize해서 GLB로 내보냅니다.
+
+이 방법의 장점은 자동화, Colab A100, 표준 GLB, Three.js/Unity 호환을 모두 지킨다는 점입니다. 순수 효능만 보면 PSD보다 덜 극적일 수 있지만, 전체 파이프라인 관점에서는 가장 좋은 trade-off입니다.
+
+TOP 2. Shoulder corrective morph 4~8개 추가
+
+이건 **“팔 90° 이상에서만 망가진다”**는 현재 증상에 가장 직접적인 해법입니다.
+
+구현 방향:
+
+현재 rig를 기준으로 failing pose만 샘플링합니다.
+
+각 pose에서 shoulder ROI에 대해 자동 보정 타깃을 만듭니다. 가장 실용적인 방법은
+
+DDM/Delta Mush 결과를 shoulder 부분만 bake하거나,
+
+Laplacian/ARAP 완화로 접힘과 늘어남을 줄인 target을 만드는 것입니다.
+
+left/right shoulder 기준으로 4~8개 정도의 sparse corrective만 만듭니다.
+
+GLB morph target으로 저장합니다.
+
+Three.js에서는 upper-arm 대 torso angle을 계산해 morphTargetInfluences를 올리고, Unity에서는 blend shape weight를 올립니다.
+
+morph target 수는 많게 가져가지 말고, extreme pose 중심으로만 둡니다.
+
+이 방법은 특정 실패 포즈의 체감 개선이 가장 큽니다. 다만 base rig가 너무 나쁘면 corrective가 과도해지므로, 위의 local reweight 이후에 얹는 조합이 가장 좋습니다.
+
+TOP 3. MIA를 즉시 벤치마크하고, RigAnything을 2순위 비교군으로 두기
+
+새 모델을 갈아타는 게 생각보다 빨리 끝날 수도 있습니다.
+
+구현 방향:
+
+Trellis 출력에서 proxy mesh를 하나 만듭니다.
+
+MIA demo를 돌려 bones/weights를 얻고, repo의 FBX2glTF 경로로 GLB까지 만듭니다.
+
+현재 UniRig 결과와 같은 calibration pose 세트로 shoulder ROI stretch, triangle flip, visually bad frame 수를 비교합니다.
+
+MIA가 낫다면 base rigger를 교체합니다.
+
+아니면 MIA 결과에서 bone placement만 참조하고, weight는 UniRig+local reweight 조합으로 갑니다.
+
+그다음 비교군으로 RigAnything을 같은 proxy에 넣어 봅니다. RigAnything은 공식 repo가 GLB input/output과 simplification을 명시합니다.
+
+이 TOP 3의 의미는 **“지금 당장 production pipeline에 꽂을 수 있는 순서”**입니다. DQS는 연구적으로 의미 있지만, 현재 제약에서는 leverage가 낮고, mesh densification은 이미 충분히 dense한 입력이라 우선순위가 떨어집니다.
+
+마지막으로 하나만 고르라면, 내 추천은 이 조합입니다: UniRig skeleton 유지 → shoulder-only geodesic/BBW reweight → 4~8개의 shoulder corrective morph 추가. 이 조합이 현재 제약을 거의 그대로 유지하면서, 겨드랑이 찢어짐을 가장 안정적으로 줄일 가능성이 큽니다.

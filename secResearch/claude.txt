@@ -1,0 +1,163 @@
+# Fixing armpit tearing in auto-rigged clothed meshes
+
+**The single most impactful fix for armpit/groin tearing on a fused clothed mesh is replacing UniRig's auto-computed skinning weights with geodesic-aware, volumetric weights—not changing the skinning algorithm.** The root cause is that UniRig's neural weight prediction assigns cross-membrane influence at armpits and groin, where chest and inner-arm surfaces are Euclidean-close but geodesically far. DQS, Delta Mush, and corrective shapes all help, but only weight recomputation eliminates the fundamental problem. Below is a thorough analysis of all seven research directions, followed by three concrete implementation paths ranked by impact and immediacy.
+
+---
+
+## 1. Dual Quaternion Skinning helps volume loss but not weight errors
+
+DQS replaces LBS's linear matrix blending with dual quaternion interpolation, eliminating the **candy-wrapper collapse** entirely and significantly reducing **volume loss at bent joints**. The original Kavan et al. (2007) paper explicitly showcases armpit improvement as a headline result, and Disney's *Frozen* used Enhanced DQS in production for exactly this reason. On modern GPUs, DQS costs only ~7 extra vertex shader instructions over LBS—roughly **20% slower**, negligible at real-time rates.
+
+However, DQS uses the *exact same* skinning weights as LBS. If the tearing is caused by weight discontinuities (jacket-inner-surface vertices bound to the wrong bone), DQS won't fix it. DQS also introduces a **joint-bulging artifact**—an over-preservation of volume creating unnatural protrusions at elbows and knees. Production workflows address this with per-vertex LBS/DQS blend maps, which adds authoring complexity.
+
+**Three.js support does not exist natively.** GitHub issue #20324, opened September 2020, remains unmerged as of 2026. Implementation requires a custom vertex shader via `onBeforeCompile` or `THREE-CustomShaderMaterial`, replacing the `skinning_pars_vertex` and `skinning_vertex` shader chunks. Working WebGL implementations exist from chinedufn (complete GLSL shader with npm package `mat4-to-dual-quat`) and SketchPunk Labs. The **glTF spec defines only LBS**, with no DQS extension proposed. However, since DQS uses identical skeleton/weight data, runtime conversion is trivial—store a `"skinningMethod": "DQS"` flag in the skin's `extras` field and convert bone matrices to dual quaternions on the CPU before upload.
+
+| Criterion | Assessment |
+|---|---|
+| Feasibility | **High** — same GLB data, shader-only change |
+| Armpit tearing improvement | **Medium** — fixes volume loss, not weight errors |
+| Implementation difficulty | **Medium** — custom vertex shader needed |
+| Priority | **4 of 7** |
+
+---
+
+## 2. Corrective blend shapes can be auto-generated but require careful integration
+
+Pose Space Deformation (PSD) adds corrective vertex displacements driven by joint angles, counteracting LBS artifacts at extreme poses. The key question is whether correctives can be generated *automatically* for an arbitrary clothed mesh without training data or manual sculpting.
+
+**Neural Blend Shapes** (Li et al., SIGGRAPH 2021) is the most directly applicable method. It auto-generates a skeleton, skinning weights, *and* corrective blend shapes from a T-pose mesh using a pretrained neural network. The GitHub repository (`PeizhuoLi/neural-blend-shapes`, 531+ stars) includes a pretrained model for biped characters that works on unseen meshes with arbitrary connectivity. The limitation is that it was trained on SMPL-derived data—a fused clothing+body mesh with unusual proportions may produce degraded correctives. **Multi-Resolution Real-Time Deep PSD** (Zheng & Barbič, SIGGRAPH Asia 2024) achieves sub-millisecond deformation but requires high-quality training poses (e.g., FEM simulation output), making it impractical without a training pipeline.
+
+For a no-ML approach, an algorithmic corrective pipeline is feasible: pose the mesh to each extreme position with LBS, detect volume-loss vertices, apply local Laplacian smoothing, compute deltas, and store as morph targets. Quality is limited compared to learned methods but provides meaningful improvement at armpits specifically.
+
+**glTF morph targets are well-supported.** Targets are stored as displacement deltas in `mesh.primitives[].targets[]` with sparse accessor support—critical for efficiency when only ~5–10K armpit/groin vertices are affected per target. Three.js r138+ uses **texture-based morph targets**, removing the old 4/8 active target limit. Per-target cost for 233K vertices: ~2.8MB dense, or ~120KB sparse. Driving morph weights from bone rotation requires application-side JS code since glTF does not natively support pose-driven morph targets:
+
+```javascript
+const angle = shoulderBone.rotation.x;
+const weight = THREE.MathUtils.smoothstep(angle, 0.5, 1.57);
+skinnedMesh.morphTargetInfluences[armRaiseCorrective] = weight;
+```
+
+| Criterion | Assessment |
+|---|---|
+| Feasibility | **High** — GLB morph targets work, sparse encoding efficient |
+| Armpit tearing improvement | **Medium-High** — depends on corrective quality |
+| Implementation difficulty | **Medium** (algorithmic) / **High** (Neural Blend Shapes integration) |
+| Priority | **5 of 7** |
+
+---
+
+## 3. Weight recomputation is the highest-impact single fix
+
+The armpit/groin tearing problem is fundamentally a **weight assignment error**. At armpits, the chest inner surface and upper-arm inner surface are 2–5 cm apart in Euclidean space but geodesically distant (the path must travel over the shoulder). UniRig's neural weight predictor, trained on ~14K rigged models, incorporates geodesic features but can produce suboptimal weights for fused clothing+body meshes not well-represented in its training distribution.
+
+**Volumetric heat diffusion** (David Rosen/Wolfire Games, 2009) converts the mesh to a voxel grid, treats each bone as a heating filament, and diffuses heat through solid voxels only. Heat cannot traverse empty space between close surfaces, so the resulting weights naturally respect topology—the exact property needed at armpits and groin. The Blender addon "Voxel Heat Diffuse Skinning" implements this approach and handles non-watertight, multi-component meshes.
+
+**Bounded Biharmonic Weights (BBW)** (Jacobson et al., SIGGRAPH 2011) remain the gold standard for smooth, shape-aware automatic weights, but require tetrahedral meshes. The breakthrough **Robust Biharmonic Skinning Using Geometric Fields** (Dodik et al., ACM TOG 2024) eliminates this requirement entirely—it uses a Lagrangian representation with hardware-accelerated ray-tracing, working on open surfaces, triangle soups, and point clouds. This is the first mesh-free approach to BBW-quality weights and is directly applicable to the fused clothing+body mesh without watertightness requirements.
+
+For post-processing UniRig's existing weights, **Laplacian smoothing of the weight arrays** in the armpit/groin regions is the quickest win. Using `robust_laplacian.mesh_laplacian(v, f)` (handles non-manifold meshes) or `igl.cotmatrix()`, apply 5–20 iterations of implicit Laplacian smoothing (λ=0.3–0.7) to vertices near shoulder and hip joints, then re-normalize to partition of unity. This can be done in ~50 lines of Python with scipy sparse solvers.
+
+**Key libraries**: `robust_laplacian` (pip install, handles non-manifold), `libigl` Python bindings (`igl.cotmatrix`, `igl.massmatrix`, `igl.harmonic`), `trimesh.smoothing.laplacian_calculation()`, and `scipy.sparse.linalg.spsolve` for the linear system.
+
+| Criterion | Assessment |
+|---|---|
+| Feasibility | **High** — Python preprocessing, zero runtime cost |
+| Armpit tearing improvement | **High** — addresses root cause directly |
+| Implementation difficulty | **Low** (Laplacian smoothing) / **Medium** (full BBW recomputation) |
+| Priority | **1 of 7** |
+
+---
+
+## 4. RigAnything is the strongest UniRig alternative, but no tool specifically solves clothing tearing
+
+**RigAnything** (Liu et al., SIGGRAPH TOG 2025) is the closest competitor to UniRig. It uses an autoregressive transformer with **diffusion-based joint prediction** (preventing collapse to mean positions), processes up to 64 joints, and exports rigged GLB directly. Code is fully open-source at `github.com/Isabella98Liu/RigAnything` with HuggingFace weights. It includes built-in mesh simplification for high-poly inputs and runs on CUDA GPUs. Notably, its diffusion-based joint placement may position joints more anatomically for clothed bodies than UniRig's approach, though no specific clothed-mesh claims are made.
+
+**AccuRIG by Reallusion** explicitly markets its **armpit/groin weight segregation** technology—it detects individual surfaces and traces weights back to parent bones, avoiding the cross-membrane bleeding that causes tearing. Reallusion's documentation specifically states it handles "complex portions of clothes with equally clunky weights — particularly around the crotch and armpits." However, AccuRIG is a **GUI-only desktop application** with no API or command-line interface, making it incompatible with automated pipelines.
+
+Other notable 2024–2025 entries include **Anymate** (SIGGRAPH 2025, Stanford), trained on 230K rigged assets (70× larger than prior datasets), and **HumanRig** (CVPR 2025), specifically designed for AI-generated character meshes with chaotic topologies. **DRiVE** (CVPR 2025) targets garment and hair rigging using diffusion, but its code is not yet released and it uses 3D Gaussian Splatting rather than traditional mesh skinning. Mixamo lacks an API and performs poorly on clothed meshes. Anything World has a REST API but UniRig outperforms it in quality.
+
+| Criterion | Assessment |
+|---|---|
+| Feasibility | **High** (RigAnything) / **Low** (AccuRIG—no automation) |
+| Armpit tearing improvement | **Low-Medium** — no tool specifically solves this for fused meshes |
+| Implementation difficulty | **Low** (drop-in replacement) |
+| Priority | **6 of 7** — try RigAnything as an experiment, but don't expect it to solve tearing |
+
+---
+
+## 5. Mesh preprocessing has limited impact on neural auto-riggers
+
+UniRig samples the input mesh as a **fixed point cloud of 65,536 points** for its shape encoder, regardless of mesh vertex count. Adding vertices at armpit/groin regions does not directly increase the sampling density UniRig perceives. For skinning weight prediction, UniRig's Bone-Point Cross Attention operates per-vertex, so denser meshes provide more degrees of freedom for weight transitions—but the neural prediction may not exploit this.
+
+Where preprocessing genuinely helps is when weights are **recomputed geometrically** (BBW, heat diffusion) rather than neurally predicted. More vertices at joints give geometric methods finer-grained control over weight gradients. **Adaptive remeshing** with a curvature-based or joint-proximity sizing field can be implemented via `trimesh.remesh.subdivide(vertices, faces, face_index=problem_faces)` for selective subdivision, or through CGAL's `isotropic_remeshing()` with an `Adaptive_sizing_field`. The HumanRig paper (CVPR 2025) confirms that AI-generated meshes' "chaotic topologies which lack semantic information" degrade rigging quality compared to hand-modeled meshes with deliberate joint-area topology.
+
+The recommended workflow is: adaptive remeshing at joints → recompute weights geometrically → apply Laplacian smoothing. Preprocessing alone, without weight recomputation, has minimal impact.
+
+| Criterion | Assessment |
+|---|---|
+| Feasibility | **High** — Python tools available |
+| Armpit tearing improvement | **Low** alone / **Medium** combined with weight recomputation |
+| Implementation difficulty | **Low-Medium** |
+| Priority | **7 of 7** — only worthwhile as a precursor to weight recomputation |
+
+---
+
+## 6. Direct Delta Mush offers the best runtime deformation quality
+
+**Delta Mush** (Mancewicz et al., DigiPro 2014) is specifically designed to fix armpit and groin artifacts. It applies iterative Laplacian smoothing to the LBS-deformed mesh, then restores surface detail via stored tangent-space deltas. The paper states: "They do not have the bulge and cleft artifacts common to other methods, which are prominent in the **under-arm and hip regions**."
+
+The original iterative formulation is impractical for vertex shaders (requires neighbor lookups across iterations), but **Direct Delta Mush** (Le & Lewis, SIGGRAPH 2019) reformulates it as a **single per-vertex matrix computation**, fully parallelizable on GPU. Each vertex stores a precomputed 4×4 matrix weight per bone influence (vs. scalar for LBS). DDM Variant 1 uses inverse-transpose instead of SVD for rotation extraction, achieving ~1.5–2× LBS cost.
+
+The critical advancement is **DDM Compression** (Le, Villeneuve, Gonzalez-Ochoa, SIGGRAPH 2021), which splits DDM into two layers: a small DDM computing ~20–50 "virtual bone" transforms, fed into a standard large LBS model with scalar weights. **Layer 2 is pure LBS**—directly compatible with Three.js's existing skinning pipeline. This gives DDM quality at near-LBS runtime cost. The compression is done entirely offline; at runtime, only a small matrix computation for virtual bones plus standard LBS is needed.
+
+For immediate implementation, **pose-driven vertex corrections via `onBeforeCompile`** offer the fastest path. Precompute per-vertex correction masks for armpit/groin regions, pass shoulder/hip joint angles as uniforms, and push vertices along normals proportional to stretch:
+
+```javascript
+material.onBeforeCompile = (shader) => {
+  shader.uniforms.shoulderAngle = { value: 0.0 };
+  shader.uniforms.correctionMask = { value: correctionTexture };
+  shader.vertexShader = shader.vertexShader.replace(
+    '#include <skinning_vertex>',
+    `#include <skinning_vertex>
+     float mask = texelFetch(correctionMask, ivec2(...), 0).r;
+     transformed += normal * mask * smoothstep(0.5, 1.57, shoulderAngle) * 0.02;`
+  );
+};
+```
+
+This adds **~0.1ms** per frame—negligible for real-time webcam sync.
+
+| Criterion | Assessment |
+|---|---|
+| Feasibility | **High** (pose-driven corrections) / **Medium** (full DDM Compression) |
+| Armpit tearing improvement | **High** — Delta Mush's primary purpose |
+| Implementation difficulty | **Low** (shader corrections) / **High** (DDM Compression pipeline) |
+| Priority | **2 of 7** |
+
+---
+
+## 7. Hybrid SMPL transfer with weight inpainting tackles the hardest cases
+
+The most powerful approach combines UniRig's skeleton topology with anatomically-derived weights from SMPL/SAM3D Body, using **Robust Skin Weights Transfer via Weight Inpainting** (Abdrashitov et al., SIGGRAPH Asia 2023, Epic Games). This two-stage method first copies weights from a source mesh where correspondence confidence is high, then interpolates remaining vertices via Laplacian inpainting. It was **specifically designed for the armpit/crotch problem** on garment meshes. Open-source code is available at `github.com/rin-23/RobustSkinWeightsTransferCode` with a Blender addon at `github.com/sentfromspacevr/robust-weight-transfer`.
+
+The user noted that RSWT failed due to "low confident matching when body/clothing shape differs significantly." This can be mitigated by: (1) fitting SMPL more carefully to the interior of the fused mesh (not to the clothing surface), (2) using the inpainting stage more aggressively by lowering the confidence threshold so more clothing vertices are inpainted rather than transferred, and (3) **correcting UniRig joint positions** to match SMPL's anatomical positions first. Joint position accuracy directly affects tearing—if the shoulder joint is offset from the anatomical center, armpit vertices rotate around the wrong pivot. Snapping joints to SMPL positions and recomputing inverse bind matrices can reduce tearing by an estimated **30–60%** before any weight changes.
+
+A practical **region-specific blending** strategy: use 70% SMPL-transferred weights + 30% geodesic voxel weights for body-like regions, and invert the ratio for clothing-specific regions far from the body surface. After blending, clamp to 4 max influences (Three.js/WebGL limit) and re-normalize.
+
+| Criterion | Assessment |
+|---|---|
+| Feasibility | **Medium** — requires SMPL fitting + weight transfer pipeline |
+| Armpit tearing improvement | **High** — addresses root cause with proven method |
+| Implementation difficulty | **Medium-High** |
+| Priority | **3 of 7** |
+
+---
+
+## The three methods to implement now, in order
+
+**Priority 1: Recompute and smooth weights at armpit/groin regions.** This is the highest-impact, zero-runtime-cost fix. Start with the simplest version: extract UniRig's weight arrays, build a Laplacian using `robust_laplacian.mesh_laplacian(v, f)`, identify vertices within a radius of shoulder/hip joints, apply 10–15 iterations of implicit Laplacian smoothing (λ=0.5) to those vertices only, re-normalize, and re-export the GLB. If results are insufficient, escalate to full weight recomputation using Robust Biharmonic Skinning (Dodik et al., 2024)—the mesh-free approach works on non-watertight fused meshes. Total implementation: **~100 lines of Python, 1–2 days**.
+
+**Priority 2: Add pose-driven vertex corrections in the Three.js shader.** Precompute a per-vertex correction mask (float texture) marking armpit/groin regions by proximity to shoulder/hip joints. In the vertex shader via `onBeforeCompile`, after standard LBS skinning, push flagged vertices outward along their normals proportional to the shoulder/hip joint angle. This handles residual artifacts that weight smoothing doesn't fully resolve. The `THREE-CustomShaderMaterial` library (`github.com/FarazzShaikh/THREE-CustomShaderMaterial`) provides the cleanest API for this. Runtime cost: **<0.2ms**. Implementation: **1–2 days**.
+
+**Priority 3: Replace LBS with DQS via custom vertex shader.** Adapt chinedufn's WebGL DQS shader (`chinedufn.com/dual-quaternion-shader-explained/`) into Three.js's `onBeforeCompile` pipeline. Convert bone matrices to dual quaternions on the CPU each frame using `mat4-to-dual-quat`, upload as two `vec4` uniform arrays, and replace the skinning chunk. This eliminates volume collapse at all joints without touching weights or morph targets. Since DQS uses the same GLB data as LBS, no format changes are needed. Combine with per-vertex LBS/DQS blending (stored as a vertex attribute) to avoid DQS bulging at elbows/knees. Implementation: **2–3 days**, drawing from existing WebGL implementations.
+
+These three methods are complementary: weight smoothing fixes the root cause (bad weight transitions), shader corrections handle edge cases at extreme poses, and DQS provides global volume preservation. Applied together, they should substantially reduce or eliminate the armpit/groin tearing without changing the mesh, the skeleton, or the GLB format.

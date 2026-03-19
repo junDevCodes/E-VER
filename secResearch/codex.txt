@@ -1,0 +1,131 @@
+지금 상황에서 제 결론은 명확합니다.
+- 단일 옷+몸 일체형 메쉬에서 LBS만으로 극단 어깨 포즈의 겨드랑이 찢어짐을 완전히 없애기는 어렵습니다.
+- 그래서 “더 좋은 auto-rigger 하나로 끝내기”보다 UniRig 유지 + 포즈 보정 + 국소 weight 최적화가 가장 현실적입니다.
+- 대체 리거를 고른다면 MIA (Make-It-Animatable)가 UniRig 다음으로 가장 유력하고, RigAnything은 흥미롭지만 인간 어깨 품질만 놓고는 UniRig/MIA보다 우위라고 보기 어렵습니다.
+- DQS는 이름값 대비 지금 파이프라인에는 우선순위가 낮습니다. 이유는 GLB/Three.js/Unity 표준 경로가 사실상 LBS이기 때문입니다.
+우선순위 요약
+- 1. Corrective Blend Shapes / PSD — 실현 가능성 높음, 품질 개선 높음, 구현 난이도 중간~높음
+- 2. Weight Smoothing / 자동 최적화 — 실현 가능성 높음, 품질 개선 중간~높음, 구현 난이도 중간
+- 3. 더 나은 Auto-Rigging 모델 — 실현 가능성 중간, 품질 개선 중간~높음, 구현 난이도 중간
+- 4. 하이브리드 접근 — 실현 가능성 중간, 품질 개선 중간~높음, 구현 난이도 높음
+- 5. Mesh 전처리 — 실현 가능성 중간, 품질 개선 중간, 구현 난이도 중간~높음
+- 6. 런타임 보정 — 실현 가능성 중간, 품질 개선 중간, 구현 난이도 높음
+- 7. DQS — 실현 가능성 낮음, 품질 개선 낮음~중간, 구현 난이도 중간
+1) Dual Quaternion Skinning
+- 원리: LBS의 선형 행렬 블렌딩 대신 dual quaternion으로 rigid transform을 섞어 회전부 볼륨 손실과 candy-wrapper를 줄입니다.
+- 장점: 팔 비틀기, 어깨 회전에서 볼륨 보존이 LBS보다 낫습니다.
+- 한계: 겨드랑이 찢어짐의 본질인 “옷이 몸에서 분리되어 움직여야 하는 문제”는 못 풉니다. cloth sliding도 못 만듭니다.
+- GLB/엔진: glTF 2.0은 사실상 LBS 스킨을 표준으로 보고, 표준 DQS 표현이 없습니다. Three.js/Unity도 기본 skinned mesh 경로는 LBS 중심입니다.
+- 적용 방식: 커스텀 셰이더로 런타임 DQS를 직접 구현하거나, DQS-LBS 차이를 corrective morph로 bake하는 우회가 필요합니다.
+- 판단: “약간 좋아짐”은 가능하지만, 지금 문제의 주해법으로는 비추천입니다.
+- 핵심 자료: Kavan et al. 2008 DQS, glTF 2.0 skinning spec/tutorial
+2) Corrective Blend Shapes / Pose Space Deformation
+- 원리: 기본은 LBS로 돌리고, 특정 포즈에서 생기는 어깨/겨드랑이 붕괴를 추가 morph target으로 보정합니다.
+- 장점: fused clothed mesh에서 가장 직접적으로 문제를 찌릅니다. “팔 90도 올림”, “팔 앞으로 들기”, “상완 비틀기” 같은 포즈별로 겨드랑이 shape를 따로 복구할 수 있습니다.
+- GLB 호환: 매우 좋습니다. glTF/GLB는 morph target 저장은 잘 됩니다. 다만 “어깨 각도 -> morph weight” 드라이버 로직은 glTF가 아니라 Three.js 코드에서 넣어야 합니다.
+- Colab 가능성: 높습니다. bpy/headless Blender나 Python geometry pipeline으로 자동 생성 가능합니다.
+- 현실적인 구현: UniRig 결과를 기준으로 shoulder/elbow pose set을 자동 샘플링 -> plain LBS 결과를 뽑고 -> 원하는 correction mesh를 계산/최적화 -> 6~12개 morph target으로 압축 -> Three.js에서 shoulder angle로 morph influence 구동.
+- 기대 효과: 지금 조건에서 가장 큽니다. “완전 cloth sim”은 아니지만 겨드랑이 찢어짐은 가장 많이 줄일 수 있습니다.
+- 판단: 1순위.
+- 핵심 자료: Pose Space Deformation (Lewis 2000), SMPL pose blend shapes, Neural Blend Shapes 계열, glTF morph targets, Unity blend shapes
+3) Weight Smoothing / Painting 자동 최적화
+- 원리: Euclidean 최근접 대신 geodesic/voxel/volumetric diffusion, biharmonic/geodesic voxel binding, pose-driven local optimization으로 weight를 다듬습니다.
+- 장점: 최종 출력이 여전히 표준 JOINTS_0/WEIGHTS_0인 LBS GLB라서 런타임 호환성이 가장 좋습니다.
+- 핵심 포인트: 지금 같은 fused mesh에서는 “전역 smoothing”보다 어깨/겨드랑이 밴드만 따로 최적화하는 게 중요합니다.
+- 추천 방식:
+  - UniRig weight를 초기값으로 사용
+  - shoulder/armpit/crotch band를 자동 검출
+  - geodesic/voxel diffusion으로 weight leakage를 줄임
+  - pose suite(팔 올리기/앞으로 들기/비틀기)에서 edge stretch, triangle flip, volume loss를 loss로 두고 국소 최적화
+  - top-4 influence 유지 후 재정규화
+- 기대 효과: PSD보단 덜하지만, GLB 표준을 유지하면서 가장 실무적입니다.
+- 판단: 2순위.
+- 핵심 자료: Bounded Biharmonic Weights, Maya Geodesic Voxel Binding, SSDR / Dem Bones, pose-based weight refinement 계열
+4) 더 나은 Auto-Rigging 모델/도구
+- MIA / Make-It-Animatable
+  - 실현 가능성 중간~높음
+  - 개선 기대 중간~높음
+  - 난이도 중간
+  - humanoid 특화라 UniRig보다 어깨 품질이 더 좋을 가능성이 가장 큽니다.
+  - 단점은 FBX/Blender 경유가 많고, 현재 파이프라인에 바로 꽂히는 정도는 UniRig보다 떨어집니다.
+- RigAnything
+  - 실현 가능성 중간
+  - 개선 기대 중간
+  - 난이도 중간~높음
+  - template-free라 범용성은 좋지만, 인간 어깨/겨드랑이 문제만 놓고 UniRig보다 확실히 낫다고 보기 어렵습니다.
+- Mixamo
+  - 실현 가능성 낮음 (자동화/API 관점)
+  - 개선 기대 낮음~중간
+  - bulky clothing, non-neutral pose에 약합니다.
+- AccuRIG
+  - 품질 평판은 좋지만 자동화 제약 때문에 현재 조건에선 낮음
+  - 수동 GUI 허용이면 강력한 fallback입니다.
+- Anything World / Meshy
+  - API 자동화는 좋지만 shoulder/armpit 품질은 black box라 예측성이 낮습니다.
+- 판단: “당장 A/B 테스트할 대체 리거”로는 MIA > RigAnything > API 서비스 순입니다.
+- 핵심 자료: UniRig, Make-It-Animatable, RigAnything, AccuRIG, Anything World, Mixamo
+5) Mesh 전처리
+- 원리: 리깅 전에 겨드랑이/사타구니 topology를 deformation-friendly하게 바꿉니다.
+- 중요한 점: 단순히 vertex 수만 늘려서는 부족합니다. armhole clearance와 edge flow가 더 중요합니다.
+- 효과적인 전처리:
+  - shoulder/armhole 국소 remesh
+  - 국소 subdivision
+  - 얇게 붙은 torso-arm bridge 벌리기
+  - 문제 영역만 topology 보강
+- 장점: 이후 UniRig/weight optimization이 더 잘 먹습니다.
+- 한계: UV/texture 보존이 까다롭고, 자동화 난이도가 PSD/weight optimization보다 높을 수 있습니다.
+- 판단: 보조 수단으로 유효하지만 단독 해결책은 아닙니다.
+- 핵심 자료: QuadriFlow, Instant Meshes, Blender remesh/subdivide workflows
+6) 런타임 보정
+- 원리: LBS 뒤에 Delta Mush, Smooth Corrective, shader-based correction을 추가합니다.
+- 장점: 결과를 부드럽게 만들고 weight artifact를 덜 보이게 할 수 있습니다.
+- 한계: glTF 표준 deformer가 아니라 Three.js 전용 구현이 필요합니다. 또 cloth-specific separation은 못 만듭니다.
+- 현실적 사용법: 런타임 full deformer보다는 오프라인에서 Delta Mush/Smooth Corrective를 써서 corrective morph를 생성하는 용도가 더 현실적입니다.
+- 판단: 직접 런타임 구현은 우선순위 낮고, PSD 생성 보조용으로는 좋습니다.
+- 핵심 자료: Direct Delta Mush, Blender Corrective Smooth
+7) 하이브리드 접근
+- 원리: SAM3D Body/MHR 같은 nude prior를 직접 최종 weight로 복사하지 말고, correspondence/part prior/pose prior로만 씁니다.
+- 왜 중요한가: 지금 실패한 KD-tree transfer의 본질은 “옷 표면 != 바디 표면”인데, prior 자체가 틀린 건 아닙니다. prior를 잘못 쓴 겁니다.
+- 추천 하이브리드:
+  - UniRig skeleton 유지
+  - SAM3D body로 body-part segmentation, armhole band, ideal shoulder motion prior 생성
+  - 그 prior를 사용해 UniRig weight를 국소 재최적화
+  - 필요하면 torso/sleeve를 같은 mesh 안에서 diffusion domain만 분리
+- 장점: 기존 실패 자산을 버리지 않고 재활용할 수 있습니다.
+- 판단: 강력하지만 구현이 복잡해서 4순위.
+- 핵심 자료: SMPL/body-prior transfer 계열, SAM3D Body, ECON 계열 clothed-human prior workflows
+대체 auto-rigger 결론
+- MIA — 지금 조건에서 UniRig 다음으로 가장 진지하게 볼 만한 후보
+- RigAnything — 범용성은 매력적이지만 사람 어깨 품질만 보면 보수적으로 봐야 함
+- AccuRIG — 자동화 포기 가능하면 품질 fallback으로 강함
+- Anything World / Meshy — 빠른 API 실험용, 품질은 black box
+- Mixamo — 기준선 정도는 되지만 현재 문제 해결용 주력은 아님
+지금 당장 적용 가능한 TOP 3
+- 1. UniRig + shoulder corrective morphs
+  - 가장 효과적입니다.
+  - 구현 방향: 어깨/팔 pose set 816개 자동 샘플링 -> LBS 결과에서 겨드랑이/옆구리 correction 생성 -> 612개 morph target으로 압축 -> Three.js에서 webcam-derived shoulder angles로 influence 구동
+  - 장점: GLB 그대로 배포 가능, Three.js/Unity 호환성 좋음
+- 2. UniRig + localized weight optimization
+  - 구현 방향: UniRig weight를 초기값으로 두고 shoulder/armpit band만 geodesic/voxel diffusion + pose-based loss로 재최적화
+  - 출력은 여전히 표준 LBS GLB
+  - 장점: 런타임 복잡도 증가 없음
+- 3. MIA를 같은 입력으로 A/B 테스트
+  - 구현 방향: 동일 Trellis GLB를 MIA와 UniRig에 둘 다 넣고, 동일 extreme shoulder pose suite로 비교
+  - 만약 기본 shoulder 결과가 더 좋으면 UniRig 대체 또는 skeleton/weights ensemble 후보가 됩니다
+실무 추천
+- 단기: UniRig 유지 + PSD
+- 중기: UniRig 후처리 weight optimizer
+- 병렬 실험: MIA vs UniRig head-to-head
+- 비추천: DQS 단독 해결책에 시간 쓰기
+핵심 참고 자료
+- DQS: Kavan et al., “Geometric Skinning with Approximate Dual Quaternion Blending” — https://users.cs.utah.edu/~ladislav/kavan08geometric/kavan08geometric.html
+- PSD: Lewis et al., “Pose Space Deformation” — https://dl.acm.org/doi/10.1145/344779.344862
+- Direct Delta Mush — https://binh.graphics/papers/2019s-DDM/
+- Bounded Biharmonic Weights / libigl — https://libigl.github.io/tutorial/
+- Maya Geodesic Voxel Binding — https://help.autodesk.com/
+- UniRig — https://github.com/VAST-AI-Research/UniRig
+- Make-It-Animatable — https://github.com/jasongzy/Make-It-Animatable
+- RigAnything — https://github.com/Isabella98Liu/RigAnything
+- AccuRIG — https://www.reallusion.com/auto-rig/accurig/
+- Anything World API — https://anything-world.gitbook.io/anything-world/api/rest-api-references
+- Mixamo — https://helpx.adobe.com/creative-cloud/help/mixamo-rigging-animation.html

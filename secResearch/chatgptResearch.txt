@@ -1,0 +1,292 @@
+# 심층 리서치: 단일 옷 입힌 메쉬(clothed human mesh)의 자동 리깅 품질 개선
+
+사진 한 장으로 복원된 “옷+몸 일체형” 고해상도 메쉬를, 고정된 52-joint 스켈레톤(LBS)으로 자동 리깅한 뒤 웹캠 기반 포즈로 실시간 구동하는 파이프라인에서 **팔을 90° 이상 들어올릴 때 겨드랑이/옆구리 부위가 과도하게 늘어나며 찢어지는(스트레치/셔어) 문제**는 전형적으로 “접합부(topological bridge) + LBS 가중치 경사”가 맞물릴 때 발생합니다. LBS는 정점 위치를 본 변환의 **가중합**으로 계산하는데, 이 방식은 단일 표면 위에서 “의복이 몸에서 떨어져 움직이는 분리(de-coupling)”를 표현하기 어렵고, 결과적으로 겨드랑이처럼 의복과 몸통이 한 겹으로 연결된 영역에서 삼각형이 비물리적으로 늘어납니다. 이러한 LBS의 아티팩트와 대안(예: DQS)이 왜 필요한지에 대한 고전적 문제의식은 DQS 원논문에서도 직접 언급됩니다. citeturn9search8turn0search24
+
+아래는 요청하신 7가지 방향을, “단일 옷 입힌 메쉬 + Colab A100 + GLB(three.js/Unity 호환) + 런타임 cloth sim 불가(LBS 기반)” 제약을 기준으로 **구현 현실성**과 **겨드랑이 찢어짐 개선 가능성**에 초점을 맞춰 정리한 결과입니다.
+
+## Dual Quaternion Skinning (DQS)
+
+DQS는 각 본 변환을 행렬 대신 **듀얼 쿼터니언(회전+이동의 screw motion 표현)**으로 취급하고, 본들 사이를 선형이 아닌 방식으로 블렌딩해 LBS에서 흔한 “candy-wrapper(꼬임)”와 **부피 손실(volume loss)**을 줄이는 접근입니다. DQS의 대표 연구는 “LBS의 아티팩트를 최소 비용으로 해결”할 수 있다고 주장하며, GPU 친화적 구현을 제시합니다. citeturn9search8turn9search9turn9search19  
+다만 듀얼 쿼터니언은 본질적으로 “회전+이동” 표현에 강하고, **스케일**이 섞인 변환은 추가 처리(예: 스케일을 LBS로 분리 적용)가 필요하다는 구현상 주의점이 널리 알려져 있습니다. citeturn9search12
+
+### 단일 옷 입힌 메쉬의 겨드랑이 찢어짐에 실제로 얼마나 도움 되나
+핵심은, 지금의 실패 모드가 “꼬임에 의한 부피 손실”이라기보다는 **의복-몸통이 단일 표면으로 연결된 상태에서 팔을 올릴 때 생기는 스트레치**라는 점입니다. 이 경우 DQS가 “부피 보존”에는 유리해도, **의복이 몸에서 떨어져야 하는 상대운동을 만들어주지는 못합니다**(토폴로지/상대 접촉 조건을 바꾸지 않기 때문). 이는 DQS가 “LBS 블렌딩의 회전 보간 문제”를 해결하는 성격이라는 원 논문/구현 논의에서 간접적으로 드러납니다. citeturn9search8turn9search11turn9search12  
+오히려 실무 커뮤니티에서는 **어깨/가슴 부위에서 과도한 볼륨 유지로 ‘날개처럼 튀어나오는’** 부작용이 있을 수 있고, DQS↔LBS 블렌딩이 필요하다는 경험담도 있습니다. citeturn9search15  
+따라서 “겨드랑이 찢어짐”만을 목표로 보면 **개선 폭이 제한적(낮음~중간)**일 가능성이 큽니다.
+
+image_group{"layout":"carousel","aspect_ratio":"16:9","query":["dual quaternion skinning vs linear blend skinning candy wrapper comparison","Blender preserve volume dual quaternion skinning armature modifier"],"num_per_query":1}
+
+### three.js / Unity 지원과 GLB 표현 가능성
+- **three.js**: DQS는 현재 “지원 요청/논의가 존재하지만 기본 기능으로 들어온 상태는 아님”이 이슈에서 확인됩니다. 즉, 엔진 기본 스키닝 셰이더를 바꾸는 수준의 작업이 필요합니다. citeturn0search1turn9search0  
+- **Unity**: 기본 entity["company","Unity","game engine company"]의 스키너는 DQS를 기본 제공하지 않는다는 사용자 논의/요청이 오래전부터 반복되어 왔고, 커스텀 구현이나 에셋/패키지로 보완하는 사례가 많습니다. citeturn0search6turn5search5turn5search11  
+  - 예: 오픈소스 커스텀 스키너 구현이 공개되어 있습니다. citeturn0search18  
+- **GLB(glTF) 포맷 측면**: glTF 2.0의 **skin은 inverse bind matrices(4x4 행렬)**와 joints로 정의됩니다. 즉, 표준 데이터 표현은 “행렬 팔레트 기반”이며, DQS 전용 필드가 코어 스펙에 존재하지 않습니다. citeturn6search4turn6search9  
+  - Khronos가 “Ratified Khronos Extensions”로 나열한 확장 목록에도 DQS 전용 확장은 포함되어 있지 않습니다. citeturn10search2  
+  - 과거 glTF 이슈에서도 “DQS의 inverse bind dual-quaternions는 extension으로 공급 가능” 같은 논의가 있었으나, 이는 곧 코어 스펙에 포함되어 있지 않음을 시사합니다. citeturn10search1  
+
+정리하면, **GLB 자체에 ‘DQS로 스키닝하라’는 표준 표기를 넣는 방식은 사실상 불가**에 가깝고, 현실적으로는 “GLB는 그대로 두고 런타임 셰이더에서 행렬→듀얼쿼터니언으로 변환해 DQS로 계산”해야 합니다.
+
+### Colab A100 실행 가능성
+DQS 자체는 “학습/추론”이 아니라 런타임 스키닝 수식 변경이므로 Colab A100은 큰 의미가 없고, 관건은 **three.js/Unity 런타임에서 커스텀 스키닝 파이프라인을 유지할 의지**입니다. citeturn0search1turn0search6
+
+### 요약 평가
+실현 가능성 — 중간(런타임 셰이더 커스터마이징이 전제, GLB 표준 표현은 어려움). citeturn0search1turn10search2turn6search4  
+예상 품질 개선 — 낮음~중간(“찢어짐”의 근본인 의복-몸통 상대운동 부재는 그대로). citeturn9search15turn9search8  
+구현 난이도 — 중간~높음(three.js/Unity 모두 커스텀 스키닝 필요). citeturn0search1turn0search6  
+추천 우선순위 — 5  
+핵심 참고 자료 — Kavan et al. DQS 원논문(2007) citeturn9search8turn0search24, DQS 스케일 이슈 정리 citeturn9search12, three.js DQS 기능 요청 이슈 citeturn0search1, Unity DQS 비지원/요청 및 구현 사례 citeturn0search6turn0search18turn5search11, glTF skin 스펙/확장 목록 citeturn6search4turn10search2
+
+## Corrective Blend Shapes / Pose Space Deformation (PSD)
+
+PSD는 특정 포즈(관절 각도 조합)에서 나타나는 비정상 변형을 **“해당 포즈 전용 보정(shape)”**으로 저장하고, 포즈 파라미터 공간에서 이를 부드럽게 보간해 적용하는 대표적 기법입니다. 고전적 PSD의 목표는 “임의의 포즈 지점에서 원하는 변형을 지정하고, 포즈 공간에서 매끄럽게 연결”하는 것입니다. citeturn1search3turn1search11
+
+### GLB(glTF)로 내보내기: morph targets로 가능하나 ‘드라이버’는 런타임 책임
+glTF 2.0은 **morph target(weights) 애니메이션**을 지원합니다. citeturn6search0turn6search1turn0search31  
+즉, 보정 shape를 “morph target(=blend shape)”로 넣고, 가중치를 변화시키면 엔진에서 재생 가능합니다. citeturn14search21turn6search15  
+하지만 glTF는 **키프레임 저장 포맷**에 가까워 “뼈 회전값을 읽어 자동으로 morph weight를 계산” 같은 런타임 규칙을 코어 스펙에서 정의하지 않습니다. citeturn6search0  
+또한 glTF의 애니메이션 채널에서 `path="weights"`는 “모든 morph target weight 벡터”를 한 번에 대상으로 삼는 구조라, “특정 하나의 corrective만 따로 애니메이션”하는 것은 스펙 레벨에서 제약이 있고 개선 제안이 이슈로 논의된 바 있습니다. citeturn6search5  
+따라서, 웹캠 실시간 제어 상황에서는 보통 **(A) 자바스크립트/유니티 스크립트에서 관절 각도를 읽어 morph weight를 직접 세팅**하거나, **(B) 몇 개의 대표 포즈 구간을 미리 애니메이션 클립으로 만들어두고 재생**하는 식으로 해결합니다. (A)가 현재 구조(웹캠 → 본 트래킹)와 가장 잘 맞습니다. citeturn6search15turn8search2
+
+### three.js / Unity에서 morph + skin 동시 사용
+- three.js는 morph target을 GPU 텍스처 기반으로 처리해 “동시에 더 많은 morph target을 지원”하도록 개선된 바 있으며(r133 이후 언급), 이는 고정된 소수의 corrective를 운용하는 데 충분한 기반이 됩니다. citeturn8search2turn8search5  
+- Unity는 entity["company","Unity Technologies","game engine vendor"] 매뉴얼에서 blend shape의 가중치 범위 및 애니메이션 방법을 명시합니다. citeturn6search15  
+
+### “자동 생성”이 가능한가: 학습 기반과 비학습 기반
+- 학습 기반(예: neural blend shapes / 학습형 PSD):  
+  - **DeePSD**는 “자동 딥 스키닝 + PSD”를 결합한 접근으로 소개되며, 네트워크가 deformations / blend shape 계열을 예측하도록 설계되어 있습니다. citeturn1search27  
+  - Neural Blend Shapes 계열 연구도 존재합니다. citeturn1search39  
+  - 다만, 이런 계열은 “이미 학습된 프리트레인 모델이 바로 내 메쉬에 적용 가능한지”, “의복 일체형/비정상 토폴로지에 대한 강건성”이 실제 적용의 불확실성을 만듭니다. citeturn1search27turn1search39  
+
+- 비학습 기반(실무 친화):  
+  가장 현실적인 자동화는 **“문제 포즈에서의 ‘원하는 결과’를 알고리즘으로 생성한 뒤, 이를 corrective morph로 bake”**하는 방식입니다. 이때 “원하는 결과”는 물리 시뮬레이션이 아니라도, 예를 들어 **Delta Mush/Corrective Smooth 같은 ‘포즈 후(mesh after skinning) 스무딩’ 결과**로 만들 수 있습니다. Delta Mush는 실제 프로덕션에서 “나쁜 변형을 좋은 변형으로 만드는” 후처리 디포머로 소개됩니다. citeturn12search2turn12search12  
+  또한 Blender의 Corrective Smooth는 “Armature 등으로 인해 심하게 왜곡된 영역을 스무딩해 줄이는” 용도로 문서화되어 있습니다. citeturn12search10turn12search19  
+
+### 단일 옷 입힌 메쉬에 적용 가능성
+가능합니다. 오히려 단일 표면 제약에서는 “의복-몸통의 분리”를 본/가중치만으로 만들기 어렵기 때문에, **극단 포즈에서만 켜지는 corrective가 가장 직접적인 대응**입니다. (찢어짐이 보통 특정 관절각 범위에서 급격히 커지는 문제이기 때문입니다.) PSD의 기본 아이디어 자체가 “특정 포즈에서 보정”입니다. citeturn1search3turn1search11
+
+### GLB 용량/성능 이슈와 Sparse Accessors
+233K verts 메쉬에서 morph target은 파일을 크게 만들 수 있습니다. 이때 glTF는 “morph target은 본질적으로 sparse하니 sparse accessors를 고려”하라고 명시합니다. citeturn14search0turn14search7  
+특히 겨드랑이 corrective는 영향을 받는 정점이 국소적일 가능성이 높아 sparse가 유리하지만, 모든 툴체인이 자동으로 sparse를 생성하지는 않는다는 요청/이슈도 존재합니다. citeturn14search1  
+반면, glTF 변환/최적화 라이브러리(glTF-Transform)는 morph target에서 sparse 사용이 파일 크기를 줄일 수 있음을 명시하고 있어, “후처리로 sparse 변환”하는 흐름이 유효합니다. citeturn14search6turn10search10  
+
+### Colab A100 실행 가능성
+- “교정 shape 생성”을 학습 기반으로 하려면 모델/코드 준비가 부담일 수 있습니다. citeturn1search27turn1search39  
+- 하지만 “포즈 후 스무딩(예: Delta Mush 계열) → corrective로 bake”는 CPU/스파스 선형대수 중심이라 Colab에서 충분히 자동화 가능할 가능성이 높습니다. citeturn12search2turn12search10  
+
+### 요약 평가
+실현 가능성 — 높음(GLB morph targets는 표준, 드라이버는 런타임 스크립트로 해결). citeturn6search0turn0search31turn6search15  
+예상 품질 개선 — 높음(“극단 포즈에서만” 직접 보정 가능). citeturn1search3turn12search10  
+구현 난이도 — 중간(자동 생성 파이프라인 설계가 핵심). citeturn1search11turn14search6  
+추천 우선순위 — 1  
+핵심 참고 자료 — PSD 원논문/노트 citeturn1search3turn1search11, glTF morph/weights 지원 citeturn6search0turn0search31turn6search1, weights 제약 논의 citeturn6search5, three.js morph 타깃 처리 개선 citeturn8search2, Unity blend shapes citeturn6search15, Sparse accessors 권고/레퍼런스 citeturn14search0turn14search7turn14search6, Delta Mush 및 Corrective Smooth citeturn12search2turn12search10turn12search12
+
+## Weight Smoothing / Painting 자동 최적화 (UniRig weight 후처리 포함)
+
+이 범주는 “본 구조(52 joints)는 고정”인 상황에서, **스키닝 웨이트만 후처리로 더 매끈하고 관절 친화적으로 만드는** 접근입니다. 대표적으로는 (1) 기하 기반 웨이트 재계산, (2) 기존 웨이트의 스무딩/정규화, (3) 문제 포즈에서 변형이 큰 부위를 감지해 국소적으로 재최적화하는 방식이 있습니다.
+
+### 기하 기반 웨이트 재계산: BBW / Geodesic Voxel Binding
+- **Bounded Biharmonic Weights (BBW)**: Laplacian 에너지(매끈함)를 최소화하면서 **비음수/partition of unity** 같은 제약을 만족하는 웨이트를 구하는 방법으로, 리깅 웨이트의 “부드럽고 직관적인” 분포를 목표로 합니다. citeturn1search6turn1search2turn1search18  
+  - 구현체: libigl은 BBW 예제를 제공해 “표면 메쉬 + 스켈레톤 설명”으로 BBW를 계산하는 흐름을 보여줍니다. citeturn1search2turn1search30  
+
+- **Geodesic Voxel Binding (GVB)**: 입력 메쉬를 voxelize한 뒤 지오데식 거리 기반으로 영향을 추정해, **비매니폴드/비수밀/자기교차/다중 컴포넌트** 등 “프로덕션 메쉬에서 흔한 문제”에 강건하도록 설계된 자동 웨이트 생성법입니다. 또한 LBS뿐 아니라 DQS에도 적용 가능하다고 명시합니다. citeturn1search1turn1search5turn1search17turn1search37  
+
+단일 옷 입힌 메쉬는 내부가 비정상(겹침/접촉/비수밀)일 가능성이 높아, 이런 강건성은 매력적입니다. citeturn1search5turn1search37
+
+### “찢어짐 감지 → 재계산”의 현실적인 자동화 형태
+학술적으로 “전이(transfer) + 인페인팅(inpainting)”으로 의복 웨이트를 강건하게 만드는 흐름은 잘 정리되어 있습니다. 예를 들어 RSWT(Weight Inpainting 기반 robust transfer)는 **(1) 신뢰도 높은 매칭 정점만 먼저 복사하고, (2) 나머지는 자동으로 보간/인페인팅**하는 2단계 프로세스를 제안하며, 기존 방식이 겨드랑이/사타구니 등에서 실패하는 사례를 문제로 제시합니다. citeturn13search0turn13search3  
+이 접근은 코드도 공개되어 있어 실험/응용이 용이합니다. citeturn13search2  
+
+다만 사용자 상황에서는 “누드 바디 ↔ 옷 일체형 메쉬” 간 기하 불일치가 커서 매칭 신뢰도가 떨어졌다는 실패 경험이 이미 있습니다. RSWT는 “형상이 상당히 다른 의복에도 robust”를 목표로 하지만, 여전히 1단계에서 “고신뢰 매칭을 충분히 확보”하지 못하면 2단계 인페인팅의 품질이 제한될 수 있습니다(이건 방법의 구조적 특성입니다). citeturn13search3turn13search0  
+
+따라서 지금 파이프라인에서는 다음 형태가 현실적입니다.
+- “전이”가 아니라, **UniRig 결과 웨이트 자체를 정규화/스무딩/국소 재최적화**한다.
+- 혹은 BBW/GVB 같은 기하 기반 재계산을 “전 영역”이 아닌 **겨드랑이/사타구니 주변 국소 영역**으로 제한하고, 나머지는 UniRig 웨이트를 유지한다. (전체 233K verts에서 전역 최적화는 비용이 큼)
+
+### GLB(LBS) 출력 가능성
+웨이트를 어떤 방식으로든 최종적으로 “joint indices + weights(보통 최대 4개)” 형태로 만들면, glTF skin으로 표현하는 데 문제 없습니다. glTF 스키닝은 joints 배열과 inverse bind matrices, 그리고 정점별 조인트/웨이트 속성을 전제로 합니다. citeturn6search4turn6search9turn6search0  
+또한 entity["organization","Khronos Group","3d format consortium"] 스펙은 스키닝 애니메이션이 관절 노드의 변환을 애니메이션하는 방식으로 달성됨을 명확히 합니다. citeturn6search0turn14search0
+
+### Colab A100 실행 가능성
+여기는 오히려 GPU보다 **선형대수/메쉬 처리 파이프라인의 최적화**가 핵심입니다. libigl 기반 BBW는 예제가 있지만 233K verts 전역 최적화는 부담이 될 수 있어, “다운샘플 → 계산 → 업샘플/전이” 등의 공학적 타협이 필요할 가능성이 큽니다. (이 부분은 방법론적으로는 가능하지만, 실제 구현 난이도에 반영했습니다.) citeturn1search2turn1search6  
+RSWT는 공개 코드가 있어 Colab에서 실행 자체는 가능합니다. citeturn13search2  
+
+### 요약 평가
+실현 가능성 — 중간(전역 최적화는 무겁고, 국소/다운샘플 전략이 중요). citeturn1search2turn1search6turn13search2  
+예상 품질 개선 — 중간(찢어짐의 “상대운동 부재”는 못 고치지만, 가중치 경사/스트레치 완화는 가능). citeturn1search6turn1search1  
+구현 난이도 — 중간(국소 영역 정의 + 제약 만족(비음수/합=1/최대 4본) 등). citeturn1search6turn1search18  
+추천 우선순위 — 2  
+핵심 참고 자료 — BBW(프로젝트/예제) citeturn1search6turn1search2, GVB 논문 citeturn1search1turn1search37, RSWT 논문/코드 citeturn13search0turn13search2turn13search3
+
+## 더 나은 Auto-Rigging 모델/도구
+
+여기서의 핵심 질문은 “UniRig보다 겨드랑이 찢어짐이 적은가?”이지만, 사용자 제약(52 joints 고정, GLB 출력, 자동화, Colab 실행) 때문에 **‘품질이 좋아 보이는’ 도구가 곧바로 ‘대체 가능’이 되지는 않는** 점을 먼저 짚어야 합니다.
+
+### 최신 연구형 auto-rigger
+- UniRig는 “다양한 3D 에셋에 대해 스켈레톤과 웨이트를 예측”하는 통합 프레임워크로 소개되며, 공개 저장소에서 “Skeleton Prediction(Transformer) + Skinning Weight Prediction(Attention)” 2단계를 명시합니다. citeturn11view0turn2search4  
+- RigAnything는 “template-free autoregressive rigging”을 표방하며, **.glb 또는 .obj를 입력으로 받아 end-to-end로 rigged GLB를 export**한다고 명시합니다. citeturn2search0turn11view1turn2search6  
+  - 다만 template-free는 곧 “고정 52-joint 템플릿 유지”와는 방향이 다를 수 있어, 현재처럼 “VRoid/Mixamo 구조 고정”이 강제되면 도입 장벽이 생깁니다. citeturn2search0turn11view1  
+- 사용자가 “MIA”로 지칭한 것으로 보이는 최신 도구는, 웹 검색 상 “Mesh-In-Anything”이라는 명칭의 리깅 도구는 명확히 확인되지 않았고, 대신 **Make-It-Animatable**이 “입력 캐릭터로부터 bones, blend weights, pose-to-rest 변환을 생성”하는 CVPR 2025 연구/코드로 확인됩니다. citeturn4search4turn4search0turn11view2  
+  - 이 프로젝트는 프리트레인 모델 다운로드 및 데모 실행 흐름을 제공하며, 학습은 A100 80GB 기준 하이퍼파라미터를 언급합니다. citeturn11view2turn4search4  
+  - 또한 데이터 준비에 entity["company","Adobe","software company"]의 Mixamo 데이터/툴을 포함하는 흐름이 README에 명시되어 있어, “Mixamo 계열 스켈레톤/데이터 분포”에 최적화되어 있을 가능성이 있습니다. citeturn11view2turn4search4  
+
+요약하면, 연구형 모델은 “출력 스켈레톤/관절 수가 바뀔 가능성”이 크고, 사용자 제약(52-joint 고정)이 강하면 **바로 교체하기보다 ‘보조 신호’(예: 더 나은 관절 위치 추정, 더 나은 웨이트 초기값)**로 쓰는 쪽이 현실적일 수 있습니다.
+
+### 상용/클라우드 도구
+- entity["company","Reallusion","3d character software company"]의 AccuRIG/Character Creator는 “휴머노이드 자동 리깅”, “멀티 메쉬 구조 관리”, “스켈레톤 커스터마이즈” 등을 기능 소개에서 강조합니다. citeturn4search2turn4search34turn4search14  
+  - 다만 “공식 API로 업로드→리깅→다운로드 자동화 가능?”은 포럼 질문이 존재하나, 공개 문서에서 확정적으로 확인되지는 않았습니다(적어도 본 리서치 범위의 자료에서는). citeturn4search18  
+- entity["company","Anything World","3d automation company"]는 REST API로 “3D mesh 업로드 → 자동 리깅/애니메이션”을 제공한다고 명시하고, `/rig` 엔드포인트 문서도 공개합니다. citeturn4search3turn4search7  
+
+이 범주의 최대 리스크는 (1) **스켈레톤 구조 고정 요구**와의 충돌, (2) 출력 포맷(FBX 중심 등) 및 라이선스/비용, (3) 내부 품질을 “겨드랑이 극단 포즈” 기준으로 제어하기 어렵다는 점입니다.
+
+### 요약 평가
+실현 가능성 — 중간(도구 자체 실행은 가능하나 “52-joint 고정”과 충돌 가능). citeturn11view1turn11view2turn4search2turn4search7  
+예상 품질 개선 — 낮음~중간(도구별 편차가 크고, 목표 아티팩트(겨드랑이 tearing)에 대한 보장이 어려움). citeturn4search2turn4search3turn2search0  
+구현 난이도 — 중간(파이프라인 교체/리타게팅/포맷 변환 포함). citeturn11view2turn11view1  
+추천 우선순위 — 6  
+핵심 참고 자료 — UniRig/공개 구현 citeturn11view0turn2search4, RigAnything(arXiv+코드+GLB export) citeturn2search0turn11view1, Make-It-Animatable(CVPR 2025, 코드/프리트레인) citeturn4search4turn11view2, AccuRIG 기능 소개/매뉴얼 citeturn4search2turn4search34, Anything World API citeturn4search3turn4search7
+
+## Mesh 전처리로 리깅 품질 향상
+
+이 방향은 “리깅/웨이트 알고리즘을 바꾸기 전에, 입력 메쉬를 **변형에 유리한 토폴로지/밀도**로 자동 보정”해 결과를 개선하려는 접근입니다.
+
+### 왜 겨드랑이에 edge loop/밀도가 중요한가
+변형이 집중되는 관절 주변에는 일반적으로 **관절 회전축을 따라 흐르는 edge flow**와 충분한 루프가 있어야, 큰 각도에서 삼각형이 한 번에 찢어지듯 늘어나는 것을 줄일 수 있다는 것이 실무 토폴로지 논의의 핵심입니다. 예를 들어 “rule of three(관절 엣지 주변 2개 보조 엣지)” 같은 실무 규칙이 공유됩니다. citeturn5search0  
+또한 토폴로지를 “변형이 적은 곳에 pole을 두고, 변형이 큰 곳은 루프가 흐르도록” 설계해야 한다는 설명도 널리 존재합니다. citeturn5search6  
+
+Mixamo 계열 자동 리깅도 “깨끗한(clean) 메쉬에서 더 안정적/고품질”이라는 사용자 경험이 공유됩니다. citeturn2search2  
+즉, auto-rigger가 아무리 좋아도 입력 토폴로지가 관절에 불리하면 한계가 있습니다.
+
+### 자동화 관점에서 가능한 전처리 레시피
+- **국소 subdivision / density 증가**: 겨드랑이/사타구니를 skeleton proximity로 찾고, 해당 영역만 삼각 세분화(예: Loop subdivision의 국소 적용 또는 edge split 기반 세분화)를 수행합니다.  
+- **관절부 “패치” 삽입**: 실무에서는 관절 주위에 inset/patch를 추가하면 자동 웨이트가 더 잘 나온다는 사례가 있습니다. citeturn2search8  
+- **풀 리메시(remesh)는 위험**: 일반적인 remesh는 UV를 깨뜨릴 수 있다는 문제가 반복적으로 보고됩니다. citeturn5search24  
+  따라서 “텍스처를 유지해야 하는 Trellis 계열 출력”에서는 전역 remesh보다 **UV 보존이 가능한 국소 세분화**가 더 안전합니다. (툴체인에 따라 attribute 보존 옵션이 있는 경우도 있습니다.) citeturn5search4  
+
+### UniRig 결과물에 영향을 주는가
+입력 메쉬의 정점 분포/삼각형 품질이 달라지면 auto-rigger의 “가중치 경사”가 달라질 가능성이 높고, 특히 관절 접합부에 저해상도/장삼각형이 많으면 찢어짐이 도드라지기 때문에, 전처리로 개선될 여지가 있습니다(다만 이는 모델/알고리즘에 따라 편차가 큽니다). “토폴로지가 변형 품질에 영향을 준다”는 점은 위 실무 토폴로지 자료들이 일관되게 강조합니다. citeturn5search0turn5search6turn2search2  
+
+### 요약 평가
+실현 가능성 — 중간(국소 세분화는 가능하나 UV/텍스처 보존 자동화가 관건). citeturn5search24turn5search4  
+예상 품질 개선 — 중간(근본 분리 문제는 남지만, “삼각형 찢김”을 완화). citeturn5search0turn5search6  
+구현 난이도 — 중간~높음(문제 영역 자동 검출 + UV 보존 세분화 + 리깅 재실행). citeturn5search24turn2search2  
+추천 우선순위 — 4  
+핵심 참고 자료 — 관절 변형용 토폴로지/edge flow 실무 논의 citeturn5search0turn5search6, Mixamo 자동 리깅과 메쉬 품질 citeturn2search2, remesh 시 UV 리스크 citeturn5search24, attribute 보존형 tet/리메시 옵션 사례 citeturn5search4
+
+## 런타임 보정 (post-processing)
+
+이 범주는 “LBS 스키닝은 그대로 두고, 스키닝 결과를 후처리로 다듬는” 방식입니다. 사용자가 언급한 것처럼 “런타임 cloth sim은 불가”여도, **스키닝 후 지오메트리 스무딩/보정**은 상대적으로 가볍게 적용할 수 있습니다.
+
+### Delta Mush / Corrective Smooth
+Delta Mush는 “변형 결과를 스무딩하되 원래 디테일은 유지”하는 디포머로 제안되었고, entity["organization","Rhythm & Hues Studios","vfx studio"]에서 2010년부터 캐릭터 리그 전반에 사용되었다고 소개됩니다. citeturn12search2turn12search12  
+Blender 문서에서 Corrective Smooth는 “Armature 등으로 인해 심하게 왜곡된 영역을 스무딩”하는 용도라고 명시합니다. citeturn12search10turn12search19  
+또한 Blender 개발 논의에서 Corrective Smooth가 Delta Mush 연구(2014)와 연결되어 언급됩니다. citeturn12search1  
+
+문제는, 이런 “modifier 기반 후처리”가 **엔진으로 그대로 export되지 않는** 경우가 많다는 점입니다(즉, GLB에 ‘이 modifier를 적용하라’를 넣기 어렵습니다). 그래서 실무에서는 (A) 보정 결과를 **blend shape로 bake**하거나 (B) 보정 효과를 **웨이트 자체로 bake**하려 합니다. 후자의 예로 “Corrective Smooth를 웨이트로 bake해서 엔진에서도 효과가 유지되게 한다”는 컨셉을 명시한 도구도 존재합니다. citeturn12search13turn12search18  
+
+### Direct Delta Mush (DDM) 계열: 엔진 구현 가능성
+Delta Mush를 반복적(iterative)으로 적용하는 대신 “direct” 형태로 효율화한 연구(Direct Delta Mush and Variants)가 존재합니다. citeturn1search32turn12academia33  
+또한 Unity에서 GPU 기반 Direct Delta Mush 스키닝/디포밍을 구현한 프로젝트도 공개되어 있습니다. citeturn5search35  
+즉, Unity 쪽은 “런타임 Delta Mush류 보정”을 실제로 엔진 내부에서 구현하는 사례가 이미 있고, 웹(three.js)에서도 이론적으로는 가능하지만 WebGL 제약(연산량/메모리/인접 리스트 접근 등) 때문에 구현 난이도가 올라갑니다. citeturn5search35turn8search2  
+
+### 단일 옷 입힌 메쉬에서의 효과
+Delta Mush류는 “찢어짐”을 완전히 없애기보다는, **비정상적으로 날카로운 스트레치/볼륨 붕괴를 ‘완화’**하는 성격이 강합니다. 즉, 겨드랑이처럼 한 겹 연결로 생기는 문제에서 “극단적으로 티 나는 아티팩트”를 줄일 가능성은 높지만, 의복 분리라는 근본 요구를 충족시키지는 못합니다. Delta Mush의 목표가 “broken deformations를 good으로”라는 점에서 기대치는 “중간~높음(완화)”이 현실적입니다. citeturn12search2turn12search10  
+
+### 요약 평가
+실현 가능성 — 중간(엔진 구현 또는 bake가 필요). citeturn12search10turn5search35turn12search13  
+예상 품질 개선 — 중간~높음(특히 ‘심하게 왜곡된 부위’ 완화). citeturn12search10turn12search2  
+구현 난이도 — 중간~높음(three.js는 커스텀 셰이더/데이터가 필요, Unity는 사례 존재). citeturn5search35turn0search6  
+추천 우선순위 — 3  
+핵심 참고 자료 — Delta Mush(사용/개요) citeturn12search2turn12search12, Blender Corrective Smooth citeturn12search10turn12search1, Direct Delta Mush 논문 citeturn1search32turn12academia33, Unity GPU DDM 구현 citeturn5search35, bake 접근(웨이트로 bake) citeturn12search18turn12search13
+
+## 하이브리드 접근 (UniRig skeleton + SAM3D Body weight 결합 등)
+
+사용자가 이미 시도한 “누드 바디 skeleton/weights → 의복 일체형 메쉬로 transfer”가 실패한 이유는, 본질적으로 **표면 대응(surface correspondence)이 붕괴**했기 때문이고, 이건 KD-tree proximity 기반이면 특히 취약합니다. 이 문제를 완화하는 연구로 RSWT는 “고신뢰 매칭만 먼저 하고 나머지는 인페인팅”을 제안합니다. citeturn13search3turn13search0  
+
+### 하이브리드에서 성공 확률을 올리는 구조적 포인트
+하이브리드는 크게 3가지 레이어가 있습니다.
+
+- **레이어 A: 스켈레톤 정합(positions/lengths)**
+  - UniRig의 본 위치를 SAM3D 체형에 맞게 보정하려면, 결국 “본 길이/관절 위치 조정” 문제가 됩니다. 하지만 52-joint 고정 구조에서 “본 추가”는 어렵고, 본 위치만 이동할 경우 이미 학습된 웨이트/바인드포즈와 충돌할 수 있습니다. glTF 스키닝은 inverse bind matrices와 joint hierarchy의 일관성을 전제로 합니다. citeturn6search9turn6search4  
+
+- **레이어 B: 영역별 웨이트 혼합(blending)**
+  - “토르소는 UniRig, 팔은 SAM3D” 같은 혼합은, 결국 “정점이 팔/옷소매에 속하는지”를 자동 분류하는 문제가 됩니다. 이 분류는 메쉬 분리 없이도 그래프(인접 정점) 상에서 seed를 두고 확장하는 방식으로 자동화할 수 있으나, 오분류가 나면 찢어짐이 더 커질 수 있습니다(이 부분은 구현 난이도에 반영).
+
+- **레이어 C: transfer를 위한 correspondence 강화**
+  - RSWT는 이 레이어를 강화하는 대표 방법입니다(매칭 신뢰도 기반 2단계). 코드도 공개되어 있어 “누드 바디 ↔ 의복”처럼 shape difference가 큰 경우에 적용을 시도하기 좋습니다. citeturn13search2turn13search3  
+
+### 단일 옷 입힌 메쉬에 적용 가능성
+가능은 하지만, 사용자가 이미 경험한 것처럼 **형상 불일치가 큰 경우 자동 correspondence는 본질적으로 불안정**합니다. RSWT가 이 문제를 완화하도록 설계된 것은 맞지만, 입력이 “옷+몸 일체형”이고, 누드 바디가 별도 존재하지 않으며, 기준 메쉬와의 형상 차가 큰 경우는 여전히 어려운 케이스입니다. citeturn13search3turn13search0  
+
+### 요약 평가
+실현 가능성 — 낮음~중간(성공하려면 correspondence/세그멘테이션까지 포함한 공학이 필요). citeturn13search3turn6search9  
+예상 품질 개선 — 중간(성공하면 좋지만 실패 모드가 확실). citeturn13search0turn13search3  
+구현 난이도 — 높음(자동 세그멘테이션 + 전이 + 스무딩 + 검증 루프). citeturn13search3turn13search2  
+추천 우선순위 — 7  
+핵심 참고 자료 — RSWT(논문/프로젝트/코드) citeturn13search0turn13search3turn13search2, glTF skin 일관성(IBM/joints) citeturn6search4turn6search9
+
+## 지금 당장 적용 가능한 가장 효과적인 방법 TOP 3
+
+아래 TOP 3는 “현재 파이프라인(단일 메쉬, 52 joints 고정, LBS 유지, Colab 실행, GLB 출력)에서 **바로 통합 가능한 정도**”와 “겨드랑이 찢어짐 기준 **효과 기대치**”를 동시에 만족시키는 조합으로 선정했습니다.
+
+### TOP 1: PSD식 “포즈 기반 corrective morph targets”를 자동 생성해 GLB에 추가
+
+핵심 아이디어는 다음 두 문장으로 요약됩니다.
+
+1) 겨드랑이 찢어짐은 특정 포즈(어깨 외전 90°+)에서 급격히 커지므로, **그 포즈 구간에서만 켜지는 corrective**가 가장 직접적입니다. PSD는 애초에 이 문제를 겨냥한 패러다임입니다. citeturn1search3turn1search11  
+2) glTF는 morph targets와 weight 애니메이션을 표준 지원하므로, **corrective를 morph target으로 넣는 것 자체는 호환성 측면에서 가장 안전**합니다. citeturn6search0turn6search1turn6search15  
+
+구체 구현 방향(자동 생성):
+- 입력: UniRig가 생성한 rigged GLB (LBS skin). citeturn11view0turn6search9  
+- 단계 A: **스트레스 테스트 포즈 세트** 정의  
+  - 예: L/R 어깨 외전 60°, 90°, 120°; 팔꿈치 굴곡 90° 등.
+- 단계 B: 각 포즈에서 “원하는 형상”을 자동 생성  
+  - 가장 구현이 쉬운 “원하는 형상”은 **Delta Mush/Corrective Smooth로 스무딩한 결과**입니다. Delta Mush는 실제로 “나쁜 변형을 좋은 변형으로” 만드는 목적을 가지며, Blender Corrective Smooth도 armature 뒤 왜곡을 줄이는 용도입니다. citeturn12search2turn12search10  
+- 단계 C: “포즈 공간 보정”을 glTF morph target(레스트 공간 델타)로 변환  
+  - 실무적으로 중요한 포인트: glTF morph는 보통 “스키닝 전(pre-skinning) 공간”에서 적용됩니다. 따라서 포즈에서 얻은 보정(스키닝 후 공간)을 그대로 저장하면 맞지 않을 수 있습니다.  
+  - 해결: LBS가 정점에 대해 선형이므로, 특정 포즈에서의 blended transform의 선형 부분을 이용해 **보정 델타를 레스트 공간으로 역변환**할 수 있습니다(각 정점별로). 이 작업은 순수 수치계산이라 Colab에서 자동화 가능합니다. (이 단계는 공학적 설계이므로, 실제 구현 시 수치 안정성(행렬 역행렬)과 clamp가 필요합니다.) citeturn9search8turn6search9  
+- 단계 D: GLB에 morph targets 추가 및 용량 최적화  
+  - 겨드랑이 corrective는 국소 변형이므로, glTF 스펙이 권고하는 **Sparse Accessors**를 적용하면 용량을 크게 줄일 수 있습니다. citeturn14search0turn14search7  
+  - glTF-Transform은 morph targets에서 sparse가 유의미하게 파일 크기를 줄일 수 있음을 명시하고 있어, “export 후 후처리로 sparse 최적화”가 현실적입니다. citeturn14search6turn10search10  
+
+런타임(three.js/Unity) 구동:
+- 웹캠으로 이미 본 포즈를 구하고 있으므로, **어깨 각도에 따라 morphTargetInfluences(three.js) / blend shape weight(Unity)**를 세팅하면 됩니다. Unity는 blend shape weight 제어를 문서화합니다. citeturn6search15  
+- three.js는 morph targets를 다루는 기능 및 GPU 텍스처 기반 확장을 언급하고 있어, 소수 corrective 운용은 충분히 가능합니다. citeturn8search2turn8search9  
+
+기대 효과:
+- “팔 90° 이상” 같은 특정 포즈에서만 문제인 경우, corrective는 가장 큰 개선을 보이는 경우가 많습니다(이 리서치에서는 정량치를 단정할 수 없지만, 메커니즘 상 직접 타격입니다). citeturn1search3turn12search10  
+
+### TOP 2: UniRig 웨이트를 “국소 재최적화 + 스무딩 제약”으로 후처리
+
+핵심은 “전신을 새로 계산”하는 대신, 겨드랑이/사타구니처럼 실패가 집중되는 곳만 공학적으로 다듬는 것입니다.
+
+구체 구현 방향:
+- 단계 A: 문제 영역(겨드랑이/사타구니)을 **스켈레톤 근접 + 포즈 스트레치 지표**로 자동 검출  
+  - 예: 팔 120° 포즈에서 삼각형 변형률이 큰 영역을 마스크로 생성.
+- 단계 B: 마스크 영역에서만 웨이트를 재계산하거나, 기존 웨이트에 대해 **BBW 스타일의 “매끈함(라플라시안)” 정규화**를 걸어 경사를 완화  
+  - BBW는 라플라시안 에너지 최소화와 제약조건을 사용하는 것이 핵심입니다. citeturn1search6turn1search18  
+- 단계 C: 엔진 성능을 위해 “최대 4 본 영향”을 유지하도록 prune/renormalize (glTF도 정점당 4 weights/joints가 일반적이며, Unity glTFast도 그 전제를 표로 정리합니다). citeturn14search19turn6search9  
+
+왜 이게 RSWT 재도전보다 우선인가:
+- RSWT는 “두 메쉬 사이 correspondence”가 필요하지만, 여기서는 이미 UniRig가 제공한 웨이트가 있으므로, **동일 메쉬 내부 최적화**로 문제를 다룰 수 있습니다. RSWT는 강력하지만, 입력 불일치가 크면 1단계 매칭이 병목이 됩니다. citeturn13search3turn13search0  
+
+기대 효과:
+- 찢어짐이 “가중치 경사 급격 + 장삼각형”에서 증폭되는 형태라면, 웨이트 스무딩/재최적화만으로도 “찢어짐 정도”를 체감 줄일 가능성이 있습니다(다만 완전 해결은 어렵고, TOP1과 병행할 때 가장 좋습니다). citeturn1search6turn5search0  
+
+### TOP 3: Delta Mush류 보정을 “bake(모프 또는 웨이트)”해서 엔진 호환으로 고정하기
+
+런타임에서 DDM/Delta Mush를 직접 구현하는 대신, **보정 효과를 데이터(모프/웨이트)로 bake**해서 GLB에 담아버리면 three.js/Unity 호환성이 올라가고, 런타임 비용이 줄어듭니다.
+
+구체 구현 방향(두 갈래):
+- 갈래 A: TOP1의 corrective 생성 단계에서 “원하는 형상”을 Delta Mush/Corrective Smooth 결과로 만들고, 그 보정을 morph target으로 bake하는 방식(가장 정석). citeturn12search2turn12search10  
+- 갈래 B: “Corrective Smooth → 웨이트로 bake”라는 컨셉의 도구/워크플로우를 참고해, 문제 정점의 웨이트를 다포즈 샘플링 기반으로 재추정(사실상 “포즈 적합형 웨이트 최적화”)하는 방식  
+  - 이런 접근은 “Corrective Smooth는 엔진으로 안 나가니 웨이트로 bake하자”라는 문제의식을 명시합니다. citeturn12search13turn12search18  
+
+기대 효과:
+- Delta Mush류는 “심하게 왜곡된 영역을 스무딩”하는 용도 자체가 명확하므로, 겨드랑이 tearing의 **시각적 강도를 낮추는 데 중간~높은 효과**를 기대할 수 있습니다. citeturn12search10turn12search2  
+
+---
+
+### TOP 3 요약 선택 이유
+- TOP1(PSD/correctives)은 “극단 포즈에서만 깨지는” 문제를 **가장 직접적으로** 겨냥하며, GLB 표준 기능(morph targets)에 실어 **호환성이 높습니다**. citeturn6search0turn1search3turn6search15  
+- TOP2(웨이트 국소 최적화)는 “찢어짐이 커지는 구조적 증폭 요인(급격한 weight gradient)”을 줄여 TOP1이 다 못 덮는 구간을 받쳐줍니다. citeturn1search6turn1search18  
+- TOP3(Delta Mush bake)는 런타임 구현 난이도를 낮추면서도 “깨지는 부위를 부드럽게” 만드는 검증된 방향이며, Blender Corrective Smooth/Delta Mush 계열의 실무적 의의를 활용합니다. citeturn12search10turn12search2turn12search13

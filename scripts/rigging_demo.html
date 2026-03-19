@@ -71,15 +71,18 @@ controls.target.set(0, 0.1, 0);
 controls.enableDamping = true;
 controls.dampingFactor = 0.08;
 
-// Lights
-const ambient = new THREE.AmbientLight(0xffffff, 0.5);
+// Lights — bright enough to see mesh details
+const ambient = new THREE.AmbientLight(0xffffff, 1.5);
 scene.add(ambient);
-const dir1 = new THREE.DirectionalLight(0xffffff, 1.2);
+const dir1 = new THREE.DirectionalLight(0xffffff, 2.0);
 dir1.position.set(2, 3, 2);
 scene.add(dir1);
-const dir2 = new THREE.DirectionalLight(0x8888ff, 0.4);
-dir2.position.set(-2, 1, -1);
+const dir2 = new THREE.DirectionalLight(0xffffff, 1.5);
+dir2.position.set(-2, 2, -1);
 scene.add(dir2);
+const dir3 = new THREE.DirectionalLight(0xffffff, 1.0);
+dir3.position.set(0, -1, 3);
+scene.add(dir3);
 
 // Grid
 const grid = new THREE.GridHelper(2, 20, 0x999999, 0xaaaaaa);
@@ -139,37 +142,153 @@ function loadGLBFromFile(file) {
   loadGLB(url);
 }
 
+// Main joints for webcam sync (MediaPipe compatible)
+const MAIN_JOINTS = {
+  // name_pattern: { label, group, range }
+  'root':        { label: '골반 (Root)', group: '몸통', range: 45 },
+  'c_spine0':    { label: '허리', group: '몸통', range: 30 },
+  'c_spine1':    { label: '등 아래', group: '몸통', range: 25 },
+  'c_spine2':    { label: '등 위', group: '몸통', range: 25 },
+  'c_spine3':    { label: '가슴', group: '몸통', range: 20 },
+  'c_neck':      { label: '목', group: '머리', range: 45 },
+  'c_head':      { label: '머리', group: '머리', range: 30 },
+  'l_clavicle':  { label: '왼쪽 쇄골', group: '왼팔', range: 30 },
+  'l_uparm':     { label: '왼쪽 어깨', group: '왼팔', range: 120 },
+  'l_lowarm':    { label: '왼쪽 팔꿈치', group: '왼팔', range: 150 },
+  'l_wrist':     { label: '왼쪽 손목', group: '왼팔', range: 90 },
+  'r_clavicle':  { label: '오른쪽 쇄골', group: '오른팔', range: 30 },
+  'r_uparm':     { label: '오른쪽 어깨', group: '오른팔', range: 120 },
+  'r_lowarm':    { label: '오른쪽 팔꿈치', group: '오른팔', range: 150 },
+  'r_wrist':     { label: '오른쪽 손목', group: '오른팔', range: 90 },
+  'l_upleg':     { label: '왼쪽 엉덩이', group: '왼다리', range: 90 },
+  'l_lowleg':    { label: '왼쪽 무릎', group: '왼다리', range: 140 },
+  'l_foot':      { label: '왼쪽 발목', group: '왼다리', range: 60 },
+  'r_upleg':     { label: '오른쪽 엉덩이', group: '오른다리', range: 90 },
+  'r_lowleg':    { label: '오른쪽 무릎', group: '오른다리', range: 140 },
+  'r_foot':      { label: '오른쪽 발목', group: '오른다리', range: 60 },
+};
+
 function buildUI() {
   const list = document.getElementById('joint-list');
   list.innerHTML = '';
   Object.keys(sliders).forEach(k => delete sliders[k]);
 
-  bones.forEach((bone, i) => {
-    const name = bone.name || `bone_${i}`;
-    const div = document.createElement('div');
-    div.className = 'joint-group';
+  // Map bone names to indices
+  const boneMap = {};
+  bones.forEach((bone, i) => { boneMap[bone.name] = i; });
 
-    let html = `<label><span class="name">${name}</span></label>`;
-    ['x', 'y', 'z'].forEach(axis => {
-      const id = `j${i}_${axis}`;
-      html += `<div class="axis-row">
-        <span class="${axis}">${axis.toUpperCase()}</span>
-        <input type="range" id="${id}" min="-180" max="180" value="0" step="1">
-        <span class="val" id="${id}_v">0</span>
-      </div>`;
+  // Try named matching first (SAM3D Body style: l_uparm, r_uparm, etc.)
+  let matched = 0;
+  const groups = {};
+  for (const [boneName, info] of Object.entries(MAIN_JOINTS)) {
+    if (!(boneName in boneMap)) continue;
+    matched++;
+    if (!groups[info.group]) groups[info.group] = [];
+    groups[info.group].push({ boneName, ...info, boneIdx: boneMap[boneName] });
+  }
+
+  // UniRig 52-bone position-based mapping
+  const UNIRIG_LABELS = {
+    0: {label:'골반 (Root)', group:'몸통', range:45},
+    1: {label:'허리 아래', group:'몸통', range:30},
+    2: {label:'허리 위', group:'몸통', range:25},
+    3: {label:'가슴', group:'몸통', range:20},
+    4: {label:'목', group:'머리', range:45},
+    5: {label:'머리', group:'머리', range:30},
+    6: {label:'왼쪽 쇄골', group:'왼팔', range:30},
+    7: {label:'왼쪽 어깨', group:'왼팔', range:120},
+    8: {label:'왼쪽 팔꿈치', group:'왼팔', range:150},
+    9: {label:'왼쪽 손목', group:'왼팔', range:90},
+    25:{label:'오른쪽 쇄골', group:'오른팔', range:30},
+    26:{label:'오른쪽 어깨', group:'오른팔', range:120},
+    27:{label:'오른쪽 팔꿈치', group:'오른팔', range:150},
+    28:{label:'오른쪽 손목', group:'오른팔', range:90},
+    44:{label:'왼쪽 엉덩이', group:'왼다리', range:90},
+    45:{label:'왼쪽 무릎', group:'왼다리', range:140},
+    46:{label:'왼쪽 발목', group:'왼다리', range:60},
+    48:{label:'오른쪽 엉덩이', group:'오른다리', range:90},
+    49:{label:'오른쪽 무릎', group:'오른다리', range:140},
+    50:{label:'오른쪽 발목', group:'오른다리', range:60},
+  };
+
+  // Check if this is a UniRig skeleton (bone_N pattern)
+  const isUniRig = bones.length >= 20 && bones.length <= 60 &&
+    bones.some(b => /^bone_\d+$/.test(b.name));
+
+  if (matched > 5) {
+    // Named skeleton (SAM3D Body)
+    const groupOrder = ['몸통', '머리', '왼팔', '오른팔', '왼다리', '오른다리'];
+    for (const gname of groupOrder) {
+      if (!groups[gname]) continue;
+      const header = document.createElement('div');
+      header.style.cssText = 'font-size:12px;font-weight:bold;color:#e94560;margin:12px 0 6px;border-bottom:1px solid #ddd;padding-bottom:4px;';
+      header.textContent = gname;
+      list.appendChild(header);
+      for (const joint of groups[gname]) {
+        addJointSlider(list, joint.boneIdx, joint.label, joint.boneName, joint.range);
+      }
+    }
+  } else if (isUniRig) {
+    // UniRig skeleton — show labeled main joints only
+    const uGroups = {};
+    for (const [idx, info] of Object.entries(UNIRIG_LABELS)) {
+      const bi = parseInt(idx);
+      if (bi >= bones.length) continue;
+      if (!uGroups[info.group]) uGroups[info.group] = [];
+      uGroups[info.group].push({boneIdx: bi, ...info});
+    }
+    const groupOrder = ['몸통', '머리', '왼팔', '오른팔', '왼다리', '오른다리'];
+    for (const gname of groupOrder) {
+      if (!uGroups[gname]) continue;
+      const header = document.createElement('div');
+      header.style.cssText = 'font-size:12px;font-weight:bold;color:#e94560;margin:12px 0 6px;border-bottom:1px solid #ddd;padding-bottom:4px;';
+      header.textContent = gname;
+      list.appendChild(header);
+      for (const joint of uGroups[gname]) {
+        addJointSlider(list, joint.boneIdx, joint.label, `bone_${joint.boneIdx}`, joint.range);
+      }
+    }
+  } else {
+    // Unknown skeleton — show all
+    bones.forEach((bone, i) => {
+      addJointSlider(list, i, bone.name, bone.name, 120);
     });
-    div.innerHTML = html;
-    list.appendChild(div);
+  }
 
-    ['x', 'y', 'z'].forEach(axis => {
-      const id = `j${i}_${axis}`;
-      const slider = div.querySelector(`#${id}`);
-      const valSpan = div.querySelector(`#${id}_v`);
-      sliders[id] = { bone: i, axis, slider, valSpan };
-      slider.addEventListener('input', () => {
-        valSpan.textContent = slider.value;
-        updateBone(i);
-      });
+  const shownCount = isUniRig ? Object.keys(UNIRIG_LABELS).length :
+    (matched > 5 ? Object.values(groups).flat().length : bones.length);
+  const info = document.createElement('div');
+  info.style.cssText = 'font-size:11px;color:#888;margin-top:12px;text-align:center;';
+  info.textContent = `${Math.min(shownCount, bones.length)}/${bones.length} joints`;
+  list.appendChild(info);
+}
+
+function addJointSlider(parent, boneIdx, label, boneName, range) {
+  const i = boneIdx;
+  const r = range;
+  const div = document.createElement('div');
+  div.className = 'joint-group';
+
+  let html = `<label><span class="name">${label}</span> <span style="color:#aaa;font-size:10px">${boneName}</span></label>`;
+  ['x', 'y', 'z'].forEach(axis => {
+    const id = `j${i}_${axis}`;
+    html += `<div class="axis-row">
+      <span class="${axis}">${axis.toUpperCase()}</span>
+      <input type="range" id="${id}" min="${-r}" max="${r}" value="0" step="1">
+      <span class="val" id="${id}_v">0</span>
+    </div>`;
+  });
+  div.innerHTML = html;
+  parent.appendChild(div);
+
+  ['x', 'y', 'z'].forEach(axis => {
+    const id = `j${i}_${axis}`;
+    const slider = div.querySelector(`#${id}`);
+    const valSpan = div.querySelector(`#${id}_v`);
+    sliders[id] = { bone: i, axis, slider, valSpan };
+    slider.addEventListener('input', () => {
+      valSpan.textContent = slider.value;
+      updateBone(i);
     });
   });
 }
