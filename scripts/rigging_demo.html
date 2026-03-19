@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<title>Rigging Demo - Joint Controller</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { background: #d0d0d0; color: #222; font-family: 'Segoe UI', sans-serif; overflow: hidden; }
+#container { display: flex; height: 100vh; }
+#viewport { flex: 1; position: relative; }
+canvas { display: block; width: 100%; height: 100%; }
+#sidebar { width: 320px; background: #e8e8e8; padding: 16px; overflow-y: auto; border-left: 1px solid #bbb; }
+#sidebar h2 { font-size: 14px; color: #e94560; margin-bottom: 12px; }
+.joint-group { margin-bottom: 8px; padding: 8px; background: #fff; border-radius: 6px; border: 1px solid #ddd; }
+.joint-group label { font-size: 12px; color: #555; display: block; margin-bottom: 4px; }
+.joint-group .name { color: #e94560; font-weight: bold; }
+.axis-row { display: flex; align-items: center; gap: 6px; margin-bottom: 2px; }
+.axis-row span { width: 14px; font-size: 11px; font-weight: bold; }
+.axis-row span.x { color: #ff6b6b; }
+.axis-row span.y { color: #51cf66; }
+.axis-row span.z { color: #339af0; }
+.axis-row input[type=range] { flex: 1; height: 4px; }
+.axis-row .val { width: 36px; text-align: right; font-size: 11px; color: #555; }
+#info { position: absolute; bottom: 16px; left: 16px; font-size: 12px; color: #555; }
+#reset-btn { width: 100%; padding: 8px; background: #e94560; color: white; border: none; border-radius: 6px; cursor: pointer; font-size: 13px; margin-bottom: 12px; }
+#reset-btn:hover { background: #c73e54; }
+#drop-overlay { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background: rgba(233,69,96,0.15); border: 3px dashed #e94560; display: none; align-items: center; justify-content: center; font-size: 24px; color: #e94560; z-index: 10; pointer-events: none; }
+</style>
+</head>
+<body>
+<div id="container">
+  <div id="viewport">
+    <canvas id="canvas"></canvas>
+    <div id="info">Drag: rotate | Scroll: zoom | Drop .glb to load</div>
+    <div id="drop-overlay">Drop GLB here</div>
+  </div>
+  <div id="sidebar">
+    <h2>Joint Controls</h2>
+    <button id="reset-btn">Reset All Joints</button>
+    <div id="joint-list"></div>
+  </div>
+</div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.164.1/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.164.1/examples/jsm/"
+  }
+}
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+const canvas = document.getElementById('canvas');
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xc0c0c0);
+
+const camera = new THREE.PerspectiveCamera(45, 1, 0.01, 100);
+camera.position.set(0, 0.3, 1.2);
+
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(window.devicePixelRatio);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.2;
+
+const controls = new OrbitControls(camera, canvas);
+controls.target.set(0, 0.1, 0);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+
+// Lights
+const ambient = new THREE.AmbientLight(0xffffff, 0.5);
+scene.add(ambient);
+const dir1 = new THREE.DirectionalLight(0xffffff, 1.2);
+dir1.position.set(2, 3, 2);
+scene.add(dir1);
+const dir2 = new THREE.DirectionalLight(0x8888ff, 0.4);
+dir2.position.set(-2, 1, -1);
+scene.add(dir2);
+
+// Grid
+const grid = new THREE.GridHelper(2, 20, 0x999999, 0xaaaaaa);
+scene.add(grid);
+
+// State
+let currentModel = null;
+let bones = [];
+let boneRestQuats = [];
+const sliders = {};
+
+function resize() {
+  const vp = document.getElementById('viewport');
+  const w = vp.clientWidth, h = vp.clientHeight;
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  renderer.setSize(w, h);
+}
+window.addEventListener('resize', resize);
+resize();
+
+function loadGLB(url) {
+  const loader = new GLTFLoader();
+  loader.load(url, (gltf) => {
+    if (currentModel) scene.remove(currentModel);
+    currentModel = gltf.scene;
+
+    // Center and scale
+    const box = new THREE.Box3().setFromObject(currentModel);
+    const center = box.getCenter(new THREE.Vector3());
+    const size = box.getSize(new THREE.Vector3());
+    const maxDim = Math.max(size.x, size.y, size.z);
+    const scale = 0.8 / maxDim;
+    currentModel.scale.setScalar(scale);
+    currentModel.position.sub(center.multiplyScalar(scale));
+
+    scene.add(currentModel);
+    controls.target.set(0, size.y * scale * 0.4, 0);
+
+    // Collect bones
+    bones = [];
+    boneRestQuats = [];
+    currentModel.traverse((obj) => {
+      if (obj.isBone) {
+        bones.push(obj);
+        boneRestQuats.push(obj.quaternion.clone());
+      }
+    });
+
+    buildUI();
+    console.log(`Loaded: ${bones.length} bones`);
+  });
+}
+
+function loadGLBFromFile(file) {
+  const url = URL.createObjectURL(file);
+  loadGLB(url);
+}
+
+function buildUI() {
+  const list = document.getElementById('joint-list');
+  list.innerHTML = '';
+  Object.keys(sliders).forEach(k => delete sliders[k]);
+
+  bones.forEach((bone, i) => {
+    const name = bone.name || `bone_${i}`;
+    const div = document.createElement('div');
+    div.className = 'joint-group';
+
+    let html = `<label><span class="name">${name}</span></label>`;
+    ['x', 'y', 'z'].forEach(axis => {
+      const id = `j${i}_${axis}`;
+      html += `<div class="axis-row">
+        <span class="${axis}">${axis.toUpperCase()}</span>
+        <input type="range" id="${id}" min="-180" max="180" value="0" step="1">
+        <span class="val" id="${id}_v">0</span>
+      </div>`;
+    });
+    div.innerHTML = html;
+    list.appendChild(div);
+
+    ['x', 'y', 'z'].forEach(axis => {
+      const id = `j${i}_${axis}`;
+      const slider = div.querySelector(`#${id}`);
+      const valSpan = div.querySelector(`#${id}_v`);
+      sliders[id] = { bone: i, axis, slider, valSpan };
+      slider.addEventListener('input', () => {
+        valSpan.textContent = slider.value;
+        updateBone(i);
+      });
+    });
+  });
+}
+
+function updateBone(boneIdx) {
+  const bone = bones[boneIdx];
+  const rx = parseFloat(sliders[`j${boneIdx}_x`].slider.value) * Math.PI / 180;
+  const ry = parseFloat(sliders[`j${boneIdx}_y`].slider.value) * Math.PI / 180;
+  const rz = parseFloat(sliders[`j${boneIdx}_z`].slider.value) * Math.PI / 180;
+
+  const euler = new THREE.Euler(rx, ry, rz, 'XYZ');
+  const poseQuat = new THREE.Quaternion().setFromEuler(euler);
+  bone.quaternion.copy(boneRestQuats[boneIdx]).multiply(poseQuat);
+}
+
+document.getElementById('reset-btn').addEventListener('click', () => {
+  bones.forEach((bone, i) => {
+    bone.quaternion.copy(boneRestQuats[i]);
+    ['x', 'y', 'z'].forEach(axis => {
+      const s = sliders[`j${i}_${axis}`];
+      if (s) { s.slider.value = 0; s.valSpan.textContent = '0'; }
+    });
+  });
+});
+
+// Drag & Drop
+const viewport = document.getElementById('viewport');
+const overlay = document.getElementById('drop-overlay');
+viewport.addEventListener('dragover', (e) => { e.preventDefault(); overlay.style.display = 'flex'; });
+viewport.addEventListener('dragleave', () => { overlay.style.display = 'none'; });
+viewport.addEventListener('drop', (e) => {
+  e.preventDefault();
+  overlay.style.display = 'none';
+  const file = e.dataTransfer.files[0];
+  if (file && file.name.endsWith('.glb')) loadGLBFromFile(file);
+});
+
+// Also support file input via click
+canvas.addEventListener('dblclick', () => {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = '.glb';
+  input.onchange = (e) => {
+    if (e.target.files[0]) loadGLBFromFile(e.target.files[0]);
+  };
+  input.click();
+});
+
+// Animation loop
+function animate() {
+  requestAnimationFrame(animate);
+  controls.update();
+  renderer.render(scene, camera);
+}
+animate();
+
+// Auto-load if rigged_output.glb is in same directory (won't work for file://, but works for served)
+// User should drag & drop or double-click to load
+</script>
+</body>
+</html>
