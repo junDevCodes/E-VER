@@ -6,6 +6,35 @@
  */
 import * as THREE from 'three';
 import type { NormalizedLandmark } from '@mediapipe/tasks-vision';
+import { computeCoverRect } from '@/lib/compositing/videoCover';
+
+export interface CoordinateTransformOptions {
+  mirrorX?: boolean;
+  sourceWidth?: number;
+  sourceHeight?: number;
+  target?: THREE.Vector3;
+}
+
+function resolveCoordinateTransformOptions(
+  mirrorXOrOptions: boolean | CoordinateTransformOptions,
+  target?: THREE.Vector3,
+): Required<CoordinateTransformOptions> {
+  if (typeof mirrorXOrOptions === 'boolean') {
+    return {
+      mirrorX: mirrorXOrOptions,
+      sourceWidth: 0,
+      sourceHeight: 0,
+      target: target ?? new THREE.Vector3(),
+    };
+  }
+
+  return {
+    mirrorX: mirrorXOrOptions.mirrorX ?? false,
+    sourceWidth: mirrorXOrOptions.sourceWidth ?? 0,
+    sourceHeight: mirrorXOrOptions.sourceHeight ?? 0,
+    target: mirrorXOrOptions.target ?? target ?? new THREE.Vector3(),
+  };
+}
 
 /**
  * MediaPipe 정규화 좌표를 Three.js OrthographicCamera 좌표로 변환.
@@ -17,20 +46,29 @@ export function landmarkToThreePosition(
   landmark: NormalizedLandmark,
   viewportWidth: number,
   viewportHeight: number,
-  mirrorX: boolean = false,
+  mirrorXOrOptions: boolean | CoordinateTransformOptions = false,
   target?: THREE.Vector3,
 ): THREE.Vector3 {
-  // x: 0→1을 -width/2→+width/2로 변환하고, 필요 시 좌우를 반전한다.
-  const x = (mirrorX ? -(landmark.x - 0.5) : landmark.x - 0.5) * viewportWidth;
-  // y: 0→1을 +height/2→-height/2로 (상하 반전)
-  const y = -(landmark.y - 0.5) * viewportHeight;
+  const options = resolveCoordinateTransformOptions(mirrorXOrOptions, target);
+  const sourceWidth = options.sourceWidth || viewportWidth;
+  const sourceHeight = options.sourceHeight || viewportHeight;
+  const coverRect = computeCoverRect(
+    viewportWidth,
+    viewportHeight,
+    sourceWidth,
+    sourceHeight,
+  );
+  const normalizedX = options.mirrorX ? 1 - landmark.x : landmark.x;
+  const coverX = coverRect.x + normalizedX * coverRect.width;
+  const coverY = coverRect.y + landmark.y * coverRect.height;
+  // x: cover 배치까지 반영한 화면 좌표를 월드 좌표로 변환한다.
+  const x = coverX - viewportWidth * 0.5;
+  // y: 화면 상단 원점을 중심 원점으로 변환한다.
+  const y = viewportHeight * 0.5 - coverY;
   // z: MediaPipe의 z는 깊이 (작을수록 카메라에 가까움)
-  const z = -(landmark.z ?? 0) * viewportWidth * 0.5;
+  const z = -(landmark.z ?? 0) * coverRect.width * 0.5;
 
-  if (target) {
-    return target.set(x, y, z);
-  }
-  return new THREE.Vector3(x, y, z);
+  return options.target.set(x, y, z);
 }
 
 /**
@@ -41,7 +79,7 @@ export function midpointToThree(
   b: NormalizedLandmark,
   viewportWidth: number,
   viewportHeight: number,
-  mirrorX: boolean = false,
+  mirrorXOrOptions: boolean | CoordinateTransformOptions = false,
   target?: THREE.Vector3,
 ): THREE.Vector3 {
   const mid: NormalizedLandmark = {
@@ -50,7 +88,13 @@ export function midpointToThree(
     z: ((a.z ?? 0) + (b.z ?? 0)) / 2,
     visibility: Math.min(a.visibility ?? 0, b.visibility ?? 0),
   };
-  return landmarkToThreePosition(mid, viewportWidth, viewportHeight, mirrorX, target);
+  return landmarkToThreePosition(
+    mid,
+    viewportWidth,
+    viewportHeight,
+    mirrorXOrOptions,
+    target,
+  );
 }
 
 /**

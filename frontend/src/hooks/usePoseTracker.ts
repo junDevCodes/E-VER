@@ -1,14 +1,32 @@
 "use client";
 
+/**
+ * 포즈 추적 훅.
+ * MediaPipe PoseLandmarker로 웹캠 프레임에서 포즈를 감지하고,
+ * 보간/스무딩을 적용하여 안정적인 포즈 상태를 제공한다.
+ */
 import {
   DrawingUtils,
-  FilesetResolver,
   PoseLandmarker,
 } from "@mediapipe/tasks-vision";
 import type { NormalizedLandmark } from "@mediapipe/tasks-vision";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 
+import {
+  createInitialPoseSnapshot,
+  interpolatePoseSnapshot,
+} from "@/lib/pose/interpolation";
+import type { PoseFrameSnapshot } from "@/lib/pose/interpolation";
+import {
+  createPoseLandmarker,
+  DEFAULT_NUM_POSES,
+  INTERPOLATION_ALPHA,
+  MODEL_ASSET_PATHS,
+  POSE_DETECTION_INTERVAL,
+} from "@/lib/pose/landmarkerFactory";
+import type { ModelComplexity } from "@/lib/pose/landmarkerFactory";
+import { getSegmentationMaskData, scaleSilhouetteWidths } from "@/lib/pose/segmentation";
 import { extractSilhouetteWidths } from "@/lib/measurement/silhouetteExtractor";
 import {
   LandmarkSmoother,
@@ -23,25 +41,29 @@ import {
   createMockSilhouetteWidths,
   isE2EMockMode,
 } from "@/lib/testing/e2e";
+import {
+  createInitialTrackingRuntimeState,
+  createTrackingRuntimeState,
+} from "@/lib/tracking/trackingState";
+import {
+  createHeldTrackingSnapshot,
+  createTrackingLostRuntimeState,
+  shouldHoldTrackingSnapshot,
+} from "@/lib/tracking/trackingStability";
+import {
+  createPoseCandidates,
+  selectLockedPoseCandidate,
+  toLockedPoseCandidate,
+} from "@/lib/tracking/personLock";
 import type { SilhouetteWidths } from "@/types/measurement";
 import { DEFAULT_SMOOTHING } from "@/types/pose";
-import type { JointRotation, PoseRig, PoseState } from "@/types/pose";
-
-const WASM_FILES_URL =
-  "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@latest/wasm";
-const POSE_DETECTION_INTERVAL = 2;
-const INTERPOLATION_ALPHA = 0.5;
-
-const MODEL_ASSET_PATHS = {
-  lite: "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task",
-  full: "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/latest/pose_landmarker_full.task",
-  heavy:
-    "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_heavy/float16/latest/pose_landmarker_heavy.task",
-} as const;
+import type { PoseRig, PoseState } from "@/types/pose";
+import { DEFAULT_LOCKED_PERSON_ID, type TrackingRuntimeState } from "@/types/tracking";
 
 interface UsePoseTrackerOptions {
   enabled?: boolean;
-  modelComplexity?: keyof typeof MODEL_ASSET_PATHS;
+  modelComplexity?: ModelComplexity;
+  numPoses?: number;
   minDetectionConfidence?: number;
   minTrackingConfidence?: number;
   outputSegmentationMasks?: boolean;
@@ -49,241 +71,6 @@ interface UsePoseTrackerOptions {
 
 interface PoseTrackerResult extends PoseState {
   drawLandmarks: (canvas: HTMLCanvasElement) => void;
-}
-
-interface SegmentationMaskLike {
-  width: number;
-  height: number;
-  getAsFloat32Array: () => Float32Array;
-}
-
-interface PoseFrameSnapshot {
-  landmarks: NormalizedLandmark[] | null;
-  worldLandmarks: NormalizedLandmark[] | null;
-  poseRig: PoseRig | null;
-  confidence: number;
-  isTracking: boolean;
-  silhouetteWidths: SilhouetteWidths | null;
-}
-
-function lerpValue(start: number, end: number, alpha: number): number {
-  return start + (end - start) * alpha;
-}
-
-function interpolateLandmarks(
-  previous: NormalizedLandmark[] | null,
-  next: NormalizedLandmark[] | null,
-  alpha: number,
-): NormalizedLandmark[] | null {
-  if (!next) {
-    return null;
-  }
-
-  if (!previous || previous.length !== next.length) {
-    return next;
-  }
-
-  return previous.map((landmark, index) => {
-    const nextLandmark = next[index];
-
-    return {
-      x: lerpValue(landmark.x, nextLandmark.x, alpha),
-      y: lerpValue(landmark.y, nextLandmark.y, alpha),
-      z: lerpValue(landmark.z ?? 0, nextLandmark.z ?? 0, alpha),
-      visibility: lerpValue(
-        landmark.visibility ?? 0,
-        nextLandmark.visibility ?? 0,
-        alpha,
-      ),
-    };
-  });
-}
-
-function interpolateJointRotation(
-  previous: JointRotation,
-  next: JointRotation,
-  alpha: number,
-): JointRotation {
-  return {
-    x: lerpValue(previous.x, next.x, alpha),
-    y: lerpValue(previous.y, next.y, alpha),
-    z: lerpValue(previous.z, next.z, alpha),
-  };
-}
-
-function interpolateOptionalRotation(
-  previous: JointRotation | undefined,
-  next: JointRotation | undefined,
-  alpha: number,
-): JointRotation | undefined {
-  if (!previous || !next) {
-    return next ?? previous;
-  }
-
-  return interpolateJointRotation(previous, next, alpha);
-}
-
-function interpolatePoseRig(
-  previous: PoseRig | null,
-  next: PoseRig | null,
-  alpha: number,
-): PoseRig | null {
-  if (!next) {
-    return null;
-  }
-
-  if (!previous) {
-    return next;
-  }
-
-  return {
-    hips: {
-      position: {
-        x: lerpValue(previous.hips.position.x, next.hips.position.x, alpha),
-        y: lerpValue(previous.hips.position.y, next.hips.position.y, alpha),
-        z: lerpValue(previous.hips.position.z, next.hips.position.z, alpha),
-      },
-      rotation: interpolateJointRotation(
-        previous.hips.rotation,
-        next.hips.rotation,
-        alpha,
-      ),
-    },
-    spine: interpolateJointRotation(previous.spine, next.spine, alpha),
-    chest: interpolateJointRotation(previous.chest, next.chest, alpha),
-    leftUpperArm: interpolateJointRotation(
-      previous.leftUpperArm,
-      next.leftUpperArm,
-      alpha,
-    ),
-    leftLowerArm: interpolateJointRotation(
-      previous.leftLowerArm,
-      next.leftLowerArm,
-      alpha,
-    ),
-    rightUpperArm: interpolateJointRotation(
-      previous.rightUpperArm,
-      next.rightUpperArm,
-      alpha,
-    ),
-    rightLowerArm: interpolateJointRotation(
-      previous.rightLowerArm,
-      next.rightLowerArm,
-      alpha,
-    ),
-    leftUpperLeg: interpolateOptionalRotation(
-      previous.leftUpperLeg,
-      next.leftUpperLeg,
-      alpha,
-    ),
-    leftLowerLeg: interpolateOptionalRotation(
-      previous.leftLowerLeg,
-      next.leftLowerLeg,
-      alpha,
-    ),
-    rightUpperLeg: interpolateOptionalRotation(
-      previous.rightUpperLeg,
-      next.rightUpperLeg,
-      alpha,
-    ),
-    rightLowerLeg: interpolateOptionalRotation(
-      previous.rightLowerLeg,
-      next.rightLowerLeg,
-      alpha,
-    ),
-  };
-}
-
-function interpolateSilhouetteWidths(
-  previous: SilhouetteWidths | null,
-  next: SilhouetteWidths | null,
-  alpha: number,
-): SilhouetteWidths | null {
-  if (!next) {
-    return null;
-  }
-
-  if (!previous) {
-    return next;
-  }
-
-  return {
-    shoulderWidthPx: lerpValue(previous.shoulderWidthPx, next.shoulderWidthPx, alpha),
-    chestWidthPx: lerpValue(previous.chestWidthPx, next.chestWidthPx, alpha),
-    waistWidthPx: lerpValue(previous.waistWidthPx, next.waistWidthPx, alpha),
-    hipWidthPx: lerpValue(previous.hipWidthPx, next.hipWidthPx, alpha),
-  };
-}
-
-function createInitialPoseSnapshot(): PoseFrameSnapshot {
-  return {
-    landmarks: null,
-    worldLandmarks: null,
-    poseRig: null,
-    confidence: 0,
-    isTracking: false,
-    silhouetteWidths: null,
-  };
-}
-
-function interpolatePoseSnapshot(
-  previous: PoseFrameSnapshot | null,
-  next: PoseFrameSnapshot,
-  alpha: number,
-): PoseFrameSnapshot {
-  if (!previous || !previous.isTracking || !next.isTracking || !next.landmarks) {
-    return next;
-  }
-
-  return {
-    landmarks: interpolateLandmarks(previous.landmarks, next.landmarks, alpha),
-    worldLandmarks: interpolateLandmarks(
-      previous.worldLandmarks,
-      next.worldLandmarks,
-      alpha,
-    ),
-    poseRig: interpolatePoseRig(previous.poseRig, next.poseRig, alpha),
-    confidence: lerpValue(previous.confidence, next.confidence, alpha),
-    isTracking: next.isTracking,
-    silhouetteWidths: interpolateSilhouetteWidths(
-      previous.silhouetteWidths,
-      next.silhouetteWidths,
-      alpha,
-    ),
-  };
-}
-
-function getSegmentationMaskData(mask: unknown): SegmentationMaskLike | null {
-  if (!mask || typeof mask !== "object") {
-    return null;
-  }
-
-  const candidate = mask as Partial<SegmentationMaskLike>;
-
-  if (
-    typeof candidate.width !== "number" ||
-    typeof candidate.height !== "number" ||
-    typeof candidate.getAsFloat32Array !== "function"
-  ) {
-    return null;
-  }
-
-  return candidate as SegmentationMaskLike;
-}
-
-function scaleSilhouetteWidths(
-  silhouetteWidths: SilhouetteWidths,
-  frameWidth: number,
-  maskWidth: number,
-): SilhouetteWidths {
-  const scaleX = frameWidth / maskWidth;
-
-  return {
-    shoulderWidthPx: silhouetteWidths.shoulderWidthPx * scaleX,
-    chestWidthPx: silhouetteWidths.chestWidthPx * scaleX,
-    waistWidthPx: silhouetteWidths.waistWidthPx * scaleX,
-    hipWidthPx: silhouetteWidths.hipWidthPx * scaleX,
-  };
 }
 
 function createInitialPoseState(): PoseState {
@@ -297,45 +84,6 @@ function createInitialPoseState(): PoseState {
   };
 }
 
-async function createPoseLandmarker(
-  modelAssetPath: string,
-  minDetectionConfidence: number,
-  minTrackingConfidence: number,
-  outputSegmentationMasks: boolean,
-): Promise<PoseLandmarker> {
-  const vision = await FilesetResolver.forVisionTasks(WASM_FILES_URL);
-
-  const sharedOptions = {
-    baseOptions: {
-      modelAssetPath,
-    },
-    runningMode: "VIDEO" as const,
-    numPoses: 1,
-    outputSegmentationMasks,
-    minPoseDetectionConfidence: minDetectionConfidence,
-    minPosePresenceConfidence: minTrackingConfidence,
-    minTrackingConfidence,
-  };
-
-  try {
-    return await PoseLandmarker.createFromOptions(vision, {
-      ...sharedOptions,
-      baseOptions: {
-        ...sharedOptions.baseOptions,
-        delegate: "GPU",
-      },
-    });
-  } catch {
-    return PoseLandmarker.createFromOptions(vision, {
-      ...sharedOptions,
-      baseOptions: {
-        ...sharedOptions.baseOptions,
-        delegate: "CPU",
-      },
-    });
-  }
-}
-
 export function usePoseTracker(
   videoRef: RefObject<HTMLVideoElement | null>,
   options: UsePoseTrackerOptions = {},
@@ -343,11 +91,13 @@ export function usePoseTracker(
   const {
     enabled = true,
     modelComplexity = "lite",
+    numPoses = DEFAULT_NUM_POSES,
     minDetectionConfidence = 0.5,
     minTrackingConfidence = 0.5,
     outputSegmentationMasks = true,
   } = options;
 
+  // === Refs ===
   const landmarkerRef = useRef<PoseLandmarker | null>(null);
   const smootherRef = useRef(new LandmarkSmoother(DEFAULT_SMOOTHING));
   const prevPoseRigRef = useRef<PoseRig | null>(null);
@@ -357,7 +107,15 @@ export function usePoseTracker(
   const lastFrameSizeRef = useRef({ width: 0, height: 0 });
   const frameSkipCounterRef = useRef(0);
   const latestDetectedPoseRef = useRef<PoseFrameSnapshot | null>(null);
+  const lastStablePoseSnapshotRef = useRef<PoseFrameSnapshot | null>(null);
+  const lastTrackedAtRef = useRef<number | null>(null);
+  const lockedPoseCandidateRef = useRef<ReturnType<typeof toLockedPoseCandidate> | null>(null);
+  const latestTrackingRuntimeStateRef = useRef<TrackingRuntimeState>(
+    createInitialTrackingRuntimeState(),
+  );
   const fpsCounterRef = useRef({ frames: 0, lastMeasuredAt: 0 });
+
+  // === State ===
   const [isInitialized, setIsInitialized] = useState(false);
   const [poseState, setPoseState] = useState<PoseState>(createInitialPoseState);
 
@@ -366,9 +124,14 @@ export function usePoseTracker(
   );
   const e2eMockMode = isE2EMockMode();
 
+  // === 스냅샷 발행: 로컬 상태 + 글로벌 스토어 동시 업데이트 ===
   const publishPoseSnapshot = useCallback(
-    (snapshot: PoseFrameSnapshot): void => {
+    (
+      snapshot: PoseFrameSnapshot,
+      trackingRuntimeState: TrackingRuntimeState = latestTrackingRuntimeStateRef.current,
+    ): void => {
       latestLandmarksRef.current = snapshot.landmarks;
+      latestTrackingRuntimeStateRef.current = trackingRuntimeState;
       setPoseState((prev) => ({
         ...prev,
         landmarks: snapshot.landmarks,
@@ -383,11 +146,15 @@ export function usePoseTracker(
         poseConfidence: snapshot.confidence,
         isTracking: snapshot.isTracking,
         silhouetteWidths: snapshot.silhouetteWidths,
+        detectedPersonCount: trackingRuntimeState.detectedPersonCount,
+        lockedPersonId: trackingRuntimeState.lockedPersonId,
+        trackingQuality: trackingRuntimeState.trackingQuality,
       });
     },
     [setStorePoseTrackingState],
   );
 
+  // === 포즈 상태 초기화 ===
   const resetPoseState = useCallback(() => {
     smootherRef.current.reset();
     prevPoseRigRef.current = null;
@@ -396,6 +163,10 @@ export function usePoseTracker(
     lastFrameSizeRef.current = { width: 0, height: 0 };
     frameSkipCounterRef.current = 0;
     latestDetectedPoseRef.current = null;
+    lastStablePoseSnapshotRef.current = null;
+    lastTrackedAtRef.current = null;
+    lockedPoseCandidateRef.current = null;
+    latestTrackingRuntimeStateRef.current = createInitialTrackingRuntimeState();
     fpsCounterRef.current = { frames: 0, lastMeasuredAt: 0 };
     setPoseState(createInitialPoseState());
     setStorePoseTrackingState({
@@ -407,9 +178,11 @@ export function usePoseTracker(
       silhouetteWidths: null,
       poseFrameWidth: 0,
       poseFrameHeight: 0,
+      ...createInitialTrackingRuntimeState(),
     });
   }, [setStorePoseTrackingState]);
 
+  // === E2E 목 모드 ===
   useEffect(() => {
     if (!enabled || !e2eMockMode) {
       return;
@@ -419,8 +192,16 @@ export function usePoseTracker(
       const mockLandmarks = createMockPoseLandmarks();
       const mockPoseRig = createMockPoseRig();
       const mockSilhouetteWidths = createMockSilhouetteWidths();
+      const trackingRuntimeState = createTrackingRuntimeState({
+        detectedPersonCount: 1,
+        isTracking: true,
+        lockedPersonId: 'pose-0',
+        frameWidth: 1280,
+        frameHeight: 720,
+      });
 
       latestLandmarksRef.current = mockLandmarks;
+      latestTrackingRuntimeStateRef.current = trackingRuntimeState;
       setPoseState({
         landmarks: mockLandmarks,
         worldLandmarks: mockLandmarks,
@@ -438,6 +219,9 @@ export function usePoseTracker(
         silhouetteWidths: mockSilhouetteWidths,
         poseFrameWidth: 1280,
         poseFrameHeight: 720,
+        detectedPersonCount: trackingRuntimeState.detectedPersonCount,
+        lockedPersonId: trackingRuntimeState.lockedPersonId,
+        trackingQuality: trackingRuntimeState.trackingQuality,
       });
     };
 
@@ -450,6 +234,7 @@ export function usePoseTracker(
     };
   }, [e2eMockMode, enabled, resetPoseState, setStorePoseTrackingState]);
 
+  // === MediaPipe 초기화 ===
   useEffect(() => {
     if (e2eMockMode) {
       return;
@@ -469,6 +254,7 @@ export function usePoseTracker(
         minDetectionConfidence,
         minTrackingConfidence,
         outputSegmentationMasks,
+        numPoses,
       ).catch(() => null);
 
       if (!landmarker || cancelled) {
@@ -499,10 +285,12 @@ export function usePoseTracker(
     minDetectionConfidence,
     minTrackingConfidence,
     modelComplexity,
+    numPoses,
     outputSegmentationMasks,
     resetPoseState,
   ]);
 
+  // === 프레임 감지 루프 ===
   useEffect(() => {
     if (e2eMockMode) {
       return;
@@ -554,18 +342,69 @@ export function usePoseTracker(
 
         if (shouldDetect) {
           const result = landmarker.detectForVideo(video, now);
-          const rawLandmarks = result.landmarks[0] ?? null;
+          const detectedPersonCount = result.landmarks.length;
+          const poseCandidates = createPoseCandidates(
+            result.landmarks,
+            result.worldLandmarks,
+          );
+          const allowRelock = !shouldHoldTrackingSnapshot(lastTrackedAtRef.current, now);
+          const selectedCandidate = selectLockedPoseCandidate(poseCandidates, {
+            previousCandidate: lockedPoseCandidateRef.current,
+            allowRelock,
+          });
+          const rawLandmarks = selectedCandidate?.landmarks ?? null;
+          const rawWorldLandmarks = selectedCandidate?.worldLandmarks ?? null;
+          const lockedPersonId =
+            selectedCandidate || lockedPoseCandidateRef.current
+              ? DEFAULT_LOCKED_PERSON_ID
+              : null;
           let nextSnapshot = createInitialPoseSnapshot();
+          let nextTrackingRuntimeState = createTrackingRuntimeState({
+            detectedPersonCount,
+            isTracking: false,
+            lockedPersonId,
+            frameWidth,
+            frameHeight,
+            updatedAt: now,
+          });
+          const heldSnapshot = shouldHoldTrackingSnapshot(lastTrackedAtRef.current, now)
+            ? createHeldTrackingSnapshot(lastStablePoseSnapshotRef.current)
+            : null;
 
           if (!rawLandmarks) {
-            smootherRef.current.reset();
-            prevPoseRigRef.current = null;
+            if (heldSnapshot) {
+              nextSnapshot = heldSnapshot;
+              nextTrackingRuntimeState = createTrackingLostRuntimeState(
+                detectedPersonCount,
+                now,
+                lockedPersonId,
+              );
+            } else {
+              smootherRef.current.reset();
+              prevPoseRigRef.current = null;
+              lastStablePoseSnapshotRef.current = null;
+              lastTrackedAtRef.current = null;
+              lockedPoseCandidateRef.current = null;
+              nextTrackingRuntimeState = createTrackingRuntimeState({
+                detectedPersonCount,
+                isTracking: false,
+                lockedPersonId: null,
+                frameWidth,
+                frameHeight,
+                updatedAt: now,
+              });
+            }
           } else {
+            if (allowRelock && selectedCandidate) {
+              smootherRef.current.reset();
+              prevPoseRigRef.current = null;
+            }
+
             const smoothedLandmarks = smootherRef.current.smooth(
               normalizeLandmarks(rawLandmarks),
             );
-            const worldLandmarks = result.worldLandmarks[0]
-              ? normalizeLandmarks(result.worldLandmarks[0])
+            const worldLandmarks = rawWorldLandmarks
+              ? normalizeLandmarks(rawWorldLandmarks)
               : null;
             const solvedPose = solvePose(smoothedLandmarks, worldLandmarks);
             const confidence =
@@ -586,9 +425,15 @@ export function usePoseTracker(
             const isTracking = poseRig !== null;
             let silhouetteWidths: SilhouetteWidths | null = null;
 
+            lockedPoseCandidateRef.current = selectedCandidate
+              ? toLockedPoseCandidate(selectedCandidate)
+              : lockedPoseCandidateRef.current;
+
             if (outputSegmentationMasks) {
               const segmentationMask = getSegmentationMaskData(
-                result.segmentationMasks?.[0],
+                selectedCandidate
+                  ? result.segmentationMasks?.[selectedCandidate.poseIndex]
+                  : undefined,
               );
 
               if (segmentationMask) {
@@ -609,33 +454,80 @@ export function usePoseTracker(
               }
             }
 
-            prevPoseRigRef.current = poseRig;
-            nextSnapshot = {
-              landmarks: smoothedLandmarks,
-              worldLandmarks,
-              poseRig,
-              confidence,
-              isTracking,
-              silhouetteWidths,
-            };
+            if (isTracking && poseRig) {
+              prevPoseRigRef.current = poseRig;
+              nextSnapshot = {
+                landmarks: smoothedLandmarks,
+                worldLandmarks,
+                poseRig,
+                confidence,
+                isTracking,
+                silhouetteWidths,
+              };
+              lastStablePoseSnapshotRef.current = nextSnapshot;
+              lastTrackedAtRef.current = now;
+              nextTrackingRuntimeState = createTrackingRuntimeState({
+                detectedPersonCount,
+                isTracking,
+                lockedPersonId: DEFAULT_LOCKED_PERSON_ID,
+                meanVisibility: selectedCandidate?.meanVisibility ?? confidence,
+                frameWidth,
+                frameHeight,
+                updatedAt: now,
+              });
+            } else if (heldSnapshot) {
+              nextSnapshot = heldSnapshot;
+              nextTrackingRuntimeState = createTrackingLostRuntimeState(
+                detectedPersonCount,
+                now,
+                lockedPersonId,
+              );
+            } else {
+              prevPoseRigRef.current = null;
+              lastStablePoseSnapshotRef.current = null;
+              lastTrackedAtRef.current = null;
+              nextSnapshot = {
+                landmarks: smoothedLandmarks,
+                worldLandmarks,
+                poseRig: null,
+                confidence,
+                isTracking: false,
+                silhouetteWidths,
+              };
+              nextTrackingRuntimeState = createTrackingRuntimeState({
+                detectedPersonCount,
+                isTracking: false,
+                lockedPersonId: selectedCandidate ? DEFAULT_LOCKED_PERSON_ID : null,
+                meanVisibility: selectedCandidate?.meanVisibility ?? confidence,
+                frameWidth,
+                frameHeight,
+                updatedAt: now,
+              });
+            }
           }
 
           const previousSnapshot = latestDetectedPoseRef.current;
           latestDetectedPoseRef.current = nextSnapshot;
+          latestTrackingRuntimeStateRef.current = nextTrackingRuntimeState;
           publishPoseSnapshot(
             interpolatePoseSnapshot(
               previousSnapshot,
               nextSnapshot,
               INTERPOLATION_ALPHA,
             ),
+            nextTrackingRuntimeState,
           );
         } else if (latestDetectedPoseRef.current) {
-          publishPoseSnapshot(latestDetectedPoseRef.current);
+          publishPoseSnapshot(
+            latestDetectedPoseRef.current,
+            latestTrackingRuntimeStateRef.current,
+          );
         }
       } catch {
         // 추적 예외가 발생하면 다음 프레임에서 다시 시도한다.
       }
 
+      // FPS 카운터 갱신
       const counter = fpsCounterRef.current;
       counter.frames += 1;
 
@@ -673,6 +565,7 @@ export function usePoseTracker(
     videoRef,
   ]);
 
+  // === 랜드마크 시각화 ===
   const drawLandmarks = useCallback(
     (canvas: HTMLCanvasElement): void => {
       const video = videoRef.current;

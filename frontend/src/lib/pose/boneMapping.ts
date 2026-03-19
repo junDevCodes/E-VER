@@ -1,12 +1,10 @@
 /**
  * GLB 본 이름과 PoseRig 필드 매핑이다.
  *
- * Blender 리깅 스크립트 기준 본 이름:
- * Hips, Spine, Chest, Neck, Head,
- * LeftShoulder, LeftUpperArm, LeftLowerArm, LeftHand,
- * RightShoulder, RightUpperArm, RightLowerArm, RightHand,
- * LeftUpperLeg, LeftLowerLeg, LeftFoot,
- * RightUpperLeg, RightLowerLeg, RightFoot
+ * 여러 리깅 명명 규칙을 지원한다:
+ * - 표준: Hips, LeftUpperArm, RightLowerLeg 등
+ * - 신규 아바타: root, l_uparm, r_lowleg 등
+ * - Mixamo: mixamorig_Hips, mixamorig_LeftArm 등
  */
 import type { JointRotation, PoseRig } from '@/types/pose';
 
@@ -32,10 +30,10 @@ const UPPER_ARM_Z_LIMIT = { min: -90 * DEG_TO_RAD, max: 90 * DEG_TO_RAD };
 const LOWER_ARM_X_LIMIT = { min: 0, max: 150 * DEG_TO_RAD };
 
 export const BONE_MAPPING: Record<string, BoneMappingEntry> = {
-  // 몸통 전신 방향은 그룹 yaw가 담당하므로 torso 본의 y 축은 약하게만 따라간다.
-  Hips: { rigKey: 'hips', rotationScale: { x: 0.4, y: 0.05, z: 0.4 } },
-  Spine: { rigKey: 'spine', rotationScale: { x: 0.7, y: 0.18, z: 0.7 } },
-  Chest: { rigKey: 'chest', rotationScale: { x: 0.5, y: 0.12, z: 0.5 } },
+  // 몸통 본
+  Hips: { rigKey: 'hips', rotationScale: { x: 0.7, y: 0.3, z: 0.7 } },
+  Spine: { rigKey: 'spine', rotationScale: { x: 0.85, y: 0.4, z: 0.85 } },
+  Chest: { rigKey: 'chest', rotationScale: { x: 0.75, y: 0.35, z: 0.75 } },
   Neck: { rigKey: null },
   Head: { rigKey: null },
 
@@ -76,22 +74,81 @@ export const BONE_MAPPING: Record<string, BoneMappingEntry> = {
   RightHand: { rigKey: null },
 
   // 왼다리
-  LeftUpperLeg: { rigKey: 'leftUpperLeg', rotationScale: 0.8 },
-  LeftLowerLeg: { rigKey: 'leftLowerLeg', rotationScale: 0.8 },
+  LeftUpperLeg: { rigKey: 'leftUpperLeg', rotationScale: 0.9 },
+  LeftLowerLeg: { rigKey: 'leftLowerLeg', rotationScale: 0.9 },
   LeftFoot: { rigKey: null },
 
   // 오른다리
-  RightUpperLeg: { rigKey: 'rightUpperLeg', rotationScale: 0.8 },
-  RightLowerLeg: { rigKey: 'rightLowerLeg', rotationScale: 0.8 },
+  RightUpperLeg: { rigKey: 'rightUpperLeg', rotationScale: 0.9 },
+  RightLowerLeg: { rigKey: 'rightLowerLeg', rotationScale: 0.9 },
   RightFoot: { rigKey: null },
 };
+
+/**
+ * 다양한 리깅 명명 규칙을 표준 본 이름으로 변환하는 별칭 맵.
+ */
+const BONE_NAME_ALIASES: Record<string, string> = {
+  // 표준 Root 본 → Hips 폴백 (add_skeleton.py 의류 호환)
+  Root: 'Hips',
+  // SAM3Body 리깅 명명 (소문자 접두사)
+  root: 'Hips',
+  c_spine0: 'Spine',
+  c_spine1: 'Spine',
+  c_spine2: 'Chest',
+  c_spine3: 'Chest',
+  c_neck: 'Neck',
+  c_head: 'Head',
+  l_clavicle: 'LeftShoulder',
+  l_uparm: 'LeftUpperArm',
+  l_lowarm: 'LeftLowerArm',
+  l_wrist: 'LeftHand',
+  r_clavicle: 'RightShoulder',
+  r_uparm: 'RightUpperArm',
+  r_lowarm: 'RightLowerArm',
+  r_wrist: 'RightHand',
+  l_upleg: 'LeftUpperLeg',
+  l_lowleg: 'LeftLowerLeg',
+  l_foot: 'LeftFoot',
+  r_upleg: 'RightUpperLeg',
+  r_lowleg: 'RightLowerLeg',
+  r_foot: 'RightFoot',
+  // Mixamo 명명
+  mixamorig_Hips: 'Hips',
+  mixamorig_Spine: 'Spine',
+  mixamorig_Spine1: 'Chest',
+  mixamorig_Neck: 'Neck',
+  mixamorig_Head: 'Head',
+  mixamorig_LeftShoulder: 'LeftShoulder',
+  mixamorig_LeftArm: 'LeftUpperArm',
+  mixamorig_LeftForeArm: 'LeftLowerArm',
+  mixamorig_LeftHand: 'LeftHand',
+  mixamorig_RightShoulder: 'RightShoulder',
+  mixamorig_RightArm: 'RightUpperArm',
+  mixamorig_RightForeArm: 'RightLowerArm',
+  mixamorig_RightHand: 'RightHand',
+  mixamorig_LeftUpLeg: 'LeftUpperLeg',
+  mixamorig_LeftLeg: 'LeftLowerLeg',
+  mixamorig_LeftFoot: 'LeftFoot',
+  mixamorig_RightUpLeg: 'RightUpperLeg',
+  mixamorig_RightLeg: 'RightLowerLeg',
+  mixamorig_RightFoot: 'RightFoot',
+};
+
+/** GLB 본 이름을 표준 이름으로 정규화한다. */
+export function normalizeBoneName(boneName: string): string {
+  if (BONE_MAPPING[boneName]) {
+    return boneName;
+  }
+  return BONE_NAME_ALIASES[boneName] ?? boneName;
+}
 
 /** PoseRig에서 특정 본의 회전값을 추출한다. */
 export function getBoneRotation(
   boneName: string,
   poseRig: PoseRig,
 ): JointRotation | null {
-  const mapping = BONE_MAPPING[boneName];
+  const standardName = normalizeBoneName(boneName);
+  const mapping = BONE_MAPPING[standardName];
   if (!mapping || !mapping.rigKey) {
     return null;
   }

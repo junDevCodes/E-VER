@@ -1,126 +1,93 @@
-import * as Kalidokit from "kalidokit";
-import type {
-  IHips,
-  TFVectorPose,
-  TPose,
-  XYZ,
-} from "kalidokit";
-import type { NormalizedLandmark } from "@mediapipe/tasks-vision";
+import * as THREE from 'three';
+import type { NormalizedLandmark } from '@mediapipe/tasks-vision';
 
-import { normalizeLandmarks } from "@/lib/pose/smoothing";
-import { LANDMARK } from "@/types/pose";
-import type { JointRotation, PoseRig } from "@/types/pose";
+import {
+  computeBoneRotationFromLandmarks,
+  type LandmarkCoordinateSpace,
+} from '@/lib/pose/landmarkPoseSolver';
+import { LANDMARK } from '@/types/pose';
+import type { JointRotation, PoseRig } from '@/types/pose';
 
-type KalidokitRotationInput = Partial<Record<keyof JointRotation, number>>;
+const _quaternion = new THREE.Quaternion();
+const _euler = new THREE.Euler();
 
-function toKalidokitFormat(landmarks: NormalizedLandmark[]): TFVectorPose {
-  return normalizeLandmarks(landmarks).map((landmark) => ({
-    x: landmark.x,
-    y: landmark.y,
-    z: landmark.z,
-    visibility: landmark.visibility,
-  }));
+function createZeroRotation(): JointRotation {
+  return { x: 0, y: 0, z: 0 };
 }
 
-function isRotationLike(value: unknown): value is KalidokitRotationInput {
-  return typeof value === "object" && value !== null;
-}
-
-function toJointRotation(input: unknown): JointRotation {
-  if (!isRotationLike(input)) {
-    return { x: 0, y: 0, z: 0 };
-  }
+function toJointRotationFromQuaternion(quaternion: THREE.Quaternion): JointRotation {
+  _euler.setFromQuaternion(quaternion, 'XYZ');
 
   return {
-    x: typeof input.x === "number" ? input.x : 0,
-    y: typeof input.y === "number" ? input.y : 0,
-    z: typeof input.z === "number" ? input.z : 0,
+    x: _euler.x,
+    y: _euler.y,
+    z: _euler.z,
   };
 }
 
-function toOptionalJointRotation(input: unknown): JointRotation | undefined {
-  if (!isRotationLike(input)) {
+function resolveJointRotation(
+  boneName: string,
+  landmarks: NormalizedLandmark[],
+  coordinateSpace: LandmarkCoordinateSpace,
+): JointRotation {
+  if (!computeBoneRotationFromLandmarks(boneName, landmarks, _quaternion, coordinateSpace)) {
+    return createZeroRotation();
+  }
+
+  return toJointRotationFromQuaternion(_quaternion);
+}
+
+function resolveOptionalJointRotation(
+  boneName: string,
+  landmarks: NormalizedLandmark[],
+  coordinateSpace: LandmarkCoordinateSpace,
+): JointRotation | undefined {
+  if (!computeBoneRotationFromLandmarks(boneName, landmarks, _quaternion, coordinateSpace)) {
     return undefined;
   }
 
-  return {
-    x: typeof input.x === "number" ? input.x : 0,
-    y: typeof input.y === "number" ? input.y : 0,
-    z: typeof input.z === "number" ? input.z : 0,
-  };
+  return toJointRotationFromQuaternion(_quaternion);
 }
 
-function isVectorLike(value: unknown): value is XYZ {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    typeof (value as XYZ).x === "number" &&
-    typeof (value as XYZ).y === "number" &&
-    typeof (value as XYZ).z === "number"
-  );
-}
-
-function getHipCenter(landmarks: NormalizedLandmark[]): XYZ {
+function getHipCenter(landmarks: NormalizedLandmark[]): { x: number; y: number; z: number } {
   const leftHip = landmarks[LANDMARK.LEFT_HIP];
   const rightHip = landmarks[LANDMARK.RIGHT_HIP];
 
   return {
-    x: (leftHip.x + rightHip.x) / 2,
-    y: (leftHip.y + rightHip.y) / 2,
-    z: (leftHip.z + rightHip.z) / 2,
+    x: ((leftHip?.x ?? 0) + (rightHip?.x ?? 0)) * 0.5,
+    y: ((leftHip?.y ?? 0) + (rightHip?.y ?? 0)) * 0.5,
+    z: (((leftHip?.z ?? 0) + (rightHip?.z ?? 0)) * 0.5),
   };
 }
 
-function getHipsPosition(landmarks: NormalizedLandmark[], hips: IHips): XYZ {
-  if (isVectorLike(hips.position)) {
-    return hips.position;
-  }
-
-  return getHipCenter(landmarks);
-}
-
-function getChestRotation(result: TPose): JointRotation {
-  return toJointRotation(result.Spine);
-}
-
+/** direct landmark solver로 PoseRig 호환 구조를 생성한다. */
 export function solvePose(
   landmarks: NormalizedLandmark[],
   worldLandmarks?: NormalizedLandmark[] | null,
 ): PoseRig | null {
-  if (landmarks.length < 33 || !worldLandmarks || worldLandmarks.length < 33) {
+  if (landmarks.length < 33) {
     return null;
   }
 
-  const pose2d = toKalidokitFormat(landmarks);
-  const pose3d = toKalidokitFormat(worldLandmarks);
+  const rotationSource =
+    worldLandmarks && worldLandmarks.length >= 33 ? worldLandmarks : landmarks;
+  const coordinateSpace: LandmarkCoordinateSpace =
+    worldLandmarks && worldLandmarks.length >= 33 ? 'world' : 'normalized';
 
-  try {
-    const result = Kalidokit.Pose.solve(pose3d, pose2d, {
-      runtime: "mediapipe",
-      enableLegs: true,
-    });
-
-    if (!result) {
-      return null;
-    }
-
-    return {
-      hips: {
-        position: getHipsPosition(landmarks, result.Hips),
-        rotation: toJointRotation(result.Hips.rotation),
-      },
-      spine: toJointRotation(result.Spine),
-      chest: getChestRotation(result),
-      leftUpperArm: toJointRotation(result.LeftUpperArm),
-      leftLowerArm: toJointRotation(result.LeftLowerArm),
-      rightUpperArm: toJointRotation(result.RightUpperArm),
-      rightLowerArm: toJointRotation(result.RightLowerArm),
-      leftUpperLeg: toOptionalJointRotation(result.LeftUpperLeg),
-      leftLowerLeg: toOptionalJointRotation(result.LeftLowerLeg),
-      rightUpperLeg: toOptionalJointRotation(result.RightUpperLeg),
-      rightLowerLeg: toOptionalJointRotation(result.RightLowerLeg),
-    };
-  } catch {
-    return null;
-  }
+  return {
+    hips: {
+      position: getHipCenter(landmarks),
+      rotation: resolveJointRotation('Hips', rotationSource, coordinateSpace),
+    },
+    spine: resolveJointRotation('Spine', rotationSource, coordinateSpace),
+    chest: resolveJointRotation('Chest', rotationSource, coordinateSpace),
+    leftUpperArm: resolveJointRotation('LeftUpperArm', rotationSource, coordinateSpace),
+    leftLowerArm: resolveJointRotation('LeftLowerArm', rotationSource, coordinateSpace),
+    rightUpperArm: resolveJointRotation('RightUpperArm', rotationSource, coordinateSpace),
+    rightLowerArm: resolveJointRotation('RightLowerArm', rotationSource, coordinateSpace),
+    leftUpperLeg: resolveOptionalJointRotation('LeftUpperLeg', rotationSource, coordinateSpace),
+    leftLowerLeg: resolveOptionalJointRotation('LeftLowerLeg', rotationSource, coordinateSpace),
+    rightUpperLeg: resolveOptionalJointRotation('RightUpperLeg', rotationSource, coordinateSpace),
+    rightLowerLeg: resolveOptionalJointRotation('RightLowerLeg', rotationSource, coordinateSpace),
+  };
 }
