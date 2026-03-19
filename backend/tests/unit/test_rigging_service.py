@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -119,7 +120,6 @@ async def test_Blender_성공_시_success_반환(
 
     monkeypatch.setattr(rigging_service, 'find_blender', lambda: 'blender')
     monkeypatch.setattr(rigging_service, 'BLENDER_SCRIPT', script_path)
-    original_wait_for = asyncio.wait_for
     monkeypatch.setattr(asyncio, 'create_subprocess_exec', fake_create_subprocess_exec)
 
     result = await rigging_service.rig_garment(str(input_path), str(output_path))
@@ -129,12 +129,16 @@ async def test_Blender_성공_시_success_반환(
     assert result['message'] == 'success'
 
 
-
 def test_find_blender와_헬퍼_함수가_기본_동작한다(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """which 우선순위와 경로 헬퍼 동작을 검증해야 한다."""
     output_path = tmp_path / 'output.glb'
     output_path.write_bytes(b'data')
 
+    monkeypatch.setattr(
+        rigging_service,
+        'get_settings',
+        lambda: SimpleNamespace(blender_path=''),
+    )
     monkeypatch.setattr(rigging_service.shutil, 'which', lambda name: 'blender-exe')
 
     assert rigging_service.find_blender() == 'blender-exe'
@@ -143,6 +147,45 @@ def test_find_blender와_헬퍼_함수가_기본_동작한다(monkeypatch: pytes
     assert rigging_service._has_valid_output(output_path) is True
     rigging_service._remove_partial_output(output_path)
     assert output_path.exists() is False
+
+
+def test_find_blender가_설정값과_WSL_경로를_우선_해석한다(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """BLENDER_PATH와 WSL 변환 경로를 순서대로 해석해야 한다."""
+    configured_blender = tmp_path / 'configured-blender'
+    configured_blender.write_text('', encoding='utf-8')
+
+    monkeypatch.setattr(
+        rigging_service,
+        'get_settings',
+        lambda: SimpleNamespace(blender_path=str(configured_blender)),
+    )
+    monkeypatch.setattr(rigging_service.shutil, 'which', lambda name: None)
+
+    assert rigging_service.find_blender() == str(configured_blender)
+
+    windows_path = 'C:/Program Files/Blender Foundation/Blender 4.4/blender.exe'
+    monkeypatch.setattr(
+        rigging_service,
+        'get_settings',
+        lambda: SimpleNamespace(blender_path=windows_path),
+    )
+
+    original_exists = rigging_service.Path.exists
+
+    def fake_exists(path: Path) -> bool:
+        if str(path) == '/mnt/c/Program Files/Blender Foundation/Blender 4.4/blender.exe':
+            return True
+        return original_exists(path)
+
+    monkeypatch.setattr(rigging_service.Path, 'exists', fake_exists)
+
+    assert (
+        rigging_service.find_blender()
+        == '/mnt/c/Program Files/Blender Foundation/Blender 4.4/blender.exe'
+    )
 
 
 @pytest.mark.asyncio

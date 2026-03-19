@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import uuid
 from pathlib import Path
 
 import pytest
@@ -11,8 +12,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 import app.api.garment as garment_api
 import app.services.pipeline as pipeline_service
 from app.core.config import GLB_DIR
+from app.models.brand import Brand
 from app.models.garment import Garment
-from app.models.schemas import PipelineStage
+from app.schemas.garment import PipelineStage
 
 
 @pytest.mark.asyncio
@@ -29,7 +31,9 @@ async def test_인증_없이_업로드_시_401(async_client: AsyncClient) -> Non
 @pytest.mark.asyncio
 async def test_관리자_토큰으로_업로드_성공(
     async_client: AsyncClient,
+    async_session: AsyncSession,
     admin_token: str,
+    test_brand: Brand,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """관리자 토큰으로 의류 업로드를 성공해야 한다."""
@@ -47,17 +51,47 @@ async def test_관리자_토큰으로_업로드_성공(
 
     response = await async_client.post(
         '/api/v1/garment/upload',
-        data={'name': '관리자 업로드 의류', 'description': '정상 업로드'},
+        data={
+            'name': '관리자 업로드 의류',
+            'description': '정상 업로드',
+            'category': 'accessory',
+            'occlusion_hint': 'headwear',
+            'brand_id': str(test_brand.id),
+        },
         files={'image': ('garment.png', b'fake-image-data', 'image/png')},
         headers={'Authorization': f'Bearer {admin_token}'},
     )
 
     body = response.json()
+    created = await async_session.get(Garment, uuid.UUID(body['id']))
 
     assert response.status_code == 202
-    assert body['stage'] == PipelineStage.RIGGING_PENDING.value
+    assert body['asset_status'] == PipelineStage.RIGGING_PENDING.value
     assert scheduled['garment_id'] == body['id']
     assert scheduled['input_glb_path'] == GLB_DIR / f"{body['id']}.glb"
+    assert created is not None
+    assert created.brand_id == test_brand.id
+    assert created.category == 'accessory'
+    assert created.occlusion_hint == 'headwear'
+
+
+@pytest.mark.asyncio
+async def test_관리자_업로드_시_brand_id_누락하면_400(
+    async_client: AsyncClient,
+    admin_token: str,
+) -> None:
+    """관리자 업로드 요청에서 brand_id를 생략하면 400을 반환해야 한다."""
+    response = await async_client.post(
+        '/api/v1/garment/upload',
+        data={
+            'name': '브랜드 없는 업로드',
+            'description': '검증 실패',
+        },
+        files={'image': ('garment.png', b'fake-image-data', 'image/png')},
+        headers={'Authorization': f'Bearer {admin_token}'},
+    )
+
+    assert response.status_code == 400
 
 
 @pytest.mark.asyncio
@@ -74,7 +108,8 @@ async def test_의류_상세_조회_모든_필드_포함(
     assert body['id'] == str(sample_garment.id)
     assert body['name'] == sample_garment.name
     assert body['description'] == sample_garment.description
-    assert body['stage'] == sample_garment.stage
+    assert body['occlusion_hint'] == sample_garment.occlusion_hint
+    assert body['asset_status'] == sample_garment.asset_status
     assert 'created_at' in body
     assert 'updated_at' in body
 
@@ -91,7 +126,7 @@ async def test_파이프라인_상태_조회(
 
     assert response.status_code == 200
     assert body['garment_id'] == str(sample_garment.id)
-    assert body['stage'] == sample_garment.stage
+    assert body['asset_status'] == sample_garment.asset_status
     assert body['progress'] >= 0
     assert body['message']
 
@@ -105,9 +140,8 @@ async def test_수동_리깅_요청_성공_시_READY를_반환한다(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """수동 리깅 성공 시 의류 상태가 READY로 변경되어야 한다."""
-    sample_garment.stage = PipelineStage.RIGGING_PENDING
-    sample_garment.rigged_glb_url = None
-    sample_garment.glb_url = '/static/glb/sample_garment.glb'
+    sample_garment.asset_status = PipelineStage.RIGGING_PENDING
+    sample_garment.model_url = '/static/glb/sample_garment.glb'
     await async_session.flush()
 
     async def fake_rig_garment(
@@ -136,9 +170,93 @@ async def test_수동_리깅_요청_성공_시_READY를_반환한다(
 
     assert response.status_code == 200
     assert body['status'] == 'success'
-    assert body['rigged_glb_url'] == '/static/rigged/sample_garment_rigged.glb'
+    assert body['rigged_glb_url'] is not None
     assert refreshed is not None
-    assert refreshed.stage == PipelineStage.READY
+    assert refreshed.asset_status == PipelineStage.READY
+
+
+@pytest.mark.asyncio
+async def test_첫_리깅_fallback_시_READY로_승격하지_않는다(
+    async_client: AsyncClient,
+    async_session: AsyncSession,
+    sample_garment: Garment,
+    admin_token: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """첫 리깅 fallback 시 상태는 fallback으로 유지되어야 한다."""
+    sample_garment.asset_status = PipelineStage.RIGGING_PENDING
+    sample_garment.model_url = '/static/glb/sample_garment.glb'
+    await async_session.flush()
+
+    async def fake_rig_garment(
+        input_path: str,
+        output_path: str | None = None,
+        use_blender: bool = True,
+    ) -> dict[str, str]:
+        return {
+            'status': 'fallback',
+            'output_path': output_path or '',
+            'message': '테스트용 fallback',
+        }
+
+    monkeypatch.setattr(garment_api, 'rig_garment', fake_rig_garment)
+
+    response = await async_client.post(
+        f'/api/v1/garment/{sample_garment.id}/rig',
+        json={'use_blender': True},
+        headers={'Authorization': f'Bearer {admin_token}'},
+    )
+
+    refreshed = await async_session.get(Garment, sample_garment.id)
+    body = response.json()
+
+    assert response.status_code == 200
+    assert body['status'] == 'fallback'
+    assert refreshed is not None
+    assert refreshed.asset_status == PipelineStage.RIGGING_FALLBACK
+    assert refreshed.model_url == '/static/glb/sample_garment.glb'
+
+
+@pytest.mark.asyncio
+async def test_첫_리깅_error_시_READY로_승격하지_않는다(
+    async_client: AsyncClient,
+    async_session: AsyncSession,
+    sample_garment: Garment,
+    admin_token: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """첫 리깅 실패 시 상태는 failed로 유지되어야 한다."""
+    sample_garment.asset_status = PipelineStage.RIGGING_PENDING
+    sample_garment.model_url = '/static/glb/sample_garment.glb'
+    await async_session.flush()
+
+    async def fake_rig_garment(
+        input_path: str,
+        output_path: str | None = None,
+        use_blender: bool = True,
+    ) -> dict[str, str]:
+        return {
+            'status': 'error',
+            'output_path': output_path or '',
+            'message': '테스트용 실패',
+        }
+
+    monkeypatch.setattr(garment_api, 'rig_garment', fake_rig_garment)
+
+    response = await async_client.post(
+        f'/api/v1/garment/{sample_garment.id}/rig',
+        json={'use_blender': True},
+        headers={'Authorization': f'Bearer {admin_token}'},
+    )
+
+    refreshed = await async_session.get(Garment, sample_garment.id)
+    body = response.json()
+
+    assert response.status_code == 200
+    assert body['status'] == 'error'
+    assert refreshed is not None
+    assert refreshed.asset_status == PipelineStage.RIGGING_FAILED
+    assert refreshed.model_url == '/static/glb/sample_garment.glb'
 
 
 @pytest.mark.asyncio

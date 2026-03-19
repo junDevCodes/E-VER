@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from pytest_bdd import given, parsers, scenario, then, when
 
 import app.services.pipeline as pipeline_service
+from app.models.brand import Brand
 
 _FEATURE_FILE = str(Path(__file__).resolve().parent / 'garment_upload.feature')
 
@@ -22,6 +23,11 @@ def test_관리자가_의류를_업로드하면_리깅_파이프라인이_시작
 @scenario(_FEATURE_FILE, '인증 없이 의류를 업로드하면 거부된다')
 def test_인증_없이_의류를_업로드하면_거부된다() -> None:
     """무인증 업로드 거부를 검증한다."""
+
+
+@scenario(_FEATURE_FILE, '관리자가 brand_id 없이 의류를 업로드하면 거부된다')
+def test_관리자가_brand_id_없이_의류를_업로드하면_거부된다() -> None:
+    """brand_id 누락 업로드 거부를 검증한다."""
 
 
 @pytest.fixture
@@ -45,6 +51,15 @@ def 인증_정보가_없는_상태(시나리오_문맥: dict[str, object]) -> No
     시나리오_문맥['headers'] = {}
 
 
+@given('업로드 대상 브랜드가 준비되어 있다')
+def 업로드_대상_브랜드가_준비되어_있다(
+    시나리오_문맥: dict[str, object],
+    test_brand: Brand,
+) -> None:
+    """업로드에 사용할 브랜드 ID를 준비한다."""
+    시나리오_문맥['brand_id'] = str(test_brand.id)
+
+
 @when('의류 이미지를 업로드한다')
 def 의류_이미지를_업로드한다(
     client: TestClient,
@@ -66,7 +81,11 @@ def 의류_이미지를_업로드한다(
 
     response = client.post(
         '/api/v1/garment/upload',
-        data={'name': 'BDD 업로드 의류', 'description': '시나리오 테스트'},
+        data={
+            'name': 'BDD 업로드 의류',
+            'description': '시나리오 테스트',
+            'brand_id': 시나리오_문맥['brand_id'],
+        },
         files={'image': ('bdd.png', b'fake-image-data', 'image/png')},
         headers=시나리오_문맥['headers'],
     )
@@ -91,6 +110,22 @@ def 인증_없이_의류_이미지를_업로드한다(
     시나리오_문맥['response'] = response
 
 
+@when('brand_id 없이 의류 이미지를 업로드한다')
+def brand_id_없이_의류_이미지를_업로드한다(
+    client: TestClient,
+    시나리오_문맥: dict[str, object],
+) -> None:
+    """brand_id를 생략한 업로드 요청을 보낸다."""
+    response = client.post(
+        '/api/v1/garment/upload',
+        data={'name': '브랜드 없는 업로드', 'description': '거부 확인'},
+        files={'image': ('bdd.png', b'fake-image-data', 'image/png')},
+        headers=시나리오_문맥['headers'],
+    )
+
+    시나리오_문맥['response'] = response
+
+
 @then(parsers.parse('업로드된 의류의 파이프라인 상태가 "{expected_stage}"이다'))
 def 업로드된_의류의_파이프라인_상태가_대기여야_한다(
     시나리오_문맥: dict[str, object],
@@ -102,7 +137,7 @@ def 업로드된_의류의_파이프라인_상태가_대기여야_한다(
     scheduled = 시나리오_문맥['scheduled']
 
     assert response.status_code == 202
-    assert body['stage'] == expected_stage.lower()
+    assert body['asset_status'] == expected_stage.lower()
     assert scheduled['garment_id'] == body['id']
 
 
@@ -142,7 +177,7 @@ def 일정_시간_후_상태가_READY로_변경된다(
     status_response = client.get(f"/api/v1/pipeline/{body['id']}")
 
     assert status_response.status_code == 200
-    assert status_response.json()['stage'] == expected_stage.lower()
+    assert status_response.json()['asset_status'] == expected_stage.lower()
 
 
 @then('업로드 요청은 401이어야 한다')
@@ -150,3 +185,10 @@ def 업로드_요청은_401이어야_한다(시나리오_문맥: dict[str, objec
     """무인증 업로드가 401인지 확인한다."""
     response = 시나리오_문맥['response']
     assert response.status_code == 401
+
+
+@then('업로드 요청은 400이어야 한다')
+def 업로드_요청은_400이어야_한다(시나리오_문맥: dict[str, object]) -> None:
+    """brand_id 누락 업로드가 400인지 확인한다."""
+    response = 시나리오_문맥['response']
+    assert response.status_code == 400

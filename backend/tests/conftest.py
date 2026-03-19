@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import os
 import sys
+import uuid
 from collections.abc import AsyncIterator, Iterator
 from contextlib import AbstractAsyncContextManager
 from datetime import timedelta
@@ -25,13 +26,23 @@ from sqlalchemy.ext.asyncio import (
 from sqlalchemy.pool import StaticPool
 
 import app.services.pipeline as pipeline_service
-from app.core.config import GLB_DIR, RIGGED_DIR, UPLOAD_DIR, settings
+from app.core.config import (
+    BODY_PRESET_ASSETS_DIR,
+    GARMENTS_ASSETS_DIR,
+    GLB_DIR,
+    RIGGED_DIR,
+    THUMBNAIL_ASSETS_DIR,
+    UPLOAD_DIR,
+    settings,
+)
 from app.core.security import create_access_token
 from app.database import Base, get_db
 from app.main import app
 from app.models import *  # noqa: F401, F403 - ORM 모델 등록
 from app.models.garment import Garment
-from app.models.schemas import PipelineStage
+from app.schemas.garment import PipelineStage
+from app.models.brand import Brand
+from app.models.enums import UserRole
 from app.models.user import User
 from app.services.auth import ensure_auth_schema, register_user, seed_admin_user
 from app.services.garment import seed_sample_garment
@@ -57,15 +68,15 @@ class _공유_세션_컨텍스트(AbstractAsyncContextManager[AsyncSession]):
 
 def _create_test_engine() -> AsyncEngine:
     """환경 변수 기반 PostgreSQL 또는 SQLite 폴백 엔진을 생성한다."""
-    test_database_url = os.getenv('TEST_DATABASE_URL')
+    test_database_url = os.getenv("TEST_DATABASE_URL")
     if test_database_url:
         return create_async_engine(test_database_url, echo=False, future=True)
 
     return create_async_engine(
-        'sqlite+aiosqlite:///:memory:',
+        "sqlite+aiosqlite:///:memory:",
         echo=False,
         future=True,
-        connect_args={'check_same_thread': False},
+        connect_args={"check_same_thread": False},
         poolclass=StaticPool,
     )
 
@@ -73,12 +84,12 @@ def _create_test_engine() -> AsyncEngine:
 def _build_access_token(user: User) -> str:
     """테스트 사용자의 액세스 토큰을 생성한다."""
     return create_access_token(
-        data={'sub': str(user.id), 'role': user.role},
+        data={"sub": str(user.id), "role": user.role},
         expires_delta=timedelta(minutes=settings.access_token_expire_minutes),
     )
 
 
-@pytest.fixture(scope='session')
+@pytest.fixture(scope="session")
 def event_loop() -> Iterator[asyncio.AbstractEventLoop]:
     """세션 범위 asyncio 이벤트 루프를 제공한다."""
     loop = asyncio.new_event_loop()
@@ -86,7 +97,7 @@ def event_loop() -> Iterator[asyncio.AbstractEventLoop]:
     loop.close()
 
 
-@pytest_asyncio.fixture(scope='session')
+@pytest_asyncio.fixture(scope="session")
 async def test_engine() -> AsyncIterator[AsyncEngine]:
     """테스트용 비동기 엔진을 준비한다."""
     engine = _create_test_engine()
@@ -125,9 +136,9 @@ async def async_session(
     session = AsyncSession(bind=db_connection, expire_on_commit=False)
     await session.begin_nested()
 
-    @event.listens_for(session.sync_session, 'after_transaction_end')
+    @event.listens_for(session.sync_session, "after_transaction_end")
     def _restart_savepoint(sync_session, transaction) -> None:  # type: ignore[no-untyped-def]
-        parent = getattr(transaction, '_parent', None)
+        parent = getattr(transaction, "_parent", None)
         if transaction.nested and parent is not None and not parent.nested:
             sync_session.begin_nested()
 
@@ -136,7 +147,7 @@ async def async_session(
     finally:
         event.remove(
             session.sync_session,
-            'after_transaction_end',
+            "after_transaction_end",
             _restart_savepoint,
         )
         await session.close()
@@ -159,7 +170,7 @@ async def _테스트_앱_오버라이드(
     app.state.skip_startup_bootstrap = True
     monkeypatch.setattr(
         pipeline_service.database,
-        'async_session_factory',
+        "async_session_factory",
         _shared_session_factory,
     )
 
@@ -171,11 +182,26 @@ async def _테스트_앱_오버라이드(
 @pytest.fixture(autouse=True)
 def cleanup_files() -> Iterator[None]:
     """테스트 중 생성된 파일을 정리한다."""
-    tracked_directories = (UPLOAD_DIR, GLB_DIR, RIGGED_DIR)
+    import shutil
+
+    tracked_directories = (
+        UPLOAD_DIR,
+        GLB_DIR,
+        RIGGED_DIR,
+        BODY_PRESET_ASSETS_DIR,
+        THUMBNAIL_ASSETS_DIR,
+        GARMENTS_ASSETS_DIR,
+    )
     existing_files = {
         directory: {path.name for path in directory.iterdir() if path.is_file()}
         for directory in tracked_directories
     }
+    # garments 디렉토리의 기존 하위 디렉토리 목록 기록
+    garments_existing_dirs: set[str] = set()
+    if GARMENTS_ASSETS_DIR.exists():
+        garments_existing_dirs = {
+            p.name for p in GARMENTS_ASSETS_DIR.iterdir() if p.is_dir()
+        }
 
     yield
 
@@ -183,6 +209,12 @@ def cleanup_files() -> Iterator[None]:
         for path in directory.iterdir():
             if path.is_file() and path.name not in original_names:
                 path.unlink()
+
+    # 테스트 중 생성된 garments 하위 디렉토리 정리
+    if GARMENTS_ASSETS_DIR.exists():
+        for path in GARMENTS_ASSETS_DIR.iterdir():
+            if path.is_dir() and path.name not in garments_existing_dirs:
+                shutil.rmtree(path, ignore_errors=True)
 
 
 @pytest_asyncio.fixture
@@ -192,11 +224,9 @@ async def async_client() -> AsyncIterator[AsyncClient]:
 
     async with AsyncClient(
         transport=transport,
-        base_url='http://testserver',
+        base_url="http://testserver",
     ) as client:
         yield client
-
-
 
 
 @pytest.fixture
@@ -216,7 +246,7 @@ def client(
     app.state.skip_startup_bootstrap = True
     monkeypatch.setattr(
         pipeline_service.database,
-        'async_session_factory',
+        "async_session_factory",
         _shared_session_factory,
     )
 
@@ -235,11 +265,12 @@ async def admin_user(async_session: AsyncSession) -> User:
 @pytest_asyncio.fixture
 async def general_user(async_session: AsyncSession) -> User:
     """일반 사용자 계정을 생성한다."""
+    unique_id = uuid.uuid4().hex[:8]
     return await register_user(
         async_session,
-        email='member@example.com',
-        password='password1234',
-        nickname='일반회원',
+        email=f"member_{unique_id}@example.com",
+        password="password1234",
+        nickname="일반회원",
     )
 
 
@@ -256,16 +287,94 @@ async def user_token(general_user: User) -> str:
 
 
 @pytest_asyncio.fixture
+async def test_brand(async_session: AsyncSession) -> Brand:
+    """테스트용 브랜드를 생성한다."""
+    unique_id = uuid.uuid4().hex[:8]
+    brand = Brand(
+        name=f"테스트 브랜드 {unique_id}", contact_email=f"brand_{unique_id}@test.com"
+    )
+    async_session.add(brand)
+    await async_session.flush()
+    return brand
+
+
+@pytest_asyncio.fixture
+async def other_brand(async_session: AsyncSession) -> Brand:
+    """다른 테스트용 브랜드를 생성한다."""
+    unique_id = uuid.uuid4().hex[:8]
+    brand = Brand(
+        name=f"다른 브랜드 {unique_id}", contact_email=f"other_{unique_id}@test.com"
+    )
+    async_session.add(brand)
+    await async_session.flush()
+    return brand
+
+
+@pytest_asyncio.fixture
+async def vendor_user(
+    async_session: AsyncSession,
+    test_brand: Brand,
+) -> User:
+    """vendor 역할의 테스트 사용자를 생성한다."""
+    from app.core.security import hash_password
+
+    unique_id = uuid.uuid4().hex[:8]
+    user = User(
+        email=f"vendor_{unique_id}@test.com",
+        name="테스트 벤더",
+        password_hash=hash_password("vendor1234"),
+        role=UserRole.VENDOR.value,
+        brand_id=test_brand.id,
+        is_active=True,
+    )
+    async_session.add(user)
+    await async_session.flush()
+    return user
+
+
+@pytest_asyncio.fixture
+async def vendor_token(vendor_user: User) -> str:
+    """vendor 액세스 토큰을 제공한다."""
+    return _build_access_token(vendor_user)
+
+
+@pytest_asyncio.fixture
+async def manager_user(async_session: AsyncSession) -> User:
+    """manager 역할의 테스트 사용자를 생성한다."""
+    from app.core.security import hash_password
+
+    unique_id = uuid.uuid4().hex[:8]
+    user = User(
+        email=f"manager_{unique_id}@test.com",
+        name="테스트 매니저",
+        password_hash=hash_password("manager1234"),
+        role=UserRole.MANAGER.value,
+        is_active=True,
+    )
+    async_session.add(user)
+    await async_session.flush()
+    return user
+
+
+@pytest_asyncio.fixture
+async def manager_token(manager_user: User) -> str:
+    """manager 액세스 토큰을 제공한다."""
+    return _build_access_token(manager_user)
+
+
+@pytest_asyncio.fixture
 async def sample_garment(async_session: AsyncSession) -> Garment:
     """샘플 의류 데이터를 준비한다."""
     garment = await seed_sample_garment(async_session)
     if garment is None:
         garment = Garment(
-            name='Sample T-Shirt',
-            description='샘플 GLB로 준비된 기본 의류입니다.',
-            stage=PipelineStage.READY,
-            glb_url='/static/glb/sample_garment.glb',
-            rigged_glb_url='/static/rigged/sample_garment_rigged.glb',
+            name="Sample T-Shirt",
+            description="샘플 GLB로 준비된 기본 의류입니다.",
+            brand_id=uuid.uuid4(),
+            category="top",
+            occlusion_hint="upper_body",
+            asset_status=PipelineStage.READY,
+            model_url="/static/rigged/sample_garment_rigged.glb",
         )
         async_session.add(garment)
         await async_session.flush()

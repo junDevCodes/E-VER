@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from app.models.schemas import MeasurementInput
+from app.schemas.measurement import MeasurementInput, MeasurementResult
 from app.services import measurement as measurement_service
 
 
@@ -125,6 +125,27 @@ def test_contract_결과_빈_값을_fallback으로_보완() -> None:
     assert merged.hip_width_cm == 33.2
     assert merged.arm_length_cm == 61.0
 
+
+
+def test_신규_측정_필드를_레거시_필드와_동기화한다() -> None:
+    """신규 필드만 있어도 레거시 접근이 가능해야 한다."""
+    result = MeasurementResult(
+        hip_circumference_cm=92.0,
+        arm_length_left_cm=57.0,
+        arm_length_right_cm=59.0,
+    )
+
+    assert result.hip_width_cm == 92.0
+    assert result.arm_length_cm == 58.0
+
+    legacy_result = MeasurementResult(
+        hip_width_cm=94.0,
+        arm_length_cm=60.0,
+    )
+
+    assert legacy_result.hip_circumference_cm == 94.0
+    assert legacy_result.arm_length_left_cm == 60.0
+    assert legacy_result.arm_length_right_cm == 60.0
 
 
 def test_비정상_세로_스팬_보정() -> None:
