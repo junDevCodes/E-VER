@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { fetchGarments, pollPipelineUntilReady, requestRigging } from '@/lib/api';
+import { DEFAULT_FOREGROUND_OCCLUSION_PROFILE } from '@/lib/compositing/occlusionProfile';
 import {
   FALLBACK_GARMENTS,
   findPreferredGarment,
@@ -34,16 +35,17 @@ const DEFAULT_REFRESH_OPTIONS: RefreshOptions = {
   syncSelection: false,
 };
 
-export function useGarmentSelector(): UseGarmentSelectorResult {
+export function useGarmentSelector(initialSelectedId: string | null = null): UseGarmentSelectorResult {
   const garmentUrl = useAppStore((state) => state.garmentUrl);
   const setGarmentUrl = useAppStore((state) => state.setGarmentUrl);
   const setGarmentScaleHint = useAppStore((state) => state.setGarmentScaleHint);
+  const setGarmentOcclusionProfile = useAppStore((state) => state.setGarmentOcclusionProfile);
   const isMountedRef = useRef(true);
   const latestGarmentUrlRef = useRef(garmentUrl);
-  const latestSelectedIdRef = useRef('');
+  const latestSelectedIdRef = useRef(initialSelectedId ?? '');
   const pollingControllersRef = useRef(new Map<string, AbortController>());
   const [garments, setGarments] = useState<GarmentItem[]>(FALLBACK_GARMENTS);
-  const [selectedId, setSelectedId] = useState('');
+  const [selectedId, setSelectedId] = useState(initialSelectedId ?? '');
   const [isLoading, setIsLoading] = useState(true);
   const [loadMessage, setLoadMessage] = useState<string | null>(null);
   const [retryingIds, setRetryingIds] = useState<Record<string, boolean>>({});
@@ -55,6 +57,14 @@ export function useGarmentSelector(): UseGarmentSelectorResult {
   useEffect(() => {
     latestSelectedIdRef.current = selectedId;
   }, [selectedId]);
+
+  useEffect(() => {
+    if (initialSelectedId === null) {
+      return;
+    }
+
+    setSelectedId(initialSelectedId);
+  }, [initialSelectedId]);
 
   const isActivePolling = useCallback((garmentId: string, controller: AbortController): boolean => {
     return isMountedRef.current && pollingControllersRef.current.get(garmentId) === controller;
@@ -100,6 +110,7 @@ export function useGarmentSelector(): UseGarmentSelectorResult {
             setSelectedId,
             setGarmentUrl,
             setGarmentScaleHint,
+            setGarmentOcclusionProfile,
           );
         }
 
@@ -121,6 +132,7 @@ export function useGarmentSelector(): UseGarmentSelectorResult {
               setSelectedId,
               setGarmentUrl,
               setGarmentScaleHint,
+              setGarmentOcclusionProfile,
             );
           }
         }
@@ -132,7 +144,7 @@ export function useGarmentSelector(): UseGarmentSelectorResult {
         }
       }
     },
-    [setGarmentScaleHint, setGarmentUrl],
+    [setGarmentOcclusionProfile, setGarmentScaleHint, setGarmentUrl],
   );
 
   const startPipelinePolling = useCallback(
@@ -213,7 +225,10 @@ export function useGarmentSelector(): UseGarmentSelectorResult {
 
     setSelectedId(selectedGarment?.id ?? '');
     setGarmentScaleHint(selectedGarment?.scaleHint ?? null);
-  }, [garmentUrl, garments, selectedId, setGarmentScaleHint]);
+    setGarmentOcclusionProfile(
+      selectedGarment?.occlusionProfile ?? DEFAULT_FOREGROUND_OCCLUSION_PROFILE,
+    );
+  }, [garmentUrl, garments, selectedId, setGarmentOcclusionProfile, setGarmentScaleHint]);
 
   const handleSelect = useCallback(
     (garment: GarmentItem): void => {
@@ -223,9 +238,10 @@ export function useGarmentSelector(): UseGarmentSelectorResult {
 
       setSelectedId(garment.id);
       setGarmentScaleHint(garment.scaleHint ?? null);
+      setGarmentOcclusionProfile(garment.occlusionProfile);
       setGarmentUrl(garment.glbUrl);
     },
-    [setGarmentScaleHint, setGarmentUrl],
+    [setGarmentOcclusionProfile, setGarmentScaleHint, setGarmentUrl],
   );
 
   const handleRetry = useCallback(

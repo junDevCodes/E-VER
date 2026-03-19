@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { normalizeBoneName } from '@/lib/pose/boneMapping';
 import { createSimpleSkinning } from '@/lib/rigging/simpleSkinning';
 
 const SLEEVE_BONE_NAMES = [
@@ -19,10 +20,17 @@ export interface GarmentInstance {
   geometries: THREE.BufferGeometry[];
 }
 
+export interface CreateGarmentInstanceOptions {
+  enableRuntimeBoneFallback?: boolean;
+}
+
 export interface GarmentBoneBinding {
   bone: THREE.Bone;
   restQuaternion: THREE.Quaternion;
   restScale: THREE.Vector3;
+  restWorldPosition?: THREE.Vector3;
+  restWorldQuaternion?: THREE.Quaternion;
+  restParentWorldQuaternion?: THREE.Quaternion;
 }
 
 export type GarmentBoneBindingMap = Map<string, GarmentBoneBinding[]>;
@@ -38,6 +46,34 @@ export interface GarmentFitProfile {
   hasBoneAnchors: boolean;
 }
 
+/** 현재 bind pose 기준 본 상태를 캡처한다. */
+export function captureBoneBinding(
+  bone: THREE.Bone,
+): GarmentBoneBinding {
+  const restWorldPosition = new THREE.Vector3();
+  const restWorldQuaternion = new THREE.Quaternion();
+  const restParentWorldQuaternion = new THREE.Quaternion();
+
+  bone.updateWorldMatrix(true, false);
+  bone.getWorldPosition(restWorldPosition);
+  bone.getWorldQuaternion(restWorldQuaternion);
+
+  if (bone.parent) {
+    bone.parent.getWorldQuaternion(restParentWorldQuaternion);
+  } else {
+    restParentWorldQuaternion.identity();
+  }
+
+  return {
+    bone,
+    restQuaternion: bone.quaternion.clone(),
+    restScale: bone.scale.clone(),
+    restWorldPosition,
+    restWorldQuaternion,
+    restParentWorldQuaternion,
+  };
+}
+
 function hasEmbeddedSkinning(root: THREE.Object3D): boolean {
   let found = false;
 
@@ -48,6 +84,63 @@ function hasEmbeddedSkinning(root: THREE.Object3D): boolean {
   });
 
   return found;
+}
+
+/**
+ * 씬 계층에 있는 비균일 스케일 노드(예: body_world scale=0.01)를 찾아
+ * 스케일을 geometry/bone/bindMatrix에 bake하고 노드 스케일을 1로 리셋한다.
+ * SAM3Body 등 센티미터 단위 본 + 미터 단위 메쉬 모델에 대응한다.
+ */
+function bakeNonUnitScale(scene: THREE.Group): void {
+  scene.updateMatrixWorld(true);
+
+  const scaledNodes: { node: THREE.Object3D; sx: number; sy: number; sz: number }[] = [];
+
+  // 비균일 스케일 노드를 먼저 수집한다 (순회 중 수정 방지)
+  scene.traverse((node) => {
+    const s = node.scale;
+    const uniformScale = (s.x + s.y + s.z) / 3;
+    if (Math.abs(uniformScale - 1) < 0.001) {
+      return;
+    }
+    if (node instanceof THREE.SkinnedMesh || node instanceof THREE.Bone) {
+      return;
+    }
+    scaledNodes.push({ node, sx: s.x, sy: s.y, sz: s.z });
+  });
+
+  for (const { node, sx, sy, sz } of scaledNodes) {
+    const scaleMat = new THREE.Matrix4().makeScale(sx, sy, sz);
+
+    node.traverse((child) => {
+      if (child === node) {
+        return;
+      }
+
+      // 자식 위치에 스케일 적용 (cm → m 변환)
+      child.position.set(
+        child.position.x * sx,
+        child.position.y * sy,
+        child.position.z * sz,
+      );
+
+      // SkinnedMesh의 bindMatrix에도 스케일 반영
+      if (child instanceof THREE.SkinnedMesh) {
+        child.bindMatrix.premultiply(scaleMat);
+        child.bindMatrixInverse.copy(child.bindMatrix).invert();
+      }
+    });
+
+    node.scale.set(1, 1, 1);
+    node.updateMatrixWorld(true);
+  }
+
+  if (scaledNodes.length > 0) {
+    console.info(
+      `[bakeNonUnitScale] ${scaledNodes.length}개 스케일 노드 bake 완료:`,
+      scaledNodes.map((n) => `${n.node.name ?? '(unnamed)'} scale=(${n.sx},${n.sy},${n.sz})`),
+    );
+  }
 }
 
 function normalizeRiggedSceneOrientation(scene: THREE.Group): void {
@@ -72,6 +165,10 @@ function computeGeometryBounds(root: THREE.Object3D): THREE.Box3 {
   root.updateMatrixWorld(true);
   root.traverse((child) => {
     if (!(child instanceof THREE.Mesh)) {
+      return;
+    }
+    // 콜리전 메쉬는 바운딩 계산에서 제외한다.
+    if (child.name.startsWith('Collision') || !child.visible) {
       return;
     }
 
@@ -166,13 +263,14 @@ export function computeGarmentFitProfile(
     boundingBox.min.y + boundsSize.y * 0.42,
     boundsCenter.z,
   );
+  // UpperArm을 우선 사용한다 — SAM3Body 등 쇄골(clavicle)이 가슴 중심에 있는 모델 대응
   const leftShoulderPosition = getFirstAvailableBonePosition(bones, [
-    'LeftShoulder',
     'LeftUpperArm',
+    'LeftShoulder',
   ]);
   const rightShoulderPosition = getFirstAvailableBonePosition(bones, [
-    'RightShoulder',
     'RightUpperArm',
+    'RightShoulder',
   ]);
   const hipsPosition = getFirstAvailableBonePosition(bones, ['Hips']);
   const leftUpperLeg = getFirstAvailableBonePosition(bones, ['LeftUpperLeg']);
@@ -239,11 +337,24 @@ export function shouldUseStaticMeshMode(
   return totalVertices > maxVertices;
 }
 
-export function createGarmentInstance(source: THREE.Object3D): GarmentInstance {
+export function createGarmentInstance(
+  source: THREE.Object3D,
+  options: CreateGarmentInstanceOptions = {},
+): GarmentInstance {
+  const { enableRuntimeBoneFallback = false } = options;
   const scene = cloneSkeleton(source) as THREE.Group;
   if (hasEmbeddedSkinning(scene)) {
+    // Three.js가 부모 스케일(예: body_world scale=0.01)을 matrixWorld로 자동 전파하므로
+    // bakeNonUnitScale은 호출하지 않는다. bake 시 boneInverses와 불일치가 발생한다.
     normalizeRiggedSceneOrientation(scene);
   }
+
+  // 콜리전 메쉬를 숨긴다 (SAM3Body의 Collision 0~26 등)
+  scene.traverse((child) => {
+    if (child.name.startsWith('Collision')) {
+      child.visible = false;
+    }
+  });
 
   const bones: GarmentBoneBindingMap = new Map();
   const materials: THREE.Material[] = [];
@@ -272,27 +383,41 @@ export function createGarmentInstance(source: THREE.Object3D): GarmentInstance {
     if (child instanceof THREE.SkinnedMesh) {
       skinnedMeshes.push(child);
       child.skeleton.bones.forEach((bone) => {
-        const namedBones = bones.get(bone.name) ?? [];
+        // 다양한 리깅 명명 규칙을 표준 이름으로 정규화하여 등록한다.
+        const standardName = normalizeBoneName(bone.name);
+        const namedBones = bones.get(standardName) ?? [];
 
         if (!namedBones.some((binding) => binding.bone === bone)) {
-          namedBones.push({
-            bone,
-            restQuaternion: bone.quaternion.clone(),
-            restScale: bone.scale.clone(),
-          });
+          namedBones.push(captureBoneBinding(bone));
         }
 
-        bones.set(bone.name, namedBones);
+        bones.set(standardName, namedBones);
+
+        // 원본 이름이 표준 이름과 다르면 원본 이름으로도 등록 (rebind 호환)
+        if (standardName !== bone.name) {
+          const originalBones = bones.get(bone.name) ?? [];
+          if (!originalBones.some((binding) => binding.bone === bone)) {
+            originalBones.push(captureBoneBinding(bone));
+          }
+          bones.set(bone.name, originalBones);
+        }
       });
     }
   });
 
   if (skinnedMeshes.length === 0) {
+    if (!enableRuntimeBoneFallback) {
+      console.warn(
+        '[의류 인스턴스] 스키닝된 의류가 없어 아바타 착의를 중단합니다. 런타임 본 폴백은 명시적으로 활성화해야 합니다.',
+      );
+      return { scene, skinnedMeshes, bones, materials, geometries };
+    }
+
     const totalVertices = countTotalVertices(scene);
 
     if (shouldUseStaticMeshMode(totalVertices)) {
       console.info(
-        `[의류 인스턴스] 정점 ${totalVertices.toLocaleString()}개로 정적 메쉬 모드를 유지합니다.`,
+        `[의류 인스턴스] 정점 ${totalVertices.toLocaleString()}개로 런타임 본 폴백을 건너뜁니다.`,
       );
     } else {
       const plainMeshes: THREE.Mesh[] = [];
@@ -325,11 +450,7 @@ export function createGarmentInstance(source: THREE.Object3D): GarmentInstance {
             const namedBones = bones.get(bone.name) ?? [];
 
             if (!namedBones.some((binding) => binding.bone === bone)) {
-              namedBones.push({
-                bone,
-                restQuaternion: bone.quaternion.clone(),
-                restScale: bone.scale.clone(),
-              });
+              namedBones.push(captureBoneBinding(bone));
             }
 
             bones.set(bone.name, namedBones);
@@ -349,6 +470,67 @@ export function createGarmentInstance(source: THREE.Object3D): GarmentInstance {
   }
 
   return { scene, skinnedMeshes, bones, materials, geometries };
+}
+
+function buildSharedAvatarSkeleton(
+  mesh: THREE.SkinnedMesh,
+  avatarBones: GarmentBoneBindingMap,
+): THREE.Skeleton | null {
+  const sharedBones: THREE.Bone[] = [];
+  const fallbackBone = avatarBones.get('Hips')?.[0]?.bone;
+  let unmatchedCount = 0;
+
+  for (let index = 0; index < mesh.skeleton.bones.length; index += 1) {
+    const garmentBone = mesh.skeleton.bones[index];
+    // 원본 이름과 표준화 이름 모두 시도
+    const standardName = normalizeBoneName(garmentBone.name);
+    const avatarBone =
+      avatarBones.get(garmentBone.name)?.[0]?.bone ??
+      avatarBones.get(standardName)?.[0]?.bone;
+
+    if (!avatarBone) {
+      // 매칭 안 되는 본은 Hips(루트)로 폴백
+      if (!fallbackBone) {
+        return null;
+      }
+      sharedBones.push(fallbackBone);
+      unmatchedCount += 1;
+      continue;
+    }
+
+    sharedBones.push(avatarBone);
+  }
+
+  if (unmatchedCount > 0) {
+    console.info(
+      `[스켈레톤 공유] ${mesh.skeleton.bones.length}본 중 ${unmatchedCount}개 미매칭 → Hips 폴백`,
+    );
+  }
+
+  return new THREE.Skeleton(
+    sharedBones,
+    mesh.skeleton.boneInverses.map((inverse) => inverse.clone()),
+  );
+}
+
+export function rebindSkinnedMeshesToAvatar(
+  skinnedMeshes: THREE.SkinnedMesh[],
+  avatarBones: GarmentBoneBindingMap,
+): number {
+  let reboundCount = 0;
+
+  skinnedMeshes.forEach((mesh) => {
+    const sharedSkeleton = buildSharedAvatarSkeleton(mesh, avatarBones);
+    if (!sharedSkeleton) {
+      return;
+    }
+
+    mesh.bindMode = THREE.DetachedBindMode;
+    mesh.bind(sharedSkeleton, mesh.bindMatrix.clone());
+    reboundCount += 1;
+  });
+
+  return reboundCount;
 }
 
 export function disposeGarmentInstance(instance: GarmentInstance): void {
@@ -382,6 +564,7 @@ export function applySleeveScale(
   });
 }
 
+/** 본에 회전을 적용한다 (rest * delta 합성). */
 export function applyBoneRotation(
   bindings: GarmentBoneBinding[] | undefined,
   rotation: THREE.Euler,

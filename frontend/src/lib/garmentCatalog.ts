@@ -5,32 +5,58 @@ import {
   type PipelineStage,
   type PipelineStatus,
 } from '@/lib/api';
+import {
+  normalizeGarmentCategory,
+  normalizeOcclusionHint,
+  resolveForegroundOcclusionProfile,
+  type ForegroundOcclusionHint,
+  type ForegroundOcclusionProfile,
+  type GarmentCategory,
+} from '@/lib/compositing/occlusionProfile';
 
 export type GarmentSource = 'api' | 'local';
 
 export interface GarmentItem {
   id: string;
   name: string;
+  category: GarmentCategory | null;
+  occlusionHint: ForegroundOcclusionHint | null;
+  description: string | null;
   thumbnail: string;
   glbUrl: string;
   meshUrl: string;
   fallbackGlbUrl: string;
   scaleHint: number | null;
+  occlusionProfile: ForegroundOcclusionProfile;
   pipelineStage: PipelineStage;
   pipelineProgress: number;
   pipelineMessage: string;
   source: GarmentSource;
 }
 
+const SAMPLE_RIGGED_URL = resolveApiAssetUrl('/static/rigged/sample_20260311_rigged.glb');
+const SAMPLE_CUSTOM_URL = resolveApiAssetUrl('/static/glb/sample_garment.glb');
+const SAMPLE_628B_URL = resolveApiAssetUrl('/static/glb/628b6c44.glb');
+const SAMPLE_8A29_URL = resolveApiAssetUrl('/static/glb/8a29bfd5.glb');
+
 export const FALLBACK_GARMENTS: GarmentItem[] = [
   {
     id: 'sample-001',
     name: '기본 샘플 의류',
+    category: 'top',
+    occlusionHint: null,
+    description: null,
     thumbnail: '',
-    glbUrl: '/static/rigged/sample_20260311_rigged.glb',
-    meshUrl: '/static/rigged/sample_20260311_rigged.glb',
-    fallbackGlbUrl: '/static/rigged/sample_20260311_rigged.glb',
+    glbUrl: SAMPLE_RIGGED_URL,
+    meshUrl: SAMPLE_RIGGED_URL,
+    fallbackGlbUrl: SAMPLE_RIGGED_URL,
     scaleHint: null,
+    occlusionProfile: resolveForegroundOcclusionProfile({
+      category: 'top',
+      occlusionHint: null,
+      name: '기본 샘플 의류',
+      assetUrl: SAMPLE_RIGGED_URL,
+    }),
     pipelineStage: 'READY',
     pipelineProgress: 1,
     pipelineMessage: '기본 샘플 의류입니다.',
@@ -39,11 +65,20 @@ export const FALLBACK_GARMENTS: GarmentItem[] = [
   {
     id: 'sample-custom',
     name: '커스텀 샘플 의류',
+    category: 'top',
+    occlusionHint: null,
+    description: null,
     thumbnail: '',
-    glbUrl: '/models/sample_custom.glb',
-    meshUrl: '/models/sample_custom.glb',
-    fallbackGlbUrl: '/models/sample_custom.glb',
+    glbUrl: SAMPLE_CUSTOM_URL,
+    meshUrl: SAMPLE_CUSTOM_URL,
+    fallbackGlbUrl: SAMPLE_CUSTOM_URL,
     scaleHint: null,
+    occlusionProfile: resolveForegroundOcclusionProfile({
+      category: 'top',
+      occlusionHint: null,
+      name: '커스텀 샘플 의류',
+      assetUrl: SAMPLE_CUSTOM_URL,
+    }),
     pipelineStage: 'READY',
     pipelineProgress: 1,
     pipelineMessage: '기본 샘플 의류입니다.',
@@ -52,11 +87,20 @@ export const FALLBACK_GARMENTS: GarmentItem[] = [
   {
     id: 'garment-628b',
     name: '의류 모델 628b',
+    category: 'top',
+    occlusionHint: null,
+    description: null,
     thumbnail: '',
-    glbUrl: '/models/628b6c44.glb',
-    meshUrl: '/models/628b6c44.glb',
-    fallbackGlbUrl: '/models/628b6c44.glb',
+    glbUrl: SAMPLE_628B_URL,
+    meshUrl: SAMPLE_628B_URL,
+    fallbackGlbUrl: SAMPLE_628B_URL,
     scaleHint: null,
+    occlusionProfile: resolveForegroundOcclusionProfile({
+      category: 'top',
+      occlusionHint: null,
+      name: '의류 모델 628b',
+      assetUrl: SAMPLE_628B_URL,
+    }),
     pipelineStage: 'READY',
     pipelineProgress: 1,
     pipelineMessage: '기본 샘플 의류입니다.',
@@ -65,11 +109,20 @@ export const FALLBACK_GARMENTS: GarmentItem[] = [
   {
     id: 'garment-8a29',
     name: '의류 모델 8a29',
+    category: 'top',
+    occlusionHint: null,
+    description: null,
     thumbnail: '',
-    glbUrl: '/models/8a29bfd5.glb',
-    meshUrl: '/models/8a29bfd5.glb',
-    fallbackGlbUrl: '/models/8a29bfd5.glb',
+    glbUrl: SAMPLE_8A29_URL,
+    meshUrl: SAMPLE_8A29_URL,
+    fallbackGlbUrl: SAMPLE_8A29_URL,
     scaleHint: null,
+    occlusionProfile: resolveForegroundOcclusionProfile({
+      category: 'top',
+      occlusionHint: null,
+      name: '의류 모델 8a29',
+      assetUrl: SAMPLE_8A29_URL,
+    }),
     pipelineStage: 'READY',
     pipelineProgress: 1,
     pipelineMessage: '기본 샘플 의류입니다.',
@@ -128,8 +181,8 @@ function resolvePipelineMessage(stage: PipelineStage): string {
 }
 
 function resolveInitialStage(item: GarmentApiItem, meshUrl: string, fallbackGlbUrl: string): PipelineStage {
-  if (item.stage || item.status) {
-    return normalizePipelineStage(item.stage ?? item.status);
+  if (item.stage || item.status || item.asset_status) {
+    return normalizePipelineStage(item.stage ?? item.status ?? item.asset_status);
   }
 
   if (meshUrl) {
@@ -166,11 +219,13 @@ export function syncInitialGarment(
   setSelectedId: (id: string) => void,
   setGarmentUrl: (url: string) => void,
   setGarmentScaleHint: (scaleHint: number | null) => void,
+  setGarmentOcclusionProfile: (profile: ForegroundOcclusionProfile) => void,
 ): void {
   const selectedGarment = findPreferredGarment(garments, currentGarmentUrl, selectedId);
 
   setSelectedId(selectedGarment?.id ?? '');
   setGarmentScaleHint(selectedGarment?.scaleHint ?? null);
+  setGarmentOcclusionProfile(selectedGarment?.occlusionProfile ?? resolveForegroundOcclusionProfile({}));
 
   if (selectedGarment?.glbUrl && selectedGarment.glbUrl !== currentGarmentUrl) {
     setGarmentUrl(selectedGarment.glbUrl);
@@ -209,19 +264,45 @@ export function findPreferredGarment(
   );
 }
 
+/** 지정한 ID의 selectable garment를 찾는다. */
+export function findSelectableGarmentById(
+  garments: GarmentItem[],
+  garmentId: string | null,
+): GarmentItem | null {
+  if (garmentId === null || garmentId.trim() === '') {
+    return null;
+  }
+
+  return garments.find((item) => item.id === garmentId && isGarmentSelectable(item)) ?? null;
+}
+
 export function mapApiGarment(item: GarmentApiItem): GarmentItem {
-  const meshUrl = resolveApiAssetUrl(item.mesh_url ?? item.rigged_glb_url);
-  const fallbackGlbUrl = resolveApiAssetUrl(item.glb_url);
+  const category = normalizeGarmentCategory(item.category);
+  const occlusionHint = normalizeOcclusionHint(item.occlusion_hint);
+  const description = item.description ?? null;
+  const meshUrl = resolveApiAssetUrl(item.mesh_url ?? item.rigged_glb_url ?? item.model_url);
+  const fallbackGlbUrl = resolveApiAssetUrl(item.glb_url ?? item.model_url);
   const pipelineStage = resolveInitialStage(item, meshUrl, fallbackGlbUrl);
+  const activeAssetUrl = meshUrl || fallbackGlbUrl;
 
   return {
     id: item.id,
     name: item.name,
+    category,
+    occlusionHint,
+    description,
     thumbnail: resolveApiAssetUrl(item.thumbnail_url ?? item.original_image_url),
     glbUrl: resolveGarmentUrl(meshUrl, fallbackGlbUrl, pipelineStage),
     meshUrl,
     fallbackGlbUrl,
     scaleHint: normalizeScaleHint(item.scale_hint),
+    occlusionProfile: resolveForegroundOcclusionProfile({
+      category,
+      occlusionHint,
+      name: item.name,
+      description,
+      assetUrl: activeAssetUrl,
+    }),
     pipelineStage,
     pipelineProgress: DEFAULT_STAGE_PROGRESS[pipelineStage],
     pipelineMessage: resolvePipelineMessage(pipelineStage),
