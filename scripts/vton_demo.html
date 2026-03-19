@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<title>VTON Demo - Webcam + UniRig Clothing</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { background: #111; overflow: hidden; font-family: sans-serif; }
+#container { position: relative; width: 100vw; height: 100vh; }
+video { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
+canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; }
+#status { position: absolute; top: 16px; left: 16px; color: #0f0; font-size: 14px; z-index: 10; text-shadow: 0 0 4px #000; }
+#controls { position: absolute; bottom: 16px; left: 16px; z-index: 10; }
+#controls button { padding: 8px 16px; margin-right: 8px; background: #333; color: #fff; border: 1px solid #666; border-radius: 4px; cursor: pointer; }
+#drop-zone { position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%); color: #fff; font-size: 18px; z-index: 5; text-align: center; pointer-events: none; }
+</style>
+</head>
+<body>
+<div id="container">
+  <video id="video" autoplay playsinline></video>
+  <canvas id="three-canvas"></canvas>
+  <div id="status">Loading...</div>
+  <div id="controls">
+    <button onclick="document.getElementById('glb-input').click()">Load GLB</button>
+    <input type="file" id="glb-input" accept=".glb" style="display:none">
+    <button onclick="toggleOverlay()">Toggle Overlay</button>
+  </div>
+  <div id="drop-zone">Drop GLB file or click "Load GLB"</div>
+</div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.164.1/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.164.1/examples/jsm/"
+  }
+}
+</script>
+
+<!-- MediaPipe Pose -->
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose/pose.js" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+const status = document.getElementById('status');
+const video = document.getElementById('video');
+const canvas = document.getElementById('three-canvas');
+const dropZone = document.getElementById('drop-zone');
+
+// ─── Three.js setup ───
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.01, 100);
+camera.position.set(0, 0, 2);
+
+const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(window.devicePixelRatio);
+renderer.setClearColor(0x000000, 0);
+
+const ambientLight = new THREE.AmbientLight(0xffffff, 1.5);
+scene.add(ambientLight);
+const dirLight = new THREE.DirectionalLight(0xffffff, 1.0);
+dirLight.position.set(1, 2, 3);
+scene.add(dirLight);
+
+// ─── State ───
+let model = null;
+let bones = {};
+let boneRestQuats = {};
+let overlayVisible = true;
+let currentLandmarks = null;
+
+// ─── UniRig 52-bone ↔ MediaPipe landmark mapping ───
+// MediaPipe landmark indices
+const MP = {
+  NOSE: 0, LEFT_SHOULDER: 11, RIGHT_SHOULDER: 12,
+  LEFT_ELBOW: 13, RIGHT_ELBOW: 14,
+  LEFT_WRIST: 15, RIGHT_WRIST: 16,
+  LEFT_HIP: 23, RIGHT_HIP: 24,
+  LEFT_KNEE: 25, RIGHT_KNEE: 26,
+  LEFT_ANKLE: 27, RIGHT_ANKLE: 28,
+};
+
+// UniRig bone mapping: { boneName: { from: [landmarks], to: [landmarks], restDir: [x,y,z] } }
+// Rest directions from UniRig T-pose bone analysis
+const BONE_MAP = [
+  // Spine: hips midpoint → shoulders midpoint
+  { bone: 'bone_1', from: [MP.LEFT_HIP, MP.RIGHT_HIP], to: [MP.LEFT_SHOULDER, MP.RIGHT_SHOULDER], restDir: [0, 1, 0] },
+  // Neck: shoulders midpoint → nose
+  { bone: 'bone_4', from: [MP.LEFT_SHOULDER, MP.RIGHT_SHOULDER], to: [MP.NOSE], restDir: [0, 1, 0], parent: 'bone_1' },
+  // Left arm: L shoulder → L elbow
+  { bone: 'bone_7', from: [MP.LEFT_SHOULDER], to: [MP.LEFT_ELBOW], restDir: [1, 0, 0], parent: 'bone_1' },
+  // Left forearm: L elbow → L wrist
+  { bone: 'bone_8', from: [MP.LEFT_ELBOW], to: [MP.LEFT_WRIST], restDir: [1, 0, 0], parent: 'bone_7' },
+  // Right arm: R shoulder → R elbow
+  { bone: 'bone_26', from: [MP.RIGHT_SHOULDER], to: [MP.RIGHT_ELBOW], restDir: [-1, 0, 0], parent: 'bone_1' },
+  // Right forearm: R elbow → R wrist
+  { bone: 'bone_27', from: [MP.RIGHT_ELBOW], to: [MP.RIGHT_WRIST], restDir: [-1, 0, 0], parent: 'bone_26' },
+  // Left leg: L hip → L knee
+  { bone: 'bone_44', from: [MP.LEFT_HIP], to: [MP.LEFT_KNEE], restDir: [0, -1, 0] },
+  // Left shin: L knee → L ankle
+  { bone: 'bone_45', from: [MP.LEFT_KNEE], to: [MP.LEFT_ANKLE], restDir: [0, -1, 0], parent: 'bone_44' },
+  // Right leg: R hip → R knee
+  { bone: 'bone_48', from: [MP.RIGHT_HIP], to: [MP.RIGHT_KNEE], restDir: [0, -1, 0] },
+  // Right shin: R knee → R ankle
+  { bone: 'bone_49', from: [MP.RIGHT_KNEE], to: [MP.RIGHT_ANKLE], restDir: [0, -1, 0], parent: 'bone_48' },
+];
+
+// ─── Pose computation ───
+const _from = new THREE.Vector3();
+const _to = new THREE.Vector3();
+const _dir = new THREE.Vector3();
+const _restDir = new THREE.Vector3();
+const _worldQ = new THREE.Quaternion();
+const _parentInv = new THREE.Quaternion();
+const _tempV = new THREE.Vector3();
+
+function mpToThree(lm) {
+  // MediaPipe: x right(0→1), y down(0→1), z toward user
+  // Three.js: x right, y up, z toward camera
+  return new THREE.Vector3(lm.x - 0.5, -(lm.y - 0.5), -(lm.z || 0));
+}
+
+function avgLandmarks(landmarks, indices) {
+  const sum = new THREE.Vector3();
+  let count = 0;
+  for (const idx of indices) {
+    if (landmarks[idx]) {
+      sum.add(mpToThree(landmarks[idx]));
+      count++;
+    }
+  }
+  if (count > 0) sum.divideScalar(count);
+  return sum;
+}
+
+// Smoothing
+const prevQuats = {};
+const SLERP_ALPHA = 0.3;
+
+function applyPose(landmarks) {
+  if (!model || !landmarks || landmarks.length < 33) return;
+
+  const worldQuats = {};
+
+  // Root position: hip midpoint
+  const hipMid = avgLandmarks(landmarks, [MP.LEFT_HIP, MP.RIGHT_HIP]);
+  const shoulderMid = avgLandmarks(landmarks, [MP.LEFT_SHOULDER, MP.RIGHT_SHOULDER]);
+
+  // Scale: shoulder width in MediaPipe space → model space
+  const lShoulder = mpToThree(landmarks[MP.LEFT_SHOULDER]);
+  const rShoulder = mpToThree(landmarks[MP.RIGHT_SHOULDER]);
+  const shoulderWidth = lShoulder.distanceTo(rShoulder);
+  const modelScale = 0.35 / (shoulderWidth + 0.001); // tunable
+
+  // Position model at hip center
+  if (bones['bone_0']) {
+    // Map MediaPipe normalized coords to Three.js world
+    bones['bone_0'].position.set(
+      hipMid.x * modelScale * 2,
+      hipMid.y * modelScale * 2,
+      0
+    );
+  }
+
+  model.scale.setScalar(modelScale);
+
+  // Bone rotations
+  for (const entry of BONE_MAP) {
+    const bone = bones[entry.bone];
+    if (!bone) continue;
+
+    const fromPos = avgLandmarks(landmarks, entry.from);
+    const toPos = avgLandmarks(landmarks, entry.to);
+
+    _dir.copy(toPos).sub(fromPos);
+    if (_dir.length() < 1e-6) continue;
+    _dir.normalize();
+
+    _restDir.set(...entry.restDir).normalize();
+
+    // World quaternion: rest → current direction
+    _worldQ.setFromUnitVectors(_restDir, _dir);
+
+    // Local quaternion: remove parent rotation
+    let localQ;
+    if (entry.parent && worldQuats[entry.parent]) {
+      _parentInv.copy(worldQuats[entry.parent]).invert();
+      localQ = _parentInv.clone().multiply(_worldQ);
+    } else {
+      localQ = _worldQ.clone();
+    }
+
+    worldQuats[entry.bone] = entry.parent && worldQuats[entry.parent]
+      ? worldQuats[entry.parent].clone().multiply(localQ)
+      : _worldQ.clone();
+
+    // Smooth
+    if (prevQuats[entry.bone]) {
+      localQ = prevQuats[entry.bone].clone().slerp(localQ, SLERP_ALPHA);
+    }
+    prevQuats[entry.bone] = localQ.clone();
+
+    // Apply: multiply rest quaternion with computed rotation
+    bone.quaternion.copy(boneRestQuats[entry.bone] || new THREE.Quaternion()).multiply(localQ);
+  }
+}
+
+// ─── GLB Loading ───
+function loadGLB(url) {
+  const loader = new GLTFLoader();
+  loader.load(url, (gltf) => {
+    if (model) scene.remove(model);
+    model = gltf.scene;
+
+    // Collect bones
+    bones = {};
+    boneRestQuats = {};
+    model.traverse((obj) => {
+      if (obj.isBone) {
+        bones[obj.name] = obj;
+        boneRestQuats[obj.name] = obj.quaternion.clone();
+      }
+    });
+
+    // Center
+    const box = new THREE.Box3().setFromObject(model);
+    const center = box.getCenter(new THREE.Vector3());
+    model.position.sub(center);
+
+    scene.add(model);
+    dropZone.style.display = 'none';
+    status.textContent = `Loaded: ${Object.keys(bones).length} bones`;
+  });
+}
+
+function loadGLBFromFile(file) {
+  const url = URL.createObjectURL(file);
+  loadGLB(url);
+}
+
+// ─── MediaPipe Pose ───
+const pose = new Pose({
+  locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/pose/${file}`,
+});
+
+pose.setOptions({
+  modelComplexity: 1,
+  smoothLandmarks: true,
+  minDetectionConfidence: 0.5,
+  minTrackingConfidence: 0.5,
+});
+
+pose.onResults((results) => {
+  if (results.poseLandmarks) {
+    currentLandmarks = results.poseLandmarks;
+    applyPose(currentLandmarks);
+
+    const conf = results.poseLandmarks.reduce((s, l) => s + (l.visibility || 0), 0) / 33;
+    status.textContent = `Tracking: ${(conf * 100).toFixed(0)}% | Bones: ${Object.keys(bones).length}`;
+  }
+});
+
+// ─── Webcam ───
+async function startWebcam() {
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { width: 1280, height: 720, facingMode: 'user' },
+    });
+    video.srcObject = stream;
+    await video.play();
+
+    // Start MediaPipe camera loop
+    const mpCamera = new Camera(video, {
+      onFrame: async () => {
+        await pose.send({ image: video });
+      },
+      width: 1280,
+      height: 720,
+    });
+    mpCamera.start();
+    status.textContent = 'Webcam ready. Load a GLB file.';
+  } catch (e) {
+    status.textContent = `Webcam error: ${e.message}`;
+  }
+}
+
+// ─── UI ───
+window.toggleOverlay = () => {
+  overlayVisible = !overlayVisible;
+  if (model) model.visible = overlayVisible;
+};
+
+// File input
+document.getElementById('glb-input').addEventListener('change', (e) => {
+  if (e.target.files[0]) loadGLBFromFile(e.target.files[0]);
+});
+
+// Drag & drop
+document.addEventListener('dragover', (e) => e.preventDefault());
+document.addEventListener('drop', (e) => {
+  e.preventDefault();
+  const file = e.dataTransfer.files[0];
+  if (file && file.name.endsWith('.glb')) loadGLBFromFile(file);
+});
+
+// Resize
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+// ─── Render loop ───
+function animate() {
+  requestAnimationFrame(animate);
+  renderer.render(scene, camera);
+}
+
+// ─── Init ───
+startWebcam();
+animate();
+</script>
+</body>
+</html>
