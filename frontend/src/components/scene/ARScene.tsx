@@ -1,20 +1,68 @@
 'use client';
 
-import { Suspense, useEffect, useRef, useState } from 'react';
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { OrthographicCamera, Stats } from '@react-three/drei';
 import { Canvas } from '@react-three/fiber';
 import { MeasurementPanel } from '@/components/measurement/MeasurementPanel';
 import { PoseDebugOverlay } from '@/components/pose/PoseDebugOverlay';
 import { AnimatedGarment } from '@/components/scene/AnimatedGarment';
+import { ForegroundOcclusionOverlay } from '@/components/scene/ForegroundOcclusionOverlay';
 import { SceneErrorBoundary } from '@/components/scene/SceneErrorBoundary';
 import { WebcamBackground } from '@/components/scene/WebcamBackground';
 import { DebugPanel } from '@/components/ui/DebugPanel';
+import { useBodyPresetSelection } from '@/hooks/useBodyPresetSelection';
 import { usePhysicsControls } from '@/components/ui/PhysicsControls';
 import { useMeasurement } from '@/hooks/useMeasurement';
 import { usePoseTracker } from '@/hooks/usePoseTracker';
 import { useWebcam } from '@/hooks/useWebcam';
+import { computeBodyFirstFitting } from '@/lib/bodyPreset/bodyFirstFitting';
+import {
+  buildBodyPresetAssetUrl,
+  FIXED_BODY_PRESET_ID,
+} from '@/lib/bodyPreset/presetSelection';
 import { useAppStore } from '@/lib/store';
 import { isE2EMockMode } from '@/lib/testing/e2e';
+import type {
+  TrackingQualityLevel,
+  TrackingQualityReason,
+} from '@/types/tracking';
+
+const AVATAR_TRY_ON_ENABLED =
+  process.env.NEXT_PUBLIC_ENABLE_AVATAR_TRYON === 'true';
+const RUNTIME_BONE_FALLBACK_ENABLED =
+  process.env.NEXT_PUBLIC_ENABLE_RUNTIME_BONE_FALLBACK === 'true';
+const AVATAR_TRY_ON_DISABLED_MESSAGE =
+  '아바타 착의 경로가 준비되지 않아 3D 의류 렌더링을 비활성화했습니다.';
+const FIXED_RIGGED_AVATAR_URL = buildBodyPresetAssetUrl(FIXED_BODY_PRESET_ID);
+
+const TRACKING_QUALITY_LEVEL_LABELS: Record<TrackingQualityLevel, string> = {
+  idle: '대기',
+  good: '정상',
+  degraded: '주의',
+  blocked: '차단',
+};
+
+const TRACKING_QUALITY_REASON_LABELS: Record<TrackingQualityReason, string> = {
+  no_person_detected: '사용자 미감지',
+  pose_not_locked: '포즈 잠금 대기',
+  multi_person_detected: '다중 인원 감지',
+  low_visibility: '가시성 낮음',
+  occluded: '가림 발생',
+  backlight_detected: '역광 감지',
+  distance_out_of_range: '거리 범위 이탈',
+  resolution_too_low: '해상도 부족',
+  tracking_lost: '추적 손실',
+};
+
+function formatTrackingQualityReasons(reasons: TrackingQualityReason[]): string {
+  if (reasons.length === 0) {
+    return '정상';
+  }
+
+  return reasons
+    .map((reason) => TRACKING_QUALITY_REASON_LABELS[reason] ?? reason)
+    .join(', ');
+}
 
 /** 씬 배경색을 설정하는 컴포넌트 */
 function SceneBackground() {
@@ -39,6 +87,8 @@ export function ARScene() {
   const garmentUrl = useAppStore((s) => s.garmentUrl);
   const garmentLoaded = useAppStore((s) => s.garmentLoaded);
   const garmentError = useAppStore((s) => s.garmentError);
+  const garmentOcclusionProfile = useAppStore((s) => s.garmentOcclusionProfile);
+  const garmentScaleHint = useAppStore((s) => s.garmentScaleHint);
   const physicsEnabled = useAppStore((s) => s.physicsEnabled);
   const measurementPanelOpen = useAppStore((s) => s.measurementPanelOpen);
   const setGarmentLoaded = useAppStore((s) => s.setGarmentLoaded);
@@ -47,6 +97,9 @@ export function ARScene() {
   const webcamError = useAppStore((s) => s.webcamError);
   const storeLandmarks = useAppStore((s) => s.landmarks);
   const storeIsTracking = useAppStore((s) => s.isTracking);
+  const detectedPersonCount = useAppStore((s) => s.detectedPersonCount);
+  const lockedPersonId = useAppStore((s) => s.lockedPersonId);
+  const trackingQuality = useAppStore((s) => s.trackingQuality);
   const silhouetteWidths = useAppStore((s) => s.silhouetteWidths);
   const poseFrameWidth = useAppStore((s) => s.poseFrameWidth);
   const poseFrameHeight = useAppStore((s) => s.poseFrameHeight);
@@ -55,14 +108,19 @@ export function ARScene() {
   const setStoreSizeRecommendation = useAppStore((s) => s.setSizeRecommendation);
   const setStoreGarmentScale = useAppStore((s) => s.setGarmentScale);
   const setStoreIsMeasuring = useAppStore((s) => s.setIsMeasuring);
+  const selectedFitType = useAppStore((s) => s.selectedFitType);
+  const bodyPresetError = useAppStore((s) => s.bodyPresetError);
+  const setBodyPresetSelection = useAppStore((s) => s.setBodyPresetSelection);
+  const setBodyPresetError = useAppStore((s) => s.setBodyPresetError);
 
   // === 물리 파라미터 (leva GUI) ===
   const { params: physicsParams } = usePhysicsControls();
 
   // === 포즈 추적 ===
   const {
-    poseRig,
+    landmarks,
     worldLandmarks,
+    poseRig,
     confidence,
     fps,
     isTracking,
@@ -84,6 +142,24 @@ export function ARScene() {
     startMeasurement,
     updateConfig,
   } = useMeasurement();
+  const resolvedBodyPreset = useBodyPresetSelection(measurements);
+  const runtimeGarmentScale = useMemo(
+    () =>
+      computeBodyFirstFitting({
+        measurements,
+        measurementScale: garmentScale,
+        presetSelection: resolvedBodyPreset.selection,
+        fitType: selectedFitType,
+        garmentScaleHint,
+      }).scale,
+    [
+      garmentScale,
+      garmentScaleHint,
+      measurements,
+      resolvedBodyPreset.selection,
+      selectedFitType,
+    ],
+  );
 
   const canMeasure = webcamReady && storeIsTracking;
   const [canvasReady, setCanvasReady] = useState(false);
@@ -120,15 +196,24 @@ export function ARScene() {
     };
   }, [e2eMockMode, garmentUrl, setGarmentError, setGarmentLoaded]);
 
+  useEffect(() => {
+    if (e2eMockMode || AVATAR_TRY_ON_ENABLED) {
+      return;
+    }
+
+    setGarmentLoaded(false);
+    setGarmentError(AVATAR_TRY_ON_DISABLED_MESSAGE);
+  }, [e2eMockMode, garmentUrl, setGarmentError, setGarmentLoaded]);
+
   // 측정 결과를 글로벌 스토어에 동기화 (값이 변경된 경우에만)
   useEffect(() => {
     setStoreMeasurements(measurements);
     setStoreSizeRecommendation(sizeRecommendation);
-    setStoreGarmentScale(garmentScale);
+    setStoreGarmentScale(runtimeGarmentScale);
   }, [
     measurements,
     sizeRecommendation,
-    garmentScale,
+    runtimeGarmentScale,
     setStoreMeasurements,
     setStoreSizeRecommendation,
     setStoreGarmentScale,
@@ -137,6 +222,16 @@ export function ARScene() {
   useEffect(() => {
     setStoreIsMeasuring(isMeasuring);
   }, [isMeasuring, setStoreIsMeasuring]);
+
+  useEffect(() => {
+    setBodyPresetSelection(resolvedBodyPreset.selection);
+    setBodyPresetError(resolvedBodyPreset.error);
+  }, [
+    resolvedBodyPreset.error,
+    resolvedBodyPreset.selection,
+    setBodyPresetError,
+    setBodyPresetSelection,
+  ]);
 
   // 측정 패널 열림 시 자동 측정 시작
   useEffect(() => {
@@ -211,21 +306,40 @@ export function ARScene() {
 
           <SceneErrorBoundary resetKey={garmentUrl}>
             <Suspense fallback={null}>
-              <AnimatedGarment
-                url={garmentUrl}
-                poseRig={poseRig}
-                worldLandmarks={worldLandmarks}
-                measurementScale={garmentScale}
-                physicsEnabled={physicsEnabled}
-                physicsParams={physicsParams}
-                physicsResetVersion={physicsResetVersion}
-              />
+              {AVATAR_TRY_ON_ENABLED ? (
+                <AnimatedGarment
+                  url={garmentUrl}
+                  bodyPresetUrl={FIXED_RIGGED_AVATAR_URL}
+                  landmarks={landmarks}
+                  worldLandmarks={worldLandmarks}
+                  poseRig={poseRig}
+                  poseFrameWidth={poseFrameWidth}
+                  poseFrameHeight={poseFrameHeight}
+                  garmentScale={runtimeGarmentScale}
+                  enableRuntimeBoneFallback={RUNTIME_BONE_FALLBACK_ENABLED}
+                  physicsEnabled={physicsEnabled}
+                  physicsParams={physicsParams}
+                  physicsResetVersion={physicsResetVersion}
+                />
+              ) : null}
             </Suspense>
           </SceneErrorBoundary>
 
           {debugMode && <Stats />}
         </Canvas>
       )}
+
+      {!e2eMockMode &&
+        AVATAR_TRY_ON_ENABLED &&
+        garmentOcclusionProfile.restoreForeground &&
+        webcamReady &&
+        storeIsTracking ? (
+          <ForegroundOcclusionOverlay
+            videoRef={videoRef}
+            landmarks={landmarks}
+            profile={garmentOcclusionProfile}
+          />
+        ) : null}
 
       {/* 진단 상태 표시 (항상 보임) */}
       <div
@@ -241,11 +355,37 @@ export function ARScene() {
         <div data-testid="app-status-tracking" data-state={storeIsTracking ? 'ready' : 'pending'}>
           포즈추적: {storeIsTracking ? `ready ${fps}fps` : 'pending'}
         </div>
+        <div data-testid="app-status-person-count" data-count={detectedPersonCount}>
+          감지 인원: {detectedPersonCount}
+        </div>
+        <div
+          data-testid="app-status-locked-person"
+          data-state={lockedPersonId ? 'locked' : 'unlocked'}
+        >
+          잠금 대상: {lockedPersonId ?? '미설정'}
+        </div>
+        <div
+          data-testid="app-status-tracking-quality"
+          data-level={trackingQuality.level}
+        >
+          추적 품질: {TRACKING_QUALITY_LEVEL_LABELS[trackingQuality.level]} /{' '}
+          {formatTrackingQualityReasons(trackingQuality.reasons)}
+        </div>
         <div data-testid="app-status-garment" data-state={garmentLoaded ? 'ready' : 'pending'}>
           의류: {garmentUrl.split('/').pop()} {garmentLoaded ? 'ready' : 'pending'}
         </div>
+        <div
+          data-testid="app-status-body-preset"
+          data-state={resolvedBodyPreset.loading ? 'pending' : 'ready'}
+        >
+          바디프리셋: {FIXED_BODY_PRESET_ID}{' '}
+          {resolvedBodyPreset.loading ? 'pending' : 'ready'}
+        </div>
         {garmentError && (
           <div className="text-red-400">에러: {garmentError}</div>
+        )}
+        {bodyPresetError && (
+          <div className="text-amber-300">바디프리셋: {bodyPresetError}</div>
         )}
         {webcamError && (
           <div className="text-red-400">웹캠에러: {webcamError}</div>
@@ -268,6 +408,9 @@ export function ARScene() {
         visible={debugMode}
         fps={fps}
         poseRig={poseRig}
+        detectedPersonCount={detectedPersonCount}
+        lockedPersonId={lockedPersonId}
+        trackingQuality={trackingQuality}
         measurements={measurements}
       />
 

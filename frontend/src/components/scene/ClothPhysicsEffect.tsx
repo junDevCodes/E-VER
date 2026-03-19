@@ -1,148 +1,57 @@
 'use client';
 
+// 천 물리 시뮬레이션을 SkinnedMesh에 적용하는 R3F 이펙트 컴포넌트.
+// 시뮬레이션 라이프사이클은 clothLifecycle 모듈에 위임한다.
+
+import type { NormalizedLandmark } from '@mediapipe/tasks-vision';
 import { useEffect, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { createBodyColliders } from '@/lib/physics/bodyColliders';
 import {
-  ClothSimulation,
+  type ClothSimulationContext,
+  disposeClothSimulation,
+  initClothSimulation,
+  MAX_PIN_SAMPLE_COUNT,
+  NORMAL_UPDATE_INTERVAL,
+  restoreGeometryFromBindPositions,
+} from '@/lib/physics/clothLifecycle';
+import {
   MAX_ACCUMULATOR_STEPS,
   MAX_SIMULATION_SUBSTEPS,
 } from '@/lib/physics/clothSimulation';
-import { createProxyMesh, type MeshProxyResult } from '@/lib/physics/meshProxy';
 import {
   applyCurrentSkinningToVertex,
-  getAttributeComponent,
   getAverageWorldScale,
   inverseSkinnedPositionToBind,
-  isNumericAttribute,
 } from '@/lib/physics/skinning';
 import { landmarkToThreePosition } from '@/lib/pose/coordinateTransform';
-import { useAppStore } from '@/lib/store';
 import type { ClothParams } from '@/types/physics';
 
 interface ClothPhysicsEffectProps {
   mesh: THREE.SkinnedMesh;
+  landmarks: NormalizedLandmark[] | null;
   enabled: boolean;
   params: ClothParams;
   resetVersion: number;
   collisionMarginScale?: number;
 }
 
-const PINNED_TOP_RATIO = 0.14;
-const NORMAL_UPDATE_INTERVAL = 2;
-const MAX_PIN_SAMPLE_COUNT = 4;
-const pinBonePattern = /(Shoulder|Spine|Chest|Neck|UpperArm)/;
-
-function collectPinnedIndices(mesh: THREE.SkinnedMesh): number[] {
-  const position = mesh.geometry.getAttribute('position');
-  const skinIndex = mesh.geometry.getAttribute('skinIndex');
-  const skinWeight = mesh.geometry.getAttribute('skinWeight');
-
-  if (!(position instanceof THREE.BufferAttribute)) {
-    return [];
-  }
-
-  const boundingBox = new THREE.Box3().setFromBufferAttribute(position);
-  const pinnedY =
-    boundingBox.max.y - (boundingBox.max.y - boundingBox.min.y) * PINNED_TOP_RATIO;
-  const upperBoneIndices = new Set<number>();
-
-  mesh.skeleton.bones.forEach((bone, index) => {
-    if (pinBonePattern.test(bone.name)) {
-      upperBoneIndices.add(index);
-    }
-  });
-
-  const pinnedIndices: number[] = [];
-  const supportsSkinAttributes =
-    isNumericAttribute(skinIndex) && isNumericAttribute(skinWeight);
-
-  for (let index = 0; index < position.count; index += 1) {
-    const isTopVertex = position.getY(index) >= pinnedY;
-    let isUpperBoneVertex = false;
-
-    if (supportsSkinAttributes) {
-      for (let slot = 0 as 0 | 1 | 2 | 3; slot < 4; slot += 1) {
-        const boneIndex = Math.trunc(getAttributeComponent(skinIndex, index, slot));
-        const weight = getAttributeComponent(skinWeight, index, slot);
-
-        if (weight > 0.34 && upperBoneIndices.has(boneIndex)) {
-          isUpperBoneVertex = true;
-          break;
-        }
-      }
-    }
-
-    if (isTopVertex || isUpperBoneVertex) {
-      pinnedIndices.push(index);
-    }
-  }
-
-  return pinnedIndices;
-}
-
-function copyBindPositions(attribute: THREE.BufferAttribute): Float32Array {
-  const bindPositions = new Float32Array(attribute.count * 3);
-
-  for (let index = 0; index < attribute.count; index += 1) {
-    const offset = index * 3;
-    bindPositions[offset] = attribute.getX(index);
-    bindPositions[offset + 1] = attribute.getY(index);
-    bindPositions[offset + 2] = attribute.getZ(index);
-  }
-
-  return bindPositions;
-}
-
-function restoreGeometryFromBindPositions(
-  mesh: THREE.SkinnedMesh,
-  bindPositions: Float32Array | null,
-): void {
-  if (!bindPositions) {
-    return;
-  }
-
-  const position = mesh.geometry.getAttribute('position');
-  if (!(position instanceof THREE.BufferAttribute)) {
-    return;
-  }
-
-  for (let index = 0; index < position.count; index += 1) {
-    const offset = index * 3;
-    position.setXYZ(
-      index,
-      bindPositions[offset],
-      bindPositions[offset + 1],
-      bindPositions[offset + 2],
-    );
-  }
-
-  position.needsUpdate = true;
-  mesh.geometry.computeVertexNormals();
-  const normal = mesh.geometry.getAttribute('normal');
-  if (normal instanceof THREE.BufferAttribute) {
-    normal.needsUpdate = true;
-  }
-}
-
 export function ClothPhysicsEffect({
   mesh,
+  landmarks,
   enabled,
   params,
   resetVersion,
   collisionMarginScale = 1,
 }: ClothPhysicsEffectProps) {
-  const landmarks = useAppStore((state) => state.landmarks);
   const { viewport } = useThree();
-  const simulationRef = useRef<ClothSimulation | null>(null);
-  const proxyResultRef = useRef<MeshProxyResult | null>(null);
-  const pinnedProxyIndicesRef = useRef<number[]>([]);
-  const pinnedPositionsRef = useRef<Map<number, Float32Array>>(new Map());
-  const bindPositionsRef = useRef<Float32Array | null>(null);
-  const restOffsetsRef = useRef<Float32Array | null>(null);
+
+  const contextRef = useRef<ClothSimulationContext | null>(null);
   const accumulatorRef = useRef(0);
   const normalFrameCounterRef = useRef(0);
+
+  // 임시 벡터/행렬 (GC 방지용 풀)
   const inverseMatrixRef = useRef(new THREE.Matrix4());
   const worldScaleRef = useRef(new THREE.Vector3());
   const bindPositionRef = useRef(new THREE.Vector3());
@@ -153,197 +62,101 @@ export function ClothPhysicsEffect({
   const weightedMatrixRef = useRef(new THREE.Matrix4());
   const boneMatrixRef = useRef(new THREE.Matrix4());
 
+  // 시뮬레이션 초기화/정리
   useEffect(() => {
-    const positionAttribute = mesh.geometry.getAttribute('position');
-    if (!(positionAttribute instanceof THREE.BufferAttribute)) {
+    const context = initClothSimulation(mesh);
+    if (!context) {
       return;
     }
 
-    const bindPositions = copyBindPositions(positionAttribute);
-    const proxyResult = createProxyMesh(mesh.geometry);
-    const proxyPosition = proxyResult.proxy.getAttribute('position');
-
-    if (!(proxyPosition instanceof THREE.BufferAttribute)) {
-      proxyResult.proxy.dispose();
-      return;
-    }
-
-    bindPositionsRef.current = bindPositions;
-    proxyResultRef.current = proxyResult;
+    contextRef.current = context;
+    accumulatorRef.current = 0;
     normalFrameCounterRef.current = 0;
 
-    const restOffsets = new Float32Array(positionAttribute.count * 3);
-    for (let index = 0; index < positionAttribute.count; index += 1) {
-      const proxyIndex = proxyResult.originalToProxy[index];
-      const offset = index * 3;
-
-      restOffsets[offset] = bindPositions[offset] - proxyPosition.getX(proxyIndex);
-      restOffsets[offset + 1] = bindPositions[offset + 1] - proxyPosition.getY(proxyIndex);
-      restOffsets[offset + 2] = bindPositions[offset + 2] - proxyPosition.getZ(proxyIndex);
-    }
-
-    restOffsetsRef.current = restOffsets;
-
-    const pinnedPositions = pinnedPositionsRef.current;
-    pinnedPositions.clear();
-
-    const pinnedOriginalIndices = collectPinnedIndices(mesh);
-    const pinnedProxyIndexSet = new Set<number>();
-    pinnedOriginalIndices.forEach((vertexIndex) => {
-      pinnedProxyIndexSet.add(proxyResult.originalToProxy[vertexIndex]);
-    });
-
-    const pinnedProxyIndices = Array.from(pinnedProxyIndexSet);
-    pinnedProxyIndices.forEach((proxyIndex) => {
-      pinnedPositions.set(proxyIndex, new Float32Array(3));
-    });
-
-    pinnedProxyIndicesRef.current = pinnedProxyIndices;
-
-    const simulation = new ClothSimulation();
-    simulation.initFromGeometry(proxyResult.proxy, pinnedProxyIndexSet);
-    simulationRef.current = simulation;
-    accumulatorRef.current = 0;
-
-    restoreGeometryFromBindPositions(mesh, bindPositions);
-
     return () => {
-      simulation.reset();
-      simulationRef.current = null;
-      pinnedProxyIndicesRef.current = [];
-      pinnedPositions.clear();
-      bindPositionsRef.current = null;
-      restOffsetsRef.current = null;
-      restoreGeometryFromBindPositions(mesh, bindPositions);
-      proxyResult.proxy.dispose();
-      proxyResultRef.current = null;
+      disposeClothSimulation(context, mesh);
+      contextRef.current = null;
       accumulatorRef.current = 0;
       normalFrameCounterRef.current = 0;
     };
   }, [mesh]);
 
+  // 물리 파라미터 동기화
   useEffect(() => {
-    simulationRef.current?.updateParams(params);
+    contextRef.current?.simulation.updateParams(params);
   }, [params]);
 
+  // 비활성화 시 리셋
   useEffect(() => {
     if (!enabled) {
-      simulationRef.current?.reset();
+      contextRef.current?.simulation.reset();
       accumulatorRef.current = 0;
-      restoreGeometryFromBindPositions(mesh, bindPositionsRef.current);
+      restoreGeometryFromBindPositions(mesh, contextRef.current?.bindPositions ?? null);
     }
   }, [enabled, mesh]);
 
+  // 리셋 버전 변경 시 리셋
   useEffect(() => {
-    simulationRef.current?.reset();
+    contextRef.current?.simulation.reset();
     accumulatorRef.current = 0;
-    restoreGeometryFromBindPositions(mesh, bindPositionsRef.current);
+    restoreGeometryFromBindPositions(mesh, contextRef.current?.bindPositions ?? null);
   }, [mesh, resetVersion]);
 
+  // 프레임 루프: 시뮬레이션 스텝 + 정점 업데이트
   useFrame((_, delta) => {
-    const simulation = simulationRef.current;
-    const proxyResult = proxyResultRef.current;
-    const bindPositions = bindPositionsRef.current;
-    const restOffsets = restOffsetsRef.current;
+    const context = contextRef.current;
     const positionAttribute = mesh.geometry.getAttribute('position');
 
     if (
-      !simulation ||
+      !context ||
       !enabled ||
-      !proxyResult ||
-      !bindPositions ||
-      !restOffsets ||
       !(positionAttribute instanceof THREE.BufferAttribute)
     ) {
       return;
     }
 
+    const { simulation, proxyResult, bindPositions, restOffsets, pinnedProxyIndices, pinnedPositions } = context;
+
     mesh.updateMatrixWorld(true);
     mesh.skeleton.update();
 
-    for (let pinnedIndex = 0; pinnedIndex < pinnedProxyIndicesRef.current.length; pinnedIndex += 1) {
-      const proxyIndex = pinnedProxyIndicesRef.current[pinnedIndex];
-      const pinnedPosition = pinnedPositionsRef.current.get(proxyIndex);
-      const sourceIndices = proxyResult.mapping.get(proxyIndex);
+    // 핀 위치 갱신 (스키닝 결과 기반)
+    updatePinnedPositions(
+      mesh,
+      pinnedProxyIndices,
+      pinnedPositions,
+      proxyResult,
+      bindPositions,
+      bindPositionRef,
+      skinnedPositionRef,
+      weightedMatrixRef,
+      boneMatrixRef,
+    );
 
-      if (!pinnedPosition || !sourceIndices || sourceIndices.length === 0) {
-        continue;
-      }
-
-      const sampleCount = Math.min(sourceIndices.length, MAX_PIN_SAMPLE_COUNT);
-      const step = Math.max(1, Math.floor(sourceIndices.length / sampleCount));
-      let sumX = 0;
-      let sumY = 0;
-      let sumZ = 0;
-      let count = 0;
-
-      for (
-        let sampleIndex = 0;
-        sampleIndex < sourceIndices.length && count < sampleCount;
-        sampleIndex += step
-      ) {
-        const vertexIndex = sourceIndices[sampleIndex];
-        const offset = vertexIndex * 3;
-
-        bindPositionRef.current.set(
-          bindPositions[offset],
-          bindPositions[offset + 1],
-          bindPositions[offset + 2],
-        );
-
-        applyCurrentSkinningToVertex(
-          mesh,
-          vertexIndex,
-          bindPositionRef.current,
-          skinnedPositionRef.current,
-          weightedMatrixRef.current,
-          boneMatrixRef.current,
-        );
-
-        sumX += skinnedPositionRef.current.x;
-        sumY += skinnedPositionRef.current.y;
-        sumZ += skinnedPositionRef.current.z;
-        count += 1;
-      }
-
-      if (count === 0) {
-        continue;
-      }
-
-      pinnedPosition[0] = sumX / count;
-      pinnedPosition[1] = sumY / count;
-      pinnedPosition[2] = sumZ / count;
-    }
-
-    simulation.updatePinnedPositions(pinnedPositionsRef.current);
+    simulation.updatePinnedPositions(pinnedPositions);
     inverseMatrixRef.current.copy(mesh.matrixWorld).invert();
 
+    // 충돌체 갱신
     const localColliderRadius =
       (simulation.params.colliderRadius * collisionMarginScale) /
       getAverageWorldScale(mesh, worldScaleRef.current);
 
     if (landmarks && landmarks.length >= 33) {
-      for (let index = 0; index < 33; index += 1) {
-        landmarkToThreePosition(
-          landmarks[index],
-          viewport.width,
-          viewport.height,
-          true,
-          worldLandmarksRef.current[index],
-        );
-      }
-
-      colliderBufferRef.current = createBodyColliders(
+      updateLandmarkColliders(
+        landmarks,
+        viewport.width,
+        viewport.height,
         worldLandmarksRef.current,
         localColliderRadius,
-        colliderBufferRef.current,
+        colliderBufferRef,
         inverseMatrixRef.current,
+        simulation,
       );
-      simulation.updateColliders(colliderBufferRef.current);
     } else {
       simulation.updateColliders([]);
     }
 
+    // 시뮬레이션 스텝
     accumulatorRef.current = Math.min(
       accumulatorRef.current + delta,
       simulation.params.timestep * MAX_ACCUMULATOR_STEPS,
@@ -359,41 +172,21 @@ export function ClothPhysicsEffect({
       substeps += 1;
     }
 
-    for (let index = 0; index < positionAttribute.count; index += 1) {
-      const proxyIndex = proxyResult.originalToProxy[index];
-      const particle = simulation.particles[proxyIndex];
-      const offset = index * 3;
+    // 시뮬레이션 결과를 렌더 메쉬에 반영
+    writeSimulationToMesh(
+      mesh,
+      positionAttribute,
+      simulation,
+      proxyResult,
+      restOffsets,
+      skinnedPositionRef,
+      renderPositionRef,
+      weightedMatrixRef,
+      boneMatrixRef,
+      inverseMatrixRef.current,
+    );
 
-      if (!particle) {
-        continue;
-      }
-
-      skinnedPositionRef.current.set(
-        particle.position[0] + restOffsets[offset],
-        particle.position[1] + restOffsets[offset + 1],
-        particle.position[2] + restOffsets[offset + 2],
-      );
-
-      inverseSkinnedPositionToBind(
-        mesh,
-        index,
-        skinnedPositionRef.current,
-        renderPositionRef.current,
-        weightedMatrixRef.current,
-        boneMatrixRef.current,
-        inverseMatrixRef.current,
-      );
-
-      positionAttribute.setXYZ(
-        index,
-        renderPositionRef.current.x,
-        renderPositionRef.current.y,
-        renderPositionRef.current.z,
-      );
-    }
-
-    positionAttribute.needsUpdate = true;
-
+    // 주기적 노말 갱신
     if (normalFrameCounterRef.current % NORMAL_UPDATE_INTERVAL === 0) {
       mesh.geometry.computeVertexNormals();
       const normalAttribute = mesh.geometry.getAttribute('normal');
@@ -406,4 +199,152 @@ export function ClothPhysicsEffect({
   });
 
   return null;
+}
+
+// === 내부 헬퍼 (R3F 의존 없음, 프레임 루프에서 호출) ===
+
+/** 핀 위치를 현재 스키닝 결과에서 갱신한다. */
+function updatePinnedPositions(
+  mesh: THREE.SkinnedMesh,
+  pinnedProxyIndices: number[],
+  pinnedPositions: Map<number, Float32Array>,
+  proxyResult: ClothSimulationContext['proxyResult'],
+  bindPositions: Float32Array,
+  bindPositionRef: React.MutableRefObject<THREE.Vector3>,
+  skinnedPositionRef: React.MutableRefObject<THREE.Vector3>,
+  weightedMatrixRef: React.MutableRefObject<THREE.Matrix4>,
+  boneMatrixRef: React.MutableRefObject<THREE.Matrix4>,
+): void {
+  for (let pinnedIndex = 0; pinnedIndex < pinnedProxyIndices.length; pinnedIndex += 1) {
+    const proxyIndex = pinnedProxyIndices[pinnedIndex];
+    const pinnedPosition = pinnedPositions.get(proxyIndex);
+    const sourceIndices = proxyResult.mapping.get(proxyIndex);
+
+    if (!pinnedPosition || !sourceIndices || sourceIndices.length === 0) {
+      continue;
+    }
+
+    const sampleCount = Math.min(sourceIndices.length, MAX_PIN_SAMPLE_COUNT);
+    const step = Math.max(1, Math.floor(sourceIndices.length / sampleCount));
+    let sumX = 0;
+    let sumY = 0;
+    let sumZ = 0;
+    let count = 0;
+
+    for (
+      let sampleIndex = 0;
+      sampleIndex < sourceIndices.length && count < sampleCount;
+      sampleIndex += step
+    ) {
+      const vertexIndex = sourceIndices[sampleIndex];
+      const offset = vertexIndex * 3;
+
+      bindPositionRef.current.set(
+        bindPositions[offset],
+        bindPositions[offset + 1],
+        bindPositions[offset + 2],
+      );
+
+      applyCurrentSkinningToVertex(
+        mesh,
+        vertexIndex,
+        bindPositionRef.current,
+        skinnedPositionRef.current,
+        weightedMatrixRef.current,
+        boneMatrixRef.current,
+      );
+
+      sumX += skinnedPositionRef.current.x;
+      sumY += skinnedPositionRef.current.y;
+      sumZ += skinnedPositionRef.current.z;
+      count += 1;
+    }
+
+    if (count === 0) {
+      continue;
+    }
+
+    pinnedPosition[0] = sumX / count;
+    pinnedPosition[1] = sumY / count;
+    pinnedPosition[2] = sumZ / count;
+  }
+}
+
+/** 랜드마크 기반 충돌체를 갱신한다. */
+function updateLandmarkColliders(
+  landmarks: NormalizedLandmark[],
+  viewportWidth: number,
+  viewportHeight: number,
+  worldLandmarks: THREE.Vector3[],
+  localColliderRadius: number,
+  colliderBufferRef: React.MutableRefObject<ReturnType<typeof createBodyColliders>>,
+  inverseMatrix: THREE.Matrix4,
+  simulation: ClothSimulationContext['simulation'],
+): void {
+  for (let index = 0; index < 33; index += 1) {
+    landmarkToThreePosition(
+      landmarks[index],
+      viewportWidth,
+      viewportHeight,
+      true,
+      worldLandmarks[index],
+    );
+  }
+
+  colliderBufferRef.current = createBodyColliders(
+    worldLandmarks,
+    localColliderRadius,
+    colliderBufferRef.current,
+    inverseMatrix,
+  );
+  simulation.updateColliders(colliderBufferRef.current);
+}
+
+/** 시뮬레이션 파티클 위치를 렌더 메쉬 정점에 반영한다. */
+function writeSimulationToMesh(
+  mesh: THREE.SkinnedMesh,
+  positionAttribute: THREE.BufferAttribute,
+  simulation: ClothSimulationContext['simulation'],
+  proxyResult: ClothSimulationContext['proxyResult'],
+  restOffsets: Float32Array,
+  skinnedPositionRef: React.MutableRefObject<THREE.Vector3>,
+  renderPositionRef: React.MutableRefObject<THREE.Vector3>,
+  weightedMatrixRef: React.MutableRefObject<THREE.Matrix4>,
+  boneMatrixRef: React.MutableRefObject<THREE.Matrix4>,
+  inverseMatrix: THREE.Matrix4,
+): void {
+  for (let index = 0; index < positionAttribute.count; index += 1) {
+    const proxyIndex = proxyResult.originalToProxy[index];
+    const particle = simulation.particles[proxyIndex];
+    const offset = index * 3;
+
+    if (!particle) {
+      continue;
+    }
+
+    skinnedPositionRef.current.set(
+      particle.position[0] + restOffsets[offset],
+      particle.position[1] + restOffsets[offset + 1],
+      particle.position[2] + restOffsets[offset + 2],
+    );
+
+    inverseSkinnedPositionToBind(
+      mesh,
+      index,
+      skinnedPositionRef.current,
+      renderPositionRef.current,
+      weightedMatrixRef.current,
+      boneMatrixRef.current,
+      inverseMatrix,
+    );
+
+    positionAttribute.setXYZ(
+      index,
+      renderPositionRef.current.x,
+      renderPositionRef.current.y,
+      renderPositionRef.current.z,
+    );
+  }
+
+  positionAttribute.needsUpdate = true;
 }

@@ -120,4 +120,4 @@ export function GarmentModel({
   );
 }
 
-useGLTF.preload('/static/rigged/sample_20260311_rigged.glb', '/draco/');
+// 프리로드는 런타임에 garmentUrl이 결정되므로 정적 프리로드를 제거한다.
