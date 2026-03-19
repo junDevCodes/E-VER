@@ -1,8 +1,8 @@
-# Minimal: only packages NOT in Colab 2026.01 runtime
-# Pre-installed (DO NOT ADD): torch, numpy, transformers, huggingface_hub,
-#   scipy, pillow, opencv-python, pandas, matplotlib
+# Reference list for the condacolab v2 notebook (Colab 2025.07 + Python 3.11).
+# The notebook installs these inside the isolated conda environment instead of
+# relying on the base Colab runtime.
 
-# UniRig core deps (no version pins unless required)
+# UniRig core deps (installed in Cell D)
 einops
 omegaconf
 pytorch_lightning
@@ -16,9 +16,12 @@ open3d
 pyrender
 wandb
 
-# Specialized (installed separately in notebook due to CUDA matching)
-# spconv-cu126
+# Specialized (installed separately in notebook due to CUDA / wheel matching)
+# torch==2.6.0 torchvision==0.21.0 torchaudio==2.6.0 --index-url https://download.pytorch.org/whl/cu124
+# spconv-cu124
 # torch_scatter (PyG wheel)
 # torch_cluster (PyG wheel)
-# flash-attn (--no-build-isolation)
-# bpy==4.2 (or Blender 4.2 portable fallback)
+# numpy==1.26.4
+# bpy==4.2.0 (fallback to unpinned `bpy` only if the cp311 wheel moves)
+# flash-attn is replaced by an in-notebook SDPA shim that covers
+#   `flash_attn.flash_attn_varlen_qkvpacked_func` and `flash_attn.modules.mha.MHA`

@@ -68,6 +68,17 @@ Input GLB (textured, static, self-contained)
 | libcusparseLt.so.0 missing | Add nvidia lib paths to LD_LIBRARY_PATH |
 | pip xformers upgrades torch | Pin torch version constraint |
 
+## Notebook Hardening Notes
+- Upstream `launch/inference/*.sh` uses bare `python` and `pip`, so the notebook must patch those scripts to use `_UNIRIG_PYTHON` explicitly after clone.
+- UniRig does not only import top-level `flash_attn`; it also uses `flash_attn.flash_attn_varlen_qkvpacked_func` and `flash_attn.modules.mha.MHA`, so the Colab shim must implement both surfaces.
+- If an earlier shim left a top-level `site-packages/flash_attn.py`, it shadows the package directory and breaks `flash_attn.modules.*`; the notebook should delete that stale file before writing the package shim.
+- Upstream skeleton config sets Hugging Face OPT `_attn_implementation: flash_attention_2`; with a Colab shim there is no real `flash_attn` wheel metadata, so the notebook should patch this to `eager` before inference.
+- The SDPA shim MUST include `.dist-info` metadata (`flash_attn-0.0.0.dist-info/METADATA`). Without it, `importlib.metadata.version('flash_attn')` raises `PackageNotFoundError` and crashes the runtime. This happens because transformers 4.51.3 `_autoset_attn_implementation` auto-detects the importable shim and tries to validate its version, even when the config is patched to `eager`.
+- Config patch (`flash_attention_2` → `eager`) must be verified with an assert after `str.replace()`; silent no-op on format mismatch is a crash waiting to happen.
+- PyTorch 2.6 changed `torch.load` default to `weights_only=True`. UniRig skin checkpoints contain serialized `box.Box` objects → Lightning's `trainer.predict()` raises `UnpicklingError`. Fix: patch `run.py` to call `torch.serialization.add_safe_globals([Box])` before any checkpoint loading. Skeleton checkpoint passed because it doesn't serialize `Box` objects; only skin checkpoint does (via Lightning hyperparameter saving with `Box`-wrapped configs).
+- Verification should fail fast on missing `spconv`, `torch_scatter`, `torch_cluster`, `bpy`, or flash-attn shim coverage; warnings are too late because the pipeline then dies in Cell F.
+- Cell G also needs `subprocess` imported locally because verification is executed in a fresh notebook cell.
+
 ## Status: PROTOTYPE v2 (condacolab redesign)
 Redesigned from direct-pip v1 which failed on spconv.
 Pending Colab runtime verification.

@@ -19,7 +19,12 @@
 - [x] Phase 4: Notebook Cell D-E (UniRig clone + deps + checkpoints)
 - [x] Phase 5: Notebook Cell F-H (pipeline + verify + Gradio)
 - [x] Phase 6: Commit + push
-- [ ] Test on Colab 2025.07 + A100: spconv import
-- [ ] Test on Colab 2025.07 + A100: bpy import
-- [ ] Test on Colab 2025.07 + A100: full pipeline end-to-end
-- [ ] Test skinning quality on clothed humanoid mesh
+- [x] Audit notebook against upstream UniRig launch scripts and flash-attn imports
+- [x] Patch notebook for `_UNIRIG_PYTHON` propagation, fail-fast verification, and Cell G import safety
+- [x] Sync recipe metadata and notebook manifest with condacolab v2 notebook
+- [x] Harden flash-attn shim against stale `flash_attn.py` shadowing in site-packages
+- [x] Patch skeleton model config to avoid Hugging Face `flash_attention_2` metadata check
+- [x] Test on Colab 2025.07 + A100: spconv import
+- [x] Test on Colab 2025.07 + A100: bpy import
+- [x] Test on Colab 2025.07 + A100: full pipeline end-to-end (139s, 52 joints, textures preserved)
+- [x] Test skinning quality on clothed humanoid mesh (decimated_clothing_v4.glb → 58MB rigged GLB, 6/6 PASS)

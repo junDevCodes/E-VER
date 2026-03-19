@@ -1,6 +1,6 @@
 # Context Pack
 
-**Active Recipe**: `sam3d-body-avatar`
+**Active Recipe**: `unirig`
 **Generated**: auto
 
 ## Recipe Docs
@@ -8,145 +8,186 @@
 ### plan.md
 
 ```
-# SAM 3D Body → Rigged GLB Avatar
+# UniRig: Automatic 3D Mesh Rigging (condacolab redesign)
 
 ## Goal
-Create a Colab notebook that takes a single full-body photo and outputs a rigged GLB avatar
-using Meta's SAM 3D Body model + MHR (Momentum Human Rig).
+Colab notebook that takes a static textured GLB and outputs a rigged GLB
+with humanoid skeleton + per-vertex skinning weights.
+
+## Use Case
+SAM 3D Objects / Trellis 2 output (clothed human figurine) -> UniRig -> rigged GLB
+-> drive with webcam pose tracking.
 
 ## Scope
-- Single image input (not video/SAM-Body4D)
-- Shape parameter extraction via SAM 3D Body (DINOv3 variant)
-- T-pose avatar generation via MHR
-- Rigged GLB export with skeleton + skinning weights via Blender headless
-- Target: Colab with A100 or RTX 6000 Pro Blackwell 96GB
+- Input: self-contained GLB (textures embedded, any pose)
+- Output: rigged GLB with skins, JOINTS_0, WEIGHTS_0 (UV/texture preserved via merge)
+- 3-step pipeline: skeleton prediction -> skinning weights -> merge
+
+## Key Decision: condacolab isolation
+
+Direct pip on Colab base Python 3.12 FAILED:
+- spconv-cu126 pip installs but import triggers cumm JIT build failure
+  (missing tensorview/pybind_utils.h headers)
+- Same error on both Colab 2026.01 (torch 2.9/cu126) and 2026.04 (torch 2.10/cu128)
+- UniRig GitHub issue #69 confirms: no fix, maintainers have not responded
+- trellis2-work hit identical issue and solved it with condacolab
+
+Solution: condacolab isolated conda environment (proven pattern from trellis2)
+
+## Runtime Spec
+
+| Item | Value | Reason |
+|------|-------|--------|
+| Colab runtime | **2025.07** | condacolab fails on Python 3.12 (2026.01) |
+| GPU | **A100** | sm_80, cu124 native, upstream aligned |
+| condacolab | 0.1.x branch | PREFIX=/usr/local, kernel restart |
+| Python (conda) | 3.11 | UniRig requirement, bpy cp311 wheels exist |
+| torch | 2.6.0+cu124 | spconv-cu124 wheel exists for this combo |
+| spconv | spconv-cu124 | PyPI wheel, no JIT build needed |
+| numpy | 1.26.4 | UniRig pin, safe in conda isolation |
+| bpy | 4.2.0 | cp311 wheel likely available |
+| flash-attn | SDPA shim | Build-free, torch native SDPA |
 
 ## Approach
-1. **Phase A-C**: Environment setup (GPU check, HF auth, dependency install)
-2. **Phase D-E**: Clone SAM 3D Body + install Detectron2/MoGe + MHR assets
-3. **Phase F-G**: Load model, upload image, run inference
-4. **Phase H**: Extract shape_params → MHR T-pose generation
-5. **Phase I-J**: Blender headless FBX→GLB pipeline + download
-
-## Key Decisions
-- Use Colab 2026.01 runtime (torch 2.9.0+cu126, Python 3.12)
-- DO NOT pin torch/numpy/scipy/pillow (use Colab defaults)
-- Pin networkx==3.2.1 (SAM 3D Body hard requirement)
-- Use Blender headless for rigged GLB (most reliable for skeleton preservation)
-- Fallback: static mesh via trimesh if Blender fails
+1. Cell A: GPU check (A100 required)
+2. Cell B: condacolab install -> kernel restart
+3. Cell C: Verify conda + install torch 2.6.0+cu124 + spconv-cu124
+4. Cell D: Clone UniRig + install deps (bpy, PyG, flash-attn shim, numpy 1.26.4)
+5. Cell E: Download HuggingFace checkpoints
+6. Cell F: Upload GLB + 3-step pipeline (skeleton -> skin -> merge)
+7. Cell G: Verify rigged GLB + download
+8. Cell H: Gradio endpoint
 ```
 
 ### context.md
 
 ```
-# Context: SAM 3D Body Avatar Pipeline
+# Context: UniRig Auto-Rigging (condacolab)
 
 ## Architecture
 ```
-Input Photo → SAM 3D Body (HMR) → shape_params (45-dim)
-                                 → pred_vertices (camera-space)
-                                 → body_pose_params
-                                 → pred_keypoints_2d/3d
-
-shape_params → MHR (zero pose) → T-pose vertices + skeleton_state
-
-MHR FBX asset (LOD1) + T-pose vertices → Blender headless → Rigged GLB
+Input GLB (textured, static, self-contained)
+  -> extract.sh: bpy loads GLB, samples 65K surface points (REQUIRES bpy)
+  -> Stage 1: Skeleton (OPT-125M + Skeleton Tree Tokenization)
+  -> Stage 2: Skinning (Point Transformer V3 + Bone-Point Cross Attention)
+     PTv3 uses spconv SparseUNet internally (REQUIRES spconv)
+  -> Stage 3: Merge (bpy: skin.fbx + original.glb -> rigged.glb)
 ```
 
-## Dependency Resolution (Colab 2026.01)
+## Why condacolab is Required
 
-### Pre-installed (DO NOT TOUCH)
-| Package | Colab Version |
-|---------|--------------|
-| torch | 2.9.0+cu126 |
-| numpy | 2.0.2 |
-| scipy | 1.16.3 |
-| pillow | 11.3.0 |
-| opencv-python | 4.12.0.88 |
-| transformers | 4.57.6 |
-| huggingface-hub | 0.36.0 |
+### Direct pip on Colab base FAILED (both 2026.01 and 2026.04)
+| Attempt | Error | Root Cause |
+|---------|-------|------------|
+| spconv-cu126 import | cumm JIT build: `tensorview/pybind_utils.h not found` | cumm wheel lacks prebuilt .so, JIT compile fails |
+| spconv-cu124 fallback | Same cumm JIT error | cumm version is global, same broken build |
+| cumm-cu126 preinstall | Already installed (0.7.11), still JIT fails | cumm __init__.py ALWAYS tries JIT build |
 
-### Must Install (version-sensitive)
-| Package | Pin | Reason |
-|---------|-----|--------|
-| networkx | ==3.2.1 | SAM 3D Body hard requirement |
-| detectron2 | @a1ce2f9 | Specific commit for compatibility |
-| PyOpenGL | ==3.1.7 | osmesa headless rendering |
+**UniRig GitHub #69**: "Can we get rid of spconv?" — no maintainer response.
+**trellis2-work**: Hit identical issue, solved with condacolab.
 
-### Must Install (no pin needed)
-pytorch-lightning, einops, timm, roma, loguru, rich, yacs,
-hydra-core/submitit/colorlog, pyrootutils, webdataset, chump,
-dill, jsonlines, xtcocotools, optree, fvcore, pycocotools,
-trimesh, pygltflib, pyrender
+### condacolab Strategy (from trellis2 proven pattern)
+- **condacolab 0.1.x**: Miniforge at `/usr/local`, wrapper replaces system Python
+- **Runtime 2025.07**: Python 3.11 required (condacolab fails on 3.12)
+- **A100 GPU**: sm_80, cu124 native (spconv-cu124 wheel exists)
+- **Kernel restart**: Required after condacolab.install()
+- **`_UNIRIG_PYTHON` env var**: Store verified conda Python path for subprocess
 
-### Git-based installs
-- detectron2: `git+https://github.com/facebookresearch/detectron2.git@a1ce2f9` (--no-build-isolation --no-deps)
-- MoGe: `git+https://github.com/microsoft/MoGe.git` (optional, FOV estimation)
+## Dependency Matrix (conda env)
 
-## MHR Strategy
-- `pymomentum-gpu` has **NO Linux wheels** (only `win_amd64` on PyPI) → cannot install on Colab
-- `mhr` pip package depends on `pymomentum` → also unusable on Colab
-- **Primary**: TorchScript `mhr_model.pt` from MHR v1.0.0 assets (works standalone with torch)
-- **Fallback**: Access MHR via `estimator.model` internal attributes
-- Assets: MHR v1.0.0 release `assets.zip` (lod0-6.fbx + mhr_model.pt + correctives)
+| Package | Version | Source | Notes |
+|---------|---------|--------|-------|
+| python | 3.11 | conda | UniRig requirement |
+| torch | 2.6.0+cu124 | pip (pytorch index) | A100 native |
+| torchvision | 0.21.0+cu124 | pip (pytorch index) | |
+| spconv-cu124 | latest | pip | PyPI wheel, NO JIT |
+| numpy | 1.26.4 | pip | UniRig pin, isolated |
+| bpy | 4.2.0 | pip | cp311 wheel |
+| flash-attn | SDPA shim | in-notebook code | Build-free |
+| torch_scatter | latest | PyG wheels | torch 2.6.0+cu124 |
+| torch_cluster | latest | PyG wheels | torch 2.6.0+cu124 |
+| transformers | 4.51.3 | pip | UniRig pin, isolated |
+| open3d | latest | pip | |
+| trimesh | latest | pip | |
+| einops | latest | pip | |
+| omegaconf | latest | pip | |
+| timm | latest | pip | |
 
-## GLB Export Strategy
-- Step 1: Probe each lod*.fbx vertex count via Blender headless
-- Step 2: Match T-pose vertex count to correct LOD FBX
-- Step 3: Override vertices + export GLB with skins (Blender headless)
-- **STRICT**: Abort on vertex mismatch (never silently export stock mesh)
-- Fallback: pygltflib static GLB (no rigging) → trimesh static GLB
+## bpy Strategy
+- `pip install bpy==4.2.0` in conda env (Python 3.11 -> cp311 wheel likely exists)
+- bpy is HARD REQUIREMENT: extract.py imports bpy at top level
+- No Blender portable fallback (extract.py needs torch+spconv in same process)
 
-## Key URLs
-- SAM 3D Body: https://github.com/facebookresearch/sam-3d-body
-... (9 more lines)
+## flash-attn Strategy
+- DO NOT attempt to build flash-attn (fails on Colab)
+- SDPA monkey-patch: inject fake flash_attn module -> torch.nn.functional.scaled_dot_product_attention
+- Same pattern as trellis2's xformers shim
+... (24 more lines)
 
 ```
 
 ### tasks.md
 
 ```
-# Tasks: SAM 3D Body Avatar
+# Tasks: UniRig Auto-Rigging (condacolab redesign)
 
-- [x] Research SAM 3D Body, MHR, SAM-Body4D requirements
-- [x] Analyze Colab 2026.01 runtime for dependency conflicts
-- [x] Design dependency installation strategy (Colab-safe)
-- [x] Create recipe.yaml with runtime specs
-- [x] Create requirements_opt1.txt (minimal, Colab-safe)
-- [x] Write notebook: GPU & environment check
-- [x] Write notebook: HuggingFace authentication
-- [x] Write notebook: Dependency installation (no conflicts)
-- [x] Write notebook: Clone SAM 3D Body + Detectron2 + MoGe
-- [x] Write notebook: MHR installation + assets download
-- [x] Write notebook: Model loading
-- [x] Write notebook: Image upload + SAM 3D Body inference
-- [x] Write notebook: 3D mesh visualization
-- [x] Write notebook: T-pose generation via MHR
-- [x] Write notebook: Rigged GLB export via Blender headless
-- [x] Write notebook: Download results
-- [x] Write notebook: Gradio endpoint
-- [x] Create notebook_manifest.yaml
-- [x] Generate .ipynb notebook file
-- [x] Test on Colab A100: inference OK (6.1s, 18439 verts)
-- [x] Test on Colab A100: Blender 4.2 FBX->GLB export with skinning OK
-- [x] Test on Colab A100: skinning verification 5/5 PASS (126 joints)
-- [x] Multiple review rounds (5 rounds of AI review + fix)
+## v1 (direct pip) — FAILED
+- [x] Research UniRig architecture, dependencies, API
+- [x] Cross-reference 5 auto-rigging research documents
+- [x] Create recipe + SSOT docs + notebook (direct pip approach)
+- [x] Review round 1-3: bpy, flash-attn, GLB-only, fail-fast
+- [x] Test on Colab 2026.01: spconv FAILED (cumm JIT build error)
+- [x] Test on Colab 2025.07: spconv FAILED (same cumm error)
+- [x] Root cause: cumm __init__.py always JIT builds, headers missing
+- [x] Decision: condacolab isolation required (same as trellis2)
+
+## v2 (condacolab) — CURRENT
+- [x] Read trellis2 context.md for condacolab patterns/pitfalls
+- [x] Plan condacolab redesign (6 phases)
+- [x] Update recipe docs (plan, context, tasks)
+- [x] Phase 2: Notebook Cell A-B (GPU check + condacolab install)
+- [x] Phase 3: Notebook Cell C (conda verify + torch + spconv)
+- [x] Phase 4: Notebook Cell D-E (UniRig clone + deps + checkpoints)
+- [x] Phase 5: Notebook Cell F-H (pipeline + verify + Gradio)
+- [x] Phase 6: Commit + push
+- [x] Audit notebook against upstream UniRig launch scripts and flash-attn imports
+- [x] Patch notebook for `_UNIRIG_PYTHON` propagation, fail-fast verification, and Cell G import safety
+- [x] Sync recipe metadata and notebook manifest with condacolab v2 notebook
+- [x] Harden flash-attn shim against stale `flash_attn.py` shadowing in site-packages
+- [x] Patch skeleton model config to avoid Hugging Face `flash_attention_2` metadata check
+- [x] Test on Colab 2025.07 + A100: spconv import
+- [x] Test on Colab 2025.07 + A100: bpy import
+- [x] Test on Colab 2025.07 + A100: full pipeline end-to-end (139s, 52 joints, textures preserved)
+- [x] Test skinning quality on clothed humanoid mesh (decimated_clothing_v4.glb → 58MB rigged GLB, 6/6 PASS)
 ```
 
 ## Uncommitted Changes (IN PROGRESS)
 
 ```
-M recipes/sam3d-body-avatar/docs/tasks.md
+M .claude/CLAUDE.md
+ M .claude/_context_pack.md
+ M .claude/last_recipe.txt
+ M outputs/notebooks/unirig.ipynb
+ M recipes/unirig/docs/context.md
  M recipes/unirig/docs/tasks.md
+ M recipes/unirig/notebook_manifest.yaml
+ M recipes/unirig/recipe.yaml
+ M recipes/unirig/requirements_opt1.txt
 ?? .cache_unirig/
-?? .claude/MEMORY.md
 ?? compositResearch/
 ?? recipes/sam3d-body-avatar/avatar_static.glb
 ```
 
 Changed files:
 ```
-recipes/sam3d-body-avatar/docs/tasks.md |  6 +++++-
- recipes/unirig/docs/tasks.md            | 10 +++++-----
- 2 files changed, 10 insertions(+), 6 deletions(-)
+.claude/CLAUDE.md                     | 255 +++++----
+ .claude/_context_pack.md              | 220 +++++---
+ .claude/last_recipe.txt               |   2 +-
+ outputs/notebooks/unirig.ipynb        | 946 ++++++++++++++++++++++++++++++++--
+ recipes/unirig/docs/context.md        |  11 +
+ recipes/unirig/docs/tasks.md          |  13 +-
+ recipes/unirig/notebook_manifest.yaml | 894 +++++++++++++++++++++++++++++++-
+ recipes/unirig/recipe.yaml            |   3 +-
+ recipes/unirig/requirements_opt1.txt  |  19 +-
+ 9 files changed, 2134 insertions(+), 229 deletions(-)
 ```
