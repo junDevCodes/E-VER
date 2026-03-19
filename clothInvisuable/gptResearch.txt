@@ -1,0 +1,240 @@
+# 리깅된 3D 아바타 GLB에서 상의 의류만 남기고 비의류 영역 자동 투명화 심층 리서치
+
+## 배경과 문제의 기술적 난점
+
+사용자 파이프라인은 단일 사진에서 시작해 entity["company","Microsoft","software company"]의 **TRELLIS.2**로 텍스처가 포함된 3D 메쉬(GLB)를 생성하고, 이어서 **UniRig**로 52-joint 스켈레톤이 적용된 리깅 GLB를 얻는 흐름으로 정리할 수 있습니다. TRELLIS.2는 “image-to-3D” 대규모 모델로 PBR 텍스처 자산을 생성하는 것을 목표로 공개되어 있고, UniRig는 다양한 메쉬를 자동으로 리깅하는 통합 프레임워크로 공개되어 있습니다. citeturn19search0turn19search1turn19search2
+
+요구사항은 “상의 의류(자켓/셔츠)만 보이고, 피부/하의/머리는 전부 투명”이며 **완전 자동화**가 필수입니다. 또한 **리깅 유지** 때문에 vertex 삭제가 불가하고, 결과는 glTF/GLB의 투명 렌더링 모드(요청상 `alphaMode: BLEND`)로 웹에서 렌더링해야 합니다. glTF 2.0은 `alphaMode`로 `"OPAQUE"`, `"MASK"`, `"BLEND"`를 정의하고, 특히 `"BLEND"`는 깊이 정렬/깊이 기록 여부 등이 구현체에 따라 달라 “완벽하고 빠른 보편 해법이 없다”고 명시합니다. 즉, 완전히 투명(Alpha≈0)인 영역을 많이 만들수록 런타임 엔진의 투명 정렬 이슈를 더 자주 만나게 됩니다. citeturn9view2turn9view0turn0search26
+
+핵심 난점은 UV 특성입니다. 요청하신 것처럼 TRELLIS 계열이 만든 메쉬는 “per-face UV island”에 가까워 (삼각형 단위로 UV가 흩어진 atlas) 텍스처 이미지 자체가 사람 형태처럼 보이지 않습니다. 이 때문에 **텍스처 이미지**에 human parsing을 직접 돌려 마스크를 얻는 전략은 구조적으로 성립하기 어렵습니다(마스크는 사람 형태를 전제로 학습). citeturn19search5
+
+추가로, glTF는 UV 원점(0,0)을 “텍스처 이미지의 좌상단”으로 둡니다. 즉 파이프라인 어딘가에서 V축을 뒤집거나(`v = 1 - v`) 텍스처를 교체할 때 flipY 처리가 어긋나면, “특정 각도에서만 맞는 것처럼 보이는” 현상이 실제로 발생할 수 있습니다. (three.js에서 glTF UV 규약에 맞추려면 텍스처 교체 시 `flipY=false`가 필요하다는 논의가 반복적으로 나옵니다.) citeturn20search9turn20search2turn20search14turn20search4
+
+이 난점을 감안하면, **정답에 가까운 방향**은 “사람 형태로 해석 가능한 이미지 공간에서 파싱 → (카메라/렌더링 기반) 3D 표면으로 라벨을 투영 → UV/vertex/material로 반영”입니다.
+
+## 최우선 접근: 렌더링과 투영으로 2D 파싱 결과를 3D에 역매핑
+
+아래는 요청하신 방법 1과 3을 “왜 성립하는지 / 어떻게 구현하는지” 관점에서 정리한 것입니다. 결론부터 말하면, **카메라를 신뢰할 수 있으면 단일 사진 역매핑(방법 1)**이 빠르고, 카메라가 불명확하거나 후면까지 안정적으로 처리하려면 **멀티뷰 렌더링 기반(방법 3)**이 가장 실전적입니다.
+
+image_group{"layout":"carousel","aspect_ratio":"16:9","query":["per-face UV islands texture atlas triangles","multi-view rendering segmentation projection onto mesh","glTF alphaMode blend transparency example"],"num_per_query":1}
+
+### 원본 사진 human parsing 결과를 메쉬로 역투영하는 방식
+
+이 접근은 “사진 픽셀 라벨(상의/피부/하의/머리)”을 메쉬의 face/vertex로 옮긴 뒤, 그 결과를 UV로 다시 베이킹해서 텍스처 알파를 만드는 흐름입니다.
+
+1) **원본 사진에서 human parsing 수행**  
+실무에서 즉시 쓰기 쉬운 선택지는 **SCHP(Self-Correction Human Parsing)** 계열입니다. SCHP는 LIP/ATR 등 대표 데이터셋에 대한 pretrained를 제공하고, 라벨에 ‘Hair’, ‘Upper-clothes’, ‘Coat’, ‘Pants’, ‘Face’, ‘Left/Right-arm’, ‘Left/Right-leg’ 등 의류/신체 파트가 포함됩니다. 즉 “상의만 남기고 나머지 제거” 같은 규칙을 라벨 기반으로 정의하기 좋습니다. citeturn11view0turn13search0  
+**Graphonomy**도 범용 human parsing을 목표로 하고, 관련 코드/논문이 공개되어 있습니다. citeturn12view1turn12view0turn0search21
+
+2) **사진의 카메라(내·외부 파라미터)와 3D 메쉬의 대응이 필요**  
+여기서 실현 가능성을 좌우하는 것이 “TRELLIS.2가 생성 과정에서 사용한 카메라 파라미터/정렬 정보를 얻을 수 있느냐”입니다. TRELLIS.2는 image-to-3D 생성 모델로 공개되어 있으나, 외부에 내보내는 GLB에 입력 사진과의 정확한 카메라 정렬이 항상 포함된다고 단정하기는 어렵습니다(구현/추출 방식에 따라 다름). 따라서 **카메라 정보를 확보 못하면**, 실루엣/키포인트 기반으로 카메라를 추가 추정해야 하고 난이도가 급상승합니다. citeturn19search0turn19search27
+
+3) **역투영(이미지 라벨 → face/vertex 라벨링)의 표준 구현 루트**  
+가장 구현이 깔끔한 길은 “래스터라이저가 제공하는 `pix_to_face`(픽셀이 맞는 face 인덱스)와 barycentric coordinate(픽셀의 삼각형 내부 좌표)”를 이용하는 것입니다. 예를 들어 entity["organization","PyTorch3D","facebook research library"]의 래스터라이저는 픽셀별로 어떤 face가 가장 가까운지(`pix_to_face`)와 barycentric를 반환하며, 이를 통해 픽셀의 속성을 face/vertex로 환산할 수 있음을 문서로 설명합니다. citeturn14search29turn14search5  
+또한 UV 텍스처 샘플링은 “barycentric로 vertex UV를 보간한 뒤 텍스처를 샘플”하는 방식으로 정의되므로, 반대로 “픽셀 라벨을 face에 누적”하는 것도 같은 매커니즘으로 구현할 수 있습니다. citeturn14search1turn14search29
+
+4) **face 라벨 → UV 알파 텍스처 베이킹**  
+사진에서 얻은 라벨을 face 단위로 모은 뒤, “투명 처리 대상 face의 UV 삼각형 영역만 alpha=0”으로 칠하면 됩니다. 중요한 점은 UV가 per-face island이므로, 텍스처 상에서 형태학적 연산(팽창/침식)을 하면 서로 무관한 삼각형들이 섞여 오염됩니다. 따라서 **후처리는 메쉬 인접 그래프(3D 인접성)에서 하고**, 최종 단계에서만 UV에 베이킹하는 편이 안정적입니다(이는 UV atlas의 비연속성에서 자연스럽게 따라오는 설계 제약입니다).  
+GPU 베이킹은 entity["organization","NVIDIA","gpu company"]의 **nvdiffrast** 같은 래스터화 프리미티브 라이브러리를 쓰면 고속으로 처리할 수 있습니다. nvdiffrast는 PyTorch 기반 고성능 래스터화 연산을 제공하는 라이브러리로 소개됩니다. citeturn14search0turn14search8
+
+이 방식(단일 사진 역투영)의 본질적 한계는 **가려진 부위(후면/측면) 라벨 부재**입니다. “상의만 남긴다”를 완전하게 하려면 결국 멀티뷰 또는 3D 세그멘테이션이 필요합니다.
+
+### 멀티뷰 렌더링 기반 human parsing을 3D에 융합하는 방식
+
+단일 사진 대신, GLB를 여러 시점에서 렌더링해 “각 픽셀 ↔ face”를 확보하고, 각 뷰에서 얻은 파싱 라벨을 3D face/vertex에 반복적으로 투영·누적한 뒤 다수결/확률로 결정하는 방식입니다.
+
+이 흐름은 최근 2D 마스크를 3D로 올리는 연구들(예: SAM3D, Open3DIS, OpenMask3D)이 공통으로 채택하는 패턴과 같습니다. SAM3D는 다중 RGB 프레임에서 2D 마스크를 만들고 depth를 통해 3D로 투영해 병합하는 파이프라인을 명시하고, Open3DIS는 2D 마스크 집계를 이용해 3D proposal을 만드는 모듈을 기여로 내세웁니다. OpenMask3D도 posed RGB-D 프레임을 입력으로 multi-view fusion을 수행하는 구성을 문서화합니다. citeturn10view0turn16search3turn0search15turn10view1turn0search11
+
+이 방법이 사용자 케이스에서 특히 강한 이유는:
+
+- **카메라 불확실성 제거**: “원본 사진 카메라”를 몰라도, 내가 배치한 가상 카메라로 렌더링하므로 투영이 완전하게 정의됩니다.
+- **후면/측면 커버 가능**: yaw를 0~360도로 돌리면 “머리/하체/피부”는 어떤 시점에선 반드시 보이므로 누적 증거로 제거할 수 있습니다.
+- **false positive 억제 설계가 쉬움**: “어떤 face가 상의로 분류될 증거가 조금이라도 있으면 유지”처럼 보수적으로 설계할 수 있어 “옷을 절대 투명화하면 안 됨” 요구에 유리합니다(정확도 요구가 ‘정밀한 제거’보다 ‘옷 보존’에 더 가깝기 때문).
+
+구현 측면에서, headless 렌더링은 Python에서 **pyrender OffscreenRenderer** 같은 선택지가 있고, headless GPU 렌더링을 위해 EGL 백엔드를 지원한다는 문서가 있습니다. citeturn14search18turn14search6  
+다만 “semantic 파싱 모델(SCHP/Graphonomy)이 렌더링 이미지에도 잘 작동하느냐”가 품질을 좌우하므로, 렌더링은 **조명/음영을 최소화한 텍스처 기반(unlit에 가까운) 이미지**를 쓰는 편이 안정적인 경우가 많습니다(이는 모델 도메인 차이를 줄이기 위한 실무적 선택입니다).
+
+## 보조 접근: 3D 신호 결합과 3D AI 세그멘테이션
+
+### 위치와 색상 결합 세그멘테이션의 현실적인 한계와 보완점
+
+사용자께서 시도하신 “Y좌표 기반 분리”는 상체 의류 경계(목둘레, 소매 끝, 허리선)의 형태가 사람마다 달라서 **결정경계가 원천적으로 불안정**하다는 문제가 있습니다. 여기에 per-face UV atlas 때문에 텍스처 공간에서의 연속성을 활용하기도 어렵습니다.
+
+다만 완전히 버릴 필요는 없고, 아래처럼 “보수적 안전장치”로 쓰면 가치가 있습니다.
+
+- **조인트/스키닝 가중치 기반 coarse prior**  
+Y좌표 대신 “dominant bone(가중치가 가장 큰 joint)” 또는 “head/leg 계열 joint 영향이 큰 vertex는 제거 후보” 같은 규칙을 만들면, 적어도 머리·하체 같은 큰 영역은 안정적으로 잡힐 가능성이 큽니다. (UniRig가 만든 스키닝이 정상이라면, 머리/다리 쪽 weight가 상체 의류보다 분리될 확률이 높습니다.) citeturn19search1  
+이 prior는 “옷을 절대 투명화하면 안 됨” 규칙과도 잘 맞습니다. 즉, **상의 의류를 지키는 쪽으로 임계값을 매우 보수적으로 잡고**, 확실한 머리/다리만 제거하는 전략이 가능합니다.
+
+- **색상(피부색) 기반은 단독 사용이 위험**  
+SCHP 논문 초록이 지적하듯, human parsing에서 어렵고 노이즈가 많은 부분이 “경계가 애매하고 외관이 비슷한 카테고리”입니다. 색상 기반 분류는 이 문제를 정면으로 다시 만드는 셈이라, 상의/바지 색이 비슷하거나 어두운 경우에 쉽게 무너집니다. citeturn13search0  
+따라서 색상은 “제거”가 아니라 “제거하지 않기 위한 증거(상의 보호)”로 쓰는 편이 안전합니다(예: 상의로 분류된 영역과 텍스처 색상/질감이 비슷한 face는 보존).
+
+요약하면, 방법 2는 “단독 해결책”이라기보다, 아래의 강한 방법들(멀티뷰/3D AI)의 **후처리 안정화**로 넣는 것이 합리적입니다.
+
+### 3D 전용 의류 세그멘테이션 모델의 최신 동향과 적용 가능성
+
+요청하신 “PointNet/PointNet++ 같은 3D 세그멘테이션”은 연구적으로는 매우 성숙했습니다. PointNet은 point set을 직접 소비해 분류/세그멘테이션을 수행하는 아키텍처로 소개되며, PointNet++는 로컬 구조를 계층적으로 학습하도록 확장합니다. citeturn15search0turn15search3turn15search4  
+문제는 “사람/의류”에 대해 **바로 쓸 수 있는 pretrained와 라벨 체계**입니다. 일반 shape 세그멘테이션 pretrained가 있더라도, 사용자 메쉬(생성형 모델 산출물, 임의 토폴로지, 사진 기반 텍스처)로의 도메인 갭이 큽니다.
+
+여기서 2024년 이후 가장 직접적으로 유용한 자료가 **CloSe**입니다.
+
+- CloSe는 “3D clothing segmentation 데이터셋(3167 scans, 18 clothing classes)”과 함께 CloSe-Net 모델을 제시합니다. citeturn16search8turn17view0turn16search4
+- GitHub 문서에 따르면 **pretrained 모델을 내려받아 inference를 돌리는 경로(demo.py)가 제공**됩니다. citeturn17view0
+- 데이터 라벨에는 ‘Body’, ‘Hair’, ‘Pants’, ‘Jacket’, ‘Coat’, ‘Shirt’, ‘TShirt’, ‘Hoodies’ 등이 포함되어 있어, 사용자 목표(상의만 남기기)를 **라벨 기반으로 직접 정의**할 수 있습니다. citeturn18view0
+
+즉, 방법 6은 과거에는 “학습 데이터가 없어서 어렵다”에 가까웠지만, CloSe 덕분에 **‘pretrained 존재’ 측면에서는 실현 가능성이 크게 상승**했습니다. 다만 여전히 리스크는 있습니다.
+
+- CloSe는 “스캔 데이터”에 최적화되어 있고, TRELLIS.2 생성 메쉬는 스캔과 유사한 노이즈/분할을 갖지만 완전히 동일하진 않습니다(도메인 갭).
+- 입력 크기(960K vertices)가 모델이 가정하는 전처리 샘플 수보다 크면, 다운샘플 후 라벨을 최근접 보간으로 다시 퍼뜨려야 할 수 있습니다(이 부분은 구현 설계 이슈).
+
+그럼에도, “UV atlas 문제를 완전히 우회하면서 상의/비상의 분리를 3D에서 직접 한다”는 점에서 매우 매력적인 후보입니다.
+
+## 런타임과 포맷 레벨 접근: 셰이더, Vertex Color, 멀티 머티리얼
+
+이 섹션은 “어떻게 가릴지”라는 **출력 표현 방식**에 관한 방법 4/5/7을 다룹니다. 중요한 결론은, 세그멘테이션이 어느 정도 되었다면 “텍스처 알파를 굳이 칠하지 않고도” 투명화를 구현할 수 있는 경로가 glTF에 존재한다는 점입니다.
+
+### 런타임 셰이더 기반 투명화의 장단점
+
+방법 4는 “GLB 파일을 손대지 않고 three.js 셰이더에서 discard/alpha 조절”하는 방식입니다. 장점은 디버깅이 빠르고 threshold를 런타임에 조절할 수 있다는 점입니다. 단점은:
+
+- 엔진 종속(three.js 재질/렌더 상태에 강하게 묶임)
+- 분류 신호가 Y좌표/색상 같은 휴리스틱이면 정확도 한계가 그대로 남음
+- `"BLEND"` 투명은 정렬 이슈가 생기기 쉬움(glTF 스펙도 이 문제를 언급) citeturn9view0turn9view2
+
+즉, 방법 4는 “프로토타입/임계값 튜닝/임시 대응”으로는 좋지만, “상의 절대 보존” 수준의 안정성을 요구하면 결국 더 강한 세그멘테이션 신호가 필요합니다.
+
+### Vertex Color Alpha 채널을 마스크로 쓰는 방식
+
+glTF는 `COLOR_n` vertex attribute를 허용하며, `VEC3`일 때 알파는 1.0으로 간주된다고 명시합니다. 또한 primitive가 `COLOR_0`를 제공하면 base color에 대한 추가 multiplier로 작동한다고 설명합니다. 즉 `COLOR_0`를 `VEC4`로 두고 알파를 넣으면, “텍스처 알파를 건드리지 않고도” vertex 단위 투명 마스크를 실어 보낼 수 있는 여지가 있습니다. citeturn8view0turn5search3turn1search21
+
+three.js 쪽도 “vertex colors는 RGB 또는 RGBA를 지원하며, 버퍼 attribute가 3컴포넌트(RGB)인지 4컴포넌트(RGBA)인지에 따라 달라진다”는 문서/논의가 있습니다(다만 실제 재질/셰이더에 alpha가 어떻게 반영되는지는 버전·재질에 따라 점검이 필요합니다). citeturn5search2turn5search4turn1search1
+
+이 방식의 핵심 장점은 per-face UV atlas 문제를 **완전히 우회**한다는 점입니다. 단점은:
+
+- vertex 단위라 경계가 거칠 수 있음(특히 소매 끝/목둘레)
+- 일부 툴체인에서 `COLOR_0` 알파가 무시될 수 있으므로 뷰어별 검증 필요
+
+### 2-material 분리의 안정성과 glTF 스펙 적합성
+
+glTF에서 메쉬는 “primitives 배열의 집합”이고, primitive는 GPU draw call에 해당하며 각 primitive는 material을 가질 수 있습니다. 따라서 face를 두 그룹(의류/비의류)으로 나눠 **같은 mesh 안에 primitive 2개**를 두고 material을 다르게 지정하는 것이 가능합니다. citeturn8view3turn8view2turn7view0
+
+스키닝 관점에서도, 노드가 `skin`을 가지는 경우 모든 `mesh.primitives`는 `JOINTS_0`, `WEIGHTS_0`를 가져야 한다고 되어 있어, “리깅을 건드리지 않고” primitive를 분리하는 설계가 스펙과 잘 맞습니다. citeturn8view2turn8view3
+
+비의류 material은 다음 중 하나로 처리할 수 있습니다.
+
+- 요청하신 대로 `alphaMode: "BLEND"` + baseColorFactor 알파=0 (완전 투명)  
+- 더 안전하게(깊이/정렬 부작용 감소) `alphaMode: "MASK"`로 하고 alphaCutoff/alpha 텍스처 조합으로 사실상 discard 유도  
+다만 사용자는 BLEND를 요구했으므로, 보고서의 “정합” 기준에서는 BLEND를 기본으로 두되, 스펙이 BLEND의 구현차/정렬문제를 명시한다는 점을 함께 고려해야 합니다. citeturn9view2turn9view0
+
+## 방법별 비교와 추천 우선순위
+
+아래 표는 “완전 자동화 + GLB 출력 + 옷 false positive 최소화”를 최우선 기준으로 평가한 것입니다. (정확도는 ‘상의 보존’ 관점의 체감 정확도를 더 크게 반영했습니다.)
+
+| 방법 | 핵심 아이디어 | 실현 가능성 | 정확도 | 구현 난이도 | 추천 우선순위 | 핵심 참고 자료 |
+|---|---|---|---|---|---:|---|
+| 원본 사진 세그멘테이션 → 역매핑 | 원본 사진에서 SCHP/Graphonomy로 라벨 → (카메라 필요) 메쉬 face로 투영 → UV 알파 베이크 | 중간 | 중간~높음(가시영역) | 높음 | 4 | SCHP pretrained 및 라벨 체계 citeturn11view0turn13search0 / Graphonomy citeturn12view1turn12view0 |
+| 3D 위치+텍스처 색상 결합 | Y/본/가중치로 coarse 분리 + 색상으로 보정 | 높음 | 낮음~중간 | 중간 | 6 | SCHP가 지적하는 경계/유사외관 난점(색 기반 단독의 구조적 한계) citeturn13search0 |
+| 멀티뷰 렌더링 기반 세그멘테이션 | 여러 뷰 렌더 → 각 뷰 파싱 → pix_to_face로 face 라벨 누적 → UV 알파 베이크 | 높음 | 높음 | 높음 | 1 | 2D→3D 투영/융합 계열: SAM3D citeturn10view0turn16search3, Open3DIS citeturn0search15, OpenMask3D citeturn10view1turn0search11 / PyTorch3D pix_to_face citeturn14search29 / headless pyrender EGL citeturn14search18 |
+| three.js 셰이더 런타임 처리 | 런타임에서 position/본/마스크로 discard/alpha | 높음 | 낮음~중간 | 낮음 | 7 | glTF BLEND의 구현차/정렬 이슈 citeturn9view0turn9view2 |
+| Vertex Color Alpha 마스크 | `COLOR_0`(VEC4)에 alpha 마스크 저장, 텍스처 수정 없이 투명화 | 중간 | 중간 | 중간 | 5 | glTF COLOR_n/alpha 규정 citeturn8view0turn5search3 / three.js RGBA vertex color 지원 논의 citeturn5search2turn5search4 |
+| AI 기반 3D 의류 세그멘테이션 | CloSe-Net 같은 3D 의류 라벨러로 vertex/face 분류 → 마스크 반영 | 중간~높음 | 높음(성공 시) | 높음 | 2 | CloSe pretrained/inference 안내 citeturn17view0 / CloSe 라벨 체계(Body/Hair/Pants/Jacket…) citeturn18view0 / PointNet 계열 배경 citeturn15search0turn15search3 |
+| 2-material 분리 | 세그멘테이션 결과로 face를 두 primitive로 분리, 비의류 material을 투명 처리 | 높음 | 세그멘테이션에 의존 | 중간 | 3 | glTF mesh.primitives 구조 citeturn8view3turn7view0 / skin+primitives 요구 citeturn8view2 / alphaMode 규정 citeturn9view2 |
+
+핵심 관찰은 다음과 같습니다.
+
+- “상의가 투명화되면 안 된다”는 요구는 보통 세그멘테이션에서 **false positive(옷을 비의류로 오인)**를 극도로 줄여야 한다는 뜻입니다. 이럴 때는 단일 휴리스틱(높이, 색상)보다, **멀티뷰 합의**나 **3D 전용 모델(CloSe)**처럼 “증거를 누적”할 수 있는 방법이 유리합니다. citeturn10view0turn18view0
+- UV atlas 문제는 “마스크를 어디에 저장하느냐”를 바꿔 우회할 수 있습니다(예: vertex alpha, primitive 분리). glTF 스펙 차원에서 primitive/material 분리는 정식 기능입니다. citeturn8view3turn7view0turn8view2
+
+## 지금 당장 적용 가능한 가장 효과적인 TOP 3 구현 로드맵
+
+여기서는 “오늘 바로 PoC를 만들 수 있는 수준”으로 구현 방향을 구체화합니다. 공통 원칙은 하나입니다.
+
+- **의류를 보호하는 방향으로 보수적으로 설계**: 애매하면 “투명화하지 말고 남긴다”.  
+  (피부가 조금 남는 것은 웹캠 합성에서 어느 정도 용인 가능하지만, 상의가 뚫리면 즉시 실패 케이스가 되기 때문입니다.)
+
+### 멀티뷰 렌더링 기반 파싱 후 UV 알파 베이킹
+
+**목표**: 완전 자동, 후면 포함, false positive 최소화. (가장 추천)
+
+**핵심 구성 요소**
+- 렌더러: headless 렌더링(예: pyrender의 EGL) 또는 GPU 래스터라이저(PyTorch3D/nvdiffrast) citeturn14search18turn14search29turn14search0
+- 파서: SCHP pretrained (LIP/ATR 라벨) citeturn11view0turn13search0
+- 투영: pix_to_face + face 라벨 누적(PyTorch3D가 표준적으로 제공) citeturn14search29turn14search5
+- 베이킹: face 단위 결과를 UV에 래스터화(nvdiffrast 추천) citeturn14search0turn14search8
+
+**구현 순서**
+1. GLB 로드 후, 스킨/리깅 정보는 그대로 유지한 채 “정적 메쉬 데이터(positions, indices, uvs)”를 추출합니다.
+2. 카메라를 원통형으로 배치합니다. 예를 들어 yaw 0~330도를 30도 간격(12뷰) + 약간의 상/하 pitch(추가 4뷰)로 총 16뷰 정도부터 시작합니다.  
+3. 각 뷰마다 다음을 수행합니다.  
+   - (a) 메쉬를 “텍스처가 보이는” RGB로 렌더링  
+   - (b) 동시에 depth(또는 pix_to_face)도 확보  
+   - (c) 렌더된 RGB에 SCHP를 적용해 픽셀 라벨맵 획득  
+   - (d) 각 픽셀의 라벨을 `pix_to_face`로 해당 face에 누적 (face별 라벨 히스토그램/확률 벡터 생성) citeturn14search29turn10view0
+4. face별로 “상의 유지 라벨(Upper-clothes/Coat/…에 해당)”과 “제거 라벨(Hair/Face/Arms/Legs/Pants/…)”을 나눠 voting 합니다.  
+   - 옷 false positive를 최소화하려면, 제거는 “제거 라벨 확률이 매우 높고, 상의 라벨 확률이 매우 낮을 때만” 허용하는 방식이 안전합니다.
+5. 3D 인접성 기반 후처리를 적용합니다. (UV에서 dilation 하지 말고, face adjacency에서 작은 구멍을 메우는 방향)  
+6. UV 알파 텍스처를 베이크합니다. 제거 face의 UV 삼각형만 alpha=0, 유지 face는 alpha=1로 칠합니다. (UV island가 작으므로 “빈틈(크랙)”을 줄이려면 conservative rasterization 또는 소폭의 내부 방향 확장을 고려합니다.)  
+7. glTF material을 `alphaMode: "BLEND"`로 설정하고 PNG RGBA 텍스처로 저장합니다. glTF에서 alphaMode의 의미는 스펙에 명시되어 있습니다. citeturn9view2turn9view0
+
+**엣지 케이스 대응**
+- **목둘레**: 파서가 얼굴/목 피부를 상의로 잘못 분류하는 경우가 있는데, 반대로 “상의가 피부로 오인”되면 치명적입니다. 따라서 목 주변은 “상의 유지 쪽으로 팽창”시키는 후처리가 더 안전합니다(보수적 보존).
+- **소매 끝/손**: “Left/Right-arm” 라벨과 “Upper-clothes” 라벨이 경합할 수 있습니다. 이 구간 역시 “상의가 있는 경우엔 유지”가 안전합니다.
+- **허리선**: 상의가 길면 Pants와 접합니다. 멀티뷰 voting에서 ‘Pants’ 증거가 강해도 상의 증거가 조금이라도 있으면 유지하도록 설계하면 false positive를 줄일 수 있습니다.
+
+### CloSe-Net으로 3D 의류 라벨링 후 마스크 반영
+
+**목표**: UV atlas 문제를 원천 우회하고, 3D에서 “상의/비상의”를 직접 분리.
+
+**왜 지금 당장 가능한가**
+- CloSe는 3DV 2024 기반으로 공개되었고, pretrained 모델 다운로드 및 demo inference 흐름이 안내되어 있습니다. citeturn17view0turn16search8
+- 라벨 체계에 ‘Body’, ‘Hair’, ‘Pants’, ‘Coat’, ‘Shirt’, ‘Hoodies’, ‘Jacket’ 등이 포함되어 있어 “상의만 남기기”를 라벨 규칙으로 만들 수 있습니다. citeturn18view0
+
+**구현 순서**
+1. GLB에서 vertex/face를 추출해 “scan-like point set”을 만듭니다.  
+   - points = vertex position  
+   - normals = vertex normal  
+   - colors = 텍스처를 UV로 샘플해 vertex color로 구성(가능하면)  
+2. CloSe의 inference 입력 포맷에 맞춰 전처리합니다(레포에서 `prep_scan.py` 참고 안내가 있습니다). citeturn17view0turn18view0  
+3. CloSe-Net inference를 돌려 vertex별 라벨을 얻습니다.  
+4. 유지할 라벨을 다음처럼 정의합니다.  
+   - 유지: Shirt, TShirt, Vest, Coat, Hoodies, Jacket (상황에 따라 Dress)  
+   - 제거: Body, Hair, Pants, ShortPants, Shoes, Hat 등  
+   라벨 인덱스/이름은 CloSe 문서에 정리되어 있습니다. citeturn18view0
+5. 라벨 결과를 최종 출력 방식(텍스처 알파 베이크 / vertex alpha / 2-material 분리) 중 하나로 반영합니다.  
+   - 사용자 요구 “동일 GLB + 투명 텍스처”에 맞추려면, 최종적으로는 UV 알파 베이크가 필요합니다(멀티뷰 방식과 동일).  
+   - 다만 CloSe를 쓰면 “세그멘테이션”이 강해지고, UV 베이킹은 단순한 후처리로 격하됩니다.
+
+**리스크와 완화**
+- 도메인 갭(스캔 vs 생성 메쉬)이 있을 수 있으므로, 첫 적용 시에는 “제거를 더 보수적으로” 두고, 상의 라벨이 조금이라도 나오면 유지하는 규칙이 안전합니다.
+- 입력 vertex 수가 너무 크면 샘플링 후 최근접 보간으로 복원하는 전략이 필요합니다(성능/메모리 관점).
+
+### glTF primitive 2개로 분리해 의류와 비의류를 다른 material로 처리
+
+**목표**: “텍스처 알파를 칠하는” 일이 UV atlas 때문에 까다롭거나, 렌더러에서 투명 텍스처 처리 이슈가 있을 때, 더 안정적인 전송 포맷을 만든다.
+
+**근거**
+- glTF는 메쉬를 primitives 배열로 정의하고 primitive마다 material을 둘 수 있습니다. citeturn8view3turn7view0  
+- 스키닝은 노드 단에서 적용되며, 스키닝 노드에서는 각 primitive가 JOINTS/WEIGHTS를 가져야 함을 명시합니다. 즉 primitive 분리는 리깅을 깨지 않고도 스펙에 맞게 가능합니다. citeturn8view2
+
+**구현 순서**
+1. (어떤 방식이든) face 단위로 “의류 face 집합”과 “비의류 face 집합”을 얻습니다.  
+   - 위의 TOP1(멀티뷰) 또는 TOP2(CloSe) 결과를 그대로 사용하면 됩니다.
+2. 기존 GLB 메쉬의 index buffer를 두 개로 분리합니다:  
+   - primitive A: 의류 faces  
+   - primitive B: 비의류 faces
+3. material을 두 개 둡니다.  
+   - 의류 material: 기존 material 유지  
+   - 비의류 material: `alphaMode="BLEND"`, baseColorFactor alpha=0(완전 투명)  
+   glTF의 alphaMode 의미는 스펙에 명시되어 있습니다. citeturn9view2turn9view0
+4. Three.js 렌더링에서 투명 물체 정렬 문제가 보이면(특히 BLEND), 엔진 설정(깊이쓰기/정렬)과 함께 조정합니다. 스펙은 BLEND에서 구현체별 차이를 인정하고 “0에 가까운 alpha를 discard해 정렬 이슈를 줄일 수도 있다”고 언급합니다. citeturn9view0
+
+**왜 TOP3인가**
+- per-face UV atlas 때문에 “텍스처에 알파를 칠하는 것” 자체가 어렵거나, 베이킹 후 크랙이 생기는 경우가 많습니다. primitive 분리는 이런 문제를 대폭 줄이면서도, glTF 표준 기능만으로 구현됩니다.
+
+---
+
+위 TOP 3는 서로 대체 관계가 아니라 “세그멘테이션 획득(멀티뷰 파싱 / CloSe)”과 “결과를 GLB에 싣는 방법(primitives/material 또는 텍스처 알파)”을 조합할 수 있습니다. 실무적으로는 아래 조합이 가장 안전합니다.
+
+- **1단계(세그멘테이션)**: 멀티뷰 파싱 기반(가장 보편적) → 품질이 부족하면 CloSe로 대체/보강 citeturn10view0turn17view0  
+- **2단계(전달 포맷)**: 텍스처 알파 베이크(요구사항 충족) + 필요 시 primitive 분리로 안정화 citeturn8view3turn9view2

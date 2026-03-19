@@ -1,0 +1,221 @@
+가장 중요한 결론부터 말하면,
+- 이 문제는 텍스처를 직접 파싱하면 안 되고, 먼저 메쉬/face/vertex 단위로 clothing label을 만든 뒤 그걸 UV alpha, vertex alpha, 또는 2-material split로 내보내는 방식이 맞습니다.
+- per-face UV atlas는 오히려 나중엔 장점입니다. 삼각형별 label만 잘 나오면 UV island 간 번짐 없이 alpha를 칠하기 쉽습니다.
+- “옷을 절대 지우면 안 된다”는 조건 때문에, 보수적 다중 신호 결합이 핵심입니다. 즉 숨김은 강한 합의가 있을 때만 하고, 애매한 경계는 남겨야 합니다.
+제가 추천하는 우선순위는 이렇습니다.
+- 1위 렌더링 기반 세그멘테이션 + mesh 투영 + 2-material split
+- 2위 원본 사진 human parsing + 카메라 정렬 + mesh/UV 역투영
+- 3위 vertex/face label을 COLOR_0.a 또는 mask texture로 저장하고, Three.js에서 보수적으로 적용
+- 그 아래는 보조 수단입니다.
+방법 1 — 원본 사진 세그멘테이션 → UV 역매핑
+- 실현 가능성: 높음
+- 정확도: 높음(정면) / 중간(전체)
+- 구현 난이도: 중간~높음
+- 추천 우선순위: 2
+- 원리:
+  - 원본 입력 사진에서 human parsing을 돌려 upper-clothes, coat, scarf, hair, face, arms, pants, legs 라벨을 얻습니다.
+  - 그 라벨을 사진 픽셀 -> 메쉬 표면 -> face/vertex -> UV texel로 역투영합니다.
+- 장점:
+  - 옷/피부/머리 구분은 원본 사진에서 가장 잘 됩니다.
+  - 특히 목둘레, 소매, 헤어라인 같은 영역은 2D 파서가 제일 강합니다.
+- 단점:
+  - 원본 사진과 GLB 사이의 카메라 정렬이 필요합니다.
+  - 단일 사진이라 뒷면은 약합니다.
+- 구현:
+  - human parsing: SCHP, SegFormer-ATR, M2FP
+  - camera/body alignment: DensePose, PARE, HybrIK, MMHuman3D
+  - rasterize/backproject: PyTorch3D
+- 실무 팁:
+  - upper-clothes/coat/scarf만 keep 후보로 두고, hair/face/arms/pants/legs는 hide 후보로 둡니다.
+  - hide는 단일 신호로 하지 말고, torso/upper-arm 3D prior와 합쳐서 결정해야 false positive가 줄어듭니다.
+- 핵심 참고 자료:
+  - SCHP: https://github.com/GoGoDuck912/Self-Correction-Human-Parsing
+  - SegFormer: https://github.com/NVlabs/SegFormer
+  - clothes checkpoint 예시: https://huggingface.co/mattmdjaga/segformer_b2_clothes
+  - DensePose: https://github.com/facebookresearch/detectron2/tree/main/projects/DensePose
+  - MMHuman3D: https://github.com/open-mmlab/mmhuman3d
+  - PyTorch3D: https://github.com/facebookresearch/pytorch3d
+방법 2 — 3D vertex 위치 + 텍스처 색상 결합
+- 실현 가능성: 높음
+- 정확도: 낮음~중간
+- 구현 난이도: 낮음~중간
+- 추천 우선순위: 6
+- 원리:
+  - Y/X/Z, joint proximity, torso/arm distance로 거친 body-part prior를 만들고,
+  - 텍스처 색상으로 피부/머리 보정을 합니다.
+- 문제:
+  - 지금까지 실패한 이유가 구조적으로 맞습니다.
+  - 피부색/바지색/어두운 자켓은 쉽게 충돌하고,
+  - 허리선/목/소매 끝 경계는 geometry heuristic만으로 안정적으로 안 나옵니다.
+- 결론:
+  - 이건 주 판정기가 아니라 보조 prior로만 써야 합니다.
+  - 예를 들어 “hip 아래는 clothing keep 확률 낮춤”, “head 근처는 hide prior 강화” 정도가 적절합니다.
+- 핵심 참고 자료:
+  - 별도 SOTA라기보다 rule-based fusion 쪽
+  - body prior는 DensePose, SMPL, MMHuman3D 쪽 참고가 더 유효
+방법 3 — 렌더링 기반 세그멘테이션
+- 실현 가능성: 높음
+- 정확도: 높음
+- 구현 난이도: 높음
+- 추천 우선순위: 1
+- 원리:
+  - GLB를 여러 시점에서 렌더링합니다.
+  - 각 렌더 이미지에 human parsing을 적용합니다.
+  - 각 픽셀 라벨을 다시 보이는 triangle/vertex에 투영하고, multi-view voting으로 face/vertex label을 만듭니다.
+- 장점:
+  - 원본 사진 없이도 전면/측면/후면 커버가 됩니다.
+  - 최종 산출물이 mesh-level label이라 UV atlas 문제를 우회합니다.
+  - per-face UV라서 face label을 UV에 bake하기 쉽습니다.
+- 단점:
+  - 구현은 가장 복잡합니다.
+  - Trellis texture가 너무 비사실적이면 2D parser 성능이 떨어질 수 있습니다.
+- 가장 좋은 사용법:
+  - 8~24뷰 렌더
+  - 각 view에서 upper-clothes keep score와 hair/face/arms/pants/legs hide score 생성
+  - visibility-aware vote
+  - uncertain face는 keep
+- 경계 처리:
+  - 목, 소매, 허리선은 hard label 대신 confidence로 저장한 뒤 마지막에 conservative threshold
+- 핵심 참고 자료:
+  - PyTorch3D: https://github.com/facebookresearch/pytorch3d
+  - nvdiffrast: https://github.com/NVlabs/nvdiffrast
+  - human parsing은 방법 1과 동일하게 SCHP, SegFormer-ATR, M2FP
+방법 4 — Three.js 런타임 셰이더 기반 투명화
+- 실현 가능성: 높음
+- 정확도: 중간
+- 구현 난이도: 중간
+- 추천 우선순위: 5
+- 원리:
+  - GLB를 수정하지 않고 onBeforeCompile로 fragment discard / alphaTest를 넣습니다.
+  - 입력은 mask texture, vertex alpha, joint-weight rule, position rule 등을 쓸 수 있습니다.
+- 장점:
+  - threshold 조절이 쉽고 디버깅이 빠릅니다.
+  - GLB 다시 쓰지 않아도 됩니다.
+- 단점:
+  - 엔진 종속입니다.
+  - 최종 산출물이 “표준 GLB 자체”로 완결되진 않습니다.
+  - position/joint 기반 discard만으로는 정밀도가 낮습니다.
+- 추천 용도:
+  - 최종 솔루션이라기보다 mask 디버거, 경계 미세조정, 실험용 fallback
+- 핵심 참고 자료:
+  - Three.js GLTFLoader: https://threejs.org/docs/#examples/en/loaders/GLTFLoader
+  - Material: https://threejs.org/docs/#api/en/materials/Material
+방법 5 — Vertex Color Alpha 채널 사용
+- 실현 가능성: 높음
+- 정확도: 중간~높음
+- 구현 난이도: 중간
+- 추천 우선순위: 4
+- 원리:
+  - COLOR_0를 RGBA로 넣고, clothing vertex는 alpha 1, non-clothing vertex는 alpha 0으로 둡니다.
+- 장점:
+  - UV atlas를 완전히 우회합니다.
+  - 960K vertex면 vertex alpha 해상도도 꽤 좋습니다.
+  - 텍스처 수정 없이 동작 가능합니다.
+- 단점:
+  - vertex 단위라 triangle 내부 경계는 거칠 수 있습니다.
+  - 경계가 옷을 가로지르는 mixed triangle이면 완벽하지 않습니다.
+- 가장 좋은 위치:
+  - 방법 1/3으로 만든 face/vertex label의 저장 포맷으로 아주 좋습니다.
+- 핵심 참고 자료:
+  - glTF mesh attributes / COLOR_0: https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#_mesh_primitive_attributes
+방법 6 — AI 기반 3D 메쉬 세그멘테이션
+- 실현 가능성: 중간
+- 정확도: 중간
+- 구현 난이도: 높음
+- 추천 우선순위: 7
+- 원리:
+  - point cloud / mesh segmentation 모델로 vertex를 upper-clothing vs rest로 분류합니다.
+- 현실 판단:
+  - 지금 당장 plug-and-play로 딱 맞는 pretrained는 거의 없습니다.
+  - 가장 가까운 건 CloSe / CloSe-Net 계열이지만, Trellis mesh에 바로 강하게 맞는다고 보긴 어렵습니다.
+- 장점:
+  - 장기적으로는 제일 우아합니다.
+- 단점:
+  - 데이터셋 도메인 차이, hair/body/clothes label mismatch, fine-tune 필요 가능성이 큽니다.
+- 결론:
+  - 지금 당장 제품화용 1순위는 아닙니다.
+  - 다만 나중에 pseudo-label teacher로는 유용합니다.
+- 핵심 참고 자료:
+  - PointNet, PointNet++, Point Transformer, PTv3, MeshCNN
+  - CloSe / CloSe-Net (3DV 2024)
+  - CLOTH3D
+- 실무 해석:
+  - “지금 바로”보다 “후속 개선용 연구 트랙”
+방법 7 — 2-material 분리 (clothing / non-clothing)
+- 실현 가능성: 높음
+- 정확도: 높음 if face labels are good
+- 구현 난이도: 중간
+- 추천 우선순위: 3
+- 원리:
+  - 하나의 skinned mesh를 두 primitive로 나눕니다.
+  - clothing faces는 visible material,
+  - non-clothing faces는 fully transparent material 또는 아예 렌더 안 함.
+- 장점:
+  - glTF 표준적입니다.
+  - clothing은 계속 opaque로 두고, non-clothing만 끌 수 있어서 depth/sorting이 안정적입니다.
+  - per-face UV atlas와 특히 잘 맞습니다. face classification이 되면 primitive split이 자연스럽습니다.
+- 단점:
+  - mixed triangle은 분리 못 합니다.
+  - 정확한 face label이 먼저 필요합니다.
+- 결론:
+  - segmentation 방법이 아니라 가장 좋은 최종 출력 포맷 중 하나입니다.
+- 핵심 참고 자료:
+  - glTF mesh primitives: https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#meshes-overview
+  - glTF tutorial meshes: https://gltf-tutorial.readthedocs.io/en/latest/gltfTutorial_009_Meshes/
+GLB/Three.js 관점 핵심
+- 표준 GLB로 내보내려면 가장 안전한 건:
+  - texture alpha + alphaMode: MASK
+  - 또는 2 primitives + 2 materials
+  - 또는 COLOR_0.a + alphaMode
+- BLEND보다 MASK가 보통 더 낫습니다.
+  - 이유: sorting/ghosting 문제 적고, “숨김” 용도에 적합합니다.
+- 경계만 soft하게 하고 싶으면:
+  - 본체는 MASK
+  - 경계용 얇은 보정만 별도 alpha texture/shader
+  - 이 조합이 가장 실용적입니다.
+지금 당장 적용 가능한 TOP 3
+1. Multi-view render parsing + face voting + 2-material split
+- 추천 이유: 전체 body coverage, UV atlas 우회, clothing false positive 최소화에 가장 강함
+- 구현 방향:
+  - GLB를 12~16뷰 렌더
+  - 각 view에 SCHP 또는 SegFormer-ATR/M2FP
+  - pixel label을 visible triangle에 backproject
+  - triangle별 keep/hide confidence 누적
+  - hide는 강한 합의가 있을 때만
+  - 결과를 clothing primitive와 other primitive로 분리
+  - 필요하면 boundary triangle만 mask texture로 처리
+- 기대 효과:
+  - 목/허리/머리 경계를 제외하면 가장 안정적
+  - false positive 최소화 전략에 적합
+2. Original photo parsing + camera alignment + torso/upper-arm prior
+- 추천 이유: 전면 upper garment 보존 정확도가 가장 높음
+- 구현 방향:
+  - 원본 사진에 SCHP 또는 SegFormer-ATR
+  - DensePose/PARE/HybrIK 또는 silhouette fit으로 camera 정렬
+  - parser 결과를 visible mesh faces에 투영
+  - 3D prior로 head, below hip, forearm skin을 보수적으로 억제
+  - 결과를 UV alpha 또는 primitive split으로 저장
+- 기대 효과:
+  - 정면 자켓/셔츠 보존률이 가장 높음
+- 주의:
+  - back side는 약하므로 방법 1과 섞으면 더 좋음
+3. Offline conservative labels -> COLOR_0.a or mask texture + Three.js tuning
+- 추천 이유: 구현 난이도 대비 빠르게 붙이기 좋음
+- 구현 방향:
+  - 방법 1 또는 3으로 vertex/face confidence 생성
+  - 우선 COLOR_0.a 또는 mask texture로 GLB에 저장
+  - Three.js에서 alphaTest threshold를 런타임 조절
+  - 불안정한 경계만 shader에서 미세 보정
+- 기대 효과:
+  - 빠르게 실험 가능
+  - GLB 포맷은 유지하면서 앱에서 조정 가능
+최종 추천
+- 가장 현실적인 정답은 하나가 아니라 조합입니다.
+- 추천 조합:
+  1. 세그멘테이션 소스: multi-view render parsing
+  2. 보정 신호: original photo parsing + torso/upper-arm prior
+  3. 저장 포맷: 2-material split 우선, 부족한 경계만 alpha mask
+- 반대로 비추천은:
+  - pure color threshold
+  - pure XYZ threshold
+  - pure 3D pretrained segmentation 단독 사용
