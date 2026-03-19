@@ -9,13 +9,13 @@ export interface TryOnSession {
   startedAt: string
   startedAtLabel: string
   status: '진행 중' | '종료'
-  source: 'api' | 'fallback'
+  source: 'api'
 }
 
 export interface SessionListResult {
   items: TryOnSession[]
   total: number
-  source: 'api' | 'fallback'
+  source: 'api'
 }
 
 export interface DashboardStats {

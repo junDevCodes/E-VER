@@ -27,11 +27,6 @@ export function SessionsPage() {
           placeholder="의류명으로 세션 검색"
           value={search}
         />
-        {sessionsQuery.data?.source === 'fallback' ? (
-          <div className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-            백엔드 세션 목록 API가 아직 구현되지 않아 운영 화면 검증용 예시 데이터를 보여주고 있습니다.
-          </div>
-        ) : null}
       </section>
 
       <DataTable

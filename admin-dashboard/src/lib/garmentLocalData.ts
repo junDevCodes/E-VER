@@ -1,9 +1,7 @@
-import type { GarmentCategory, GarmentVariant, VariantFormValue } from '../types/garment'
+import type { GarmentVariant, VariantFormValue } from '../types/garment'
 
-const CATEGORY_STORAGE_KEY = 'admin-dashboard-garment-categories'
 const VARIANT_STORAGE_KEY = 'admin-dashboard-garment-variants'
 
-type CategoryMap = Record<string, GarmentCategory>
 type VariantMap = Record<string, GarmentVariant[]>
 
 function readJson<T>(key: string, fallback: T): T {
@@ -39,16 +37,6 @@ function buildSeedVariants(garmentId: string): GarmentVariant[] {
       updatedAt: now,
     },
   ]
-}
-
-export function getCategoryMap(): CategoryMap {
-  return readJson<CategoryMap>(CATEGORY_STORAGE_KEY, {})
-}
-
-export function saveCategory(garmentId: string, category: GarmentCategory): void {
-  const categoryMap = getCategoryMap()
-  categoryMap[garmentId] = category
-  writeJson(CATEGORY_STORAGE_KEY, categoryMap)
 }
 
 function getVariantMap(): VariantMap {

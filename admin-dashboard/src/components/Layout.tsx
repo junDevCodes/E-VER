@@ -1,4 +1,4 @@
-import { BarChart3, ClipboardList, LogOut, PackagePlus, Shirt } from 'lucide-react'
+import { BarChart3, Building2, ClipboardList, LogOut, PackagePlus, Shirt, Users } from 'lucide-react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 
 import { useAuthStore } from '../stores/authStore'
@@ -8,6 +8,8 @@ const navigationItems = [
   { to: '/garments', label: '의류 목록', icon: Shirt },
   { to: '/garments/new', label: '의류 등록', icon: PackagePlus },
   { to: '/sessions', label: '세션 로그', icon: ClipboardList },
+  { to: '/users', label: '사용자 관리', icon: Users },
+  { to: '/brands', label: '브랜드 관리', icon: Building2 },
 ]
 
 export function Layout() {

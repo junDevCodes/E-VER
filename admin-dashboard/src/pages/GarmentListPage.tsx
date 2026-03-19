@@ -6,7 +6,7 @@ import * as garmentsApi from '../api/garments'
 import { DataTable } from '../components/DataTable'
 import { StatusBadge } from '../components/StatusBadge'
 import { formatDateTime } from '../lib/format'
-import { GARMENT_CATEGORIES } from '../types/garment'
+import { GARMENT_CATEGORIES, GARMENT_OCCLUSION_HINT_OPTIONS } from '../types/garment'
 
 const PAGE_SIZE = 8
 
@@ -78,11 +78,18 @@ export function GarmentListPage() {
             ),
           },
           { key: 'category', header: '카테고리', render: (item) => item.categoryLabel },
+          { key: 'occlusion', header: '전경 힌트', render: (item) => item.occlusionHintLabel },
           { key: 'stage', header: '상태', render: (item) => <StatusBadge stage={item.stage} /> },
           { key: 'variants', header: '변형 수', render: (item) => `${item.variantCount}개` },
           { key: 'created', header: '생성일', render: (item) => formatDateTime(item.createdAt) },
         ]}
-        data={pagedItems.map((item) => ({ ...item, categoryLabel: GARMENT_CATEGORIES.find((option) => option.value === item.category)?.label ?? '미분류' }))}
+        data={pagedItems.map((item) => ({
+          ...item,
+          categoryLabel: GARMENT_CATEGORIES.find((option) => option.value === item.category)?.label ?? '미분류',
+          occlusionHintLabel:
+            GARMENT_OCCLUSION_HINT_OPTIONS.find((option) => option.value === (item.occlusionHint ?? 'auto'))
+              ?.label ?? '자동 판단',
+        }))}
         emptyDescription="조건에 맞는 의류가 없습니다. 다른 검색어를 입력하거나 새 의류를 등록해 보세요."
         emptyTitle="표시할 의류가 없습니다"
         getRowKey={(item) => item.id}
