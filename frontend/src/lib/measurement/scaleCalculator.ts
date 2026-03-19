@@ -1,6 +1,11 @@
 import type { NormalizedLandmark } from '@mediapipe/tasks-vision';
 
-import type { BodyMeasurements, SilhouetteWidths } from '@/types/measurement';
+import type {
+  AccuracyGrade,
+  BodyMeasurements,
+  MeasurementMethod,
+  SilhouetteWidths,
+} from '@/types/measurement';
 import { LANDMARK } from '@/types/pose';
 
 const MIN_LANDMARK_VISIBILITY = 0.5;
@@ -130,6 +135,50 @@ function averageValues(values: Array<number | null>): number | null {
   return validValues.reduce((sum, value) => sum + value, 0) / validValues.length;
 }
 
+function deriveMeasurementMethod(
+  silhouetteWidths: SilhouetteWidths | null,
+  weightKg: number | null,
+): MeasurementMethod {
+  if (silhouetteWidths && weightKg !== null && weightKg > 0) {
+    return 'silhouette_bmi';
+  }
+
+  return 'keypoint';
+}
+
+function deriveAccuracyGrade(
+  completedMeasurementCount: number,
+  totalMeasurementCount: number,
+  silhouetteWidths: SilhouetteWidths | null,
+): AccuracyGrade {
+  if (
+    silhouetteWidths &&
+    totalMeasurementCount > 0 &&
+    completedMeasurementCount / totalMeasurementCount >= 0.85
+  ) {
+    return 'standard';
+  }
+
+  return 'estimate';
+}
+
+function deriveConfidenceScore(
+  completedMeasurementCount: number,
+  totalMeasurementCount: number,
+  silhouetteWidths: SilhouetteWidths | null,
+  weightKg: number | null,
+): number {
+  if (totalMeasurementCount <= 0 || completedMeasurementCount <= 0) {
+    return 0;
+  }
+
+  const completenessScore = (completedMeasurementCount / totalMeasurementCount) * 0.8;
+  const silhouetteBonus = silhouetteWidths ? 0.15 : 0;
+  const bmiBonus = weightKg !== null && weightKg > 0 ? 0.05 : 0;
+
+  return Math.min(0.99, round1((completenessScore + silhouetteBonus + bmiBonus) * 10) / 10);
+}
+
 /** Ramanujan 타원 둘레 근사식을 적용한다. */
 function ramanujanEllipse(semiMajor: number, semiMinor: number): number {
   if (semiMajor <= 0 || semiMinor <= 0) {
@@ -150,6 +199,7 @@ export function measureBody(
   imageHeight: number = 720,
 ): BodyMeasurements {
   const scale = computeScale(landmarks, referenceHeightCm, imageHeight);
+  const measurementMethod = deriveMeasurementMethod(silhouetteWidths, weightKg);
 
   if (scale <= 0) {
     return {
@@ -161,6 +211,10 @@ export function measureBody(
       armLengthCm: null,
       legLengthCm: null,
       torsoLengthCm: null,
+      accuracyGrade: 'estimate',
+      confidenceScore: 0,
+      measurementMethod,
+      measuredAt: null,
     };
   }
 
@@ -296,6 +350,28 @@ export function measureBody(
     waistSemiMajor !== null
       ? ramanujanEllipse(waistSemiMajor, waistSemiMajor * depthRatio) * bmiFactor
       : null;
+  const measurementValues = [
+    shoulderWidthCm,
+    chestCircumferenceCm,
+    waistCircumferenceCm,
+    hipWidthCm,
+    armLengthCm,
+    legLengthCm,
+    torsoLengthCm,
+  ];
+  const completedMeasurementCount = measurementValues.filter((value) => value !== null).length;
+  const totalMeasurementCount = measurementValues.length;
+  const accuracyGrade = deriveAccuracyGrade(
+    completedMeasurementCount,
+    totalMeasurementCount,
+    silhouetteWidths,
+  );
+  const confidenceScore = deriveConfidenceScore(
+    completedMeasurementCount,
+    totalMeasurementCount,
+    silhouetteWidths,
+    weightKg,
+  );
 
   return {
     heightCm: round1(referenceHeightCm),
@@ -306,5 +382,9 @@ export function measureBody(
     armLengthCm: toRoundedValue(armLengthCm),
     legLengthCm: toRoundedValue(legLengthCm),
     torsoLengthCm: toRoundedValue(torsoLengthCm),
+    accuracyGrade,
+    confidenceScore,
+    measurementMethod,
+    measuredAt: null,
   };
 }

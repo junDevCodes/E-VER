@@ -118,10 +118,14 @@ export function useMeasurement(): UseMeasurementResult {
         options.imageWidth ?? 1280,
         options.imageHeight ?? 720,
       );
+      const measuredAt = new Date().toISOString();
       const nextSizeRecommendation = recommendSize(result);
       const nextGarmentScale = computeGarmentScale(result);
 
-      setMeasurements(result);
+      setMeasurements({
+        ...result,
+        measuredAt,
+      });
       setSizeRecommendation(nextSizeRecommendation);
       setGarmentScale(nextGarmentScale);
       setIsMeasuring(false);
