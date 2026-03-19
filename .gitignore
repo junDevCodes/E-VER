@@ -223,10 +223,10 @@ autofit/frontend/out/
 !autofit/frontend/lib/vision/
 !autofit/frontend/lib/vision/*.js
 .claude/
-docs/plans/plan.md
-docs/plans/task.md
-docs/plans/history.md
-docs/plans/checklist.md
+docs/plans/
+docs/archive/rigged_avatar.glb
+docs/archive/trellis2_output.glb
+public/
 CLAUDE.md
 AGENTS.md
 
