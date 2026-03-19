@@ -46,6 +46,10 @@ export function createMeasurements(
     armLengthCm: 58,
     legLengthCm: 96,
     torsoLengthCm: 52,
+    accuracyGrade: 'standard',
+    confidenceScore: 0.86,
+    measurementMethod: 'silhouette_bmi',
+    measuredAt: '2026-03-17T12:34:56.000Z',
     ...overrides,
   };
 }

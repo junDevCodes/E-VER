@@ -73,6 +73,9 @@ describe('scaleCalculator', () => {
     expect(result.waistCircumferenceCm).toBeGreaterThan(0);
     expect(result.armLengthCm).toBeGreaterThan(0);
     expect(result.legLengthCm).toBeGreaterThan(0);
+    expect(result.accuracyGrade).toBe('standard');
+    expect(result.confidenceScore).toBeGreaterThan(0.8);
+    expect(result.measurementMethod).toBe('silhouette_bmi');
   });
 
   it('측정 스케일을 구할 수 없으면 null 치수를 반환해야 한다', () => {
@@ -89,5 +92,8 @@ describe('scaleCalculator', () => {
     expect(result.shoulderWidthCm).toBeNull();
     expect(result.chestCircumferenceCm).toBeNull();
     expect(result.waistCircumferenceCm).toBeNull();
+    expect(result.accuracyGrade).toBe('estimate');
+    expect(result.confidenceScore).toBe(0);
+    expect(result.measurementMethod).toBe('keypoint');
   });
 });

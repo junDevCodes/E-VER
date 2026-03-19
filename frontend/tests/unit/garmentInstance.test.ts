@@ -8,6 +8,7 @@ import {
   computeGarmentReferenceWidth,
   createGarmentInstance,
   disposeGarmentInstance,
+  rebindSkinnedMeshesToAvatar,
   resetBoneRotations,
   shouldUseStaticMeshMode,
 } from '@/lib/garment/garmentInstance';
@@ -94,6 +95,16 @@ describe('garmentInstance', () => {
     expect(leftUpperArmBindings?.[0].bone.scale.y).toBeCloseTo(0.9 * 1.4);
   });
 
+  it('명시적 폴백이 없으면 일반 메시에 런타임 본 생성을 적용하지 않아야 한다', () => {
+    const scene = new THREE.Group();
+    scene.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial()));
+
+    const instance = createGarmentInstance(scene);
+
+    expect(instance.skinnedMeshes).toHaveLength(0);
+    expect(instance.bones.size).toBe(0);
+  });
+
   it('본 기준점이 있으면 박스 외곽 대신 본 간격으로 기준 폭을 잡아야 한다', () => {
     const instance = createGarmentInstance(createFitProfileScene());
     const fitProfile = computeGarmentFitProfile(instance.scene, instance.bones);
@@ -124,6 +135,53 @@ describe('garmentInstance', () => {
 
     resetBoneRotations(instance.bones);
     expect(leftUpperArmBindings[0].bone.quaternion.equals(initialQuaternion)).toBe(true);
+  });
+
+  it('의류를 아바타 스켈레톤으로 재바인딩해야 한다', () => {
+    const instance = createGarmentInstance(createFitProfileScene());
+    const avatarBone = new THREE.Bone();
+    avatarBone.name = 'Hips';
+    const avatarBones = new Map([
+      [
+        'Hips',
+        [
+          {
+            bone: avatarBone,
+            restQuaternion: avatarBone.quaternion.clone(),
+            restScale: avatarBone.scale.clone(),
+          },
+        ],
+      ],
+      [
+        'LeftShoulder',
+        [
+          {
+            bone: Object.assign(new THREE.Bone(), { name: 'LeftShoulder' }),
+            restQuaternion: new THREE.Quaternion(),
+            restScale: new THREE.Vector3(1, 1, 1),
+          },
+        ],
+      ],
+      [
+        'RightShoulder',
+        [
+          {
+            bone: Object.assign(new THREE.Bone(), { name: 'RightShoulder' }),
+            restQuaternion: new THREE.Quaternion(),
+            restScale: new THREE.Vector3(1, 1, 1),
+          },
+        ],
+      ],
+    ]);
+
+    const reboundCount = rebindSkinnedMeshesToAvatar(
+      instance.skinnedMeshes,
+      avatarBones,
+    );
+
+    expect(reboundCount).toBe(1);
+    expect(instance.skinnedMeshes[0].bindMode).toBe(THREE.DetachedBindMode);
+    expect(instance.skinnedMeshes[0].skeleton.bones[0]).toBe(avatarBone);
   });
 
   it('인스턴스 정리 시 머티리얼과 지오메트리를 해제해야 한다', () => {

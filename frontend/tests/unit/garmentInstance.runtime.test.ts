@@ -19,7 +19,9 @@ describe('garmentInstance runtime skinning', () => {
     const scene = new THREE.Group();
     scene.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial()));
 
-    const instance = createGarmentInstance(scene);
+    const instance = createGarmentInstance(scene, {
+      enableRuntimeBoneFallback: true,
+    });
 
     expect(instance.skinnedMeshes).toHaveLength(1);
     expect(instance.bones.get('RightUpperArm')).toHaveLength(1);
