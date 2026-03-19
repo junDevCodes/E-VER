@@ -1,3 +1,7 @@
+"use client";
+
+import { useRef } from "react";
+
 export interface BodyTableRow {
   key: string;
   description: string;
@@ -6,9 +10,22 @@ export interface BodyTableRow {
 
 interface BodyTableProps {
   rows: BodyTableRow[];
+  files?: Record<string, File | null>;
+  onFileChange?: (key: string, file: File | null) => void;
 }
 
-export default function BodyTable({ rows }: BodyTableProps) {
+export default function BodyTable({ rows, files, onFileChange }: BodyTableProps) {
+  const inputRefs = useRef<Record<string, HTMLInputElement | null>>({});
+
+  const handleButtonClick = (key: string) => {
+    inputRefs.current[key]?.click();
+  };
+
+  const handleFileSelect = (key: string, e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0] ?? null;
+    onFileChange?.(key, file);
+  };
+
   return (
     <div className="flex flex-col gap-4">
       <h3 className="text-2xl font-bold text-ink-black font-sans">Body</h3>
@@ -22,21 +39,40 @@ export default function BodyTable({ rows }: BodyTableProps) {
           </tr>
         </thead>
         <tbody>
-          {rows.map((row) => (
-            <tr key={row.key}>
-              <td className="border border-ink-black/15 px-4 py-4 text-center font-semibold">
-                {row.key}
-              </td>
-              <td className="border border-ink-black/15 px-4 py-4 text-center">
-                <button className="bg-ink-black text-eggshell-white text-xs px-4 py-2.5 rounded hover:bg-ink-black/80 transition-colors outline-none font-semibold">
-                  {row.valueLabel ?? "클릭하여 이미지 삽입"}
-                </button>
-              </td>
-              <td className="border border-ink-black/15 px-4 py-4 text-center font-semibold w-[30%]">
-                {row.description}
-              </td>
-            </tr>
-          ))}
+          {rows.map((row) => {
+            const selectedFile = files?.[row.key];
+            return (
+              <tr key={row.key}>
+                <td className="border border-ink-black/15 px-4 py-4 text-center font-semibold">
+                  {row.key}
+                </td>
+                <td className="border border-ink-black/15 px-4 py-4 text-center">
+                  <input
+                    ref={(el) => { inputRefs.current[row.key] = el; }}
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => handleFileSelect(row.key, e)}
+                  />
+                  <button
+                    onClick={() => handleButtonClick(row.key)}
+                    className={`text-xs px-4 py-2.5 rounded transition-colors outline-none font-semibold ${
+                      selectedFile
+                        ? "bg-primary text-white"
+                        : "bg-ink-black text-eggshell-white hover:bg-ink-black/80"
+                    }`}
+                  >
+                    {selectedFile
+                      ? `📎 ${selectedFile.name}`
+                      : row.valueLabel ?? "클릭하여 이미지 삽입"}
+                  </button>
+                </td>
+                <td className="border border-ink-black/15 px-4 py-4 text-center font-semibold w-[30%]">
+                  {row.description}
+                </td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </div>
