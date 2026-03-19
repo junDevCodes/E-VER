@@ -18,6 +18,8 @@ class GarmentSize(Base):
     __tablename__ = "garment_sizes"
     __table_args__ = (
         UniqueConstraint("garment_id", "size", "fit_type", name="uq_garment_size"),
+        # Composite FK 참조 대상: garment_variants에서 (garment_id, garment_size_id) 참조
+        UniqueConstraint("garment_id", "id", name="uq_garment_sizes_garment_id"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -56,6 +58,11 @@ class GarmentSize(Base):
     # 관계
     garment: Mapped["Garment"] = relationship(back_populates="sizes")  # noqa: F821
     variants: Mapped[list["GarmentVariant"]] = relationship(  # noqa: F821
+        back_populates="garment_size",
+        cascade="all, delete-orphan",
+        foreign_keys="[GarmentVariant.garment_size_id]",
+    )
+    fit_evaluations: Mapped[list["FitEvaluation"]] = relationship(  # noqa: F821
         back_populates="garment_size",
         cascade="all, delete-orphan",
     )

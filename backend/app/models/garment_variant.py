@@ -5,19 +5,38 @@ from __future__ import annotations
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, String, UniqueConstraint
+from sqlalchemy import (
+    Boolean,
+    DateTime,
+    ForeignKeyConstraint,
+    ForeignKey,
+    String,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
 
 
 class GarmentVariant(Base):
-    """의류 변형 (색상·패턴·3D 모델) 테이블이다."""
+    """의류 변형 (색상·패턴·3D 모델) 테이블이다.
+
+    ERD v3.2 기준: Composite FK로 variant이 같은 garment의 size만 참조하도록 강제.
+    """
 
     __tablename__ = "garment_variants"
     __table_args__ = (
         UniqueConstraint(
             "garment_size_id", "color", "pattern", name="uq_variant"
+        ),
+        # Composite FK 참조 대상: fitting_sessions에서 (garment_id, id) 참조
+        UniqueConstraint("garment_id", "id", name="uq_garment_variants_garment_id"),
+        # Composite FK: variant이 같은 garment의 size만 참조하도록 강제
+        ForeignKeyConstraint(
+            ["garment_id", "garment_size_id"],
+            ["garment_sizes.garment_id", "garment_sizes.id"],
+            name="fk_variants_garment_size_composite",
+            ondelete="CASCADE",
         ),
     )
 
@@ -53,9 +72,13 @@ class GarmentVariant(Base):
     )
 
     # 관계
-    garment: Mapped["Garment"] = relationship(back_populates="variants")  # noqa: F821
+    garment: Mapped["Garment"] = relationship(  # noqa: F821
+        back_populates="variants",
+        foreign_keys=[garment_id],
+    )
     garment_size: Mapped["GarmentSize"] = relationship(  # noqa: F821
         back_populates="variants",
+        foreign_keys=[garment_size_id],
     )
     fitting_sessions: Mapped[list["FittingSession"]] = relationship(  # noqa: F821
         back_populates="variant",
