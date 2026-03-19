@@ -28,3 +28,13 @@
 - [x] Test on Colab 2025.07 + A100: bpy import
 - [x] Test on Colab 2025.07 + A100: full pipeline end-to-end (139s, 52 joints, textures preserved)
 - [x] Test skinning quality on clothed humanoid mesh (decimated_clothing_v4.glb → 58MB rigged GLB, 6/6 PASS)
+- [x] Fix flash_attn .dist-info metadata for importlib.metadata
+- [x] Fix torch 2.6 weights_only: add_safe_globals([Box]) for skin checkpoint
+- [x] Fix MHA shim: Wq/Wkv/out_proj parameter names matching checkpoint
+- [x] Fix config patch idempotency (flash_attention_2 → eager)
+- [x] Weight sync for co-located vertices (anti-fragmentation)
+- [x] Rigging demo page (Three.js, Korean joint labels, UniRig bone mapping)
+- [x] Rigging quality research (5-source synthesis: PSD, DDM, weight smoothing, RSWT)
+- [ ] Alpha masking for clothing-only visibility (threshold tuning needed)
+- [ ] Vertex welding with UV preservation (current decimation breaks UV)
+- [ ] Webcam sync integration (MediaPipe → 52-joint bone mapping)

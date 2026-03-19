@@ -79,6 +79,21 @@ Input GLB (textured, static, self-contained)
 - Verification should fail fast on missing `spconv`, `torch_scatter`, `torch_cluster`, `bpy`, or flash-attn shim coverage; warnings are too late because the pipeline then dies in Cell F.
 - Cell G also needs `subprocess` imported locally because verification is executed in a fresh notebook cell.
 
-## Status: PROTOTYPE v2 (condacolab redesign)
-Redesigned from direct-pip v1 which failed on spconv.
-Pending Colab runtime verification.
+## Full Pipeline (verified on Colab A100, 2026-03-19)
+```
+1. [Colab] Trellis 2: photo → clothed 3D GLB
+2. [Colab] UniRig: GLB → 52-joint rigged GLB (139s, A100)
+3. [Local] postprocess_rigged.py: weight sync (anti-fragmentation)
+4. [Browser] Three.js webcam sync (pending)
+```
+
+## Key Findings
+- Trellis mesh has 83% duplicate vertices (same position, different UV for per-face UV islands)
+- Vertex welding by position alone breaks UV seams → must weld by (position + UV) key
+- Phase 1 Laplacian weight smoothing breaks co-located vertex sync → causes fragmentation
+- Original UniRig weights already sync co-located vertices → no post-smoothing needed
+- Weight transfer from SAM3D Body (126-joint) to clothing failed due to arm alignment mismatch
+- MHA shim must use Wq/Wkv/out_proj parameter names (not nn.MultiheadAttention) to match checkpoint
+
+## Status: WORKING (Colab A100 verified)
+End-to-end pipeline tested: 139s, 52 joints, 960K verts, 100% weight normalization, skinning 6/6 PASS.
