@@ -2,8 +2,10 @@
 
 interface ControlToolbarProps {
   onToggleSidebar: () => void;
+  onOpenFavorites?: () => void;
   sidebarOpen: boolean;
   physicsEnabled: boolean;
+  favoriteLabel?: string;
   measurePanelOpen?: boolean;
   measureStateLabel?: string;
   measureActive?: boolean;
@@ -15,8 +17,10 @@ interface ControlToolbarProps {
 
 export function ControlToolbar({
   onToggleSidebar,
+  onOpenFavorites,
   sidebarOpen,
   physicsEnabled,
+  favoriteLabel = '목록',
   measurePanelOpen = false,
   measureStateLabel,
   measureActive,
@@ -80,6 +84,14 @@ export function ControlToolbar({
           active={sidebarOpen}
           onClick={onToggleSidebar}
         />
+        {onOpenFavorites ? (
+          <ToolButton
+            label="즐겨찾기"
+            testId="toolbar-open-favorites"
+            stateLabel={favoriteLabel}
+            onClick={onOpenFavorites}
+          />
+        ) : null}
         <ToolButton
           label="측정"
           testId="toolbar-toggle-measurement"

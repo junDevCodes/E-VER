@@ -1,12 +1,37 @@
 'use client';
 
+import React from 'react';
+
 import type { BodyMeasurements } from '@/types/measurement';
 import type { PoseRig } from '@/types/pose';
+import type { TrackingQuality } from '@/types/tracking';
+
+const TRACKING_QUALITY_LEVEL_LABELS = {
+  idle: '대기',
+  good: '정상',
+  degraded: '주의',
+  blocked: '차단',
+} as const;
+
+const TRACKING_QUALITY_REASON_LABELS = {
+  no_person_detected: '사용자 미감지',
+  pose_not_locked: '포즈 잠금 대기',
+  multi_person_detected: '다중 인원 감지',
+  low_visibility: '가시성 낮음',
+  occluded: '가림 발생',
+  backlight_detected: '역광 감지',
+  distance_out_of_range: '거리 범위 이탈',
+  resolution_too_low: '해상도 부족',
+  tracking_lost: '추적 유실',
+} as const;
 
 interface DebugPanelProps {
   visible: boolean;
   fps: number;
   poseRig: PoseRig | null;
+  detectedPersonCount: number;
+  lockedPersonId: string | null;
+  trackingQuality: TrackingQuality;
   measurements: BodyMeasurements | null;
   particleCount?: number;
   constraintCount?: number;
@@ -16,6 +41,9 @@ export function DebugPanel({
   visible,
   fps,
   poseRig,
+  detectedPersonCount,
+  lockedPersonId,
+  trackingQuality,
   measurements,
   particleCount,
   constraintCount,
@@ -33,6 +61,12 @@ export function DebugPanel({
         <section>
           <SectionTitle title="세션" />
           <InfoRow label="FPS" value={fps.toString()} />
+          <InfoRow label="감지 인원" value={detectedPersonCount.toString()} />
+          <InfoRow label="잠금 대상" value={lockedPersonId ?? '미설정'} />
+          <InfoRow
+            label="추적 품질"
+            value={formatTrackingQuality(trackingQuality)}
+          />
         </section>
 
         <section>
@@ -145,4 +179,17 @@ function formatOptionalNumber(value: number | undefined): string {
 
 function formatNumber(value: number): string {
   return value.toFixed(2);
+}
+
+function formatTrackingQuality(trackingQuality: TrackingQuality): string {
+  const levelLabel =
+    TRACKING_QUALITY_LEVEL_LABELS[trackingQuality.level] ?? trackingQuality.level;
+
+  if (trackingQuality.reasons.length === 0) {
+    return `${levelLabel} / 정상`;
+  }
+
+  return `${levelLabel} / ${trackingQuality.reasons
+    .map((reason) => TRACKING_QUALITY_REASON_LABELS[reason] ?? reason)
+    .join(', ')}`;
 }

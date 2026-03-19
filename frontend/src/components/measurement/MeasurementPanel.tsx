@@ -1,6 +1,15 @@
 'use client';
 
+import React from 'react';
+import {
+  formatAccuracyGrade,
+  formatConfidenceScore,
+  formatMeasuredAt,
+  formatMeasurementMethod,
+} from '@/lib/measurement/measurementMetadata';
+import { useAppStore } from '@/lib/store';
 import type { BodyMeasurements, SizeRecommendation } from '@/types/measurement';
+import { ConsentBanner } from '@/components/ui/ConsentBanner';
 
 interface MeasurementPanelProps {
   measurements: BodyMeasurements | null;
@@ -28,6 +37,9 @@ export function MeasurementPanel({
   isMeasuring,
   canMeasure,
 }: MeasurementPanelProps) {
+  const isGuest = useAppStore((state) => state.isGuest);
+  const bodyDataConsent = useAppStore((state) => state.bodyDataConsent);
+  const setBodyDataConsent = useAppStore((state) => state.setBodyDataConsent);
   const statusLabel = !canMeasure
     ? '대기'
     : isMeasuring
@@ -38,7 +50,14 @@ export function MeasurementPanel({
 
   return (
     <section data-testid="measurement-panel" className="w-full max-w-sm rounded-[28px] border border-white/10 bg-black/45 p-5 text-white shadow-[0_24px_80px_rgba(0,0,0,0.32)] backdrop-blur-xl">
-      <div className="flex items-start justify-between gap-3">
+      {/* 게스트 모드 데이터 비저장 안내 배너 */}
+      <ConsentBanner
+        hasConsent={bodyDataConsent}
+        isLoggedIn={!isGuest}
+        onConsentChange={setBodyDataConsent}
+      />
+
+      <div className="mt-4 flex items-start justify-between gap-3">
         <div>
           <p className="font-mono text-[11px] uppercase tracking-[0.32em] text-cyan-200/80">
             신체 측정
@@ -129,15 +148,40 @@ export function MeasurementPanel({
         </div>
 
         {measurements ? (
-          <div className="mt-3 space-y-2">
-            <Row label="어깨" value={measurements.shoulderWidthCm} unit="cm" />
-            <Row label="가슴" value={measurements.chestCircumferenceCm} unit="cm" />
-            <Row label="허리" value={measurements.waistCircumferenceCm} unit="cm" />
-            <Row label="엉덩이 너비" value={measurements.hipWidthCm} unit="cm" />
-            <Row label="팔 길이" value={measurements.armLengthCm} unit="cm" />
-            <Row label="상체 길이" value={measurements.torsoLengthCm} unit="cm" />
-            <Row label="다리 길이" value={measurements.legLengthCm} unit="cm" />
-          </div>
+          <>
+            <div className="mt-3 grid gap-2 rounded-2xl border border-white/8 bg-black/20 p-3 text-sm text-slate-100">
+              <MetaRow
+                label="정확도 등급"
+                value={formatAccuracyGrade(measurements.accuracyGrade)}
+                testId="measurement-accuracy-grade"
+              />
+              <MetaRow
+                label="신뢰도"
+                value={formatConfidenceScore(measurements.confidenceScore)}
+                testId="measurement-confidence-score"
+              />
+              <MetaRow
+                label="측정 방식"
+                value={formatMeasurementMethod(measurements.measurementMethod)}
+                testId="measurement-method"
+              />
+              <MetaRow
+                label="최근 갱신"
+                value={formatMeasuredAt(measurements.measuredAt)}
+                testId="measurement-measured-at"
+              />
+            </div>
+
+            <div className="mt-3 space-y-2">
+              <Row label="어깨" value={measurements.shoulderWidthCm} unit="cm" />
+              <Row label="가슴" value={measurements.chestCircumferenceCm} unit="cm" />
+              <Row label="허리" value={measurements.waistCircumferenceCm} unit="cm" />
+              <Row label="엉덩이 너비" value={measurements.hipWidthCm} unit="cm" />
+              <Row label="팔 길이" value={measurements.armLengthCm} unit="cm" />
+              <Row label="상체 길이" value={measurements.torsoLengthCm} unit="cm" />
+              <Row label="다리 길이" value={measurements.legLengthCm} unit="cm" />
+            </div>
+          </>
         ) : (
           <p className="mt-3 text-sm leading-6 text-slate-300/72">
             아직 측정 결과가 없습니다. 카메라가 켜진 상태에서 자세를 안정적으로 유지해 주세요.
@@ -166,6 +210,25 @@ export function MeasurementPanel({
         </div>
       ) : null}
     </section>
+  );
+}
+
+function MetaRow({
+  label,
+  value,
+  testId,
+}: {
+  label: string;
+  value: string;
+  testId: string;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-3">
+      <span className="text-slate-300">{label}</span>
+      <span data-testid={testId} className="font-mono text-xs text-white">
+        {value}
+      </span>
+    </div>
   );
 }
 

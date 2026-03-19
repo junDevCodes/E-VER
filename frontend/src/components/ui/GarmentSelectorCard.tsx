@@ -1,5 +1,6 @@
 'use client';
 
+import { FavoriteButton } from '@/components/ui/FavoriteButton';
 import { GarmentPreview } from '@/components/ui/GarmentPreview';
 import {
   isGarmentPending,
@@ -11,8 +12,13 @@ interface GarmentSelectorCardProps {
   garment: GarmentItem;
   isSelected: boolean;
   isRetrying: boolean;
+  isFavorite: boolean;
+  isFavoritePending: boolean;
+  favoriteDisabled: boolean;
+  favoriteDisabledReason: string | null;
   onSelect: (garment: GarmentItem) => void;
   onRetry: (garmentId: string) => void;
+  onToggleFavorite: (garmentId: string) => void;
 }
 
 function getStatusTone(isSelected: boolean): string {
@@ -40,8 +46,13 @@ export function GarmentSelectorCard({
   garment,
   isSelected,
   isRetrying,
+  isFavorite,
+  isFavoritePending,
+  favoriteDisabled,
+  favoriteDisabledReason,
   onSelect,
   onRetry,
+  onToggleFavorite,
 }: GarmentSelectorCardProps) {
   const isSelectable = isGarmentSelectable(garment);
   const isPending = isGarmentPending(garment);
@@ -49,12 +60,23 @@ export function GarmentSelectorCard({
 
   return (
     <div
-      className={`overflow-hidden rounded-3xl border transition-all ${
+      className={`relative overflow-hidden rounded-3xl border transition-all ${
         isSelected
           ? 'border-cyan-300/70 bg-cyan-400/15 shadow-[0_16px_35px_rgba(56,189,248,0.18)]'
           : 'border-white/10 bg-white/5'
       }`}
     >
+      <div className="absolute right-4 top-4 z-10">
+        <FavoriteButton
+          compact
+          disabled={favoriteDisabled}
+          disabledReason={favoriteDisabledReason}
+          isFavorite={isFavorite}
+          isPending={isFavoritePending}
+          onClick={() => onToggleFavorite(garment.id)}
+        />
+      </div>
+
       <button
         data-testid={`garment-select-${garment.id}`}
         type="button"
@@ -64,7 +86,7 @@ export function GarmentSelectorCard({
           isSelectable ? 'hover:bg-white/8' : 'cursor-not-allowed opacity-80'
         }`}
       >
-        <div className="flex items-center gap-4 p-4">
+        <div className="flex items-center gap-4 p-4 pr-16">
           <GarmentPreview garment={garment} />
           <div className="min-w-0 flex-1">
             <div className="flex items-start justify-between gap-3">
