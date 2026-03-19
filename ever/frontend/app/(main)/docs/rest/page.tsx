@@ -18,6 +18,7 @@ export default function RestDocsPage() {
         items: [
           {
             name: "abc",
+            is_selected: true,
           },
         ],
       },

@@ -1,17 +1,61 @@
 "use client";
 
-import React from "react";
+import React, { useState, useEffect, useRef } from "react";
 import type { JsonValue } from "@/hooks/useApiTester";
 
-function isPrimitive(v: JsonValue): v is string | number | boolean {
-  return typeof v !== "object" || v === null;
+const isPrimitive = (v: JsonValue): v is string | number | boolean =>
+  typeof v !== "object" || v === null;
+
+const deepClone = (v: JsonValue): JsonValue => JSON.parse(JSON.stringify(v));
+
+/* ── IME-safe 숫자 입력 ── */
+function NumberInput({
+  value,
+  onChange,
+}: {
+  value: number;
+  onChange: (v: JsonValue) => void;
+}) {
+  const [display, setDisplay] = useState(String(value));
+  const composingRef = useRef(false);
+
+  useEffect(() => setDisplay(String(value)), [value]);
+
+  return (
+    <input
+      type="text"
+      inputMode="numeric"
+      value={display}
+      onBeforeInput={(e) => {
+        if (!composingRef.current && e.data && !/^[0-9-]$/.test(e.data))
+          e.preventDefault();
+      }}
+      onCompositionStart={() => (composingRef.current = true)}
+      onCompositionEnd={() => {
+        composingRef.current = false;
+        setDisplay(String(value));
+      }}
+      onChange={(e) => {
+        const raw = e.target.value;
+        if (composingRef.current) {
+          setDisplay(raw);
+          return;
+        }
+        const cleaned = raw.replace(/[^0-9-]/g, "");
+        setDisplay(cleaned);
+        if (cleaned && cleaned !== "-") {
+          const num = parseInt(cleaned);
+          if (!isNaN(num)) onChange(num);
+        }
+      }}
+      onBlur={() => setDisplay(String(value))}
+      className="bg-primary text-eggshell-white px-3 py-1 rounded text-sm font-semibold leading-4 outline-none border border-transparent focus:border-primary transition-colors w-auto min-w-[60px]"
+      style={{ width: `${Math.max(String(value).length + 1, 4)}ch` }}
+    />
+  );
 }
 
-function deepClone(v: JsonValue): JsonValue {
-  return JSON.parse(JSON.stringify(v));
-}
-
-/* ── Primitive: editable <input> ── */
+/* ── Primitive 에디터 ── */
 function PrimitiveEditor({
   value,
   onChange,
@@ -19,19 +63,42 @@ function PrimitiveEditor({
   value: string | number | boolean;
   onChange: (v: JsonValue) => void;
 }) {
-  const s = String(value);
+  if (typeof value === "string") {
+    return (
+      <span>
+        "
+        <input
+          type="text"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          className="bg-tertiary text-eggshell-white px-3 py-1 rounded text-sm font-semibold leading-4 outline-none border border-transparent focus:border-primary transition-colors w-auto min-w-[60px]"
+          style={{ width: `${Math.max(value.length + 1, 4)}ch` }}
+        />
+        "
+      </span>
+    );
+  }
+
+  if (typeof value === "number") {
+    return <NumberInput value={value} onChange={onChange} />;
+  }
+
   return (
-    <input
-      type="text"
-      value={s}
-      onChange={(e) => onChange(e.target.value)}
-      className="bg-ink-black text-eggshell-white px-3 py-1 rounded text-sm font-semibold leading-4 outline-none border border-transparent focus:border-primary transition-colors w-auto min-w-[60px]"
-      style={{ width: `${Math.max(s.length + 1, 4)}ch` }}
-    />
+    <button
+      type="button"
+      onClick={() => onChange(!value)}
+      className={`px-3 py-1 rounded text-sm font-semibold leading-4 transition-colors cursor-pointer ${
+        value
+          ? "bg-emerald-500 hover:bg-emerald-600 text-white"
+          : "bg-red-400 hover:bg-red-500 text-white"
+      }`}
+    >
+      {String(value)}
+    </button>
   );
 }
 
-/* ── Recursive dispatcher ── */
+/* ── 재귀 디스패처 ── */
 function ValueRenderer({
   value,
   onChange,
@@ -53,6 +120,7 @@ function ValueRenderer({
       </div>
     );
   }
+
   if (Array.isArray(value))
     return (
       <ArrayBlock
@@ -62,6 +130,7 @@ function ValueRenderer({
         prefix={prefix}
       />
     );
+
   return (
     <ObjectBlock
       value={value as Record<string, JsonValue>}
@@ -84,9 +153,6 @@ function ObjectBlock({
   suffix?: React.ReactNode;
   prefix?: React.ReactNode;
 }) {
-  const handleChange = (key: string, v: JsonValue) =>
-    onChange({ ...value, [key]: v });
-
   return (
     <div className="flex flex-col">
       <span className="text-ink-black font-bold leading-4">
@@ -97,7 +163,7 @@ function ObjectBlock({
         <div key={key} className="pl-5">
           <ValueRenderer
             value={val}
-            onChange={(v) => handleChange(key, v)}
+            onChange={(v) => onChange({ ...value, [key]: v })}
             prefix={
               <span className="text-ink-black font-bold leading-4">{`"${key}": `}</span>
             }
@@ -125,15 +191,17 @@ function ArrayBlock({
   prefix?: React.ReactNode;
 }) {
   const update = (i: number, v: JsonValue) => {
-    const a = [...value];
-    a[i] = v;
-    onChange(a);
+    const next = [...value];
+    next[i] = v;
+    onChange(next);
   };
+
   const add = (i: number) => {
-    const a = [...value];
-    a.splice(i + 1, 0, deepClone(value[i]));
-    onChange(a);
+    const next = [...value];
+    next.splice(i + 1, 0, deepClone(value[i]));
+    onChange(next);
   };
+
   const remove = (i: number) => {
     if (value.length > 1) onChange(value.filter((_, j) => j !== i));
   };
@@ -185,13 +253,14 @@ function ArrayBlock({
   );
 }
 
-/* ── Main Component ── */
-interface JsonBodyProps {
+/* ── Main ── */
+export default function JsonBody({
+  value,
+  onChange,
+}: {
   value: JsonValue;
   onChange: (v: JsonValue) => void;
-}
-
-export default function JsonBody({ value, onChange }: JsonBodyProps) {
+}) {
   return (
     <div className="flex flex-col gap-4">
       <h3 className="text-2xl font-bold text-ink-black font-sans">Body</h3>
