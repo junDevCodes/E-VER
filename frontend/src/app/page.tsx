@@ -1,12 +1,18 @@
 'use client';
 
+import { useEffect } from 'react';
 import dynamic from 'next/dynamic';
 import { Leva } from 'leva';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { useFittingSession } from '@/hooks/useFittingSession';
+import { useFavorites } from '@/hooks/useFavorites';
 import { useGarmentSelector } from '@/hooks/useGarmentSelector';
+import { useUserSession } from '@/hooks/useUserSession';
 import { ControlToolbar } from '@/components/ui/ControlToolbar';
 import { GarmentSelector } from '@/components/ui/GarmentSelector';
 import { LoadingOverlay } from '@/components/ui/LoadingOverlay';
 import { StatusBar } from '@/components/ui/StatusBar';
+import { findSelectableGarmentById } from '@/lib/garmentCatalog';
 import { useAppStore } from '@/lib/store';
 
 const ARScene = dynamic(
@@ -18,6 +24,8 @@ const ARScene = dynamic(
 );
 
 export default function Home() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
   const webcamReady = useAppStore((s) => s.webcamReady);
   const garmentLoaded = useAppStore((s) => s.garmentLoaded);
   const debugMode = useAppStore((s) => s.debugMode);
@@ -30,7 +38,44 @@ export default function Home() {
   const incrementPhysicsReset = useAppStore((s) => s.incrementPhysicsReset);
   const isMeasuring = useAppStore((s) => s.isMeasuring);
   const measurements = useAppStore((s) => s.measurements);
-  const garmentSelector = useGarmentSelector();
+  const bodyPresetSelection = useAppStore((s) => s.bodyPresetSelection);
+  const preferredGarmentId = searchParams?.get('garmentId') ?? null;
+  const garmentSelector = useGarmentSelector(preferredGarmentId);
+  const {
+    garments,
+    selectedId,
+    handleSelect,
+  } = garmentSelector;
+  const userSession = useUserSession();
+  const favorites = useFavorites(userSession.accessToken);
+
+  // 피팅 세션 생명주기 관리
+  useFittingSession(
+    selectedId || null,
+    bodyPresetSelection?.id ?? null,
+  );
+
+  useEffect(() => {
+    const preferredGarment = findSelectableGarmentById(
+      garments,
+      preferredGarmentId,
+    );
+
+    if (preferredGarment === null) {
+      return;
+    }
+
+    if (selectedId === preferredGarment.id) {
+      return;
+    }
+
+    handleSelect(preferredGarment);
+  }, [
+    garments,
+    handleSelect,
+    preferredGarmentId,
+    selectedId,
+  ]);
 
   const handleToggleMeasurementPanel = (): void => {
     setMeasurementPanelOpen(!measurementPanelOpen);
@@ -53,7 +98,16 @@ export default function Home() {
       {/* 의류 선택 사이드바 */}
       {sidebarOpen && (
         <aside className="fixed inset-y-0 left-0 z-40 w-[min(22rem,calc(100vw-1.5rem))] border-r border-white/10 bg-gray-900 shadow-lg md:relative md:z-20 md:w-80 md:shrink-0">
-          <GarmentSelector onClose={() => setSidebarOpen(false)} {...garmentSelector} />
+          <GarmentSelector
+            favoriteReady={userSession.isReady}
+            favoriteEnabled={userSession.isAuthenticated}
+            favoriteIds={favorites.favoriteIds}
+            favoriteMessage={userSession.isReady ? favorites.error : null}
+            favoritePendingIds={favorites.pendingIds}
+            handleFavoriteToggle={(garmentId) => favorites.toggleFavorite(garmentId)}
+            onClose={() => setSidebarOpen(false)}
+            {...garmentSelector}
+          />
         </aside>
       )}
 
@@ -68,6 +122,14 @@ export default function Home() {
         />
 
         <ControlToolbar
+          favoriteLabel={
+            !userSession.isReady
+              ? '확인중'
+              : userSession.isAuthenticated
+                ? `${favorites.favoriteIds.size}개`
+                : '로그인'
+          }
+          onOpenFavorites={() => router.push('/favorites')}
           onToggleSidebar={() => setSidebarOpen(!sidebarOpen)}
           sidebarOpen={sidebarOpen}
           physicsEnabled={physicsEnabled}
