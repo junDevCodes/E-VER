@@ -22,6 +22,7 @@
 | [TECH_STACK_AND_ARCHITECTURE.md](./TECH_STACK_AND_ARCHITECTURE.md) | 기술 스택 선정 근거, 시스템 구조, 데이터 플로우 |
 | [WEBAR_ARCHITECTURE.md](./WEBAR_ARCHITECTURE.md) | WebAR 중심 아키텍처 설계, 데이터 플로우 |
 | [AR_BODY_TRACKING.md](./AR_BODY_TRACKING.md) | 바디 트래킹 설계 상세 |
+| [AVATAR_TRACKING_TECH_DECISION.md](./AVATAR_TRACKING_TECH_DECISION.md) | 현재 구현 진단, 기술 선택, 실행 우선순위 정리 |
 | [ASSET_PIPELINE.md](./ASSET_PIPELINE.md) | 3D 의류 에셋 제작 및 최적화 파이프라인 |
 | [CLOTH_SIMULATION.md](./CLOTH_SIMULATION.md) | 의류 시뮬레이션 설계 |
 | [INFRA_PLANNING.md](./INFRA_PLANNING.md) | 배포 및 인프라 설계 |
