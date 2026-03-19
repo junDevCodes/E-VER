@@ -223,9 +223,12 @@ autofit/frontend/out/
 !autofit/frontend/lib/vision/
 !autofit/frontend/lib/vision/*.js
 .claude/
+docs/plans/plan.md
+docs/plans/task.md
+docs/plans/history.md
+docs/plans/checklist.md
+CLAUDE.md
+AGENTS.md
 
-# 4문서 체계 (Claude Agent 작업 문서 — 로컬 전용)
-docs/plan.md
-docs/task.md
-docs/history.md
-docs/checklist.md
+# Large 3D model assets (served from CDN in production)
+ever/frontend/public/models/*.glb

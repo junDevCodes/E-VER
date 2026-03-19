@@ -9,7 +9,7 @@ WebAR 기반 가상 의류 시착 웹 애플리케이션 (AutoFit v2). 브라우
 ## Monorepo Structure
 
 ```
-autofit/
+ever/
   backend/    — FastAPI (Python) 백엔드
   frontend/   — Next.js 14 + React 18 프론트엔드
   jenkins/    — Jenkins CI/CD 파이프라인
