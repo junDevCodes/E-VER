@@ -18,6 +18,7 @@ canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer
 <body>
 <div id="container">
   <video id="video" autoplay playsinline></video>
+  <canvas id="landmark-canvas"></canvas>
   <canvas id="three-canvas"></canvas>
   <div id="status">Loading...</div>
   <div id="controls">
@@ -121,7 +122,8 @@ const _tempV = new THREE.Vector3();
 function mpToThree(lm) {
   // MediaPipe: x right(0→1), y down(0→1), z toward user
   // Three.js: x right, y up, z toward camera
-  return new THREE.Vector3(lm.x - 0.5, -(lm.y - 0.5), -(lm.z || 0));
+  // Mirror X to match video CSS scaleX(-1)
+  return new THREE.Vector3(-(lm.x - 0.5), -(lm.y - 0.5), -(lm.z || 0));
 }
 
 function avgLandmarks(landmarks, indices) {
@@ -226,10 +228,19 @@ function loadGLB(url) {
       }
     });
 
-    // Center
-    const box = new THREE.Box3().setFromObject(model);
-    const center = box.getCenter(new THREE.Vector3());
-    model.position.sub(center);
+    // Don't center — applyPose handles position/scale dynamically
+    model.position.set(0, 0, 0);
+    model.scale.setScalar(0.5); // sensible default until pose takes over
+
+    // Force vertex color alpha to work
+    model.traverse((obj) => {
+      if (obj.isMesh && obj.material) {
+        obj.material.vertexColors = true;
+        obj.material.transparent = true;
+        obj.material.alphaTest = 0.5;
+        obj.material.side = THREE.DoubleSide;
+      }
+    });
 
     scene.add(model);
     dropZone.style.display = 'none';
@@ -254,9 +265,54 @@ pose.setOptions({
   minTrackingConfidence: 0.5,
 });
 
+// ─── Landmark drawing ───
+const lmCanvas = document.getElementById('landmark-canvas');
+const lmCtx = lmCanvas.getContext('2d');
+
+const POSE_CONNECTIONS = [
+  [11,12],[11,13],[13,15],[12,14],[14,16], // arms
+  [11,23],[12,24],[23,24],                 // torso
+  [23,25],[25,27],[24,26],[26,28],         // legs
+  [0,11],[0,12],                           // head to shoulders
+];
+
+function drawLandmarks(landmarks) {
+  lmCanvas.width = window.innerWidth;
+  lmCanvas.height = window.innerHeight;
+  lmCtx.clearRect(0, 0, lmCanvas.width, lmCanvas.height);
+
+  // Draw connections
+  lmCtx.strokeStyle = 'rgba(0, 255, 0, 0.6)';
+  lmCtx.lineWidth = 2;
+  for (const [a, b] of POSE_CONNECTIONS) {
+    if (!landmarks[a] || !landmarks[b]) continue;
+    const ax = (1 - landmarks[a].x) * lmCanvas.width;  // mirror X
+    const ay = landmarks[a].y * lmCanvas.height;
+    const bx = (1 - landmarks[b].x) * lmCanvas.width;
+    const by = landmarks[b].y * lmCanvas.height;
+    lmCtx.beginPath();
+    lmCtx.moveTo(ax, ay);
+    lmCtx.lineTo(bx, by);
+    lmCtx.stroke();
+  }
+
+  // Draw dots
+  lmCtx.fillStyle = '#0f0';
+  for (let i = 0; i < landmarks.length; i++) {
+    const lm = landmarks[i];
+    if (!lm || (lm.visibility || 0) < 0.3) continue;
+    const x = (1 - lm.x) * lmCanvas.width;
+    const y = lm.y * lmCanvas.height;
+    lmCtx.beginPath();
+    lmCtx.arc(x, y, 4, 0, 2 * Math.PI);
+    lmCtx.fill();
+  }
+}
+
 pose.onResults((results) => {
   if (results.poseLandmarks) {
     currentLandmarks = results.poseLandmarks;
+    drawLandmarks(currentLandmarks);
     applyPose(currentLandmarks);
 
     const conf = results.poseLandmarks.reduce((s, l) => s + (l.visibility || 0), 0) / 33;
