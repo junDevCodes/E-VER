@@ -1,0 +1,7 @@
+# MHR 바디 프리셋 생성 전용 의존성
+# 메인 백엔드와 별도 가상환경에서 실행한다.
+# 설치: pip install -r backend/scripts/mhr/requirements.txt
+torch>=2.1.0
+numpy>=1.24.0
+trimesh>=4.0.0
+pygltflib>=1.16.0

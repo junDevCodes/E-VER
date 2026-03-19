@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import shutil
 import subprocess
 import sys
@@ -10,7 +11,51 @@ from pathlib import Path
 
 LOGGER = logging.getLogger("batch_optimize")
 BLENDER_CANDIDATE_VERSIONS = ("4.4", "4.3", "4.2", "4.1", "4.0")
-DEFAULT_TARGET_FACES = 12000
+DEFAULT_TARGET_FACES = 3000
+
+
+def _expand_blender_candidate_paths(candidate: str) -> list[Path]:
+    """환경별 Blender 경로 표현을 실제 파일 경로 후보로 펼친다."""
+    normalized = candidate.strip()
+    if not normalized:
+        return []
+
+    candidates: list[Path] = [Path(normalized).expanduser()]
+    if normalized.startswith("C:/"):
+        windows_suffix = normalized.removeprefix("C:/")
+        candidates.append(Path("/mnt/c") / windows_suffix)
+        candidates.append(Path("/c") / windows_suffix)
+
+    unique_candidates: list[Path] = []
+    seen_paths: set[str] = set()
+    for path in candidates:
+        key = str(path)
+        if key in seen_paths:
+            continue
+        unique_candidates.append(path)
+        seen_paths.add(key)
+
+    return unique_candidates
+
+
+def _resolve_blender_candidate(candidate: str | None) -> str | None:
+    """명령 이름 또는 파일 경로 후보를 실제 실행 가능한 Blender 경로로 해석한다."""
+    if candidate is None:
+        return None
+
+    normalized = candidate.strip()
+    if not normalized:
+        return None
+
+    executable = shutil.which(normalized)
+    if executable:
+        return executable
+
+    for path in _expand_blender_candidate_paths(normalized):
+        if path.exists():
+            return str(path)
+
+    return None
 
 
 def configure_stdio() -> None:
@@ -35,16 +80,23 @@ def configure_logging() -> None:
 
 def find_blender() -> str | None:
     """시스템에서 Blender 실행 파일을 찾는다."""
-    blender_path = shutil.which("blender")
+    configured_path = _resolve_blender_candidate(os.getenv("BLENDER_PATH"))
+    if configured_path:
+        return configured_path
+
+    blender_path = _resolve_blender_candidate("blender")
     if blender_path:
         return blender_path
 
     for version in BLENDER_CANDIDATE_VERSIONS:
-        candidate = Path(
-            f"C:/Program Files/Blender Foundation/Blender {version}/blender.exe"
-        )
-        if candidate.exists():
-            return str(candidate)
+        for candidate in (
+            f"/mnt/c/Program Files/Blender Foundation/Blender {version}/blender.exe",
+            f"/c/Program Files/Blender Foundation/Blender {version}/blender.exe",
+            f"C:/Program Files/Blender Foundation/Blender {version}/blender.exe",
+        ):
+            resolved_path = _resolve_blender_candidate(candidate)
+            if resolved_path:
+                return resolved_path
 
     return None
 
@@ -62,6 +114,7 @@ def run_batch() -> int:
     input_dir = project_root / "assets" / "glb"
     output_dir = project_root / "assets" / "rigged"
     optimize_script = script_dir / "optimize_and_rig_proximity.py"
+    category = os.getenv("GARMENT_CATEGORY", "dress").strip() or "dress"
 
     if not optimize_script.exists():
         LOGGER.error("최적화 스크립트를 찾을 수 없습니다: %s", optimize_script)
@@ -84,6 +137,7 @@ def run_batch() -> int:
 
     LOGGER.info("Blender 실행 파일: %s", blender)
     LOGGER.info("입력 파일 수: %d", len(glb_files))
+    LOGGER.info("배치 카테고리: %s", category)
 
     succeeded = 0
     failed = 0
@@ -102,6 +156,8 @@ def run_batch() -> int:
             str(output_file),
             "--target-faces",
             str(DEFAULT_TARGET_FACES),
+            "--category",
+            category,
         ]
 
         LOGGER.info("처리를 시작합니다: %s", input_file.name)

@@ -16,29 +16,68 @@ from mathutils import Vector
 
 LOGGER = logging.getLogger("optimize_and_rig")
 MINIMUM_REQUIRED_BONES = 11
-DEFAULT_TARGET_FACES = 12000
+DEFAULT_TARGET_FACES = 3000
+QUADRIFLOW_PRE_DECIMATE_THRESHOLD = 10000
 NON_DEFORM_BONE_NAMES = ("Root",)
-DEFORM_BONE_NAMES = (
-    "Hips",
-    "Spine",
-    "Chest",
-    "Neck",
-    "Head",
-    "LeftShoulder",
-    "LeftUpperArm",
-    "LeftLowerArm",
-    "LeftHand",
-    "RightShoulder",
-    "RightUpperArm",
-    "RightLowerArm",
-    "RightHand",
-    "LeftUpperLeg",
-    "LeftLowerLeg",
-    "LeftFoot",
-    "RightUpperLeg",
-    "RightLowerLeg",
-    "RightFoot",
-)
+ACTIVE_CATEGORY = "dress"
+
+# 카테고리별 본 프로파일 — 의류 종류에 따라 필요한 본만 생성한다.
+CATEGORY_BONE_PROFILES: dict[str, tuple[str, ...]] = {
+    "top": (
+        "Hips", "Spine", "Chest", "Neck", "Head",
+        "LeftShoulder", "LeftUpperArm", "LeftLowerArm", "LeftHand",
+        "RightShoulder", "RightUpperArm", "RightLowerArm", "RightHand",
+    ),
+    "bottom": (
+        "Hips", "Spine",
+        "LeftUpperLeg", "LeftLowerLeg", "LeftFoot",
+        "RightUpperLeg", "RightLowerLeg", "RightFoot",
+    ),
+    "dress": (
+        "Hips", "Spine", "Chest", "Neck", "Head",
+        "LeftShoulder", "LeftUpperArm", "LeftLowerArm", "LeftHand",
+        "RightShoulder", "RightUpperArm", "RightLowerArm", "RightHand",
+        "LeftUpperLeg", "LeftLowerLeg", "LeftFoot",
+        "RightUpperLeg", "RightLowerLeg", "RightFoot",
+    ),
+    "outer": (
+        "Hips", "Spine", "Chest", "Neck", "Head",
+        "LeftShoulder", "LeftUpperArm", "LeftLowerArm", "LeftHand",
+        "RightShoulder", "RightUpperArm", "RightLowerArm", "RightHand",
+        "LeftUpperLeg", "RightUpperLeg",
+    ),
+    "accessory": ("Hips",),
+}
+
+# 카테고리별 최소 본 수 — verify_rig() 검증에 사용한다.
+MINIMUM_BONES_BY_CATEGORY: dict[str, int] = {
+    "top": 9,
+    "bottom": 6,
+    "dress": 11,
+    "outer": 10,
+    "accessory": 1,
+}
+
+# 카테고리별 최소 품질 검증 규칙 — 본이 생성됐더라도 핵심 부위가 비어 있으면 실패시킨다.
+CRITICAL_BONES_BY_CATEGORY: dict[str, tuple[str, ...]] = {
+    "top": ("Hips", "Spine", "Chest", "Neck"),
+    "bottom": ("Hips", "Spine", "LeftUpperLeg", "RightUpperLeg"),
+    "dress": ("Hips", "Spine", "Chest", "Neck", "LeftUpperLeg", "RightUpperLeg"),
+    "outer": ("Hips", "Spine", "Chest", "Neck"),
+    "accessory": ("Hips",),
+}
+MINIMUM_DOMINANT_BONES_BY_CATEGORY: dict[str, int] = {
+    "top": 4,
+    "bottom": 4,
+    "dress": 6,
+    "outer": 4,
+    "accessory": 1,
+}
+MAX_UNWEIGHTED_VERTEX_RATIO = 0.02
+MAX_UNWEIGHTED_VERTEX_COUNT = 12
+
+# 전체 본 목록 (기본값 = dress와 동일)
+DEFORM_BONE_NAMES = CATEGORY_BONE_PROFILES["dress"]
 ALL_BONE_NAMES = NON_DEFORM_BONE_NAMES + DEFORM_BONE_NAMES
 DEFAULT_SLICE_COUNT = 28
 EDGE_SAMPLE_RATIO = 0.12
@@ -106,6 +145,12 @@ def parse_args() -> argparse.Namespace:
         type=int,
         default=DEFAULT_TARGET_FACES,
         help=f"목표 폴리곤 수 (기본값: {DEFAULT_TARGET_FACES})",
+    )
+    parser.add_argument(
+        "--category",
+        choices=list(CATEGORY_BONE_PROFILES.keys()),
+        default="dress",
+        help="의류 카테고리 (본 프로파일 결정, 기본값: dress)",
     )
     return parser.parse_args(argv)
 
@@ -663,6 +708,9 @@ def build_mesh_landmarks(mesh_obj: bpy.types.Object) -> dict[str, Vector]:
     left_leg = build_leg_joint_chain(samples, "Left", hips.x, hem_slice.center_y, hips, size)
     right_leg = build_leg_joint_chain(samples, "Right", hips.x, hem_slice.center_y, hips, size)
 
+    # 전체 랜드마크를 반환한다 — create_armature()가 ALL_BONE_NAMES 루프로
+    # 카테고리에 필요한 본만 선택적으로 생성하므로, 여기서는 필터링하지 않는다.
+    # (bone_specs 딕셔너리 리터럴이 모든 본의 좌표를 참조하기 때문)
     return {
         "Root": Vector((center.x, center.y, min_co.z)),
         "Hips": hips,
@@ -701,23 +749,169 @@ def apply_decimate(mesh_obj: bpy.types.Object, target_faces: int) -> tuple[int, 
         )
         return current_faces, current_faces
 
-    ratio = clamp(target_faces / current_faces, 0.01, 1.0)
-    modifier = mesh_obj.modifiers.new(name="GarmentDecimate", type="DECIMATE")
-    modifier.decimate_type = "COLLAPSE"
-    modifier.ratio = ratio
-    modifier.use_collapse_triangulate = True
+    actual_faces = current_faces
+    for attempt in range(3):
+        if actual_faces <= target_faces:
+            break
 
-    bpy.context.view_layer.objects.active = mesh_obj
-    bpy.ops.object.modifier_apply(modifier=modifier.name)
+        ratio = clamp(target_faces / actual_faces, 0.01, 1.0)
+        modifier = mesh_obj.modifiers.new(
+            name=f"GarmentDecimate{attempt + 1}",
+            type="DECIMATE",
+        )
+        modifier.decimate_type = "COLLAPSE"
+        modifier.ratio = ratio
+        modifier.use_collapse_triangulate = True
+
+        bpy.context.view_layer.objects.active = mesh_obj
+        bpy.ops.object.modifier_apply(modifier=modifier.name)
+        next_faces = count_polygons(mesh_obj)
+        LOGGER.info(
+            "데시메이션 패스 %d를 적용했습니다. 입력=%d, 목표=%d, 비율=%.4f, 결과=%d",
+            attempt + 1,
+            actual_faces,
+            target_faces,
+            ratio,
+            next_faces,
+        )
+
+        if next_faces >= actual_faces:
+            actual_faces = next_faces
+            break
+
+        actual_faces = next_faces
+
+    if actual_faces > target_faces:
+        LOGGER.warning(
+            "데시메이션 후에도 목표 폴리곤 수를 맞추지 못했습니다. 목표=%d, 실제=%d",
+            target_faces,
+            actual_faces,
+        )
+
+    return current_faces, actual_faces
+
+
+def _try_quadriflow_remesh(
+    mesh_obj: bpy.types.Object,
+    target_faces: int,
+) -> int | None:
+    """QuadriFlow 리메쉬를 시도한다.
+
+    QuadriFlow는 균일한 쿼드 토폴로지를 생성하여 천 물리 시뮬레이션에
+    적합한 로우폴리 메쉬를 만든다. Blender 2.83+ 내장 오픈소스이다.
+    실패 시 None을 반환한다.
+    """
+    try:
+        ensure_object_mode()
+        bpy.context.view_layer.objects.active = mesh_obj
+        bpy.ops.object.select_all(action="DESELECT")
+        mesh_obj.select_set(True)
+
+        # 메쉬 정리 — 중복 정점/비정상 법선은 QuadriFlow 실패 원인이 된다
+        bpy.ops.object.mode_set(mode="EDIT")
+        bpy.ops.mesh.select_all(action="SELECT")
+        bpy.ops.mesh.remove_doubles(threshold=0.0001)
+        bpy.ops.mesh.normals_make_consistent(inside=False)
+        bpy.ops.object.mode_set(mode="OBJECT")
+
+        # QuadriFlow는 쿼드를 생성하므로, 삼각화 후 면 수가 약 2배가 된다
+        quad_target = max(target_faces // 2, 100)
+
+        LOGGER.info("QuadriFlow 리메쉬 실행: 쿼드 목표=%d", quad_target)
+        bpy.ops.object.quadriflow_remesh(
+            use_mesh_symmetry=False,
+            use_preserve_sharp=True,
+            use_preserve_boundary=True,
+            mode="FACES",
+            target_faces=quad_target,
+            seed=0,
+        )
+
+        # 삼각화 — GLB 포맷은 삼각형 메쉬만 지원한다
+        bpy.ops.object.mode_set(mode="EDIT")
+        bpy.ops.mesh.select_all(action="SELECT")
+        bpy.ops.mesh.quads_convert_to_tris(
+            quad_method="BEAUTY",
+            ngon_method="BEAUTY",
+        )
+        # UV 재투영 — QuadriFlow는 기존 UV를 파괴한다
+        bpy.ops.uv.smart_project(angle_limit=1.1519, island_margin=0.02)
+        bpy.ops.object.mode_set(mode="OBJECT")
+
+        actual_faces = count_polygons(mesh_obj)
+        if actual_faces < 3:
+            return None
+
+        # 삼각화 후 목표 대비 20% 초과 시 추가 Decimate 보정
+        if actual_faces > target_faces * 1.2:
+            LOGGER.info(
+                "삼각화 후 초과 보정: %d -> %d", actual_faces, target_faces
+            )
+            apply_decimate(mesh_obj, target_faces)
+            actual_faces = count_polygons(mesh_obj)
+
+        return actual_faces
+
+    except Exception as error:
+        LOGGER.warning("QuadriFlow 리메쉬 예외 발생: %s", error)
+        ensure_object_mode()
+        return None
+
+
+def apply_remesh(
+    mesh_obj: bpy.types.Object,
+    target_faces: int,
+) -> tuple[int, int]:
+    """로우폴리 리메쉬를 적용한다.
+
+    QuadriFlow 리메쉬로 균일한 토폴로지를 생성하고,
+    실패 시 기존 Decimate(QEM edge collapse)로 폴백한다.
+    고폴리곤 입력은 QuadriFlow 성능을 위해 선행 축소한다.
+    """
+    original_faces = max(count_polygons(mesh_obj), 1)
+
+    if original_faces <= target_faces:
+        LOGGER.info(
+            "폴리곤 수가 이미 목표 이하입니다. 현재=%d, 목표=%d",
+            original_faces,
+            target_faces,
+        )
+        return original_faces, original_faces
+
+    LOGGER.info(
+        "로우폴리 리메쉬 시작: 원본=%d, 목표=%d", original_faces, target_faces
+    )
+
+    # 고폴리곤 메쉬는 QuadriFlow 속도를 위해 선행 Decimate 적용
+    if original_faces > QUADRIFLOW_PRE_DECIMATE_THRESHOLD:
+        LOGGER.info(
+            "QuadriFlow 선행 축소: %d -> %d",
+            original_faces,
+            QUADRIFLOW_PRE_DECIMATE_THRESHOLD,
+        )
+        apply_decimate(mesh_obj, QUADRIFLOW_PRE_DECIMATE_THRESHOLD)
+
+    # QuadriFlow 리메쉬 시도
+    quadriflow_result = _try_quadriflow_remesh(mesh_obj, target_faces)
+    if quadriflow_result is not None:
+        LOGGER.info(
+            "QuadriFlow 리메쉬 완료: 원본=%d, 결과=%d",
+            original_faces,
+            quadriflow_result,
+        )
+        return original_faces, quadriflow_result
+
+    # QuadriFlow 실패 — Decimate 폴백
+    LOGGER.warning("QuadriFlow 실패, Decimate 폴백 사용")
+    current_faces = count_polygons(mesh_obj)
+    if current_faces > target_faces:
+        apply_decimate(mesh_obj, target_faces)
+
     actual_faces = count_polygons(mesh_obj)
     LOGGER.info(
-        "데시메이션을 적용했습니다. 원본 폴리곤=%d, 목표=%d, 비율=%.4f, 결과=%d",
-        current_faces,
-        target_faces,
-        ratio,
-        actual_faces,
+        "Decimate 폴백 완료: 원본=%d, 결과=%d", original_faces, actual_faces
     )
-    return current_faces, actual_faces
+    return original_faces, actual_faces
 
 
 def _bone_position(
@@ -1068,6 +1262,55 @@ def mesh_has_valid_weights(mesh_obj: bpy.types.Object) -> bool:
     return weighted_vertex_count > 0
 
 
+def count_weighted_vertices_by_group(mesh_obj: bpy.types.Object) -> dict[str, int]:
+    """vertex group별로 실제 웨이트가 할당된 정점 수를 집계한다."""
+    group_index_map = {
+        vertex_group.index: vertex_group.name for vertex_group in mesh_obj.vertex_groups
+    }
+    weighted_counts: dict[str, int] = {}
+
+    for vertex in mesh_obj.data.vertices:
+        counted_groups: set[str] = set()
+        for group in vertex.groups:
+            if group.weight <= 1e-4:
+                continue
+            group_name = group_index_map.get(group.group)
+            if group_name is None or group_name in counted_groups:
+                continue
+            weighted_counts[group_name] = weighted_counts.get(group_name, 0) + 1
+            counted_groups.add(group_name)
+
+    return weighted_counts
+
+
+def count_dominant_bones(mesh_obj: bpy.types.Object) -> dict[str, int]:
+    """정점별 최상위 웨이트 본 분포를 집계한다."""
+    group_index_map = {
+        vertex_group.index: vertex_group.name for vertex_group in mesh_obj.vertex_groups
+    }
+    dominant_counts: dict[str, int] = {}
+
+    for vertex in mesh_obj.data.vertices:
+        dominant_bone_name = ""
+        dominant_weight = 0.0
+
+        for group in vertex.groups:
+            if group.weight <= dominant_weight:
+                continue
+            group_name = group_index_map.get(group.group)
+            if group_name not in DEFORM_BONE_NAMES:
+                continue
+            dominant_bone_name = group_name
+            dominant_weight = group.weight
+
+        if dominant_bone_name:
+            dominant_counts[dominant_bone_name] = (
+                dominant_counts.get(dominant_bone_name, 0) + 1
+            )
+
+    return dominant_counts
+
+
 def normalize_weights(mesh_obj: bpy.types.Object) -> None:
     """Blender 내부 정규화 연산을 수행한다."""
     ensure_object_mode()
@@ -1116,6 +1359,23 @@ def verify_rig(armature_obj: bpy.types.Object, mesh_obj: bpy.types.Object) -> No
     has_armature_modifier = any(
         modifier.type == "ARMATURE" for modifier in mesh_obj.modifiers
     )
+    weighted_counts = count_weighted_vertices_by_group(mesh_obj)
+    dominant_bone_counts = count_dominant_bones(mesh_obj)
+    active_category = ACTIVE_CATEGORY if ACTIVE_CATEGORY in CATEGORY_BONE_PROFILES else "dress"
+    minimum_bones = MINIMUM_BONES_BY_CATEGORY.get(active_category, MINIMUM_REQUIRED_BONES)
+    minimum_dominant_bones = min(
+        MINIMUM_DOMINANT_BONES_BY_CATEGORY.get(active_category, 4),
+        len(DEFORM_BONE_NAMES),
+    )
+    critical_bones = tuple(
+        bone_name
+        for bone_name in CRITICAL_BONES_BY_CATEGORY.get(active_category, ("Hips",))
+        if bone_name in DEFORM_BONE_NAMES
+    )
+    allowed_unweighted_count = min(
+        MAX_UNWEIGHTED_VERTEX_COUNT,
+        max(4, int(vertex_count * MAX_UNWEIGHTED_VERTEX_RATIO)),
+    )
 
     LOGGER.info("검증 결과를 확인합니다.")
     LOGGER.info(
@@ -1124,11 +1384,22 @@ def verify_rig(armature_obj: bpy.types.Object, mesh_obj: bpy.types.Object) -> No
         vertex_group_count,
         unweighted_count,
     )
+    LOGGER.info(
+        "지배 본 분포=%s",
+        ", ".join(
+            f"{bone_name}:{count}"
+            for bone_name, count in sorted(
+                dominant_bone_counts.items(),
+                key=lambda item: item[1],
+                reverse=True,
+            )
+        ) or "없음",
+    )
 
-    if bone_count < MINIMUM_REQUIRED_BONES:
+    if bone_count < minimum_bones:
         raise RuntimeError(
             "생성된 본 개수가 너무 적습니다. "
-            f"최소={MINIMUM_REQUIRED_BONES}, 실제={bone_count}"
+            f"최소={minimum_bones}, 실제={bone_count}"
         )
 
     if not has_armature_modifier:
@@ -1139,6 +1410,29 @@ def verify_rig(armature_obj: bpy.types.Object, mesh_obj: bpy.types.Object) -> No
 
     if vertex_count > 0 and unweighted_count == vertex_count:
         raise RuntimeError("모든 정점이 미할당 상태입니다.")
+
+    if unweighted_count > allowed_unweighted_count:
+        raise RuntimeError(
+            "미할당 정점이 허용치를 초과했습니다. "
+            f"허용={allowed_unweighted_count}, 실제={unweighted_count}"
+        )
+
+    missing_critical_bones = [
+        bone_name
+        for bone_name in critical_bones
+        if weighted_counts.get(bone_name, 0) == 0
+    ]
+    if missing_critical_bones:
+        raise RuntimeError(
+            "핵심 본에 웨이트가 배정되지 않았습니다. "
+            f"카테고리={active_category}, 누락={', '.join(missing_critical_bones)}"
+        )
+
+    if len(dominant_bone_counts) < minimum_dominant_bones:
+        raise RuntimeError(
+            "정점 지배 본 다양성이 부족합니다. "
+            f"필요={minimum_dominant_bones}, 실제={len(dominant_bone_counts)}"
+        )
 
 
 def export_glb(filepath: str) -> None:
@@ -1172,8 +1466,19 @@ def format_size(byte_size: int) -> str:
 
 def main() -> None:
     """최적화 및 자동 리깅 파이프라인을 실행한다."""
+    global ACTIVE_CATEGORY, DEFORM_BONE_NAMES, ALL_BONE_NAMES, MINIMUM_REQUIRED_BONES
+
     configure_logging()
     args = parse_args()
+
+    # 카테고리에 따라 전역 본 목록을 교체한다
+    category = getattr(args, "category", "dress")
+    if category in CATEGORY_BONE_PROFILES:
+        ACTIVE_CATEGORY = category
+        DEFORM_BONE_NAMES = CATEGORY_BONE_PROFILES[category]
+        ALL_BONE_NAMES = NON_DEFORM_BONE_NAMES + DEFORM_BONE_NAMES
+        MINIMUM_REQUIRED_BONES = MINIMUM_BONES_BY_CATEGORY.get(category, 11)
+        LOGGER.info("카테고리=%s, 본 프로파일=%d개", category, len(DEFORM_BONE_NAMES))
 
     input_path = os.path.abspath(args.input)
     output_path = os.path.abspath(args.output)
@@ -1191,7 +1496,7 @@ def main() -> None:
     input_vertex_count = sum(count_vertices(mesh_obj) for mesh_obj in meshes)
     apply_mesh_transforms(meshes)
     mesh_obj = join_meshes(meshes)
-    original_face_count, optimized_face_count = apply_decimate(
+    original_face_count, optimized_face_count = apply_remesh(
         mesh_obj, args.target_faces
     )
     armature_obj = create_armature(mesh_obj)
