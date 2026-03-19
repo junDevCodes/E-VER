@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter
 
-from app.models.schemas import MeasurementInput, MeasurementResult
+from app.schemas.measurement import MeasurementInput, MeasurementResult
 from app.services.measurement import process_measurement as process_measurement_service
 
 router = APIRouter(prefix="/api/v1/measurement", tags=["measurement"])

@@ -10,7 +10,7 @@ from math import dist
 from typing import Any
 
 from app.core.config import MEASUREMENT_DIR
-from app.models.schemas import MeasurementInput, MeasurementResult
+from app.schemas.measurement import MeasurementInput, MeasurementResult
 
 logger = logging.getLogger(__name__)
 

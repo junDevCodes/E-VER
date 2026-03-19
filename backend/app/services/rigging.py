@@ -6,25 +6,77 @@ import asyncio
 import shutil
 from pathlib import Path
 
-from app.core.config import BASE_DIR, RIGGED_DIR
+from app.core.config import BASE_DIR, RIGGED_DIR, get_settings
 
 BLENDER_SCRIPT = BASE_DIR / "scripts" / "blender" / "optimize_and_rig_proximity.py"
 BLENDER_CANDIDATE_VERSIONS = ("4.4", "4.3", "4.2", "4.1", "4.0")
-DEFAULT_TARGET_FACES = 12000
+DEFAULT_TARGET_FACES = 3000
+
+
+def _expand_blender_candidate_paths(candidate: str) -> list[Path]:
+    """환경별 Blender 경로 표현을 실제 파일 경로 후보로 펼친다."""
+    normalized = candidate.strip()
+    if not normalized:
+        return []
+
+    candidates: list[Path] = [Path(normalized).expanduser()]
+    if normalized.startswith("C:/"):
+        windows_suffix = normalized.removeprefix("C:/")
+        candidates.append(Path("/mnt/c") / windows_suffix)
+        candidates.append(Path("/c") / windows_suffix)
+
+    unique_candidates: list[Path] = []
+    seen_paths: set[str] = set()
+    for path in candidates:
+        key = str(path)
+        if key in seen_paths:
+            continue
+        unique_candidates.append(path)
+        seen_paths.add(key)
+
+    return unique_candidates
+
+
+def _resolve_blender_candidate(candidate: str | None) -> str | None:
+    """명령 이름 또는 파일 경로 후보를 실제 실행 가능한 Blender 경로로 해석한다."""
+    if candidate is None:
+        return None
+
+    normalized = candidate.strip()
+    if not normalized:
+        return None
+
+    executable = shutil.which(normalized)
+    if executable:
+        return executable
+
+    for path in _expand_blender_candidate_paths(normalized):
+        if path.exists():
+            return str(path)
+
+    return None
 
 
 def find_blender() -> str | None:
     """시스템에서 Blender 실행 파일 경로를 찾는다."""
-    blender_path = shutil.which("blender")
+    settings = get_settings()
+    configured_path = _resolve_blender_candidate(settings.blender_path)
+    if configured_path:
+        return configured_path
+
+    blender_path = _resolve_blender_candidate("blender")
     if blender_path:
         return blender_path
 
     for version in BLENDER_CANDIDATE_VERSIONS:
-        candidate = Path(
-            f"C:/Program Files/Blender Foundation/Blender {version}/blender.exe"
-        )
-        if candidate.exists():
-            return str(candidate)
+        for candidate in (
+            f"/mnt/c/Program Files/Blender Foundation/Blender {version}/blender.exe",
+            f"/c/Program Files/Blender Foundation/Blender {version}/blender.exe",
+            f"C:/Program Files/Blender Foundation/Blender {version}/blender.exe",
+        ):
+            resolved_path = _resolve_blender_candidate(candidate)
+            if resolved_path:
+                return resolved_path
 
     return None
 
@@ -76,6 +128,7 @@ async def rig_garment(
     input_path: str,
     output_path: str | None = None,
     use_blender: bool = True,
+    category: str = "dress",
 ) -> dict[str, str]:
     """Blender headless 최적화/리깅을 시도하고 필요 시 브라우저 폴백 상태를 반환한다."""
     source_path = Path(input_path).expanduser().resolve()
@@ -117,6 +170,8 @@ async def rig_garment(
         str(resolved_output_path),
         "--target-faces",
         str(DEFAULT_TARGET_FACES),
+        "--category",
+        category,
     ]
 
     process: asyncio.subprocess.Process | None = None
