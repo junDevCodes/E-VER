@@ -57,6 +57,8 @@ services:
       - "3000:3000"
     environment:
       - NEXT_PUBLIC_API_URL=http://localhost:80
+      - NEXT_PUBLIC_ENABLE_AVATAR_TRYON=true
+      - NEXT_PUBLIC_ENABLE_RUNTIME_BONE_FALLBACK=true
     volumes:
       - ../frontend/src:/app/src
       - ../frontend/public:/app/public

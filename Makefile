@@ -2,6 +2,8 @@
 # 사용법: make <명령어>
 
 COMPOSE_FILE := infra/docker-compose.yml
+BACKEND_PYTHON ?= $(shell if [ -x backend/.venv/bin/python ] && backend/.venv/bin/python -m ruff --version >/dev/null 2>&1; then echo backend/.venv/bin/python; else echo python3; fi)
+PNPM ?= pnpm
 
 # ==========================================
 # Docker Compose 명령어
@@ -47,14 +49,15 @@ seed:
 # 개발 유틸리티
 # ==========================================
 
-## 전체 린팅 (백엔드 + 프론트엔드)
+## 전체 린팅 (백엔드 + 프론트엔드 + 관리자 대시보드)
 lint:
-	cd backend && ruff check .
-	cd frontend && npm run lint
+	cd backend && $(BACKEND_PYTHON) -m ruff check .
+	cd frontend && $(PNPM) lint
+	cd admin-dashboard && $(PNPM) lint
 
 ## 전체 포맷팅 (백엔드)
 format:
-	cd backend && ruff format .
+	cd backend && $(BACKEND_PYTHON) -m ruff format .
 
 ## 컨테이너 상태 확인
 status:
