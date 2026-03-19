@@ -11,10 +11,23 @@ UPLOAD_DIR = BASE_DIR / "uploads"
 ASSETS_DIR = PROJECT_ROOT / "assets"
 GLB_DIR = ASSETS_DIR / "glb"
 RIGGED_DIR = ASSETS_DIR / "rigged"
+GARMENTS_ASSETS_DIR = ASSETS_DIR / "garments"
+BODY_PRESET_ASSETS_DIR = ASSETS_DIR / "body-presets"
+THUMBNAIL_ASSETS_DIR = ASSETS_DIR / "thumbnails"
 MEASUREMENT_DIR = PROJECT_ROOT / "measurement"
 
-for directory in (UPLOAD_DIR, GLB_DIR, RIGGED_DIR):
-    directory.mkdir(parents=True, exist_ok=True)
+
+def ensure_directories() -> None:
+    """필요한 디렉토리가 없으면 생성한다. 앱 기동 시 호출한다."""
+    for directory in (
+        UPLOAD_DIR,
+        GLB_DIR,
+        RIGGED_DIR,
+        GARMENTS_ASSETS_DIR,
+        BODY_PRESET_ASSETS_DIR,
+        THUMBNAIL_ASSETS_DIR,
+    ):
+        directory.mkdir(parents=True, exist_ok=True)
 
 
 class Settings(BaseSettings):
@@ -37,6 +50,27 @@ class Settings(BaseSettings):
     secret_key: str = "change-me-in-production"
     jwt_algorithm: str = "HS256"
     access_token_expire_minutes: int = 60
+    refresh_token_expire_days: int = 14
+
+    # TRELLIS API 설정 (외부 GPU 서버 Image-to-3D)
+    trellis_api_url: str = ""
+    trellis_api_key: str = ""
+    trellis_timeout_seconds: int = 300
+    trellis_poll_interval_seconds: int = 5
+    internal_generate_3d_enabled: bool = False
+
+    # 리깅 파이프라인 설정
+    blender_path: str = ""
+    rigging_scan_interval_seconds: int = 60
+    rigging_max_retries: int = 3
+    rigging_retry_face_reduction: float = 0.7
+
+    # TRELLIS 재시도 설정
+    trellis_max_retries: int = 3
+    trellis_retry_backoff_base_seconds: int = 5
+
+    # 전체 파이프라인 최대 재시도 횟수 (백그라운드 스캐너 복구 시)
+    pipeline_max_retries: int = 3
 
     @property
     def max_upload_size_bytes(self) -> int:

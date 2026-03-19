@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import hashlib
+import secrets
 from datetime import datetime, timedelta, timezone
-from typing import Literal
 
 import jwt
 from jwt import ExpiredSignatureError, InvalidTokenError
@@ -11,6 +12,7 @@ from passlib.context import CryptContext
 from pydantic import BaseModel, ValidationError
 
 from app.core.config import settings
+from app.models.enums import UserRole
 
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
@@ -19,7 +21,7 @@ class TokenPayload(BaseModel):
     """액세스 토큰 페이로드 모델이다."""
 
     sub: str
-    role: Literal["admin", "user"]
+    role: UserRole
     exp: int
 
 
@@ -58,3 +60,13 @@ def hash_password(password: str) -> str:
 def verify_password(plain: str, hashed: str) -> bool:
     """평문 비밀번호와 해시 값을 비교한다."""
     return pwd_context.verify(plain, hashed)
+
+
+def generate_refresh_token() -> str:
+    """URL 안전한 랜덤 리프레시 토큰을 생성한다."""
+    return secrets.token_urlsafe(48)
+
+
+def hash_refresh_token(token: str) -> str:
+    """리프레시 토큰을 SHA-256으로 해시한다. 단방향 저장용."""
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
