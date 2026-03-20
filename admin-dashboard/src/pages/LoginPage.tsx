@@ -11,7 +11,7 @@ export function LoginPage() {
   const error = useAuthStore((state) => state.error)
   const clearError = useAuthStore((state) => state.clearError)
   const login = useAuthStore((state) => state.login)
-  const [email, setEmail] = useState('admin@autofit.com')
+  const [email, setEmail] = useState('admin@ever.com')
   const [password, setPassword] = useState('admin1234')
 
   if (token !== null) {
@@ -72,7 +72,7 @@ export function LoginPage() {
                     clearError()
                     setEmail(event.target.value)
                   }}
-                  placeholder="admin@autofit.com"
+                  placeholder="admin@ever.com"
                   type="email"
                   value={email}
                 />
@@ -106,7 +106,7 @@ export function LoginPage() {
             </form>
 
             <div className="mt-6 rounded-2xl border border-[var(--line)] bg-[#fff6ea] px-4 py-4 text-sm leading-6 text-[var(--muted)]">
-              개발용 기본 계정은 <strong className="text-[var(--ink)]">admin@autofit.com / admin1234</strong> 입니다.
+              개발용 기본 계정은 <strong className="text-[var(--ink)]">admin@ever.com / admin1234</strong> 입니다.
             </div>
           </div>
         </section>

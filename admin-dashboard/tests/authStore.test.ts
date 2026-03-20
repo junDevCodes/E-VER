@@ -19,7 +19,7 @@ import { useAuthStore } from '../src/stores/authStore'
 describe('authStore', () => {
   const user: CurrentUser = {
     id: '1',
-    email: 'admin@autofit.com',
+    email: 'admin@ever.com',
     nickname: '관리자',
     role: 'admin',
     is_active: true,
@@ -52,7 +52,7 @@ describe('authStore', () => {
     meMock.mockResolvedValue(user)
 
     const success = await useAuthStore.getState().login({
-      email: 'admin@autofit.com',
+      email: 'admin@ever.com',
       password: 'admin1234',
     })
 

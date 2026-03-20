@@ -37,7 +37,7 @@ import * as usersApi from '../src/api/users'
 
 const sampleUser: AdminUser = {
   id: 'u-1',
-  email: 'test@autofit.com',
+  email: 'test@ever.com',
   name: '테스트 사용자',
   nickname: '테스트 사용자',
   role: 'user',
@@ -67,7 +67,7 @@ describe('사용자 관리 API', () => {
 
     expect(mockGet).toHaveBeenCalledWith('/api/v1/users', { params: { page: 1, per_page: 20 } })
     expect(result.items).toHaveLength(1)
-    expect(result.items[0].email).toBe('test@autofit.com')
+    expect(result.items[0].email).toBe('test@ever.com')
     expect(result.total).toBe(1)
   })
 
@@ -84,14 +84,14 @@ describe('사용자 관리 API', () => {
     mockPost.mockResolvedValue({ data: sampleUser })
 
     const result = await usersApi.create({
-      email: 'test@autofit.com',
+      email: 'test@ever.com',
       password: 'password123',
       name: '테스트 사용자',
       role: 'user',
     })
 
     expect(mockPost).toHaveBeenCalledWith('/api/v1/users', {
-      email: 'test@autofit.com',
+      email: 'test@ever.com',
       password: 'password123',
       name: '테스트 사용자',
       role: 'user',
@@ -104,7 +104,7 @@ describe('사용자 관리 API', () => {
     mockPost.mockResolvedValue({ data: vendorUser })
 
     const result = await usersApi.create({
-      email: 'vendor@autofit.com',
+      email: 'vendor@ever.com',
       password: 'password123',
       name: '업체 관리자',
       role: 'vendor',

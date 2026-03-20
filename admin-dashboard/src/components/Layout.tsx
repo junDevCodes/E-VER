@@ -56,7 +56,7 @@ export function Layout() {
           <div className="mt-8 rounded-[24px] border border-white/10 bg-white/8 p-5 backdrop-blur">
             <p className="text-xs text-white/55">현재 로그인</p>
             <p className="mt-2 text-base font-semibold">{user?.nickname ?? '관리자'}</p>
-            <p className="mt-1 text-sm text-white/68">{user?.email ?? 'admin@autofit.com'}</p>
+            <p className="mt-1 text-sm text-white/68">{user?.email ?? 'admin@ever.com'}</p>
             <button
               className="mt-5 flex w-full items-center justify-center gap-2 rounded-2xl border border-white/14 bg-white/10 px-4 py-3 text-sm font-medium text-white transition hover:bg-white/16"
               onClick={logout}
