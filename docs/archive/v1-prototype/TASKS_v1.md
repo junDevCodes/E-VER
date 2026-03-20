@@ -1,4 +1,4 @@
-# AutoFit 태스크 리스트
+# Ever 태스크 리스트
 
 > **최종 갱신**: 2026-02-22
 > **상태 범례**: ⬜ 미착수 | 🔄 진행중 | ✅ 완료 | ⏸️ 블로킹됨
@@ -18,7 +18,7 @@
 ### INF-001 ✅ Git 저장소 초기화
 - **우선순위**: P0 | **의존성**: 없음
 - **구현**:
-  1. `auto_fit/` 루트에서 `git init`
+  1. `ever/` 루트에서 `git init`
   2. 기존 `docs/`, `CLAUDE.md`, `plan.md`, `TASKS.md` 를 초기 커밋에 포함
   3. `main` 브랜치에서 초기 커밋 생성
   4. `dev` 브랜치 생성 (`git checkout -b dev`)
@@ -50,10 +50,10 @@
 - **구현**: 프로젝트 루트에 `.env.example` 생성
   ```env
   # Database
-  POSTGRES_USER=autofit
-  POSTGRES_PASSWORD=autofit_dev
-  POSTGRES_DB=autofit
-  DATABASE_URL=postgresql+asyncpg://autofit:autofit_dev@localhost:5432/autofit
+  POSTGRES_USER=ever
+  POSTGRES_PASSWORD=ever_dev
+  POSTGRES_DB=ever
+  DATABASE_URL=postgresql+asyncpg://ever:ever_dev@localhost:5432/ever
 
   # Redis
   REDIS_URL=redis://localhost:6379/0
@@ -151,20 +151,20 @@
       ports:
         - "5432:5432"
       environment:
-        POSTGRES_USER: ${POSTGRES_USER:-autofit}
-        POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-autofit_dev}
-        POSTGRES_DB: ${POSTGRES_DB:-autofit}
+        POSTGRES_USER: ${POSTGRES_USER:-ever}
+        POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ever_dev}
+        POSTGRES_DB: ${POSTGRES_DB:-ever}
       volumes:
         - postgres_data:/var/lib/postgresql/data
       healthcheck:
-        test: ["CMD-SHELL", "pg_isready -U autofit"]
+        test: ["CMD-SHELL", "pg_isready -U ever"]
         interval: 5s
         timeout: 3s
         retries: 5
   volumes:
     postgres_data:
   ```
-- **완료 조건**: `docker compose up -d postgres` → `psql -h localhost -U autofit -d autofit` 연결 성공
+- **완료 조건**: `docker compose up -d postgres` → `psql -h localhost -U ever -d ever` 연결 성공
 
 ### INF-008 ✅ Docker Compose — Redis 서비스
 - **우선순위**: P0 | **의존성**: INF-007
@@ -194,7 +194,7 @@
 - **구현**: `backend/pyproject.toml` 작성
   ```toml
   [project]
-  name = "autofit-backend"
+  name = "ever-backend"
   version = "0.1.0"
   requires-python = ">=3.11"
   dependencies = [
@@ -242,7 +242,7 @@
 
   class Settings(BaseSettings):
       # 데이터베이스
-      database_url: str = "postgresql+asyncpg://autofit:autofit_dev@localhost:5432/autofit"
+      database_url: str = "postgresql+asyncpg://ever:ever_dev@localhost:5432/ever"
       # Redis
       redis_url: str = "redis://localhost:6379/0"
       # JWT
@@ -285,7 +285,7 @@
   from fastapi import FastAPI
 
   def create_app() -> FastAPI:
-      app = FastAPI(title="AutoFit API", version="0.1.0")
+      app = FastAPI(title="Ever API", version="0.1.0")
       # 라우터 등록
       app.include_router(health_router, prefix="/api/v1")
       return app
@@ -304,7 +304,7 @@
 - **우선순위**: P1 | **의존성**: BE-005
 - **구현**:
   1. `backend/tests/conftest.py`:
-     - 테스트용 DB URL (별도 `autofit_test` DB)
+     - 테스트용 DB URL (별도 `ever_test` DB)
      - `async_client` fixture (httpx.AsyncClient + ASGI 앱)
      - 각 테스트마다 트랜잭션 롤백 격리
   2. `backend/pytest.ini` 또는 `pyproject.toml [tool.pytest.ini_options]`:
@@ -389,7 +389,7 @@
 - **구현**: `pipeline/pyproject.toml` 작성
   ```toml
   [project]
-  name = "autofit-pipeline"
+  name = "ever-pipeline"
   version = "0.1.0"
   requires-python = ">=3.11"
   dependencies = [
@@ -1169,8 +1169,8 @@
 
 ### INF-012 ✅ 파이프라인 systemd 서비스 등록
 - **우선순위**: P1 | **의존성**: DATA-025
-- **구현**: systemd 유닛 파일 (`autofit-pipeline.service`), `Restart=always`, `RestartSec=10`, `Environment=DISPLAY=:0`
-- **완료 조건**: `systemctl start autofit-pipeline` → 기동, 크래시 시 10초 후 재시작
+- **구현**: systemd 유닛 파일 (`ever-pipeline.service`), `Restart=always`, `RestartSec=10`, `Environment=DISPLAY=:0`
+- **완료 조건**: `systemctl start ever-pipeline` → 기동, 크래시 시 10초 후 재시작
 
 ---
 

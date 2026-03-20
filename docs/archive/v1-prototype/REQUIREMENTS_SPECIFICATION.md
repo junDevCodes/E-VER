@@ -1,8 +1,8 @@
-# AutoFit 요구사항명세서 (Software Requirements Specification)
+# Ever 요구사항명세서 (Software Requirements Specification)
 
 > **문서 버전**: v1.1
 > **작성일**: 2026-02-22
-> **작성자**: AutoFit 프로젝트팀
+> **작성자**: Ever 프로젝트팀
 > **승인자**: PM/QA
 > **상태**: 초안 (Draft)
 
@@ -12,8 +12,8 @@
 
 | 버전 | 날짜 | 작성자 | 변경 내용 |
 |------|------|--------|----------|
-| v1.1 | 2026-02-22 | AutoFit 팀 | 데이터 요구사항에 ERD v1.1 무결성 제약 반영 (디바이스 API 키 해시 쌍, 세션 복합 FK/Partial UNIQUE, 이벤트/사용자 CHECK 보강) |
-| v1.0 | 2026-02-22 | AutoFit 팀 | 최초 작성 |
+| v1.1 | 2026-02-22 | Ever 팀 | 데이터 요구사항에 ERD v1.1 무결성 제약 반영 (디바이스 API 키 해시 쌍, 세션 복합 FK/Partial UNIQUE, 이벤트/사용자 CHECK 보강) |
+| v1.0 | 2026-02-22 | Ever 팀 | 최초 작성 |
 
 ---
 
@@ -39,7 +39,7 @@
 
 리테일 매장에서 고객은 옷을 직접 입어보지 않으면 사이즈와 핏을 정확히 판단하기 어렵다. 피팅룸 대기 시간, 잘못된 사이즈 선택으로 인한 교환/반품은 고객 경험을 저해하고 매장 운영 비용을 증가시킨다.
 
-**AutoFit**은 스마트 미러 기반 실시간 가상 피팅 서비스로, 카메라와 Depth 센서를 활용하여 사용자 체형을 자동으로 측정하고, 의류를 물리 시뮬레이션 기반으로 가상 피팅하여 사이즈별 핏 차이를 실시간으로 시각화한다.
+**Ever**은 스마트 미러 기반 실시간 가상 피팅 서비스로, 카메라와 Depth 센서를 활용하여 사용자 체형을 자동으로 측정하고, 의류를 물리 시뮬레이션 기반으로 가상 피팅하여 사이즈별 핏 차이를 실시간으로 시각화한다.
 
 **핵심 목표**:
 - 사이즈별 핏 변화(Tight / Slim / Regular / Relaxed / Oversized)를 즉시 확인
@@ -78,7 +78,7 @@
 
 | 용어 | 정의 |
 |------|------|
-| **AutoFit** | 본 프로젝트의 제품명. 실시간 가상 피팅 서비스 |
+| **Ever** | 본 프로젝트의 제품명. 실시간 가상 피팅 서비스 |
 | **스마트 미러** | 카메라, GPU, 디스플레이가 통합된 매장 설치형 피팅 장비 |
 | **피팅 세션 (Fitting Session)** | 사용자가 미러 앞에 서서 가상 피팅을 시작한 시점부터 종료까지의 단위 |
 | **피팅 이벤트 (Fitting Event)** | 세션 내에서 특정 의류+사이즈 조합의 핏 결과가 기록되는 단위 |
@@ -145,7 +145,7 @@
 
 #### 페르소나 3: 시스템 관리자 이준호 (30세, DevOps 엔지니어)
 
-- **배경**: 전체 매장의 AutoFit 시스템을 원격으로 관리
+- **배경**: 전체 매장의 Ever 시스템을 원격으로 관리
 - **목표**: 전 매장의 장비 상태, 시스템 성능, 오류 현황을 실시간으로 모니터링하고 싶다
 - **불편함**: 장비 장애 발생 시 빠르게 원인을 파악하고 복구해야 한다
 - **기술 수준**: Linux/Docker/모니터링 시스템에 능숙
@@ -353,26 +353,26 @@
 
 ```mermaid
 C4Context
-    title AutoFit 시스템 컨텍스트 다이어그램
+    title Ever 시스템 컨텍스트 다이어그램
 
     Person(consumer, "소비자", "매장 방문 고객. 스마트 미러 앞에서 가상 피팅 체험")
     Person(store_mgr, "매장 관리자", "매장 의류/세션 관리, 대시보드 조회")
     Person(admin, "시스템 관리자", "전체 시스템 관리, 매장/사용자/의류 CRUD")
     Person(viewer, "뷰어", "대시보드 읽기 전용 접근")
 
-    System(autofit, "AutoFit 시스템", "실시간 가상 피팅 서비스")
+    System(ever, "Ever 시스템", "실시간 가상 피팅 서비스")
 
     System_Ext(realsense, "Intel RealSense D435i", "RGB + Depth 카메라")
     System_Ext(display, "55인치 4K 디스플레이", "미러 디스플레이 출력")
     System_Ext(grafana, "Grafana", "모니터링 시각화")
 
-    Rel(consumer, autofit, "가상 피팅 체험", "터치 UI")
-    Rel(store_mgr, autofit, "의류/세션 관리", "웹 브라우저")
-    Rel(admin, autofit, "시스템 관리", "웹 브라우저")
-    Rel(viewer, autofit, "데이터 조회", "웹 브라우저")
-    Rel(realsense, autofit, "RGB + Depth 프레임", "USB 3.2")
-    Rel(autofit, display, "합성 영상 출력", "HDMI/DP")
-    Rel(autofit, grafana, "메트릭 전송", "Prometheus Remote Write")
+    Rel(consumer, ever, "가상 피팅 체험", "터치 UI")
+    Rel(store_mgr, ever, "의류/세션 관리", "웹 브라우저")
+    Rel(admin, ever, "시스템 관리", "웹 브라우저")
+    Rel(viewer, ever, "데이터 조회", "웹 브라우저")
+    Rel(realsense, ever, "RGB + Depth 프레임", "USB 3.2")
+    Rel(ever, display, "합성 영상 출력", "HDMI/DP")
+    Rel(ever, grafana, "메트릭 전송", "Prometheus Remote Write")
 ```
 
 ### 5.2 내부 컴포넌트 구성

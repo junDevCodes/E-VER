@@ -1,8 +1,8 @@
-# AutoFit 기능개발명세서 Part B: 백엔드 API + 관리 대시보드
+# Ever 기능개발명세서 Part B: 백엔드 API + 관리 대시보드
 
 > **문서 버전**: v1.1
 > **작성일**: 2026-02-22
-> **작성자**: AutoFit 프로젝트팀
+> **작성자**: Ever 프로젝트팀
 > **상태**: 확정
 > **범위**: FastAPI 백엔드 (B1~B7) + React 관리 대시보드 (C1~C6)
 > **관련 문서**: `docs/API_SPECIFICATION.md`, `docs/ERD.md`, `docs/DTO_SPECIFICATION.md`, `docs/REQUIREMENTS_SPECIFICATION.md`, `plan.md`
@@ -14,8 +14,8 @@
 
 | 버전 | 날짜 | 작성자 | 변경 내용 |
 |------|------|--------|----------|
-| v1.1 | 2026-02-22 | AutoFit 팀 | ERD v1.1 무결성 규칙 반영 (세션 복합 FK/Partial UNIQUE, 이벤트 사이즈/JSONB CHECK, 배치 제한/오류 코드 정합화) |
-| v1.0 | 2026-02-22 | AutoFit 팀 | 최초 작성 — Part B (백엔드 API + 관리 대시보드) |
+| v1.1 | 2026-02-22 | Ever 팀 | ERD v1.1 무결성 규칙 반영 (세션 복합 FK/Partial UNIQUE, 이벤트 사이즈/JSONB CHECK, 배치 제한/오류 코드 정합화) |
+| v1.0 | 2026-02-22 | Ever 팀 | 최초 작성 — Part B (백엔드 API + 관리 대시보드) |
 
 ---
 
@@ -34,7 +34,7 @@
 
 ### 1.1 목적
 
-본 문서는 AutoFit 프로젝트의 **백엔드 API**와 **관리 대시보드**에 대한 기능개발명세를 정의한다. 각 기능 항목(B1~B7, C1~C6)에 대해 처리 흐름, BDD 시나리오, 예외 처리, 테스트 전략을 명시한다.
+본 문서는 Ever 프로젝트의 **백엔드 API**와 **관리 대시보드**에 대한 기능개발명세를 정의한다. 각 기능 항목(B1~B7, C1~C6)에 대해 처리 흐름, BDD 시나리오, 예외 처리, 테스트 전략을 명시한다.
 
 ### 1.2 기술 스택 요약
 
@@ -119,7 +119,7 @@
 ```gherkin
 Feature: 인증
   Scenario: 유효한 자격 증명으로 로그인
-    Given 이메일 "admin@autofit.kr" 비밀번호 "Secure123!" 사용자가 존재하고 활성 상태
+    Given 이메일 "admin@ever.kr" 비밀번호 "Secure123!" 사용자가 존재하고 활성 상태
     When POST /auth/login 요청
     Then 200 응답과 access_token, refresh_token 반환
 
@@ -622,12 +622,12 @@ Feature: 대시보드 통계
 
 | 메트릭 | 타입 | 설명 |
 |--------|------|------|
-| `autofit_http_requests_total` | Counter | HTTP 요청 수 (method, path, status) |
-| `autofit_http_request_duration_seconds` | Histogram | 요청 처리 시간 |
-| `autofit_fitting_events_total` | Counter | 처리된 피팅 이벤트 수 |
-| `autofit_fitting_events_dlq_total` | Counter | DLQ 전달 이벤트 수 |
-| `autofit_active_sessions` | Gauge | 현재 활성 세션 수 |
-| `autofit_devices_online` | Gauge | 온라인 디바이스 수 |
+| `ever_http_requests_total` | Counter | HTTP 요청 수 (method, path, status) |
+| `ever_http_request_duration_seconds` | Histogram | 요청 처리 시간 |
+| `ever_fitting_events_total` | Counter | 처리된 피팅 이벤트 수 |
+| `ever_fitting_events_dlq_total` | Counter | DLQ 전달 이벤트 수 |
+| `ever_active_sessions` | Gauge | 현재 활성 세션 수 |
+| `ever_devices_online` | Gauge | 온라인 디바이스 수 |
 
 #### BDD 시나리오
 
@@ -651,8 +651,8 @@ Feature: 헬스체크
   Scenario: Prometheus 메트릭 노출
     Given API 서버가 정상 가동 중인 상태
     When GET /metrics
-    Then autofit_http_requests_total 메트릭이 Prometheus 텍스트 형식으로 반환
-    And autofit_active_sessions 게이지 메트릭이 포함되어야 한다
+    Then ever_http_requests_total 메트릭이 Prometheus 텍스트 형식으로 반환
+    And ever_active_sessions 게이지 메트릭이 포함되어야 한다
 ```
 
 #### 관련 파일
@@ -1065,7 +1065,7 @@ Feature: 사용자 관리
     Then /dashboard로 리다이렉트
 
   Scenario: admin이 사용자 비활성화
-    Given 활성 상태 사용자 "user@autofit.kr"
+    Given 활성 상태 사용자 "user@ever.kr"
     When 수정 모달에서 is_active 토글 OFF 후 저장
     Then 해당 사용자의 다음 로그인 시도 시 AUTH_ACCOUNT_INACTIVE 반환
 ```

@@ -1,4 +1,4 @@
-# AutoFit 신체 측정 파이프라인 설계서
+# Ever 신체 측정 파이프라인 설계서
 
 > **문서 버전**: v2.0 (전면 재설계)
 > **작성일**: 2026-02-22
@@ -17,7 +17,7 @@ Fit Engine의 핵심 공식 `ease_r = garment_measure_r(size) - body_measure_r`�
 
 ### 0.2 제품 맥락에서의 설계 제약
 
-AutoFit은 **매장 고정 설치 스마트 미러**다. 피팅룸에 들어가기 귀찮은 사용자가 거울 앞에 서서 바로 가상피팅을 보는 제품이다.
+Ever은 **매장 고정 설치 스마트 미러**다. 피팅룸에 들어가기 귀찮은 사용자가 거울 앞에 서서 바로 가상피팅을 보는 제품이다.
 
 이 맥락에서 "키를 입력해주세요"는 **제품 가치를 훼손**한다:
 - 매장 공용 디스플레이에 자기 키를 타이핑하는 민망함
@@ -29,7 +29,7 @@ AutoFit은 **매장 고정 설치 스마트 미러**다. 피팅룸에 들어가�
 
 ### 0.3 고정 설치가 만드는 기술적 이점
 
-| 조건 | 일반 환경 (어려움) | AutoFit 매장 미러 (쉬움) |
+| 조건 | 일반 환경 (어려움) | Ever 매장 미러 (쉬움) |
 |------|-------------------|----------------------|
 | 카메라 위치 | 모름 | **고정. 높이/각도 known** |
 | 바닥면 | 매번 검출 필요 | **설치 시 1회 캘리브레이션. 고정값** |
@@ -87,9 +87,9 @@ D435i 수직 FOV = 58° → 수직 커버리지 = 2 × distance × tan(29°)
 
 **권장**: 카메라 2.0m 거리, 높이 0.9-1.0m (허리 높이) 배치.
 
-### 1.4 관련 연구 (AutoFit 조건에 직접 적용 가능한 것만)
+### 1.4 관련 연구 (Ever 조건에 직접 적용 가능한 것만)
 
-| 출처 | 방법 | 정확도 | AutoFit 적용성 |
+| 출처 | 방법 | 정확도 | Ever 적용성 |
 |------|------|--------|---------------|
 | MDPI Applied Sciences (2020) | Mask R-CNN 머리/발 검출 + Depth 3D 변환 | 0.7% 오차 (직립) | **높음** — RGB+Depth, 직립, 고정 카메라 |
 | PMC/Sensors 서베이 (2024) | 전체 방법론 리뷰 | Depth 이미지: 1.40cm MAE | **높음** — 통제 환경 기준 |
@@ -636,7 +636,7 @@ class BodyState:
 3. Intel RealSense Projection SDK 2.0. [Docs](https://dev.intelrealsense.com/docs/projection-in-intel-realsense-sdk-20)
 4. RealSense Depth Accuracy Formula. [GitHub #7806](https://github.com/IntelRealSense/librealsense/issues/7806)
 
-### 학술 논문 (AutoFit 조건에 직접 관련)
+### 학술 논문 (Ever 조건에 직접 관련)
 5. "Human Height Estimation by Color Deep Learning and Depth 3D Conversion." MDPI Applied Sciences (2020). [Link](https://www.mdpi.com/2076-3417/10/16/5531)
 6. "Inferring Body Measurements from 2D Images: A Comprehensive Review." PMC/Sensors (2024). [PMC](https://pmc.ncbi.nlm.nih.gov/articles/PMC12193998/)
 7. Choutas et al. "SHAPY: Accurate 3D Body Shape Regression." CVPR 2022. [Project](https://shapy.is.tue.mpg.de/)
@@ -658,7 +658,7 @@ class BodyState:
 import pyrealsense2 as rs
 
 def configure_depth_filters():
-    """AutoFit용 깊이 필터 파이프라인."""
+    """Ever용 깊이 필터 파이프라인."""
     decimation = rs.decimation_filter()
     decimation.set_option(rs.option.filter_magnitude, 2)
 

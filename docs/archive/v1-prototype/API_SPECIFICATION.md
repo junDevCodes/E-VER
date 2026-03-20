@@ -1,4 +1,4 @@
-# AutoFit API 명세서
+# Ever API 명세서
 
 > **문서 버전**: v1.0
 > **최종 갱신**: 2026-02-22
@@ -241,7 +241,7 @@ X-Device-API-Key: {device_api_key}
 
 ```json
 {
-  "email": "admin@autofit.com",
+  "email": "admin@ever.com",
   "password": "securepassword123"
 }
 ```
@@ -285,7 +285,7 @@ X-Device-API-Key: {device_api_key}
 ```bash
 curl -X POST http://localhost:8000/api/v1/auth/login \
   -H "Content-Type: application/json" \
-  -d '{"email": "admin@autofit.com", "password": "securepassword123"}'
+  -d '{"email": "admin@ever.com", "password": "securepassword123"}'
 ```
 
 **비즈니스 규칙**:
@@ -377,7 +377,7 @@ curl -X POST http://localhost:8000/api/v1/auth/login \
 ```json
 {
   "id": "550e8400-e29b-41d4-a716-446655440000",
-  "email": "admin@autofit.com",
+  "email": "admin@ever.com",
   "full_name": "관리자",
   "role": "admin",
   "store_id": null,
@@ -1837,7 +1837,7 @@ curl -X POST "http://localhost:8000/api/v1/garments" \
   "items": [
     {
       "id": "550e8400-e29b-41d4-a716-446655440000",
-      "email": "admin@autofit.com",
+      "email": "admin@ever.com",
       "full_name": "시스템 관리자",
       "role": "admin",
       "store_id": null,
@@ -1847,7 +1847,7 @@ curl -X POST "http://localhost:8000/api/v1/garments" \
     },
     {
       "id": "550e8400-e29b-41d4-a716-446655440001",
-      "email": "manager@autofit.com",
+      "email": "manager@ever.com",
       "full_name": "강남점 매니저",
       "role": "store_manager",
       "store_id": "110e8400-e29b-41d4-a716-446655440000",
@@ -1883,7 +1883,7 @@ curl -X POST "http://localhost:8000/api/v1/garments" \
 
 ```json
 {
-  "email": "manager@autofit.com",
+  "email": "manager@ever.com",
   "password": "securepassword123",
   "full_name": "강남점 매니저",
   "role": "store_manager",
@@ -1896,7 +1896,7 @@ curl -X POST "http://localhost:8000/api/v1/garments" \
 ```json
 {
   "id": "550e8400-e29b-41d4-a716-446655440001",
-  "email": "manager@autofit.com",
+  "email": "manager@ever.com",
   "full_name": "강남점 매니저",
   "role": "store_manager",
   "store_id": "110e8400-e29b-41d4-a716-446655440000",

@@ -2,7 +2,7 @@
 
 ## 왜 필요한가
 
-AutoFit은 백엔드 API, 대시보드, DB, 캐시, 모니터링이 분리된 다중 서비스 구조다.
+Ever은 백엔드 API, 대시보드, DB, 캐시, 모니터링이 분리된 다중 서비스 구조다.
 따라서 **개발/배포 모두에서 컨테이너 오케스트레이션 계층이 필수**다.
 
 - 개발: 팀원 환경 편차를 줄이고 재현 가능한 로컬 실행을 보장
@@ -67,7 +67,7 @@ make prod-down
 - `backend-migrate`가 성공 종료되었는지 확인
 - `backend` 헬스체크(`GET /api/v1/health`)가 green인지 확인
 - `prometheus`에서 `backend` 타깃이 UP인지 확인
-- Grafana의 `AutoFit 개요` 대시보드가 자동 로드되는지 확인
+- Grafana의 `Ever 개요` 대시보드가 자동 로드되는지 확인
 
 ## 셀프테스트
 
@@ -77,6 +77,6 @@ make prod-down
 
 환경별 URL이 다르면 아래 환경변수로 덮어쓸 수 있다.
 
-- `AUTOFIT_BASE_URL`
-- `AUTOFIT_PROMETHEUS_URL`
-- `AUTOFIT_GRAFANA_URL`
+- `EVER_BASE_URL`
+- `EVER_PROMETHEUS_URL`
+- `EVER_GRAFANA_URL`

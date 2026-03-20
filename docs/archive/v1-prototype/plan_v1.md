@@ -1,4 +1,4 @@
-# AutoFit 프로젝트 마스터 플랜
+# Ever 프로젝트 마스터 플랜
 
 > **버전**: v1.0
 > **최종 갱신**: 2026-02-21
@@ -207,7 +207,7 @@ RTMPose → Body State → Physics → Renderer → PySide6 Display
 ### 5.1 프로젝트 디렉토리 구조 (확정)
 
 ```
-auto_fit/
+ever/
 ├── backend/                    # FastAPI 백엔드
 │   ├── pyproject.toml          # uv 패키지 관리
 │   ├── alembic.ini

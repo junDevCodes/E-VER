@@ -1,4 +1,4 @@
-# AutoFit ERD (Entity-Relationship Diagram)
+# Ever ERD (Entity-Relationship Diagram)
 
 > **문서 버전**: v1.1
 > **작성일**: 2026-02-22
@@ -25,7 +25,7 @@
 
 ## 1. 개요
 
-AutoFit은 리테일 매장의 스마트 미러에서 고객이 의류를 가상으로 입어보고, 실시간으로 사이즈 적합도와 재질별 거동 차이를 확인하는 서비스이다. 본 문서는 AutoFit 서비스의 전체 데이터 모델을 정의한다.
+Ever은 리테일 매장의 스마트 미러에서 고객이 의류를 가상으로 입어보고, 실시간으로 사이즈 적합도와 재질별 거동 차이를 확인하는 서비스이다. 본 문서는 Ever 서비스의 전체 데이터 모델을 정의한다.
 
 ### 1.1 핵심 도메인
 
@@ -836,15 +836,15 @@ INSERT INTO devices (id, store_id, device_code, gpu_model, status) VALUES
 -- 비밀번호: "admin1234!" (bcrypt 해시)
 INSERT INTO users (id, email, password_hash, full_name, role, store_id) VALUES
     ('c0000000-0000-0000-0000-000000000001',
-     'admin@autofit.kr',
+     'admin@ever.kr',
      '$2b$12$LJ3m4ks5G8H7fKqR1vN2xOYz9wBcE6dA3pI0uT8nL5mQ4rS7gV1hW',
      '시스템 관리자', 'admin', NULL),
     ('c0000000-0000-0000-0000-000000000002',
-     'manager.gangnam@autofit.kr',
+     'manager.gangnam@ever.kr',
      '$2b$12$LJ3m4ks5G8H7fKqR1vN2xOYz9wBcE6dA3pI0uT8nL5mQ4rS7gV1hW',
      '김강남', 'store_manager', 'a0000000-0000-0000-0000-000000000001'),
     ('c0000000-0000-0000-0000-000000000003',
-     'viewer@autofit.kr',
+     'viewer@ever.kr',
      '$2b$12$LJ3m4ks5G8H7fKqR1vN2xOYz9wBcE6dA3pI0uT8nL5mQ4rS7gV1hW',
      '김열람', 'viewer', NULL);
 ```
@@ -854,7 +854,7 @@ INSERT INTO users (id, email, password_hash, full_name, role, store_id) VALUES
 ```sql
 INSERT INTO garments (id, brand, category, sku_code, name, description, texture_uri, mesh_uri, thumbnail_uri, status) VALUES
     ('d0000000-0000-0000-0000-000000000001',
-     'AutoFit Demo', 'tshirt', 'AF-TS-001',
+     'Ever Demo', 'tshirt', 'AF-TS-001',
      '베이직 크루넥 반팔 티셔츠',
      '코튼 100% 라운드넥 반팔 티셔츠. 피팅 데모용 기본 아이템.',
      'data/textures/tshirt_basic.png',
@@ -862,7 +862,7 @@ INSERT INTO garments (id, brand, category, sku_code, name, description, texture_
      'data/textures/tshirt_basic_thumb.png',
      'active'),
     ('d0000000-0000-0000-0000-000000000002',
-     'AutoFit Demo', 'shirt', 'AF-SH-001',
+     'Ever Demo', 'shirt', 'AF-SH-001',
      '옥스포드 버튼다운 셔츠',
      '코튼 우븐 옥스포드 셔츠. 드레이프와 주름 시뮬레이션 테스트용.',
      'data/textures/shirt_oxford.png',
@@ -870,7 +870,7 @@ INSERT INTO garments (id, brand, category, sku_code, name, description, texture_
      'data/textures/shirt_oxford_thumb.png',
      'active'),
     ('d0000000-0000-0000-0000-000000000003',
-     'AutoFit Demo', 'jacket', 'AF-JK-001',
+     'Ever Demo', 'jacket', 'AF-JK-001',
      '스트레치 블레이저',
      '스트레치 블렌드 소재 블레이저. 신축성 시뮬레이션 테스트용.',
      'data/textures/jacket_blazer.png',
@@ -996,7 +996,7 @@ uv run alembic history
 
 ```sql
 -- ============================================================
--- AutoFit 데이터베이스 DDL 스크립트
+-- Ever 데이터베이스 DDL 스크립트
 -- 대상 DBMS: PostgreSQL 16
 -- 생성일: 2026-02-22
 -- 참고: Alembic 마이그레이션으로 관리되므로, 이 스크립트는 참조용이다.

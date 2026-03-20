@@ -1,4 +1,4 @@
-# AutoFit DTO 명세서 (Part 1)
+# Ever DTO 명세서 (Part 1)
 
 > **문서 버전**: v1.1 | **작성일**: 2026-02-22 | **갱신일**: 2026-02-22
 > **작성 기준**: `docs/API_SPECIFICATION.md` v1.0, `docs/ERD.md` v1.1
@@ -98,7 +98,7 @@ interface ErrorResponse {
 ### 1.5 공통 Pydantic BaseModel 설정
 
 ```python
-class AutoFitBaseModel(BaseModel):
+class EverBaseModel(BaseModel):
     """프로젝트 전체 Pydantic 기본 모델"""
     model_config = ConfigDict(
         from_attributes=True,       # ORM → Pydantic 변환 허용
@@ -115,7 +115,7 @@ class AutoFitBaseModel(BaseModel):
 ### 2.1 LoginRequest
 
 ```python
-class LoginRequest(AutoFitBaseModel):
+class LoginRequest(EverBaseModel):
     """로그인 요청"""
     email: EmailStr = Field(max_length=255)
     password: str = Field(min_length=8, max_length=128)
@@ -133,7 +133,7 @@ interface LoginRequest { email: string; password: string; }
 ### 2.2 LoginResponse
 
 ```python
-class LoginResponse(AutoFitBaseModel):
+class LoginResponse(EverBaseModel):
     """로그인 응답 - JWT 토큰 쌍"""
     access_token: str
     refresh_token: str
@@ -155,10 +155,10 @@ interface LoginResponse {
 ### 2.3 TokenRefreshRequest / TokenRefreshResponse
 
 ```python
-class TokenRefreshRequest(AutoFitBaseModel):
+class TokenRefreshRequest(EverBaseModel):
     refresh_token: str
 
-class TokenRefreshResponse(AutoFitBaseModel):
+class TokenRefreshResponse(EverBaseModel):
     access_token: str
     refresh_token: str
     token_type: str = "bearer"
@@ -176,7 +176,7 @@ interface TokenRefreshResponse {
 ### 2.4 LogoutResponse
 
 ```python
-class LogoutResponse(AutoFitBaseModel):
+class LogoutResponse(EverBaseModel):
     """로그아웃 응답"""
     message: str
 ```
@@ -190,7 +190,7 @@ interface LogoutResponse { message: string; }
 ### 2.5 UserProfile
 
 ```python
-class UserProfile(AutoFitBaseModel):
+class UserProfile(EverBaseModel):
     """인증된 사용자 프로필 (GET /auth/me)"""
     id: UUID
     email: str
@@ -236,7 +236,7 @@ type QualityGrade = "A" | "B" | "C";
 ### 3.2 GarmentSizeDTO / GarmentSizeInput
 
 ```python
-class GarmentSizeDTO(AutoFitBaseModel):
+class GarmentSizeDTO(EverBaseModel):
     """의류 사이즈 치수 응답"""
     id: UUID
     size_label: SizeLabel
@@ -246,7 +246,7 @@ class GarmentSizeDTO(AutoFitBaseModel):
     sleeve_cm: Decimal
     length_cm: Decimal
 
-class GarmentSizeInput(AutoFitBaseModel):
+class GarmentSizeInput(EverBaseModel):
     """의류 사이즈 치수 입력 (id 없음, 모든 치수 >0)"""
     size_label: SizeLabel
     chest_cm: Decimal = Field(gt=0)
@@ -272,7 +272,7 @@ interface GarmentSizeInput {
 ### 3.3 GarmentMaterialDTO / GarmentMaterialInput
 
 ```python
-class GarmentMaterialDTO(AutoFitBaseModel):
+class GarmentMaterialDTO(EverBaseModel):
     """의류 재질 물성 응답"""
     id: UUID
     material_group: MaterialGroup
@@ -283,7 +283,7 @@ class GarmentMaterialDTO(AutoFitBaseModel):
     areal_density: Decimal = Field(gt=0)        # 면적 밀도 (g/m2)
     quality_grade: QualityGrade
 
-class GarmentMaterialInput(AutoFitBaseModel):
+class GarmentMaterialInput(EverBaseModel):
     """의류 재질 물성 입력 (id 제외, 동일 필드/제약)"""
     material_group: MaterialGroup
     stretch_warp: Decimal = Field(ge=0, le=1)
@@ -308,7 +308,7 @@ type GarmentMaterialInput = Omit<GarmentMaterialDTO, "id">;
 ### 3.4 GarmentSummary
 
 ```python
-class GarmentSummary(AutoFitBaseModel):
+class GarmentSummary(EverBaseModel):
     """의류 목록 조회 요약 항목"""
     id: UUID
     sku_code: str
@@ -337,7 +337,7 @@ interface GarmentSummary {
 ### 3.5 GarmentDetailResponse
 
 ```python
-class GarmentDetailResponse(AutoFitBaseModel):
+class GarmentDetailResponse(EverBaseModel):
     """의류 상세 응답"""
     id: UUID
     sku_code: str
@@ -402,7 +402,7 @@ interface GarmentDetailResponse {
 ### 3.6 GarmentCreateRequest
 
 ```python
-class GarmentCreateRequest(AutoFitBaseModel):
+class GarmentCreateRequest(EverBaseModel):
     """의류 생성 요청"""
     sku_code: str = Field(min_length=3, max_length=64)    # UNIQUE
     brand: str = Field(min_length=1, max_length=64)
@@ -439,7 +439,7 @@ interface GarmentCreateRequest {
 ### 3.7 GarmentUpdateRequest / GarmentStatusUpdateRequest
 
 ```python
-class GarmentUpdateRequest(AutoFitBaseModel):
+class GarmentUpdateRequest(EverBaseModel):
     """의류 수정 (부분 업데이트, 모든 필드 선택)"""
     brand: str | None = Field(default=None, min_length=1, max_length=64)
     category: GarmentCategory | None = None
@@ -449,7 +449,7 @@ class GarmentUpdateRequest(AutoFitBaseModel):
     mesh_uri: str | None = None
     thumbnail_uri: str | None = None
 
-class GarmentStatusUpdateRequest(AutoFitBaseModel):
+class GarmentStatusUpdateRequest(EverBaseModel):
     """의류 상태 변경"""
     status: GarmentStatus
 ```
@@ -466,7 +466,7 @@ interface GarmentStatusUpdateRequest { status: GarmentStatus; }
 ### 3.8 GarmentDeleteResponse
 
 ```python
-class GarmentDeleteResponse(AutoFitBaseModel):
+class GarmentDeleteResponse(EverBaseModel):
     """의류 삭제(비활성화) 응답"""
     id: UUID
     status: GarmentStatus
@@ -480,7 +480,7 @@ interface GarmentDeleteResponse { id: string; status: GarmentStatus; message: st
 ### 3.9 GarmentStatusUpdateResponse
 
 ```python
-class GarmentStatusUpdateResponse(AutoFitBaseModel):
+class GarmentStatusUpdateResponse(EverBaseModel):
     """의류 상태 변경 응답"""
     id: UUID
     status: GarmentStatus
@@ -494,7 +494,7 @@ interface GarmentStatusUpdateResponse { id: string; status: GarmentStatus; updat
 ### 3.10 GarmentSizesUpdateRequest
 
 ```python
-class GarmentSizesUpdateRequest(AutoFitBaseModel):
+class GarmentSizesUpdateRequest(EverBaseModel):
     """의류 사이즈 일괄 교체 요청"""
     sizes: list[GarmentSizeInput] = Field(min_length=1, max_length=6)
 ```
@@ -510,12 +510,12 @@ interface GarmentSizesUpdateRequest { sizes: GarmentSizeInput[]; }
 ### 4.1 SessionStartRequest / SessionStartResponse
 
 ```python
-class SessionStartRequest(AutoFitBaseModel):
+class SessionStartRequest(EverBaseModel):
     """피팅 세션 시작 요청 (디바이스 인증)"""
     store_id: UUID
     device_id: UUID
 
-class SessionStartResponse(AutoFitBaseModel):
+class SessionStartResponse(EverBaseModel):
     """피팅 세션 시작 응답"""
     id: UUID
     store_id: UUID
@@ -539,13 +539,13 @@ interface SessionStartResponse {
 ### 4.2 SessionCloseRequest / SessionCloseResponse
 
 ```python
-class SessionCloseRequest(AutoFitBaseModel):
+class SessionCloseRequest(EverBaseModel):
     """피팅 세션 종료 요청 (성능 메트릭 포함)"""
     avg_fps: Decimal | None = Field(default=None, ge=0)
     p95_latency_ms: Decimal | None = Field(default=None, ge=0)
     error_count: int | None = Field(default=None, ge=0)
 
-class SessionCloseResponse(AutoFitBaseModel):
+class SessionCloseResponse(EverBaseModel):
     id: UUID
     started_at: datetime
     ended_at: datetime
@@ -571,7 +571,7 @@ interface SessionCloseResponse {
 ### 4.3 SessionSummary
 
 ```python
-class SessionSummary(AutoFitBaseModel):
+class SessionSummary(EverBaseModel):
     """세션 목록 조회 요약"""
     id: UUID
     store_id: UUID
@@ -603,7 +603,7 @@ interface SessionSummary {
 ### 4.4 SessionDetailResponse
 
 ```python
-class SessionDetailResponse(AutoFitBaseModel):
+class SessionDetailResponse(EverBaseModel):
     """세션 상세 응답 (JOIN 필드 포함)"""
     id: UUID
     store_id: UUID
@@ -637,14 +637,14 @@ interface SessionDetailResponse {
 ### 5.1 FitScoresDTO / BodyMeasurementsDTO
 
 ```python
-class FitScoresDTO(AutoFitBaseModel):
+class FitScoresDTO(EverBaseModel):
     """부위별 핏 점수 (JSONB)"""
     chest: float = Field(ge=0, le=1)
     shoulder: float = Field(ge=0, le=1)
     waist: float = Field(ge=0, le=1)
     sleeve: float = Field(ge=0, le=1)
 
-class BodyMeasurementsDTO(AutoFitBaseModel):
+class BodyMeasurementsDTO(EverBaseModel):
     """신체 측정값 (JSONB)"""
     height_cm: float = Field(gt=0)
     shoulder_cm: float = Field(gt=0)
@@ -672,7 +672,7 @@ interface BodyMeasurementsDTO {
 ```python
 FitClass = Literal["tight", "slim", "regular", "relaxed", "oversized"]
 
-class FittingEventCreateRequest(AutoFitBaseModel):
+class FittingEventCreateRequest(EverBaseModel):
     """피팅 이벤트 생성 요청"""
     session_id: UUID
     garment_id: UUID
@@ -728,7 +728,7 @@ interface FittingEventCreateRequest {
 ### 5.3 FittingEventBatchRequest
 
 ```python
-class FittingEventBatchRequest(AutoFitBaseModel):
+class FittingEventBatchRequest(EverBaseModel):
     """피팅 이벤트 일괄 생성 (최대 50개)"""
     events: list[FittingEventCreateRequest] = Field(min_length=1, max_length=50)
 ```
@@ -742,7 +742,7 @@ interface FittingEventBatchRequest {
 ### 5.4 FittingEventDTO
 
 ```python
-class FittingEventDTO(AutoFitBaseModel):
+class FittingEventDTO(EverBaseModel):
     """피팅 이벤트 응답"""
     id: UUID
     session_id: UUID
@@ -774,12 +774,12 @@ interface FittingEventDTO {
 ### 5.5 FittingEventBatchResponse
 
 ```python
-class FittingEventBatchResultItem(AutoFitBaseModel):
+class FittingEventBatchResultItem(EverBaseModel):
     """배치 이벤트 개별 결과"""
     id: UUID
     status: Literal["created", "failed"]
 
-class FittingEventBatchResponse(AutoFitBaseModel):
+class FittingEventBatchResponse(EverBaseModel):
     """피팅 이벤트 배치 생성 응답"""
     created_count: int = Field(ge=0)
     failed_count: int = Field(ge=0)
@@ -816,7 +816,7 @@ interface FittingEventBatchResponse {
 ```python
 StoreStatus = Literal["active", "inactive", "maintenance"]
 
-class StoreDTO(AutoFitBaseModel):
+class StoreDTO(EverBaseModel):
     """매장 목록 항목"""
     id: UUID
     name: str
@@ -827,12 +827,12 @@ class StoreDTO(AutoFitBaseModel):
     created_at: datetime
     updated_at: datetime
 
-class StoreCreateRequest(AutoFitBaseModel):
+class StoreCreateRequest(EverBaseModel):
     name: str = Field(min_length=1, max_length=100)
     location: str | None = Field(default=None, max_length=200)
     status: StoreStatus | None = None  # 기본값: 'active'
 
-class StoreUpdateRequest(AutoFitBaseModel):
+class StoreUpdateRequest(EverBaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=100)
     location: str | None = None
     status: StoreStatus | None = None
@@ -854,14 +854,14 @@ interface StoreUpdateRequest { name?: string; location?: string; status?: StoreS
 ### 6.2 StoreDetailResponse
 
 ```python
-class StoreStatsDTO(AutoFitBaseModel):
+class StoreStatsDTO(EverBaseModel):
     """매장 통계 요약"""
     total_sessions: int = Field(ge=0)
     total_events: int = Field(ge=0)
     avg_fps_7d: float | None = None
     active_sessions: int = Field(ge=0)
 
-class StoreDetailResponse(AutoFitBaseModel):
+class StoreDetailResponse(EverBaseModel):
     """매장 상세 (디바이스 목록 + 통계 포함)"""
     id: UUID
     name: str
@@ -891,7 +891,7 @@ interface StoreDetailResponse {
 ```python
 DeviceStatus = Literal["online", "offline", "error"]
 
-class DeviceDTO(AutoFitBaseModel):
+class DeviceDTO(EverBaseModel):
     id: UUID
     store_id: UUID
     device_code: str
@@ -901,11 +901,11 @@ class DeviceDTO(AutoFitBaseModel):
     created_at: datetime
     has_active_session: bool = False  # 파생: 활성 세션 존재 여부
 
-class DeviceCreateRequest(AutoFitBaseModel):
+class DeviceCreateRequest(EverBaseModel):
     device_code: str = Field(min_length=1, max_length=32)  # UNIQUE
     gpu_model: str | None = Field(default=None, max_length=64)
 
-class DeviceUpdateRequest(AutoFitBaseModel):
+class DeviceUpdateRequest(EverBaseModel):
     device_code: str | None = Field(default=None, min_length=1, max_length=32)
     gpu_model: str | None = None
     status: DeviceStatus | None = None
@@ -927,7 +927,7 @@ interface DeviceUpdateRequest { device_code?: string; gpu_model?: string; status
 ### 6.4 DeviceCreateResponse
 
 ```python
-class DeviceCreateResponse(AutoFitBaseModel):
+class DeviceCreateResponse(EverBaseModel):
     """디바이스 생성 응답 (API 키 포함, 1회만 반환)"""
     id: UUID
     store_id: UUID
@@ -951,14 +951,14 @@ interface DeviceCreateResponse {
 ### 6.5 DeviceHeartbeatRequest
 
 ```python
-class DeviceHeartbeatRequest(AutoFitBaseModel):
+class DeviceHeartbeatRequest(EverBaseModel):
     """디바이스 하트비트 요청 (API 10.4 명세와 일치)"""
     gpu_temperature: float | None = Field(default=None, ge=0, le=150)  # GPU 온도 (섭씨)
     gpu_utilization: float | None = Field(default=None, ge=0, le=100)  # GPU 사용률 (%)
     vram_used_mb: int | None = Field(default=None, ge=0)               # VRAM 사용량 (MB)
     current_fps: float | None = Field(default=None, ge=0)              # 현재 FPS
 
-class DeviceHeartbeatResponse(AutoFitBaseModel):
+class DeviceHeartbeatResponse(EverBaseModel):
     """디바이스 하트비트 응답"""
     id: UUID
     status: DeviceStatus
@@ -993,7 +993,7 @@ interface DeviceHeartbeatResponse {
 ### 7.1 UserDTO
 
 ```python
-class UserDTO(AutoFitBaseModel):
+class UserDTO(EverBaseModel):
     id: UUID
     email: str
     full_name: str
@@ -1015,14 +1015,14 @@ interface UserDTO {
 ### 7.2 UserCreateRequest / UserUpdateRequest
 
 ```python
-class UserCreateRequest(AutoFitBaseModel):
+class UserCreateRequest(EverBaseModel):
     email: EmailStr = Field(max_length=255)       # UNIQUE
     password: str = Field(min_length=8, max_length=128)
     full_name: str = Field(min_length=1, max_length=100)
     role: Literal["admin", "store_manager", "viewer"]
     store_id: UUID | None = None
 
-class UserUpdateRequest(AutoFitBaseModel):
+class UserUpdateRequest(EverBaseModel):
     email: EmailStr | None = Field(default=None, max_length=255)
     password: str | None = Field(default=None, min_length=8, max_length=128)
     full_name: str | None = Field(default=None, min_length=1, max_length=100)
@@ -1054,7 +1054,7 @@ interface UserUpdateRequest {
 ### 7.3 UserDeleteResponse
 
 ```python
-class UserDeleteResponse(AutoFitBaseModel):
+class UserDeleteResponse(EverBaseModel):
     """사용자 삭제(비활성화) 응답"""
     id: UUID
     is_active: bool
@@ -1072,7 +1072,7 @@ interface UserDeleteResponse { id: string; is_active: boolean; message: string; 
 ### 8.1 DashboardOverview
 
 ```python
-class DashboardTodayDTO(AutoFitBaseModel):
+class DashboardTodayDTO(EverBaseModel):
     """오늘 실적 통계"""
     session_count: int = Field(ge=0)
     event_count: int = Field(ge=0)
@@ -1080,19 +1080,19 @@ class DashboardTodayDTO(AutoFitBaseModel):
     avg_confidence: float | None = None
     unique_garments_tried: int = Field(ge=0)
 
-class DashboardTotalsDTO(AutoFitBaseModel):
+class DashboardTotalsDTO(EverBaseModel):
     """전체 집계"""
     store_count: int = Field(ge=0)
     device_count: int = Field(ge=0)
     garment_count: int = Field(ge=0)
     active_garment_count: int = Field(ge=0)
 
-class DashboardActiveNowDTO(AutoFitBaseModel):
+class DashboardActiveNowDTO(EverBaseModel):
     """현재 실시간 활성 상태"""
     online_devices: int = Field(ge=0)
     active_sessions: int = Field(ge=0)
 
-class DashboardOverview(AutoFitBaseModel):
+class DashboardOverview(EverBaseModel):
     """대시보드 메인 개요"""
     today: DashboardTodayDTO
     totals: DashboardTotalsDTO
@@ -1140,7 +1140,7 @@ interface DashboardOverview {
 ### 8.2 SessionStatsResponse
 
 ```python
-class SessionStatsPeriodItem(AutoFitBaseModel):
+class SessionStatsPeriodItem(EverBaseModel):
     """기간별 세션 통계 항목"""
     period: str                         # 기간 라벨 (예: "2026-02-21")
     session_count: int = Field(ge=0)
@@ -1150,14 +1150,14 @@ class SessionStatsPeriodItem(AutoFitBaseModel):
     avg_confidence: float | None = None
     total_duration_seconds: int = Field(ge=0)
 
-class SessionStatsSummary(AutoFitBaseModel):
+class SessionStatsSummary(EverBaseModel):
     """세션 통계 요약"""
     total_sessions: int = Field(ge=0)
     total_events: int = Field(ge=0)
     avg_fps: float | None = None
     avg_session_duration_seconds: float | None = None
 
-class SessionStatsResponse(AutoFitBaseModel):
+class SessionStatsResponse(EverBaseModel):
     """세션 통계 응답 (API 12.2와 일치)"""
     stats: list[SessionStatsPeriodItem]
     summary: SessionStatsSummary
@@ -1183,7 +1183,7 @@ interface SessionStatsResponse {
 ### 8.3 PopularGarmentResponse
 
 ```python
-class PopularGarmentItem(AutoFitBaseModel):
+class PopularGarmentItem(EverBaseModel):
     """인기 의류 순위 항목"""
     rank: int = Field(ge=1)
     garment_id: UUID
@@ -1197,7 +1197,7 @@ class PopularGarmentItem(AutoFitBaseModel):
     avg_confidence: float | None = Field(default=None, ge=0, le=1)
     size_distribution: dict[str, int] | None = None
 
-class PopularGarmentResponse(AutoFitBaseModel):
+class PopularGarmentResponse(EverBaseModel):
     """인기 의류 순위 응답 (API 12.3과 일치)"""
     rankings: list[PopularGarmentItem]
 ```
@@ -1219,7 +1219,7 @@ interface PopularGarmentResponse {
 ### 8.4 PerformanceResponse
 
 ```python
-class PerformanceSummaryDTO(AutoFitBaseModel):
+class PerformanceSummaryDTO(EverBaseModel):
     """성능 요약 지표"""
     avg_fps: float | None = None
     min_fps: float | None = None
@@ -1233,7 +1233,7 @@ class PerformanceSummaryDTO(AutoFitBaseModel):
     total_errors: int = Field(ge=0)
     uptime_percentage: float | None = Field(default=None, ge=0, le=100)
 
-class PerformanceDeviceDTO(AutoFitBaseModel):
+class PerformanceDeviceDTO(EverBaseModel):
     """개별 디바이스 성능 메트릭"""
     device_id: UUID
     device_code: str
@@ -1244,7 +1244,7 @@ class PerformanceDeviceDTO(AutoFitBaseModel):
     current_fps: float | None = None
     last_heartbeat: datetime | None = None
 
-class PerformanceKpiStatusDTO(AutoFitBaseModel):
+class PerformanceKpiStatusDTO(EverBaseModel):
     """KPI 달성 상태"""
     fps_target: int
     fps_met: bool
@@ -1253,7 +1253,7 @@ class PerformanceKpiStatusDTO(AutoFitBaseModel):
     uptime_target: float
     uptime_met: bool
 
-class PerformanceResponse(AutoFitBaseModel):
+class PerformanceResponse(EverBaseModel):
     """파이프라인 성능 응답 (API 12.4와 일치)"""
     performance: PerformanceSummaryDTO
     devices: list[PerformanceDeviceDTO]
@@ -1296,7 +1296,7 @@ interface PerformanceResponse {
 ### 9.1 FittingEventMessage
 
 ```python
-class FittingEventPayload(AutoFitBaseModel):
+class FittingEventPayload(EverBaseModel):
     session_id: str
     garment_id: str
     selected_size: str
@@ -1306,7 +1306,7 @@ class FittingEventPayload(AutoFitBaseModel):
     penetration_ratio: float | None = None  # 관통 비율
     current_fps: float | None = None        # 현재 FPS
 
-class FittingEventMessage(AutoFitBaseModel):
+class FittingEventMessage(EverBaseModel):
     type: Literal["fitting_event"] = "fitting_event"
     version: str = "1.0"
     timestamp: str  # ISO 8601
@@ -1330,19 +1330,19 @@ interface FittingEventMessage {
 ### 9.2 SessionEventMessage
 
 ```python
-class SessionStartPayload(AutoFitBaseModel):
+class SessionStartPayload(EverBaseModel):
     session_id: str
     store_id: str
     device_id: str
 
-class SessionClosedPayload(AutoFitBaseModel):
+class SessionClosedPayload(EverBaseModel):
     session_id: str
     avg_fps: float | None = None
     p95_latency_ms: float | None = None
     error_count: int = 0
     event_count: int = 0
 
-class SessionEventMessage(AutoFitBaseModel):
+class SessionEventMessage(EverBaseModel):
     type: Literal["session_started", "session_closed"]
     version: str = "1.0"
     timestamp: str
@@ -1387,19 +1387,19 @@ HealthStatus = Literal["ok", "degraded", "error"]
 DetailedHealthStatus = Literal["healthy", "degraded"]
 ServiceHealthStatus = Literal["healthy", "unhealthy", "warning"]
 
-class ServiceStatus(AutoFitBaseModel):
+class ServiceStatus(EverBaseModel):
     status: ServiceHealthStatus
     latency_ms: float | None = Field(default=None, ge=0)
     details: str | None = None
     used_percent: float | None = None
 
-class HealthResponse(AutoFitBaseModel):
+class HealthResponse(EverBaseModel):
     """GET /health"""
     status: HealthStatus
     version: str
     timestamp: datetime
 
-class DetailedHealthResponse(AutoFitBaseModel):
+class DetailedHealthResponse(EverBaseModel):
     """GET /health/detailed"""
     status: DetailedHealthStatus
     version: str
