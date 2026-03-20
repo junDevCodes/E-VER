@@ -521,16 +521,28 @@ cells:
           out_h: int = 1024,
       ) -> tuple[Image.Image, Image.Image, str]:
           """Independent front/back T-pose conversion. Back image is optional."""
+          # Gradio Slider returns float → cast to int
+          num_steps = int(num_steps)
+          seed = int(seed)
+          out_w = int(out_w)
+          out_h = int(out_h)
+          guidance = float(guidance)
+
           front_image = _to_pil(front_image)
           back_image = _to_pil(back_image)
 
           if front_image is None:
               raise gr.Error("Please upload the FRONT garment image.")
 
+          print(f"[Gradio] Input: front={front_image.size}, back={'None' if back_image is None else back_image.size}")
+          print(f"[Gradio] Settings: steps={num_steps}, guidance={guidance}, seed={seed}, {out_w}x{out_h}")
+
           # VLM analysis
           garment_caption = caption_garment(front_image)
           has_logo_front = detect_logo(front_image)
           has_logo_back = detect_logo(back_image) if back_image else False
+          print(f"[Gradio] Caption: {garment_caption}")
+          print(f"[Gradio] Logo — front: {has_logo_front}, back: {has_logo_back}")
 
           # Preprocess
           front_pp = preprocess_garment(front_image, out_w, out_h)
@@ -540,32 +552,37 @@ cells:
 
           # Short-sleeve: skip T-pose
           if is_short_sleeve(garment_caption):
+              print(f"[Gradio] SHORT-SLEEVE DETECTED → T-pose skipped!")
               info = f"Short-sleeve — T-pose skipped\n{vlm_info}"
               return front_pp, back_pp, info
 
           t0 = time.time()
 
           # Front T-pose
-          generator = torch.Generator(device="cuda").manual_seed(seed)
           prompt_front = build_tpose_prompt(garment_caption, "front", has_logo_front)
+          print(f"[Gradio] Front prompt: {prompt_front[:120]}...")
+          generator = torch.Generator(device="cuda").manual_seed(seed)
           front_result = pipe(
               prompt=prompt_front, image=[front_pp],
               height=out_h, width=out_w,
               guidance_scale=guidance, num_inference_steps=num_steps,
               generator=generator,
           ).images[0]
+          print(f"[Gradio] Front T-pose done in {time.time() - t0:.1f}s")
 
           # Back T-pose (only if back image provided)
           back_result = None
           if back_pp is not None:
-              generator = torch.Generator(device="cuda").manual_seed(seed)
               prompt_back = build_tpose_prompt(garment_caption, "back", has_logo_back)
+              print(f"[Gradio] Back prompt: {prompt_back[:120]}...")
+              generator = torch.Generator(device="cuda").manual_seed(seed)
               back_result = pipe(
                   prompt=prompt_back, image=[back_pp],
                   height=out_h, width=out_w,
                   guidance_scale=guidance, num_inference_steps=num_steps,
                   generator=generator,
               ).images[0]
+              print(f"[Gradio] Back T-pose done in {time.time() - t0:.1f}s")
 
           elapsed = time.time() - t0
           mode = "Front + Back" if back_result else "Front only"
@@ -573,6 +590,7 @@ cells:
               f"Mode: {mode} | Time: {elapsed:.1f}s | {out_w}x{out_h} | Steps: {num_steps} | Seed: {seed}\n"
               f"{vlm_info}"
           )
+          print(f"[Gradio] Done: {info}")
           return front_result, back_result, info
 
       # --- Build Gradio UI ---
