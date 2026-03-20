@@ -102,7 +102,7 @@ export function usePoseTracker(
   const smootherRef = useRef(new LandmarkSmoother(DEFAULT_SMOOTHING));
   const prevPoseRigRef = useRef<PoseRig | null>(null);
   const latestLandmarksRef = useRef<NormalizedLandmark[] | null>(null);
-  const animationFrameRef = useRef<number>();
+  const animationFrameRef = useRef<number | null>(null);
   const lastVideoTimeRef = useRef(-1);
   const lastFrameSizeRef = useRef({ width: 0, height: 0 });
   const frameSkipCounterRef = useRef(0);
@@ -272,8 +272,9 @@ export function usePoseTracker(
     return () => {
       cancelled = true;
       setIsInitialized(false);
-      if (animationFrameRef.current !== undefined) {
+      if (animationFrameRef.current !== null) {
         cancelAnimationFrame(animationFrameRef.current);
+        animationFrameRef.current = null;
       }
       landmarkerRef.current?.close();
       landmarkerRef.current = null;
@@ -550,8 +551,9 @@ export function usePoseTracker(
     animationFrameRef.current = requestAnimationFrame(detectFrame);
 
     return () => {
-      if (animationFrameRef.current !== undefined) {
+      if (animationFrameRef.current !== null) {
         cancelAnimationFrame(animationFrameRef.current);
+        animationFrameRef.current = null;
       }
     };
   }, [

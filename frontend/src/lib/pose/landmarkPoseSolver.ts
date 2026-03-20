@@ -33,6 +33,8 @@ interface BoneLandmarkDef {
   influence?: number;
 }
 
+export type LandmarkSelector = number | readonly [number, number];
+
 // 기준 방향: T-포즈 기준
 const DOWN = new THREE.Vector3(0, -1, 0);
 const LEFT = new THREE.Vector3(1, 0, 0);   // 왼팔은 +X 방향
@@ -116,7 +118,7 @@ function landmarkToVec3(
 }
 
 function resolveSelectorLandmark(
-  selector: number | readonly [number, number],
+  selector: LandmarkSelector,
   landmarks: NormalizedLandmark[],
   target: THREE.Vector3,
   coordinateSpace: LandmarkCoordinateSpace,
@@ -150,6 +152,31 @@ function resolveSelectorLandmark(
   return true;
 }
 
+export function computeLandmarkSegmentDirection(
+  from: LandmarkSelector,
+  to: LandmarkSelector,
+  landmarks: NormalizedLandmark[],
+  target: THREE.Vector3,
+  coordinateSpace: LandmarkCoordinateSpace = 'normalized',
+): boolean {
+  if (
+    !resolveSelectorLandmark(from, landmarks, _v1, coordinateSpace) ||
+    !resolveSelectorLandmark(to, landmarks, _v2, coordinateSpace)
+  ) {
+    return false;
+  }
+
+  target.subVectors(_v2, _v1);
+
+  const length = target.length();
+  if (length < 0.001) {
+    return false;
+  }
+
+  target.divideScalar(length);
+  return true;
+}
+
 /**
  * 랜드마크에서 목표 본 방향 벡터를 계산한다.
  * 결과 벡터는 현재 씬 좌표계 기준 단위 벡터다.
@@ -166,20 +193,16 @@ export function computeBoneDirectionFromLandmarks(
   }
 
   if (
-    !resolveSelectorLandmark(def.from, landmarks, _v1, coordinateSpace) ||
-    !resolveSelectorLandmark(def.to, landmarks, _v2, coordinateSpace)
+    !computeLandmarkSegmentDirection(
+      def.from,
+      def.to,
+      landmarks,
+      target,
+      coordinateSpace,
+    )
   ) {
     return false;
   }
-
-  target.subVectors(_v2, _v1);
-
-  const length = target.length();
-  if (length < 0.001) {
-    return false;
-  }
-
-  target.divideScalar(length);
   return true;
 }
 
