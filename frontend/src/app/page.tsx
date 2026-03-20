@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect } from 'react';
+import { Suspense, useEffect } from 'react';
 import dynamic from 'next/dynamic';
 import { Leva } from 'leva';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -23,7 +23,7 @@ const ARScene = dynamic(
   },
 );
 
-export default function Home() {
+function HomePageContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const webcamReady = useAppStore((s) => s.webcamReady);
@@ -144,5 +144,21 @@ export default function Home() {
         />
       </div>
     </main>
+  );
+}
+
+function HomePageFallback() {
+  return (
+    <main className="relative flex h-screen w-full items-center justify-center overflow-hidden bg-black text-white">
+      <LoadingOverlay message="페이지를 준비하는 중..." />
+    </main>
+  );
+}
+
+export default function Home() {
+  return (
+    <Suspense fallback={<HomePageFallback />}>
+      <HomePageContent />
+    </Suspense>
   );
 }

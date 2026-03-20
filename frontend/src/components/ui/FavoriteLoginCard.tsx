@@ -17,7 +17,7 @@ export function FavoriteLoginCard({
   isSubmitting,
   error,
   onSubmit,
-}: FavoriteLoginCardProps): JSX.Element {
+}: FavoriteLoginCardProps) {
   const [form, setForm] = useState<LoginPayload>({
     email: '',
     password: '',

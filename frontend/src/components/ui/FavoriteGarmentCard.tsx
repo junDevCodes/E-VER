@@ -43,7 +43,7 @@ export function FavoriteGarmentCard({
   entry,
   isPending,
   onRemove,
-}: FavoriteGarmentCardProps): JSX.Element {
+}: FavoriteGarmentCardProps) {
   return (
     <article className="rounded-[28px] border border-white/10 bg-white/6 p-5 shadow-[0_20px_60px_rgba(2,6,23,0.32)] backdrop-blur-xl">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">

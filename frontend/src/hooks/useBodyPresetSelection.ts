@@ -1,10 +1,17 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
-import type { BodyPresetGender } from '@/lib/api';
+import { useEffect, useState } from 'react';
 import {
+  fetchBodyPresets,
+  matchBodyPreset,
+  type BodyPresetGender,
+} from '@/lib/api';
+import {
+  buildBodyPresetMatchRequest,
   createFallbackBodyPresetSelection,
+  pickDefaultBodyPreset,
   normalizeBodyPresetGender,
+  toBodyPresetSelection,
 } from '@/lib/bodyPreset/presetSelection';
 import type { BodyMeasurements, BodyPresetSelection } from '@/types/measurement';
 
@@ -28,25 +35,83 @@ function createInitialState(gender: BodyPresetGender): BodyPresetSelectionState 
 
 /** 측정값을 기반으로 사용할 바디 프리셋을 자동 선택한다. */
 export function useBodyPresetSelection(
-  _measurements: BodyMeasurements | null,
+  measurements: BodyMeasurements | null,
 ): BodyPresetSelectionState {
   const [state, setState] = useState<BodyPresetSelectionState>(() =>
     createInitialState(DEFAULT_BODY_GENDER),
   );
-  const fixedSelection = useMemo(
-    () => createFallbackBodyPresetSelection(DEFAULT_BODY_GENDER),
-    [],
-  );
 
   useEffect(() => {
-    // 현재 서비스는 rigged_avatar 기준으로 포즈/리깅을 고정 검증한다.
-    // 측정값은 garment fitting 입력으로만 사용하고 body preset 교체는 하지 않는다.
-    setState({
-      selection: fixedSelection,
-      loading: false,
-      error: null,
-    });
-  }, [fixedSelection]);
+    const controller = new AbortController();
+
+    async function resolveSelection(): Promise<void> {
+      setState((current) => ({
+        ...current,
+        loading: true,
+        error: null,
+      }));
+
+      try {
+        if (measurements) {
+          const matchedPreset = await matchBodyPreset(
+            buildBodyPresetMatchRequest(measurements, DEFAULT_BODY_GENDER),
+            controller.signal,
+          );
+
+          if (controller.signal.aborted) {
+            return;
+          }
+
+          setState({
+            selection: toBodyPresetSelection(matchedPreset, 'match'),
+            loading: false,
+            error: null,
+          });
+          return;
+        }
+
+        const presets = await fetchBodyPresets(DEFAULT_BODY_GENDER, controller.signal);
+        if (controller.signal.aborted) {
+          return;
+        }
+
+        const defaultPreset = pickDefaultBodyPreset(presets);
+        if (defaultPreset) {
+          setState({
+            selection: toBodyPresetSelection(defaultPreset, 'default'),
+            loading: false,
+            error: null,
+          });
+          return;
+        }
+
+        setState({
+          selection: createFallbackBodyPresetSelection(DEFAULT_BODY_GENDER),
+          loading: false,
+          error: '바디 프리셋 응답이 비어 있어 기본 프리셋으로 대체했습니다.',
+        });
+      } catch (error) {
+        if (controller.signal.aborted) {
+          return;
+        }
+
+        setState({
+          selection: createFallbackBodyPresetSelection(DEFAULT_BODY_GENDER),
+          loading: false,
+          error:
+            error instanceof Error
+              ? error.message
+              : '바디 프리셋을 불러오지 못해 기본 프리셋으로 대체했습니다.',
+        });
+      }
+    }
+
+    void resolveSelection();
+
+    return () => {
+      controller.abort();
+    };
+  }, [measurements]);
 
   return state;
 }

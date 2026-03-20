@@ -3,12 +3,13 @@ import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
 import * as THREE from 'three';
 
 const NATIVE_VRM_PREPARED_FLAG = '__nativeVRMPrepared';
+type UseGLTFSignature = typeof import('@react-three/drei')['useGLTF'];
+type AvatarLoader = Parameters<NonNullable<Parameters<UseGLTFSignature>[3]>>[0];
+type AvatarLoaderParser = Parameters<Parameters<AvatarLoader['register']>[0]>[0];
+type AvatarLoaderPlugin = ReturnType<Parameters<AvatarLoader['register']>[0]>;
+type VRMPluginParser = ConstructorParameters<typeof VRMLoaderPlugin>[0];
 
 export type AvatarAssetKind = 'vrm' | 'gltf';
-
-interface AvatarLoader {
-  register(callback: (parser: any) => any): unknown;
-}
 
 function extractAssetPath(url: string): string {
   try {
@@ -34,7 +35,13 @@ export function configureAvatarLoader(loader: AvatarLoader, url: string): void {
     return;
   }
 
-  loader.register((parser) => new VRMLoaderPlugin(parser));
+  loader.register((parser) =>
+    // three-stdlib의 GLTF 타입과 three-vrm이 참조하는 GLTF 타입이 달라
+    // 확장 플러그인만 브리지 캐스트로 연결한다.
+    new VRMLoaderPlugin(
+      parser as AvatarLoaderParser as unknown as VRMPluginParser,
+    ) as unknown as AvatarLoaderPlugin,
+  );
 }
 
 /** useGLTF 확장 훅에서 재사용할 loader 확장 함수를 생성한다. */

@@ -1,6 +1,6 @@
 'use client';
 
-export const USER_AUTH_STORAGE_KEY = 'autofit-user-auth';
+export const USER_AUTH_STORAGE_KEY = 'ever-user-auth';
 
 export interface StoredAuthTokens {
   accessToken: string;

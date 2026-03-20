@@ -1,12 +1,8 @@
 import type { Metadata } from 'next';
 import localFont from 'next/font/local';
-import dynamic from 'next/dynamic';
+import type { ReactNode } from 'react';
+import { ErrorBoundary } from '@/components/ui/ErrorBoundary';
 import './globals.css';
-
-const ClientErrorBoundary = dynamic(
-  () => import('@/components/ui/ErrorBoundary').then((mod) => ({ default: mod.ErrorBoundary as React.ComponentType<{ children: React.ReactNode }> })),
-  { ssr: false },
-);
 
 const geistSans = localFont({
   src: './fonts/GeistVF.woff',
@@ -28,14 +24,14 @@ export const metadata: Metadata = {
 export default function RootLayout({
   children,
 }: Readonly<{
-  children: React.ReactNode;
+  children: ReactNode;
 }>) {
   return (
     <html lang="ko">
       <body
         className={`${geistSans.variable} ${geistMono.variable} antialiased`}
       >
-        <ClientErrorBoundary>{children}</ClientErrorBoundary>
+        <ErrorBoundary>{children}</ErrorBoundary>
       </body>
     </html>
   );

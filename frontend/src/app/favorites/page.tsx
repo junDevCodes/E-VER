@@ -11,7 +11,7 @@ import { mapApiGarment, type GarmentItem } from '@/lib/garmentCatalog';
 import { useFavorites } from '@/hooks/useFavorites';
 import { useUserSession } from '@/hooks/useUserSession';
 
-export default function FavoritesPage(): JSX.Element {
+export default function FavoritesPage() {
   const userSession = useUserSession();
   const favorites = useFavorites(userSession.accessToken);
   const [garments, setGarments] = useState<GarmentItem[]>([]);

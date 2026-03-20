@@ -18,7 +18,7 @@ export function FavoriteButton({
   compact = false,
   disabled = false,
   disabledReason = null,
-}: FavoriteButtonProps): JSX.Element {
+}: FavoriteButtonProps) {
   return (
     <button
       aria-label={label ?? (isFavorite ? '즐겨찾기 제거' : '즐겨찾기 추가')}

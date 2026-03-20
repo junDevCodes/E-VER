@@ -7,27 +7,41 @@ import {
 import type { BodyMeasurements, BodyPresetSelection } from '@/types/measurement';
 
 const DEFAULT_SIZE_BAND = 'M';
-export const FIXED_BODY_PRESET_ID = 'rigged_avatar';
+export const DEFAULT_MALE_BODY_PRESET_ID = 'male-m-balanced-balanced';
+export const DEFAULT_FEMALE_BODY_PRESET_ID = 'female-m-balanced-balanced';
+export const LEGACY_RIGGED_BODY_PRESET_ID = 'rigged_avatar';
+const BODY_PRESET_RENDER_MODE = process.env.NEXT_PUBLIC_BODY_PRESET_RENDER_MODE ?? 'rigged_avatar';
 
 export function normalizeBodyPresetGender(value?: string | null): BodyPresetGender {
   return value === 'female' ? 'female' : 'male';
 }
 
-export function buildBodyPresetAssetUrl(_presetId: string): string {
-  return resolveApiAssetUrl(`/assets/body-presets/${FIXED_BODY_PRESET_ID}.glb`);
+export function buildBodyPresetAssetUrl(presetId: string): string {
+  const legacyRiggedAssetUrl = resolveApiAssetUrl(
+    `/assets/body-presets/${LEGACY_RIGGED_BODY_PRESET_ID}.glb`,
+  );
+
+  // 현재 서비스는 rigged_avatar 단일 바디를 렌더링 자산으로 사용한다.
+  // 추후 12개 body preset 자산이 준비되면 env 전환만으로 preset 개별 GLB를 사용한다.
+  if (
+    presetId === LEGACY_RIGGED_BODY_PRESET_ID ||
+    BODY_PRESET_RENDER_MODE !== 'preset-native'
+  ) {
+    return legacyRiggedAssetUrl;
+  }
+
+  return resolveApiAssetUrl(`/assets/body-presets/archive/${presetId}.glb`);
 }
 
-export function getDefaultBodyPresetId(_gender: BodyPresetGender): string {
-  return FIXED_BODY_PRESET_ID;
+export function getDefaultBodyPresetId(gender: BodyPresetGender): string {
+  return gender === 'female'
+    ? DEFAULT_FEMALE_BODY_PRESET_ID
+    : DEFAULT_MALE_BODY_PRESET_ID;
 }
 
 export function ensureBodyPresetModelUrl(
   preset: BodyPresetSummary,
 ): BodyPresetSummary {
-  if (preset.modelUrl) {
-    return preset;
-  }
-
   return {
     ...preset,
     modelUrl: buildBodyPresetAssetUrl(preset.presetId),

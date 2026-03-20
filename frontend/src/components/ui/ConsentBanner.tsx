@@ -1,7 +1,5 @@
 'use client';
 
-import React from 'react';
-
 /** 게스트 모드 / 동의 정책 안내 배너.
  *
  * 게스트 사용자에게 신체 데이터가 저장되지 않음을 안내한다.
@@ -18,7 +16,7 @@ interface ConsentBannerProps {
 }
 
 /** 정보 아이콘 (SVG 인라인). */
-function InfoIcon(): React.ReactElement {
+function InfoIcon() {
   return (
     <svg
       xmlns="http://www.w3.org/2000/svg"
@@ -40,7 +38,7 @@ export function ConsentBanner({
   isLoggedIn,
   hasConsent,
   onConsentChange,
-}: ConsentBannerProps): React.ReactElement {
+}: ConsentBannerProps) {
   /* 게스트 모드: 데이터 비저장 안내 */
   if (!isLoggedIn) {
     return (
