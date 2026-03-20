@@ -33,7 +33,7 @@ def _make_token(user: User) -> str:
 async def manager_user(async_session: AsyncSession) -> User:
     """manager 역할 사용자를 생성한다."""
     user = User(
-        email="manager@autofit.com",
+        email="manager@ever.com",
         name="매니저",
         password_hash="dummy_hash",
         role=UserRole.MANAGER.value,

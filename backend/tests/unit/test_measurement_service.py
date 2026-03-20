@@ -10,16 +10,16 @@ from app.services import measurement as measurement_service
 
 def _랜드마크_샘플() -> list[dict[str, float]]:
     """테스트용 랜드마크 세트를 생성한다."""
-    landmarks = [{'x': 0.5, 'y': 0.1} for _ in range(33)]
-    landmarks[0] = {'x': 0.5, 'y': 0.08}
-    landmarks[11] = {'x': 0.4, 'y': 0.2}
-    landmarks[12] = {'x': 0.6, 'y': 0.2}
-    landmarks[23] = {'x': 0.42, 'y': 0.5}
-    landmarks[24] = {'x': 0.58, 'y': 0.5}
-    landmarks[27] = {'x': 0.44, 'y': 0.9}
-    landmarks[28] = {'x': 0.56, 'y': 0.9}
-    landmarks[31] = {'x': 0.44, 'y': 0.95}
-    landmarks[32] = {'x': 0.56, 'y': 0.95}
+    landmarks = [{"x": 0.5, "y": 0.1} for _ in range(33)]
+    landmarks[0] = {"x": 0.5, "y": 0.08}
+    landmarks[11] = {"x": 0.4, "y": 0.2}
+    landmarks[12] = {"x": 0.6, "y": 0.2}
+    landmarks[23] = {"x": 0.42, "y": 0.5}
+    landmarks[24] = {"x": 0.58, "y": 0.5}
+    landmarks[27] = {"x": 0.44, "y": 0.9}
+    landmarks[28] = {"x": 0.56, "y": 0.9}
+    landmarks[31] = {"x": 0.44, "y": 0.95}
+    landmarks[32] = {"x": 0.56, "y": 0.95}
     return landmarks
 
 
@@ -33,10 +33,10 @@ def test_랜드마크_기반_신체_측정() -> None:
 
     front_alignment = measurement_service._build_front_alignment(input_data)
 
-    assert front_alignment['pixel_height_px'] == 870.0
-    assert front_alignment['shoulder_dist_px'] == 200.0
-    assert front_alignment['waist_dist_px'] == 160.0
-    assert front_alignment['torso_center_px'] == 300.7
+    assert front_alignment["pixel_height_px"] == 870.0
+    assert front_alignment["shoulder_dist_px"] == 200.0
+    assert front_alignment["waist_dist_px"] == 160.0
+    assert front_alignment["torso_center_px"] == 300.7
 
 
 def test_BMI_보정_계수_계산() -> None:
@@ -47,32 +47,34 @@ def test_BMI_보정_계수_계산() -> None:
 
     assert result.chest_circumference_cm == 104.0
     assert result.waist_circumference_cm == 85.0
-    assert result.recommended_size == 'L'
+    assert result.recommended_size == "L"
 
 
 def test_사이즈_추천_로직() -> None:
     """기준 측정값에 맞는 추천 사이즈를 반환해야 한다."""
-    assert measurement_service.recommend_size(41.0, None) == 'S'
-    assert measurement_service.recommend_size(43.0, None) == 'M'
-    assert measurement_service.recommend_size(None, 100.0) == 'L'
-    assert measurement_service.recommend_size(None, 112.0) == '2XL'
-    assert measurement_service.recommend_size(None, None) == 'M'
+    assert measurement_service.recommend_size(41.0, None) == "S"
+    assert measurement_service.recommend_size(43.0, None) == "M"
+    assert measurement_service.recommend_size(None, 100.0) == "L"
+    assert measurement_service.recommend_size(None, 112.0) == "2XL"
+    assert measurement_service.recommend_size(None, None) == "M"
 
 
-
-def test_contract_api_미사용_시_fallback_결과_반환(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_contract_api_미사용_시_fallback_결과_반환(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """contract_api를 사용할 수 없으면 fallback 계산을 반환해야 한다."""
-    monkeypatch.setattr(measurement_service, '_CONTRACT_API_AVAILABLE', False)
-    monkeypatch.setattr(measurement_service, '_CONTRACT_IMPORT_ERROR', RuntimeError('import error'))
-    monkeypatch.setattr(measurement_service, '_CONTRACT_IMPORT_WARNING_LOGGED', False)
+    monkeypatch.setattr(measurement_service, "_CONTRACT_API_AVAILABLE", False)
+    monkeypatch.setattr(
+        measurement_service, "_CONTRACT_IMPORT_ERROR", RuntimeError("import error")
+    )
+    monkeypatch.setattr(measurement_service, "_CONTRACT_IMPORT_WARNING_LOGGED", False)
 
     result = measurement_service.process_measurement(
         MeasurementInput(height_cm=175, weight_kg=70, shoulder_width_px=200)
     )
 
     assert result.shoulder_width_cm == 43.8
-    assert result.recommended_size == 'M'
-
+    assert result.recommended_size == "M"
 
 
 def test_contract_api_예외_시_fallback_전환(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -83,12 +85,12 @@ def test_contract_api_예외_시_fallback_전환(monkeypatch: pytest.MonkeyPatch
         def model_validate(payload: dict[str, object]) -> dict[str, object]:
             return payload
 
-    monkeypatch.setattr(measurement_service, '_CONTRACT_API_AVAILABLE', True)
-    monkeypatch.setattr(measurement_service, 'WebcamBodyScaleInputV1', _가짜_입력모델)
+    monkeypatch.setattr(measurement_service, "_CONTRACT_API_AVAILABLE", True)
+    monkeypatch.setattr(measurement_service, "WebcamBodyScaleInputV1", _가짜_입력모델)
     monkeypatch.setattr(
         measurement_service,
-        'derive_webcam_body_scale_measurement',
-        lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError('contract failure')),
+        "derive_webcam_body_scale_measurement",
+        lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("contract failure")),
     )
 
     result = measurement_service.process_measurement(
@@ -97,7 +99,6 @@ def test_contract_api_예외_시_fallback_전환(monkeypatch: pytest.MonkeyPatch
 
     assert result.shoulder_width_cm == 43.8
     assert result.waist_circumference_cm == 78.8
-
 
 
 def test_contract_결과_빈_값을_fallback으로_보완() -> None:
@@ -126,7 +127,6 @@ def test_contract_결과_빈_값을_fallback으로_보완() -> None:
     assert merged.arm_length_cm == 61.0
 
 
-
 def test_신규_측정_필드를_레거시_필드와_동기화한다() -> None:
     """신규 필드만 있어도 레거시 접근이 가능해야 한다."""
     result = MeasurementResult(
@@ -146,29 +146,47 @@ def test_신규_측정_필드를_레거시_필드와_동기화한다() -> None:
     assert legacy_result.hip_circumference_cm == 94.0
     assert legacy_result.arm_length_left_cm == 60.0
     assert legacy_result.arm_length_right_cm == 60.0
+    assert legacy_result.size_recommendation is None
+    assert legacy_result.measurements["hip_circumference_cm"] == 94.0
+
+
+def test_레거시_프론트_호환_필드를_함께_노출한다() -> None:
+    """프론트가 기대하는 size_recommendation/measurements 필드를 함께 제공해야 한다."""
+    result = MeasurementResult(
+        shoulder_width_cm=43.8,
+        chest_circumference_cm=96.3,
+        recommended_size="M",
+    )
+
+    assert result.size_recommendation == "M"
+    assert result.measurements == {
+        "shoulder_width_cm": 43.8,
+        "chest_circumference_cm": 96.3,
+    }
 
 
 def test_비정상_세로_스팬_보정() -> None:
     """발 좌표가 머리보다 위면 세로 스팬을 보정해야 한다."""
-    landmarks = [{'x': 0.5, 'y': 0.8} for _ in range(33)]
-    landmarks[0] = {'x': 0.5, 'y': 0.7}
-    landmarks[27] = {'x': 0.5, 'y': 0.6}
-    landmarks[28] = {'x': 0.5, 'y': 0.6}
-    landmarks[31] = {'x': 0.5, 'y': 0.6}
-    landmarks[32] = {'x': 0.5, 'y': 0.6}
+    landmarks = [{"x": 0.5, "y": 0.8} for _ in range(33)]
+    landmarks[0] = {"x": 0.5, "y": 0.7}
+    landmarks[27] = {"x": 0.5, "y": 0.6}
+    landmarks[28] = {"x": 0.5, "y": 0.6}
+    landmarks[31] = {"x": 0.5, "y": 0.6}
+    landmarks[32] = {"x": 0.5, "y": 0.6}
 
-    head_y_ratio, foot_y_ratio = measurement_service._extract_body_vertical_span(landmarks)
+    head_y_ratio, foot_y_ratio = measurement_service._extract_body_vertical_span(
+        landmarks
+    )
 
     assert head_y_ratio == 0.7
     assert foot_y_ratio == 0.99
 
 
-
 @pytest.mark.parametrize(
-    ('estimate', 'waist_circumference_cm', 'expected_value'),
+    ("estimate", "waist_circumference_cm", "expected_value"),
     [
-        ({'shoulder_circumference_cm': 90}, 80.0, 97.2),
-        ({'shoulder_circumference_cm': 90}, None, 97.2),
+        ({"shoulder_circumference_cm": 90}, 80.0, 97.2),
+        ({"shoulder_circumference_cm": 90}, None, 97.2),
         ({}, 80.0, 93.6),
         ({}, None, 99.0),
     ],

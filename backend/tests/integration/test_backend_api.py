@@ -76,7 +76,7 @@ async def test_관리자_계정_로그인_시_액세스_토큰을_반환한다(
     """관리자 계정 로그인 시 액세스 토큰을 반환해야 한다."""
     response = await async_client.post(
         '/api/v1/auth/login',
-        data={'username': 'admin@autofit.com', 'password': 'admin1234'},
+        data={'username': 'admin@ever.com', 'password': 'admin1234'},
     )
 
     body = response.json()
@@ -100,7 +100,7 @@ async def test_유효한_토큰으로_현재_사용자_정보를_조회한다(
     body = response.json()
 
     assert response.status_code == 200
-    assert body['email'] == 'admin@autofit.com'
+    assert body['email'] == 'admin@ever.com'
     assert body['nickname'] == '관리자'
     assert body['role'] == 'admin'
 

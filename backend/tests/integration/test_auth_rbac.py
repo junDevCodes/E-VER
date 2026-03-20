@@ -50,7 +50,7 @@ async def test_로그인_시_access_token과_refresh_token을_모두_반환한�
     """로그인 응답에 access_token과 refresh_token이 포함되어야 한다."""
     response = await async_client.post(
         "/api/v1/auth/login",
-        data={"username": "admin@autofit.com", "password": "admin1234"},
+        data={"username": "admin@ever.com", "password": "admin1234"},
     )
     assert response.status_code == 200
     body = response.json()
@@ -68,7 +68,7 @@ async def test_refresh_token으로_새_토큰_쌍을_발급받는다(
     # 로그인
     login_response = await async_client.post(
         "/api/v1/auth/login",
-        data={"username": "admin@autofit.com", "password": "admin1234"},
+        data={"username": "admin@ever.com", "password": "admin1234"},
     )
     old_refresh = login_response.json()["refresh_token"]
 
@@ -93,7 +93,7 @@ async def test_사용된_refresh_token은_재사용_불가해야_한다(
     """회전된 이전 refresh token은 401을 반환해야 한다."""
     login_response = await async_client.post(
         "/api/v1/auth/login",
-        data={"username": "admin@autofit.com", "password": "admin1234"},
+        data={"username": "admin@ever.com", "password": "admin1234"},
     )
     old_refresh = login_response.json()["refresh_token"]
 
@@ -119,7 +119,7 @@ async def test_logout_후_refresh_token이_무효화되어야_한다(
     """로그아웃 후 기존 refresh token으로 갱신 시 401을 반환해야 한다."""
     login_response = await async_client.post(
         "/api/v1/auth/login",
-        data={"username": "admin@autofit.com", "password": "admin1234"},
+        data={"username": "admin@ever.com", "password": "admin1234"},
     )
     body = login_response.json()
     access_token = body["access_token"]

@@ -12,6 +12,11 @@ from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
+BACKEND_ROOT = Path(__file__).resolve().parent.parent
+
+if str(BACKEND_ROOT) not in sys.path:
+    sys.path.insert(0, str(BACKEND_ROOT))
+
 import pytest
 from fastapi.testclient import TestClient
 import pytest_asyncio
@@ -46,11 +51,6 @@ from app.models.enums import UserRole
 from app.models.user import User
 from app.services.auth import ensure_auth_schema, register_user, seed_admin_user
 from app.services.garment import seed_sample_garment
-
-BACKEND_ROOT = Path(__file__).resolve().parent.parent
-
-if str(BACKEND_ROOT) not in sys.path:
-    sys.path.insert(0, str(BACKEND_ROOT))
 
 
 class _공유_세션_컨텍스트(AbstractAsyncContextManager[AsyncSession]):
@@ -125,6 +125,17 @@ async def db_connection(test_engine: AsyncEngine) -> AsyncIterator[AsyncConnecti
     finally:
         if transaction.is_active:
             await transaction.rollback()
+
+        cleanup_transaction = await connection.begin()
+        try:
+            for table in reversed(Base.metadata.sorted_tables):
+                await connection.execute(table.delete())
+            await cleanup_transaction.commit()
+        except Exception:
+            if cleanup_transaction.is_active:
+                await cleanup_transaction.rollback()
+            raise
+
         await connection.close()
 
 
@@ -176,6 +187,14 @@ async def _테스트_앱_오버라이드(
 
     yield
 
+    pipeline_service.stop_background_scanner()
+    background_tasks = list(pipeline_service._background_tasks)
+    for task in background_tasks:
+        task.cancel()
+    if background_tasks:
+        await asyncio.gather(*background_tasks, return_exceptions=True)
+    pipeline_service._background_tasks.clear()
+    pipeline_service._garment_locks.clear()
     app.dependency_overrides.clear()
 
 
