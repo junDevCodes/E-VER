@@ -17,6 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from app.api import garment, measurement, pipeline
 from app.api.asset import router as asset_router
 from app.api.auth import auth_router
+from app.api.body_measurement import router as body_measurement_router
 from app.api.body_preset import router as body_preset_router
 from app.api.brand import brand_router
 from app.api.favorite import favorite_router
@@ -141,6 +142,7 @@ app.include_router(garment.router)
 app.include_router(asset_router)
 app.include_router(fitting_session_router)
 app.include_router(favorite_router)
+app.include_router(body_measurement_router)
 app.include_router(measurement.router)
 app.include_router(pipeline.router)
 app.include_router(body_preset_router)

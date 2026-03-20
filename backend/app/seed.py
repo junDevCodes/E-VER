@@ -33,7 +33,7 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 BRANDS_DATA = [
     {
-        "name": "AutoFit 샘플 브랜드",
+        "name": "Ever 샘플 브랜드",
         "logo_url": "/static/uploads/sample_brand_logo.png",
         "website_url": "https://example.com",
         "contact_email": "sample@example.com",
@@ -45,7 +45,7 @@ BRANDS_DATA = [
 # 2. 관리자 시드 데이터
 # ---------------------------------------------------------------------------
 ADMIN_DATA = {
-    "email": "admin@autofit.com",
+    "email": "admin@ever.com",
     "password": "admin1234",
     "name": "관리자",
     "role": "admin",
@@ -57,7 +57,7 @@ ADMIN_DATA = {
 # ---------------------------------------------------------------------------
 GARMENTS_DATA = [
     {
-        "brand_name": "AutoFit 샘플 브랜드",
+        "brand_name": "Ever 샘플 브랜드",
         "name": "베이직 크루넥 티셔츠",
         "category": "top",
         "description": "면 100% 베이직 크루넥 반팔 티셔츠입니다.",
@@ -67,7 +67,7 @@ GARMENTS_DATA = [
         "model_url": "/static/rigged/sample_garment_rigged.glb",
     },
     {
-        "brand_name": "AutoFit 샘플 브랜드",
+        "brand_name": "Ever 샘플 브랜드",
         "name": "오버핏 후드 집업",
         "category": "outer",
         "description": "오버핏 후드 집업 자켓입니다.",
@@ -77,7 +77,7 @@ GARMENTS_DATA = [
         "model_url": "/static/glb/628b6c44.glb",
     },
     {
-        "brand_name": "AutoFit 샘플 브랜드",
+        "brand_name": "Ever 샘플 브랜드",
         "name": "슬림핏 데님 팬츠",
         "category": "bottom",
         "description": "스트레치 데님 슬림핏 팬츠입니다.",

@@ -46,7 +46,7 @@ class Settings(BaseSettings):
     frontend_origin: str = "http://localhost:3000"
     max_upload_size_mb: int = 50
     api_version: str = "0.1.0"
-    database_url: str = "sqlite+aiosqlite:///./autofit.db"
+    database_url: str = "sqlite+aiosqlite:///./ever.db"
     secret_key: str = "change-me-in-production"
     jwt_algorithm: str = "HS256"
     access_token_expire_minutes: int = 60

@@ -26,6 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import GLB_DIR, RIGGED_DIR, settings
 from app.core.deps import require_admin, require_vendor_access, verify_brand_access
+from app.core.utils import supports_parameter
 from app.core.exceptions import (
     ConflictError,
     InternalError,
@@ -85,6 +86,42 @@ _IMAGE_MAGIC_BYTES: dict[bytes, str] = {
 def is_generate_3d_enabled() -> bool:
     """내부 generate-3d 기능 활성화 여부를 반환한다."""
     return generate_3d_service.is_generate_3d_enabled()
+
+
+def _start_asset_pipeline(
+    garment_id: str,
+    input_glb_path: Path,
+    category: str,
+) -> None:
+    """테스트 monkeypatch와 실제 구현 모두 호환되게 파이프라인을 시작한다."""
+    if supports_parameter(pipeline_service.start_asset_pipeline, "category"):
+        pipeline_service.start_asset_pipeline(
+            garment_id,
+            input_glb_path,
+            category=category,
+        )
+        return
+
+    pipeline_service.start_asset_pipeline(garment_id, input_glb_path)
+
+
+async def _rig_garment_compat(
+    *,
+    input_path: str,
+    output_path: str | None,
+    use_blender: bool,
+    category: str,
+) -> dict[str, str]:
+    """테스트 monkeypatch와 실제 구현 모두 호환되게 리깅 함수를 호출한다."""
+    kwargs: dict[str, object] = {
+        "input_path": input_path,
+        "output_path": output_path,
+        "use_blender": use_blender,
+    }
+    if supports_parameter(rig_garment, "category"):
+        kwargs["category"] = category
+
+    return await rig_garment(**kwargs)
 
 
 async def _read_upload_image(image: UploadFile) -> bytes:
@@ -183,10 +220,10 @@ async def create_garment(
             str(garment.id), body.model_url
         )
         if input_path is not None:
-            pipeline_service.start_asset_pipeline(
+            _start_asset_pipeline(
                 str(garment.id),
                 input_path,
-                category=body.category or "dress",
+                body.category or "dress",
             )
 
     return GarmentResponse.model_validate(garment)
@@ -220,7 +257,10 @@ async def request_generate_3d(
     current_user: Annotated[User, Depends(require_vendor_access)],
 ) -> Generate3DAcceptedResponse:
     """내부 generate-3d 파이프라인을 feature flag 뒤에서 요청한다."""
-    generate_3d_service.ensure_generate_3d_enabled()
+    if not is_generate_3d_enabled():
+        raise NotFoundError(
+            "현재 환경에서는 내부 generate-3d 기능이 비활성화되어 있습니다."
+        )
 
     garment = await garment_service.get_garment(db, garment_id)
     if garment is None:
@@ -418,9 +458,7 @@ async def upload_garment_images(
         PipelineStage.UPLOADED,
         PipelineStage.RIGGING_FAILED,
     }:
-        asyncio.ensure_future(
-            pipeline_service.maybe_trigger_pipeline(garment_id)
-        )
+        asyncio.ensure_future(pipeline_service.maybe_trigger_pipeline(garment_id))
 
     return [GarmentImageResponse.model_validate(img) for img in images]
 
@@ -904,10 +942,10 @@ async def attach_garment_asset(
     except ValueError as exc:
         raise NotFoundError(str(exc)) from exc
 
-    pipeline_service.start_asset_pipeline(
+    _start_asset_pipeline(
         str(garment.id),
         input_glb_path,
-        category=garment.category or "dress",
+        garment.category or "dress",
     )
 
     return AssetUploadResponse(
@@ -1162,9 +1200,7 @@ async def upload_garment(
             await anyio.Path(input_glb_path).unlink()
         raise
 
-    pipeline_service.start_asset_pipeline(
-        garment_id, input_glb_path, category=garment_category
-    )
+    _start_asset_pipeline(garment_id, input_glb_path, garment_category)
     return GarmentUploadAcceptedResponse(
         id=garment.id,
         asset_status=PipelineStage.RIGGING_PENDING,
@@ -1211,7 +1247,7 @@ async def rig_garment_endpoint(
         db, garment_id, PipelineStage.RIGGING_IN_PROGRESS
     )
     garment_category = getattr(garment, "category", "dress") or "dress"
-    result = await rig_garment(
+    result = await _rig_garment_compat(
         input_path=input_path,
         output_path=output_path,
         use_blender=request_body.use_blender,

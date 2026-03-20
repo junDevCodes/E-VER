@@ -204,7 +204,6 @@ async def prepare_generate_3d_request(
     request: Generate3DRequest,
 ) -> tuple[Generate3DPipelineCommand, Generate3DStatusResponse]:
     """generate-3d 요청을 검증하고 상태를 processing으로 전환한다."""
-    ensure_generate_3d_enabled()
     _ensure_requestable(garment)
 
     lock = await pipeline_service.get_garment_lock(garment.id)

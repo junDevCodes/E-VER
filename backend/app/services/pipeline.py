@@ -13,6 +13,7 @@ from pathlib import Path
 
 from app import database
 from app.core.config import BASE_DIR, GLB_DIR, RIGGED_DIR, get_settings
+from app.core.utils import supports_parameter
 from app.core.paths import resolve_mesh_path
 from app.schemas.garment import PipelineStage
 from app.services import garment as garment_service
@@ -177,6 +178,33 @@ async def _run_blender_pipeline(
     return return_code, _decode_process_output(stdout, stderr)
 
 
+async def _run_blender_pipeline_compat(
+    blender_path: str,
+    input_glb_path: Path,
+    output_glb_path: Path,
+    *,
+    category: str,
+    target_faces: int,
+) -> tuple[int, str]:
+    """테스트 monkeypatch와 실제 구현 모두 호환되게 Blender 파이프라인을 호출한다."""
+    kwargs: dict[str, object] = {
+        "category": category,
+        "target_faces": target_faces,
+    }
+    if not supports_parameter(_run_blender_pipeline, "category"):
+        kwargs.pop("category")
+
+    if not supports_parameter(_run_blender_pipeline, "target_faces"):
+        kwargs.pop("target_faces")
+
+    return await _run_blender_pipeline(
+        blender_path,
+        input_glb_path,
+        output_glb_path,
+        **kwargs,
+    )
+
+
 async def run_asset_pipeline(
     garment_id: str,
     input_glb_path: Path,
@@ -242,7 +270,7 @@ async def run_asset_pipeline(
 
     for attempt in range(max_retries):
         try:
-            return_code, log_output = await _run_blender_pipeline(
+            return_code, log_output = await _run_blender_pipeline_compat(
                 blender_path,
                 source_path,
                 output_path,
@@ -358,13 +386,11 @@ async def run_full_pipeline(
 
                 if attempt < trellis_max - 1:
                     # 지수 백오프: 5초, 15초, 45초
-                    backoff = backoff_base * (3 ** attempt)
+                    backoff = backoff_base * (3**attempt)
                     await asyncio.sleep(backoff)
 
             if not trellis_success:
-                message = (
-                    f"TRELLIS 3D 변환이 {trellis_max}회 재시도 후 실패했습니다."
-                )
+                message = f"TRELLIS 3D 변환이 {trellis_max}회 재시도 후 실패했습니다."
                 await _update_pipeline_state(
                     garment_uuid,
                     PipelineStage.RIGGING_FAILED,
@@ -411,11 +437,11 @@ async def _increment_pipeline_retry_count(garment_id: uuid.UUID) -> None:
 # 스캐너가 복구 대상으로 간주하는 상태 집합
 _SCANNABLE_STATUSES = {
     PipelineStage.UPLOADED,
-    PipelineStage.TRELLIS_PENDING,      # 서버 재시작 시 stuck
+    PipelineStage.TRELLIS_PENDING,  # 서버 재시작 시 stuck
     PipelineStage.TRELLIS_COMPLETE,
     PipelineStage.RIGGING_PENDING,
     PipelineStage.RIGGING_IN_PROGRESS,  # 서버 재시작 시 stuck
-    PipelineStage.RIGGING_FAILED,       # 재시도 예산이 남은 경우
+    PipelineStage.RIGGING_FAILED,  # 재시도 예산이 남은 경우
 }
 
 # 서버 재시작 시 중단된 것으로 간주하는 상태 (재시도 카운트 증가 없이 복구)
@@ -518,7 +544,9 @@ async def _scan_and_rig_pending_garments() -> None:
                 )
                 continue
 
-            logger.info("미처리 의류 발견, 리깅 파이프라인 시작: garment_id=%s", garment_id)
+            logger.info(
+                "미처리 의류 발견, 리깅 파이프라인 시작: garment_id=%s", garment_id
+            )
             start_asset_pipeline(garment_id, input_path, category=category)
 
     except Exception:

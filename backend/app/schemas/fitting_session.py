@@ -51,6 +51,7 @@ class FittingSessionUpdate(BaseModel):
     variant_id: UUID | None = None
     body_preset_id: UUID | None = None
     body_profile_id: UUID | None = None
+    measurement_id: UUID | None = None
     depth_distance_m: float | None = Field(default=None, gt=0)
     screenshot_url: str | None = Field(default=None, max_length=500)
 

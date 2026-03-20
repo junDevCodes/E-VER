@@ -22,7 +22,7 @@ from app.models.garment_variant import GarmentVariant
 from app.schemas.garment import AssetStatus
 
 ALLOWED_IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
-DEFAULT_BRAND_NAME = "AutoFit 샘플 브랜드"
+DEFAULT_BRAND_NAME = "Ever 샘플 브랜드"
 DEFAULT_BRAND_CONTACT_EMAIL = "sample@example.com"
 PIPELINE_PROGRESS: dict[str, int] = {
     AssetStatus.UPLOADED: 10,
@@ -49,9 +49,14 @@ PIPELINE_MESSAGES: dict[str, str] = {
 
 # PipelineStage 레거시 별칭 → app.schemas.garment.PipelineStage 사용 권장
 
-_UPDATABLE_FIELDS = frozenset({
-    "model_url", "asset_error_message", "thumbnail_url", "pipeline_retry_count",
-})
+_UPDATABLE_FIELDS = frozenset(
+    {
+        "model_url",
+        "asset_error_message",
+        "thumbnail_url",
+        "pipeline_retry_count",
+    }
+)
 
 
 def _now() -> datetime:
@@ -823,8 +828,13 @@ def _is_managed_garment_asset_url(model_url: str | None) -> bool:
     """애플리케이션이 직접 관리하는 garment 에셋 URL인지 확인한다."""
     if model_url is None:
         return False
-    return model_url.startswith("/static/garments/") or model_url.startswith(
-        "/assets/garments/"
+    return model_url.startswith(
+        (
+            "/static/garments/",
+            "/assets/garments/",
+            "/static/glb/",
+            "/static/rigged/",
+        )
     )
 
 
@@ -965,7 +975,8 @@ async def replace_garment_source_asset(
     if rigged_output_path.exists():
         rigged_output_path.unlink(missing_ok=True)
 
-    await _try_remove_old_asset(db, previous_model_url, garment_id=garment.id)
+    if previous_model_url != asset_url:
+        await _try_remove_old_asset(db, previous_model_url, garment_id=garment.id)
     await db.flush()
     return asset_url, source_path
 

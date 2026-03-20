@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.exceptions import ForbiddenError, NotFoundError, ValidationError
+from app.models.body_measurement import BodyMeasurement
 from app.models.body_preset import BodyPreset
 from app.models.fitting_session import FittingSession
 from app.models.garment import Garment
@@ -42,9 +43,7 @@ async def create_fitting_session(
                 "게스트 사용자는 신체 데이터 저장에 동의할 수 없습니다."
             )
         if payload.body_profile_id is not None:
-            raise ForbiddenError(
-                "게스트 사용자는 바디 프로필을 사용할 수 없습니다."
-            )
+            raise ForbiddenError("게스트 사용자는 바디 프로필을 사용할 수 없습니다.")
 
     # garment 존재 확인
     await _verify_garment_exists(db, payload.garment_id)
@@ -61,9 +60,7 @@ async def create_fitting_session(
 
     # body_profile 존재 및 소유권 확인
     if payload.body_profile_id is not None and user is not None:
-        await _verify_body_profile_ownership(
-            db, payload.body_profile_id, user.id
-        )
+        await _verify_body_profile_ownership(db, payload.body_profile_id, user.id)
 
     # body_data_consented_at 산정
     consented_at: datetime | None = None
@@ -117,9 +114,7 @@ async def update_fitting_session(
     if "body_data_consent" in update_data:
         new_consent = update_data["body_data_consent"]
         if session.body_data_consent and not new_consent:
-            raise ValidationError(
-                "동의 철회는 별도 정책을 통해 처리해야 합니다."
-            )
+            raise ValidationError("동의 철회는 별도 정책을 통해 처리해야 합니다.")
         # false -> true 전환 시 consented_at 자동 설정
         if not session.body_data_consent and new_consent:
             session.body_data_consented_at = datetime.now(timezone.utc)
@@ -138,6 +133,14 @@ async def update_fitting_session(
     if "body_profile_id" in update_data and update_data["body_profile_id"] is not None:
         await _verify_body_profile_ownership(
             db, update_data["body_profile_id"], user.id
+        )
+
+    # measurement_id 변경 시 같은 세션 소속 검증
+    if "measurement_id" in update_data and update_data["measurement_id"] is not None:
+        await _verify_measurement_belongs_to_session(
+            db,
+            update_data["measurement_id"],
+            session.id,
         )
 
     # 필드 업데이트 적용
@@ -177,9 +180,7 @@ async def validate_body_data_storage_policy(
 
     # T305: 게스트 세션 정책 - user_id가 NULL이면 저장 불가
     if session.user_id is None:
-        raise ForbiddenError(
-            "게스트 세션에는 신체 데이터를 저장할 수 없습니다."
-        )
+        raise ForbiddenError("게스트 세션에는 신체 데이터를 저장할 수 없습니다.")
 
     # T306: 동의 정책 - consent가 false이면 저장 불가
     if not session.body_data_consent:
@@ -208,8 +209,12 @@ async def list_fitting_sessions(
     - (세션 목록, 전체 건수) 튜플을 반환한다.
     """
     # 전체 건수 조회
-    count_stmt = select(func.count()).select_from(FittingSession).where(
-        FittingSession.user_id == user.id,
+    count_stmt = (
+        select(func.count())
+        .select_from(FittingSession)
+        .where(
+            FittingSession.user_id == user.id,
+        )
     )
     total_result = await db.execute(count_stmt)
     total = total_result.scalar_one()
@@ -296,9 +301,7 @@ async def _verify_variant_belongs_to_garment(
         raise NotFoundError("의류 변형(variant)을 찾을 수 없습니다.")
 
     if variant.garment_id != garment_id:
-        raise ValidationError(
-            "해당 변형(variant)은 지정된 의류에 속하지 않습니다."
-        )
+        raise ValidationError("해당 변형(variant)은 지정된 의류에 속하지 않습니다.")
 
 
 async def _verify_body_preset_exists(
@@ -326,3 +329,22 @@ async def _verify_body_profile_ownership(
 
     if profile is None:
         raise NotFoundError("바디 프로필을 찾을 수 없습니다.")
+
+
+async def _verify_measurement_belongs_to_session(
+    db: AsyncSession,
+    measurement_id: uuid.UUID,
+    session_id: uuid.UUID,
+) -> None:
+    """measurement가 존재하고 해당 세션에 속하는지 확인한다."""
+    stmt = select(BodyMeasurement).where(BodyMeasurement.id == measurement_id)
+    result = await db.execute(stmt)
+    measurement = result.scalar_one_or_none()
+
+    if measurement is None:
+        raise NotFoundError("신체 측정 결과를 찾을 수 없습니다.")
+
+    if measurement.session_id != session_id:
+        raise ValidationError(
+            "해당 신체 측정 결과는 지정된 피팅 세션에 속하지 않습니다."
+        )

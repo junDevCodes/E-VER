@@ -20,7 +20,7 @@ from app.models.enums import UserRole
 from app.models.refresh_token import RefreshToken
 from app.models.user import User
 
-DEFAULT_ADMIN_EMAIL = "admin@autofit.com"
+DEFAULT_ADMIN_EMAIL = "admin@ever.com"
 DEFAULT_ADMIN_PASSWORD = "admin1234"
 DEFAULT_ADMIN_NICKNAME = "관리자"
 

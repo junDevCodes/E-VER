@@ -31,6 +31,8 @@ async def request_generate_3d(
     current_user: Annotated[User, Depends(require_vendor_access)],
 ) -> Generate3DStatusResponse:
     """내부 generate-3d 파이프라인을 요청한다."""
+    generate_3d_service.ensure_generate_3d_enabled()
+
     garment = await garment_service.get_garment(db, garment_id)
     if garment is None:
         raise NotFoundError("의류를 찾을 수 없습니다.")
