@@ -239,9 +239,9 @@ cells:
           """Auto-caption garment: type, structural features, color, sleeve length."""
           return _vlm_query(img, (
               "In one short sentence, name this garment: type, color, sleeve length, "
-              "and structural features like hood, zipper, or collar type. "
-              "Example: 'a black long-sleeve hooded zip-up jacket' or 'a white short-sleeve crewneck t-shirt'. "
-              "Do NOT describe logos, graphics, patterns, or printed designs."
+              "and structural features like hood or collar type. "
+              "Example: 'a black long-sleeve hooded jacket' or 'a white short-sleeve crewneck t-shirt'. "
+              "Do NOT mention zipper, buttons, closures, logos, graphics, or patterns."
           ))
 
       def detect_orientation(img: Image.Image) -> str:
@@ -327,14 +327,13 @@ cells:
           if "hood" in caption_lower:
               hood_phrase = "The hood is laid flat behind the neckline, not raised or folded up. "
 
-          # Open front preservation — zipper/button state
+          # Open front preservation — avoid mentioning "zipper" to prevent hallucination
           open_phrase = ""
           if is_open and orientation == "front":
               open_phrase = (
-                  "IMPORTANT: The jacket front is wide open. Both left and right front panels "
-                  "are spread apart, revealing the inner side of the garment. "
-                  "The zipper or buttons are completely undone. "
-                  "Do NOT close, zip up, or button the jacket. Keep it open exactly as in the reference. "
+                  "The front is wide open with both panels spread apart, "
+                  "showing the inner lining of the garment. "
+                  "Do not close the front. Keep it open exactly as in the reference image. "
               )
 
           prompt = (
