@@ -262,6 +262,16 @@ cells:
           ), max_tokens=5)
           return "yes" in answer.lower()
 
+      def detect_open_front(img: Image.Image) -> bool:
+          """Detect whether a jacket/hoodie front is open (unzipped, unbuttoned)."""
+          answer = _vlm_query(img, (
+              "Is this garment's front opening open or closed? "
+              "Open means: zipper is unzipped, buttons are unbuttoned, or the front panels are spread apart showing the inner lining or layers underneath. "
+              "Closed means: zipper is zipped up, buttons are buttoned, front is fully closed. "
+              "Answer with exactly one word: open or closed"
+          ), max_tokens=5)
+          return "open" in answer.lower()
+
       print("Preprocessing + captioning functions loaded.")
 
   # ================================================================
@@ -286,7 +296,7 @@ cells:
           caption_lower = garment_caption.lower()
           return "short-sleeve" in caption_lower or "short sleeve" in caption_lower
 
-      def build_tpose_prompt(garment_caption: str, orientation: str = "front", has_logo: bool = False) -> str:
+      def build_tpose_prompt(garment_caption: str, orientation: str = "front", has_logo: bool = False, is_open: bool = False) -> str:
           """Build T-pose prompt with conditional branches.
           BFL guide: don't re-describe what the model already sees in the reference.
           Only describe WHAT TO CHANGE + minimal preservation framing."""
@@ -317,12 +327,21 @@ cells:
           if "hood" in caption_lower:
               hood_phrase = "The hood is laid flat behind the neckline, not raised or folded up. "
 
+          # Open front preservation — zipper/button state
+          open_phrase = ""
+          if is_open and orientation == "front":
+              open_phrase = (
+                  "The front is open and unzipped, with both front panels spread apart "
+                  "showing the inner lining. Do not close, zip up, or button the garment. "
+              )
+
           prompt = (
               f"Professional flat-lay product photograph of {garment_caption}, "
               f"{view}, "
               "laid flat on a white surface, viewed from directly above. "
               "Both arms spread straight out to the left and right, forming a T-shape. "
               f"The garment is neatly arranged with smooth fabric. {hood_phrase}"
+              f"{open_phrase}"
               f"{orient_preserve}"
               f"{surface}"
               "Do not change the fabric, color, neckline, closures, or proportions. "
@@ -331,13 +350,13 @@ cells:
           return prompt
 
       # Preview examples
-      for _cap, _ori, _logo in [
-          ("a beige long-sleeve crewneck sweatshirt", "front", False),
-          ("a black long-sleeve hooded jacket", "front", True),
-          ("a navy long-sleeve hoodie", "back", False),
+      for _cap, _ori, _logo, _open in [
+          ("a beige long-sleeve crewneck sweatshirt", "front", False, False),
+          ("a black long-sleeve hooded zip-up jacket", "front", True, True),
+          ("a navy long-sleeve hoodie", "back", False, False),
       ]:
-          p = build_tpose_prompt(_cap, _ori, _logo)
-          print(f"[{_ori}|logo={_logo}] ({len(p.split())}w): {p[:80]}...")
+          p = build_tpose_prompt(_cap, _ori, _logo, _open)
+          print(f"[{_ori}|logo={_logo}|open={_open}] ({len(p.split())}w): {p[:100]}...")
       print()
 
   # ================================================================
@@ -391,8 +410,9 @@ cells:
       garment_caption = caption_garment(front_img)
       has_logo_front = detect_logo(front_img)
       has_logo_back = detect_logo(back_img) if back_img else False
+      is_open_front = detect_open_front(front_img)
       print(f"Caption: {garment_caption}")
-      print(f"Front logo: {has_logo_front} | Back logo: {has_logo_back}")
+      print(f"Front logo: {has_logo_front} | Back logo: {has_logo_back} | Open front: {is_open_front}")
 
       # === Preprocess ===
       front_pp = preprocess_garment(front_img, OUT_W, OUT_H)
@@ -406,7 +426,7 @@ cells:
       else:
           # === Front T-pose ===
           print("\n=== Front T-pose ===")
-          prompt_front = build_tpose_prompt(garment_caption, "front", has_logo_front)
+          prompt_front = build_tpose_prompt(garment_caption, "front", has_logo_front, is_open_front)
           print(f"Prompt: {prompt_front[:100]}...")
           generator = torch.Generator(device="cuda").manual_seed(SEED)
           t0 = time.time()
@@ -541,14 +561,15 @@ cells:
           garment_caption = caption_garment(front_image)
           has_logo_front = detect_logo(front_image)
           has_logo_back = detect_logo(back_image) if back_image else False
+          is_open_front = detect_open_front(front_image)
           print(f"[Gradio] Caption: {garment_caption}")
-          print(f"[Gradio] Logo — front: {has_logo_front}, back: {has_logo_back}")
+          print(f"[Gradio] Logo — front: {has_logo_front}, back: {has_logo_back}, open: {is_open_front}")
 
           # Preprocess
           front_pp = preprocess_garment(front_image, out_w, out_h)
           back_pp = preprocess_garment(back_image, out_w, out_h) if back_image else None
 
-          vlm_info = f"Caption: {garment_caption} | Front logo: {has_logo_front} | Back logo: {has_logo_back}"
+          vlm_info = f"Caption: {garment_caption} | Front logo: {has_logo_front} | Back logo: {has_logo_back} | Open: {is_open_front}"
 
           # Short-sleeve: skip T-pose
           if is_short_sleeve(garment_caption):
@@ -559,7 +580,7 @@ cells:
           t0 = time.time()
 
           # Front T-pose
-          prompt_front = build_tpose_prompt(garment_caption, "front", has_logo_front)
+          prompt_front = build_tpose_prompt(garment_caption, "front", has_logo_front, is_open_front)
           print(f"[Gradio] Front prompt: {prompt_front[:120]}...")
           generator = torch.Generator(device="cuda").manual_seed(seed)
           front_result = pipe(
