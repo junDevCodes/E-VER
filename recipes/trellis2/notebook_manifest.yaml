@@ -1247,24 +1247,31 @@ cells:
       if test_image.mode != "RGBA":
           test_image = test_image.convert("RGBA")
 
-      # Background removal (rembg u2net — BiRefNet bypass 대체)
+      # Background removal (BiRefNet via ONNX — HF Space와 동일 아키텍처)
+      # u2net은 흰색 옷을 배경으로 오인. BiRefNet ONNX는 transformers v5 crash 없이 사용 가능.
       import numpy as np
       print(f"Input: {test_image.size}, mode={test_image.mode}")
-      try:
+
+      alpha_in = np.array(test_image)[:,:,3] if test_image.mode == "RGBA" else np.full(np.array(test_image).shape[:2], 255, dtype=np.uint8)
+      has_cutout = int((alpha_in == 0).sum()) > alpha_in.shape[0] * alpha_in.shape[1] * 0.01
+
+      if has_cutout:
+          print("  Image already has alpha cutout, using as-is")
+      else:
           import subprocess, sys
-          subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", "rembg[gpu]"], stdout=subprocess.DEVNULL)
+          subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", "rembg[gpu]"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
           from rembg import remove, new_session
-          print("Removing background with rembg (u2net)...")
-          session = new_session("u2net")
-          test_image = remove(test_image, session=session)
+          print("  Loading BiRefNet (ONNX)...")
+          _bg_session = new_session("birefnet-general")
+          print("  Removing background with BiRefNet...")
+          test_image = remove(test_image.convert("RGB"), session=_bg_session)
           alpha = np.array(test_image)[:,:,3]
-          print(f"  After rembg: non-transparent={int((alpha > 0).sum())}, transparent={int((alpha == 0).sum())}")
-      except Exception as e:
-          print(f"  rembg failed ({e}), using image as-is")
-          # Check if image already has transparency
-          alpha = np.array(test_image)[:,:,3]
-          has_alpha = int((alpha == 0).sum()) > 0
-          print(f"  Image alpha: transparent_pixels={int((alpha == 0).sum())}, has_cutout={has_alpha}")
+          print(f"  Done: {int((alpha > 0).sum()):,} fg, {int((alpha == 0).sum()):,} bg pixels")
+          fg_pct = fg_mask.sum() / (arr.shape[0] * arr.shape[1]) * 100
+          print(f"  Foreground: {fg_pct:.1f}%, bg regions: {len(edge_labels)}")
+
+      alpha = np.array(test_image)[:,:,3]
+      print(f"  Final: non-transparent={int((alpha > 0).sum()):,}, transparent={int((alpha == 0).sum()):,}")
 
       torch.cuda.empty_cache()
 
@@ -1364,26 +1371,37 @@ cells:
               return coords
           pipeline.sample_sparse_structure = _patched_sample_ss
 
-          # Match HF Space app.py defaults exactly
+          # ============================================================
+          # QUALITY SETTINGS (여기서 품질 조정)
+          # ============================================================
+          # steps: 디노이징 반복 횟수. 높을수록 디테일 좋아짐. 12=기본, 20~30=고품질, 시간 비례 증가
+          # guidance_strength: 입력 이미지 충실도. 높을수록 이미지에 가까움. 너무 높으면 artifact
+          # guidance_rescale: classifier-free guidance 보정. 보통 건드릴 필요 없음
+          # rescale_t: rescale timestep. 보통 건드릴 필요 없음
+          STEPS = 12               # [12=빠름] [20=균형] [30=고품질, 느림]
+          SS_GUIDANCE = 7.5         # 구조 충실도 [5~15, 기본 7.5]
+          SHAPE_GUIDANCE = 7.5      # 형태 선명도 [5~15, 기본 7.5]
+          TEX_GUIDANCE = 1.0        # 텍스처 디테일 [0~5, 기본 1.0, 높이면 색 선명]
+
           raw_output = pipeline.run(
               test_image,
               seed=SEED,
               preprocess_image=False,
               sparse_structure_sampler_params={
-                  "steps": 12,
-                  "guidance_strength": 7.5,
+                  "steps": STEPS,
+                  "guidance_strength": SS_GUIDANCE,
                   "guidance_rescale": 0.7,
                   "rescale_t": 5,
               },
               shape_slat_sampler_params={
-                  "steps": 12,
-                  "guidance_strength": 7.5,
+                  "steps": STEPS,
+                  "guidance_strength": SHAPE_GUIDANCE,
                   "guidance_rescale": 0.5,
                   "rescale_t": 3,
               },
               tex_slat_sampler_params={
-                  "steps": 12,
-                  "guidance_strength": 1,
+                  "steps": STEPS,
+                  "guidance_strength": TEX_GUIDANCE,
                   "guidance_rescale": 0,
                   "rescale_t": 3,
               },
@@ -1547,6 +1565,18 @@ cells:
       if 'output' not in dir():
           raise RuntimeError("Run Cell I first.")
 
+      # ============================================================
+      # GLB EXPORT QUALITY (여기서 메시/텍스처 품질 조정)
+      # ============================================================
+      # DECIMATION_TARGET: 최종 폴리곤(face) 수. 높을수록 디테일 좋음, 파일 커짐
+      #   100000 = 경량 (AR/웹용)
+      #   300000 = 기본 (HF Space 기본값)
+      #   500000 = 고품질
+      #  1000000 = 최고품질 (example.py 기본값, 파일 ~50MB)
+      # TEXTURE_SIZE: PBR 텍스처 해상도. 높을수록 표면 디테일 선명
+      #   1024 = 경량
+      #   2048 = 기본
+      #   4096 = 고품질 (VRAM 더 사용)
       #@markdown ### Export Settings
       DECIMATION_TARGET = 300000   #@param {type:"integer"}
       TEXTURE_SIZE = 2048          #@param [1024, 2048, 4096] {type:"raw"}
@@ -1611,48 +1641,52 @@ cells:
       import gradio as gr
       import os, time, random, torch, numpy as np, importlib
       from PIL import Image
+      from rembg import remove, new_session
 
-      # rembg session (reuse across requests)
-      _rembg_session = None
-      try:
-          from rembg import remove, new_session
-          _rembg_session = new_session("u2net")
-          print("rembg session ready (u2net)")
-      except Exception as e:
-          print(f"rembg not available ({e}), images must have transparent background")
+      # BiRefNet ONNX session (reuse across requests)
+      print("Loading BiRefNet (ONNX) for background removal...")
+      _bg_session = new_session("birefnet-general")
+      print("BiRefNet session ready")
+
+      def remove_background(img):
+          """BiRefNet background removal -- handles white-on-white correctly"""
+          arr = np.array(img.convert("RGB")) if img.mode != "RGB" else np.array(img)
+          alpha_in = np.array(img)[:,:,3] if img.mode == "RGBA" else np.full(arr.shape[:2], 255, dtype=np.uint8)
+          if int((alpha_in == 0).sum()) > arr.shape[0] * arr.shape[1] * 0.01:
+              print("  Image already has alpha cutout")
+              return img
+          result = remove(img.convert("RGB"), session=_bg_session)
+          alpha = np.array(result)[:,:,3]
+          print(f"  BiRefNet: {int((alpha > 0).sum()):,} fg pixels")
+          return result
 
       def image_to_glb(
           input_image,
           seed=0,
           randomize_seed=True,
+          steps=12,
           ss_guidance=7.5,
           slat_guidance=7.5,
           tex_guidance=1.0,
           decimation_target=300000,
           texture_size=2048,
       ):
-          """Single image → GLB file"""
-          global _rembg_session
-
+          """Single image -> GLB file"""
           if input_image is None:
               raise gr.Error("No image provided")
 
           t_total = time.time()
+          steps = int(steps)
+          decimation_target = int(decimation_target)
+          texture_size = int(texture_size)
 
           # --- Preprocess ---
           img = Image.fromarray(input_image) if isinstance(input_image, np.ndarray) else input_image
           if img.mode != "RGBA":
               img = img.convert("RGBA")
 
-          # Background removal
-          if _rembg_session is not None:
-              try:
-                  from rembg import remove
-                  img = remove(img, session=_rembg_session)
-                  alpha = np.array(img)[:, :, 3]
-                  print(f"  rembg: {int((alpha > 0).sum())} fg pixels")
-              except Exception as e:
-                  print(f"  rembg failed: {e}")
+          # Background removal (BiRefNet ONNX)
+          img = remove_background(img)
 
           torch.cuda.empty_cache()
 
@@ -1667,19 +1701,19 @@ cells:
               seed=seed,
               preprocess_image=False,
               sparse_structure_sampler_params={
-                  "steps": 12,
+                  "steps": steps,
                   "guidance_strength": ss_guidance,
                   "guidance_rescale": 0.7,
                   "rescale_t": 5,
               },
               shape_slat_sampler_params={
-                  "steps": 12,
+                  "steps": steps,
                   "guidance_strength": slat_guidance,
                   "guidance_rescale": 0.5,
                   "rescale_t": 3,
               },
               tex_slat_sampler_params={
-                  "steps": 12,
+                  "steps": steps,
                   "guidance_strength": tex_guidance,
                   "guidance_rescale": 0,
                   "rescale_t": 3,
@@ -1687,7 +1721,7 @@ cells:
               pipeline_type="1024_cascade",
           )
           result = raw_output[0] if isinstance(raw_output, list) else raw_output
-          print(f"Inference: {time.time()-t0:.1f}s, {len(result.vertices)} verts, {len(result.faces)} faces")
+          print(f"Inference: {time.time()-t0:.1f}s (steps={steps}), {len(result.vertices)} verts, {len(result.faces)} faces")
 
           # --- GLB Export ---
           import o_voxel
@@ -1718,25 +1752,30 @@ cells:
       # --- Gradio UI ---
       with gr.Blocks(title="TRELLIS.2 — Image to 3D") as demo:
           gr.Markdown("# TRELLIS.2 — Image to 3D GLB")
+          gr.Markdown("이미지를 업로드하면 3D GLB 파일을 생성합니다. 배경은 자동 제거됩니다 (BiRefNet).")
           with gr.Row():
               with gr.Column():
-                  img_input = gr.Image(label="Input Image", type="pil")
-                  with gr.Accordion("Advanced Settings", open=False):
-                      seed = gr.Number(label="Seed", value=0, precision=0)
-                      randomize = gr.Checkbox(label="Randomize Seed", value=True)
-                      ss_guide = gr.Slider(1, 15, value=7.5, step=0.5, label="Structure Guidance")
-                      slat_guide = gr.Slider(1, 15, value=7.5, step=0.5, label="Shape Guidance")
-                      tex_guide = gr.Slider(0, 5, value=1.0, step=0.5, label="Texture Guidance")
-                      decimate = gr.Number(label="Decimation Target", value=300000, precision=0)
-                      tex_size = gr.Dropdown([1024, 2048, 4096], value=2048, label="Texture Size")
-                  run_btn = gr.Button("Generate 3D", variant="primary")
+                  img_input = gr.Image(label="입력 이미지", type="pil")
+                  with gr.Accordion("품질 설정 (Quality Settings)", open=True):
+                      gr.Markdown("**Inference 품질** - 높일수록 디테일 좋아지지만 느려짐")
+                      steps = gr.Slider(4, 30, value=12, step=1, label="Steps (디노이징 반복) [12=빠름, 20=균형, 30=고품질]")
+                      ss_guide = gr.Slider(1, 15, value=7.5, step=0.5, label="구조 충실도 (Structure Guidance) [기본 7.5]")
+                      slat_guide = gr.Slider(1, 15, value=7.5, step=0.5, label="형태 선명도 (Shape Guidance) [기본 7.5]")
+                      tex_guide = gr.Slider(0, 5, value=1.0, step=0.5, label="텍스처 디테일 (Texture Guidance) [기본 1.0]")
+                      gr.Markdown("**GLB 출력 품질** - 메시/텍스처 해상도")
+                      decimate = gr.Number(label="폴리곤 수 (Decimation Target) [100K=경량, 300K=기본, 1M=최고]", value=300000, precision=0)
+                      tex_size = gr.Dropdown([1024, 2048, 4096], value=2048, label="텍스처 해상도 [1024=경량, 2048=기본, 4096=고품질]")
+                  with gr.Accordion("기타 설정", open=False):
+                      seed = gr.Number(label="Seed (시드값)", value=0, precision=0)
+                      randomize = gr.Checkbox(label="시드 랜덤", value=True)
+                  run_btn = gr.Button("3D 생성", variant="primary")
               with gr.Column():
-                  glb_output = gr.File(label="GLB Output")
-                  model_3d = gr.Model3D(label="3D Preview")
+                  glb_output = gr.File(label="GLB 다운로드")
+                  model_3d = gr.Model3D(label="3D 미리보기")
 
           run_btn.click(
               fn=image_to_glb,
-              inputs=[img_input, seed, randomize, ss_guide, slat_guide, tex_guide, decimate, tex_size],
+              inputs=[img_input, seed, randomize, steps, ss_guide, slat_guide, tex_guide, decimate, tex_size],
               outputs=[glb_output],
           ).then(
               fn=lambda x: x,
