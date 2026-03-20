@@ -1,6 +1,6 @@
 // 의류 GLB 로딩, 인스턴스 생성, fit profile 계산을 담당하는 훅
 
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, type MutableRefObject } from 'react';
 import { useGLTF } from '@react-three/drei';
 import * as THREE from 'three';
 import {
@@ -32,7 +32,8 @@ interface UseGarmentVariantResult {
   garmentInstance: GarmentInstance;
   garmentBounds: GarmentBounds | null;
   garmentFitProfile: GarmentFitProfile;
-  bonesRef: React.MutableRefObject<GarmentBoneBindingMap>;
+  bonesRef: MutableRefObject<GarmentBoneBindingMap>;
+  renderMode: 'skinned' | 'empty';
 }
 
 /** 의류 GLB를 로드하고 인스턴스/fit profile/바운딩을 관리한다. */
@@ -51,13 +52,15 @@ export function useGarmentVariant({
   // 외부에서 prevRotations 초기화 콜백을 등록할 수 있도록 노출
   // (variant 변경 시 포즈 스무딩 상태도 초기화해야 하므로)
   const garmentInstance = useMemo(() => {
-    prevRotationsClearRef.current();
-    const instance = createGarmentInstance(scene, {
+    return createGarmentInstance(scene, {
       enableRuntimeBoneFallback,
     });
-    bonesRef.current = instance.bones;
-    return instance;
   }, [enableRuntimeBoneFallback, scene]);
+
+  useEffect(() => {
+    prevRotationsClearRef.current();
+    bonesRef.current = garmentInstance.bones;
+  }, [garmentInstance]);
 
   const garmentFitProfile = useMemo(
     () =>
@@ -79,6 +82,13 @@ export function useGarmentVariant({
       size: garmentFitProfile.boundsSize.clone(),
     };
   }, [garmentFitProfile]);
+  const renderMode = useMemo<'skinned' | 'empty'>(() => {
+    if (garmentInstance.skinnedMeshes.length > 0) {
+      return 'skinned';
+    }
+
+    return 'empty';
+  }, [garmentInstance.skinnedMeshes.length]);
 
   // 소매 스케일 적용
   useEffect(() => {
@@ -87,14 +97,14 @@ export function useGarmentVariant({
 
   // 의류 로드 상태 알림 및 정리
   useEffect(() => {
-    if (garmentInstance.skinnedMeshes.length === 0) {
+    if (renderMode === 'empty') {
       console.warn(
-        '[애니메이션 의류] 아바타 착의용 본이 없어 3D 의류 렌더링을 중단합니다.',
+        '[애니메이션 의류] 렌더 가능한 메시가 없어 3D 의류 렌더링을 중단합니다.',
       );
 
       onLoaded(false);
       onError(
-        '아바타 착의용 본이 없는 의류입니다. 런타임 본 폴백은 실패 시에만 활성화됩니다.',
+        '렌더 가능한 의류 메시를 찾지 못했습니다.',
       );
 
       return () => {
@@ -110,12 +120,13 @@ export function useGarmentVariant({
       disposeGarmentInstance(garmentInstance);
       onLoaded(false);
     };
-  }, [garmentInstance, onError, onLoaded]);
+  }, [garmentInstance, onError, onLoaded, renderMode]);
 
   return {
     garmentInstance,
     garmentBounds,
     garmentFitProfile,
     bonesRef,
+    renderMode,
   };
 }

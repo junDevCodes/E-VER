@@ -3,7 +3,13 @@
 'use client';
 
 import type { NormalizedLandmark } from '@mediapipe/tasks-vision';
-import { useMemo, useRef } from 'react';
+import {
+  useCallback,
+  useMemo,
+  useRef,
+  type MutableRefObject,
+  type RefCallback,
+} from 'react';
 import * as THREE from 'three';
 import { landmarkToThreePosition } from '@/lib/pose/coordinateTransform';
 import { LANDMARK } from '@/types/pose';
@@ -15,11 +21,15 @@ interface GarmentBounds {
 }
 
 export interface GarmentDebugMarkerRefs {
-  leftShoulder: React.MutableRefObject<THREE.Mesh | null>;
-  rightShoulder: React.MutableRefObject<THREE.Mesh | null>;
-  leftHip: React.MutableRefObject<THREE.Mesh | null>;
-  rightHip: React.MutableRefObject<THREE.Mesh | null>;
-  tempPosition: React.MutableRefObject<THREE.Vector3>;
+  leftShoulder: MutableRefObject<THREE.Mesh | null>;
+  rightShoulder: MutableRefObject<THREE.Mesh | null>;
+  leftHip: MutableRefObject<THREE.Mesh | null>;
+  rightHip: MutableRefObject<THREE.Mesh | null>;
+  tempPosition: MutableRefObject<THREE.Vector3>;
+  assignLeftShoulder: RefCallback<THREE.Mesh>;
+  assignRightShoulder: RefCallback<THREE.Mesh>;
+  assignLeftHip: RefCallback<THREE.Mesh>;
+  assignRightHip: RefCallback<THREE.Mesh>;
 }
 
 interface GarmentDebugOverlayProps {
@@ -87,6 +97,13 @@ export function GarmentDebugOverlay({
   boundsCenter,
   markerRefs,
 }: GarmentDebugOverlayProps) {
+  const {
+    assignLeftShoulder,
+    assignRightShoulder,
+    assignLeftHip,
+    assignRightHip,
+  } = markerRefs;
+
   if (!bounds) {
     return null;
   }
@@ -109,21 +126,21 @@ export function GarmentDebugOverlay({
       </mesh>
 
       {/* 어깨 디버그 마커 (cyan) */}
-      <mesh ref={markerRefs.leftShoulder} renderOrder={11}>
+      <mesh ref={assignLeftShoulder} renderOrder={11}>
         <sphereGeometry args={[DEBUG_MARKER_RADIUS, 12, 12]} />
         <meshBasicMaterial color='#22d3ee' depthTest={false} toneMapped={false} />
       </mesh>
-      <mesh ref={markerRefs.rightShoulder} renderOrder={11}>
+      <mesh ref={assignRightShoulder} renderOrder={11}>
         <sphereGeometry args={[DEBUG_MARKER_RADIUS, 12, 12]} />
         <meshBasicMaterial color='#22d3ee' depthTest={false} toneMapped={false} />
       </mesh>
 
       {/* 힙 디버그 마커 (orange) */}
-      <mesh ref={markerRefs.leftHip} renderOrder={11}>
+      <mesh ref={assignLeftHip} renderOrder={11}>
         <sphereGeometry args={[DEBUG_MARKER_RADIUS, 12, 12]} />
         <meshBasicMaterial color='#fb923c' depthTest={false} toneMapped={false} />
       </mesh>
-      <mesh ref={markerRefs.rightHip} renderOrder={11}>
+      <mesh ref={assignRightHip} renderOrder={11}>
         <sphereGeometry args={[DEBUG_MARKER_RADIUS, 12, 12]} />
         <meshBasicMaterial color='#fb923c' depthTest={false} toneMapped={false} />
       </mesh>
@@ -138,6 +155,18 @@ export function useDebugMarkerRefs(): GarmentDebugMarkerRefs {
   const leftHip = useRef<THREE.Mesh>(null);
   const rightHip = useRef<THREE.Mesh>(null);
   const tempPosition = useRef(new THREE.Vector3());
+  const assignLeftShoulder = useCallback((mesh: THREE.Mesh | null) => {
+    leftShoulder.current = mesh;
+  }, []);
+  const assignRightShoulder = useCallback((mesh: THREE.Mesh | null) => {
+    rightShoulder.current = mesh;
+  }, []);
+  const assignLeftHip = useCallback((mesh: THREE.Mesh | null) => {
+    leftHip.current = mesh;
+  }, []);
+  const assignRightHip = useCallback((mesh: THREE.Mesh | null) => {
+    rightHip.current = mesh;
+  }, []);
 
   return useMemo(
     () => ({
@@ -146,7 +175,11 @@ export function useDebugMarkerRefs(): GarmentDebugMarkerRefs {
       leftHip,
       rightHip,
       tempPosition,
+      assignLeftShoulder,
+      assignRightShoulder,
+      assignLeftHip,
+      assignRightHip,
     }),
-    [],
+    [assignLeftHip, assignLeftShoulder, assignRightHip, assignRightShoulder],
   );
 }

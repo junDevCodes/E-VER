@@ -11,23 +11,24 @@
  */
 
 import type { NormalizedLandmark } from '@mediapipe/tasks-vision';
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import {
   applyLandmarkPoseToGarment,
-  applyPoseToGarment,
   resetPoseState,
   useGarmentVariant,
   usePoseApplicationRefs,
 } from '@/components/scene/garment';
 import { useAvatarVariant } from '@/components/scene/avatar/useAvatarVariant';
+import { computeGarmentGroupYaw } from '@/lib/garment/fitMotion';
 import {
   applyTrackedModelTransform,
   createTrackedModelTransformScratch,
   updateTrackedModelTransform,
 } from '@/lib/garment/trackedModelTransform';
 import {
+  applyFitProfileAlignment,
   computeGarmentFitProfile,
   rebindSkinnedMeshesToAvatar,
   type GarmentFitProfile,
@@ -52,7 +53,7 @@ interface AnimatedGarmentProps {
   physicsResetVersion: number;
 }
 
-const AVATAR_SERVICE_OPACITY = 0.035;
+const AVATAR_SERVICE_OPACITY = 0.12;
 const AVATAR_DEBUG_OPACITY = 0.34;
 const AVATAR_DEBUG_RENDER_ORDER = 8;
 
@@ -82,7 +83,7 @@ function applyAvatarDebugVisibility(scene: THREE.Group, debugMode: boolean): voi
       }
 
       material.transparent = true;
-      material.depthWrite = !debugMode;
+      material.depthWrite = false;
       material.depthTest = !debugMode;
       material.side = debugMode ? THREE.DoubleSide : THREE.FrontSide;
       material.needsUpdate = true;
@@ -110,12 +111,13 @@ export function AnimatedGarment({
   const setGarmentLoaded = useAppStore((state) => state.setGarmentLoaded);
   const setGarmentError = useAppStore((state) => state.setGarmentError);
   const rootGroupRef = useRef<THREE.Group>(null);
+  const garmentGroupRef = useRef<THREE.Group>(null);
   const transformScratchRef = useRef(createTrackedModelTransformScratch());
   const poseApplicationRefs = usePoseApplicationRefs();
 
   // === 아바타 로딩 (VRM 또는 GLB) ===
   const { scene: avatarScene, bones: avatarBones } = useAvatarVariant({ url: bodyPresetUrl });
-  const { garmentInstance } = useGarmentVariant({
+  const { garmentFitProfile, garmentInstance, renderMode } = useGarmentVariant({
     url,
     garmentScale,
     enableRuntimeBoneFallback,
@@ -139,8 +141,27 @@ export function AnimatedGarment({
     applyAvatarDebugVisibility(avatarScene, debugMode);
   }, [avatarScene, debugMode]);
 
-  // 의류 스켈레톤을 아바타 본에 공유 바인딩한다.
-  useEffect(() => {
+  // 의류 루트 정렬과 스켈레톤 재바인딩은 같은 커밋에서 처리한다.
+  // DetachedBind는 바인드 뒤 루트를 옮기면 의류가 어깨에서 이탈할 수 있다.
+  useLayoutEffect(() => {
+    if (!garmentGroupRef.current || !fitProfileRef.current || renderMode !== 'skinned') {
+      return;
+    }
+
+    avatarScene.updateMatrixWorld(true);
+    applyFitProfileAlignment(
+      garmentFitProfile,
+      fitProfileRef.current,
+      garmentGroupRef.current,
+      {
+        scaleX: garmentScale?.scaleX ?? 1,
+        scaleY: garmentScale?.scaleY ?? 1,
+        scaleZ: garmentScale?.scaleZ ?? 1,
+        scaleMultiplier: garmentScale?.fitEaseScale ?? 1,
+      },
+    );
+    garmentGroupRef.current.updateMatrixWorld(true);
+
     if (garmentInstance.skinnedMeshes.length === 0) {
       return;
     }
@@ -150,9 +171,19 @@ export function AnimatedGarment({
       avatarBones,
     );
     console.info(
-      `[아바타 착의] 공유 스켈레톤 바인딩 완료: ${reboundCount}/${garmentInstance.skinnedMeshes.length}`,
+      `[아바타 착의] 정렬 후 공유 스켈레톤 바인딩 완료: ${reboundCount}/${garmentInstance.skinnedMeshes.length}`,
     );
-  }, [avatarBones, garmentInstance.skinnedMeshes]);
+  }, [
+    avatarBones,
+    avatarScene,
+    garmentFitProfile,
+    garmentInstance.skinnedMeshes,
+    garmentScale?.fitEaseScale,
+    garmentScale?.scaleX,
+    garmentScale?.scaleY,
+    garmentScale?.scaleZ,
+    renderMode,
+  ]);
 
   // 아바타/의류가 교체될 때 포즈 상태를 정리한다.
   useEffect(() => {
@@ -163,15 +194,16 @@ export function AnimatedGarment({
 
   // === 프레임 루프 ===
   useFrame(() => {
-    const hasPose = Boolean(poseRig && landmarks && landmarks.length >= 33);
+    const hasTrackingLandmarks = Boolean(landmarks && landmarks.length >= 33);
     const landmarkPoseSource =
       worldLandmarks && worldLandmarks.length >= 33 ? worldLandmarks : landmarks;
     const landmarkCoordinateSpace =
       worldLandmarks && worldLandmarks.length >= 33 ? 'world' : 'normalized';
     const hasLandmarkPose = Boolean(landmarkPoseSource && landmarkPoseSource.length >= 33);
+    const bodyYaw = computeGarmentGroupYaw(poseRig);
 
     // 위치/스케일 매칭
-    if (hasPose && landmarks && fitProfileRef.current && rootGroupRef.current) {
+    if (hasTrackingLandmarks && landmarks && fitProfileRef.current && rootGroupRef.current) {
       updateTrackedModelTransform(
         fitProfileRef.current,
         landmarks,
@@ -179,18 +211,16 @@ export function AnimatedGarment({
         viewport.height,
         transformScratchRef.current,
         {
-          scaleX: garmentScale?.scaleX ?? 1,
-          scaleY: garmentScale?.scaleY ?? 1,
-          scaleZ: garmentScale?.scaleZ ?? 1,
-          scaleMultiplier: garmentScale?.fitEaseScale ?? 1.02,
           sourceWidth: poseFrameWidth,
           sourceHeight: poseFrameHeight,
+          bodyYaw,
+          worldLandmarks,
         },
       );
       applyTrackedModelTransform(rootGroupRef.current, transformScratchRef.current);
     }
 
-    // generic GLB 바디는 랜드마크 방향 기반 회전이 실제 동작과 더 잘 맞는다.
+    // 본 회전의 표준 경로는 direct landmark solver다.
     if (hasLandmarkPose && landmarkPoseSource) {
       applyLandmarkPoseToGarment(
         landmarkPoseSource,
@@ -198,8 +228,6 @@ export function AnimatedGarment({
         poseApplicationRefs,
         { coordinateSpace: landmarkCoordinateSpace },
       );
-    } else if (hasPose && poseRig && landmarks) {
-      applyPoseToGarment(poseRig, landmarks, avatarBones, poseApplicationRefs);
     } else {
       resetPoseState(avatarBones, poseApplicationRefs);
     }
@@ -208,8 +236,10 @@ export function AnimatedGarment({
   return (
     <group ref={rootGroupRef}>
       <primitive object={avatarScene} />
-      {garmentInstance.skinnedMeshes.length > 0 ? (
-        <primitive object={garmentInstance.scene} />
+      {renderMode === 'skinned' ? (
+        <group ref={garmentGroupRef}>
+          <primitive object={garmentInstance.scene} />
+        </group>
       ) : null}
     </group>
   );

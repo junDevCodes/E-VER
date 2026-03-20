@@ -2,10 +2,11 @@
 // rest * delta 합성 + slerp 스무딩을 공통으로 사용한다.
 
 import type { NormalizedLandmark } from '@mediapipe/tasks-vision';
-import { useMemo, useRef } from 'react';
+import { useMemo, useRef, type MutableRefObject } from 'react';
 import * as THREE from 'three';
 import {
   computeBoneDirectionFromLandmarks,
+  computeLandmarkSegmentDirection,
   computeBoneRotationFromLandmarks,
   getBoneLandmarkInfluence,
   hasLandmarkMapping,
@@ -17,7 +18,7 @@ import {
   type GarmentBoneBindingMap,
 } from '@/lib/garment/garmentInstance';
 import { getBoneRotation, normalizeBoneName } from '@/lib/pose/boneMapping';
-import { DEFAULT_SMOOTHING, type PoseRig } from '@/types/pose';
+import { DEFAULT_SMOOTHING, LANDMARK, type PoseRig } from '@/types/pose';
 import { BONE_VISIBILITY_MAP } from './constants';
 
 /** slerp 스무딩 속도 */
@@ -31,8 +32,16 @@ const _identityQuat = new THREE.Quaternion();
 const _landmarkDir = new THREE.Vector3();
 const _restDirParent = new THREE.Vector3();
 const _desiredDirParent = new THREE.Vector3();
+const _restSideParent = new THREE.Vector3();
+const _desiredSideParent = new THREE.Vector3();
+const _alignedRestSideParent = new THREE.Vector3();
+const _projectedRestSideParent = new THREE.Vector3();
+const _projectedDesiredSideParent = new THREE.Vector3();
+const _twistAxis = new THREE.Vector3();
 const _restParentWorldQuat = new THREE.Quaternion();
 const _currentParentWorldQuat = new THREE.Quaternion();
+const _inverseParentWorldQuat = new THREE.Quaternion();
+const _twistQuat = new THREE.Quaternion();
 
 const REST_DIRECTION_REFERENCE_BONES: Record<string, readonly string[]> = {
   Hips: ['Spine', 'Chest', 'Neck'],
@@ -49,6 +58,33 @@ const REST_DIRECTION_REFERENCE_BONES: Record<string, readonly string[]> = {
   LeftLowerLeg: ['LeftFoot'],
   RightUpperLeg: ['RightLowerLeg'],
   RightLowerLeg: ['RightFoot'],
+};
+
+const TORSO_TWIST_REFERENCE_BONE_PAIRS: Record<
+  string,
+  readonly (readonly [string, string])[]
+> = {
+  Hips: [
+    ['LeftUpperLeg', 'RightUpperLeg'],
+    ['LeftShoulder', 'RightShoulder'],
+    ['LeftUpperArm', 'RightUpperArm'],
+  ],
+  Spine: [
+    ['LeftShoulder', 'RightShoulder'],
+    ['LeftUpperArm', 'RightUpperArm'],
+    ['LeftUpperLeg', 'RightUpperLeg'],
+  ],
+  Chest: [
+    ['LeftShoulder', 'RightShoulder'],
+    ['LeftUpperArm', 'RightUpperArm'],
+    ['LeftUpperLeg', 'RightUpperLeg'],
+  ],
+};
+
+const TORSO_TWIST_LANDMARK_PAIRS: Record<string, readonly [number, number]> = {
+  Hips: [LANDMARK.RIGHT_HIP, LANDMARK.LEFT_HIP],
+  Spine: [LANDMARK.RIGHT_SHOULDER, LANDMARK.LEFT_SHOULDER],
+  Chest: [LANDMARK.RIGHT_SHOULDER, LANDMARK.LEFT_SHOULDER],
 };
 
 function resolveMirroredSourceBoneName(
@@ -80,8 +116,8 @@ function isBoneVisible(
 }
 
 interface PoseApplicationRefs {
-  clockRef: React.MutableRefObject<THREE.Clock>;
-  prevRotationsRef: React.MutableRefObject<Map<string, THREE.Quaternion>>;
+  clockRef: MutableRefObject<THREE.Timer>;
+  prevRotationsRef: MutableRefObject<Map<string, THREE.Quaternion>>;
 }
 
 interface ApplyLandmarkPoseOptions {
@@ -128,8 +164,143 @@ function resolveRestDirectionParent(
   return false;
 }
 
+function isTorsoTwistBone(standardName: string): boolean {
+  return standardName in TORSO_TWIST_REFERENCE_BONE_PAIRS;
+}
+
+function resolveRestSideDirectionParent(
+  standardName: string,
+  binding: GarmentBoneBinding,
+  bones: GarmentBoneBindingMap,
+  target: THREE.Vector3,
+): boolean {
+  const referencePairs = TORSO_TWIST_REFERENCE_BONE_PAIRS[standardName];
+
+  if (!referencePairs || !binding.restParentWorldQuaternion) {
+    return false;
+  }
+
+  for (let index = 0; index < referencePairs.length; index += 1) {
+    const [leftBoneName, rightBoneName] = referencePairs[index];
+    const leftBinding = bones.get(leftBoneName)?.[0];
+    const rightBinding = bones.get(rightBoneName)?.[0];
+
+    if (!leftBinding?.restWorldPosition || !rightBinding?.restWorldPosition) {
+      continue;
+    }
+
+    target
+      .copy(rightBinding.restWorldPosition)
+      .sub(leftBinding.restWorldPosition)
+      .applyQuaternion(_restParentWorldQuat.copy(binding.restParentWorldQuaternion).invert());
+
+    if (target.lengthSq() < 1e-6) {
+      continue;
+    }
+
+    target.normalize();
+    return true;
+  }
+
+  return false;
+}
+
+function resolveDesiredTorsoSideDirectionParent(
+  standardName: string,
+  landmarks: NormalizedLandmark[],
+  coordinateSpace: LandmarkCoordinateSpace,
+  parentWorldQuaternion: THREE.Quaternion,
+  target: THREE.Vector3,
+): boolean {
+  const landmarkPair = TORSO_TWIST_LANDMARK_PAIRS[standardName];
+
+  if (!landmarkPair) {
+    return false;
+  }
+
+  if (
+    !computeLandmarkSegmentDirection(
+      landmarkPair[0],
+      landmarkPair[1],
+      landmarks,
+      target,
+      coordinateSpace,
+    )
+  ) {
+    return false;
+  }
+
+  target
+    .applyQuaternion(_inverseParentWorldQuat.copy(parentWorldQuaternion).invert())
+    .normalize();
+  return target.lengthSq() >= 1e-6;
+}
+
+function applyTorsoTwistCorrection(
+  standardName: string,
+  currentBinding: GarmentBoneBinding,
+  bones: GarmentBoneBindingMap,
+  landmarks: NormalizedLandmark[],
+  coordinateSpace: LandmarkCoordinateSpace,
+  parentWorldQuaternion: THREE.Quaternion,
+  influence: number | undefined,
+  target: THREE.Quaternion,
+): boolean {
+  if (
+    !resolveRestSideDirectionParent(
+      standardName,
+      currentBinding,
+      bones,
+      _restSideParent,
+    ) ||
+    !resolveDesiredTorsoSideDirectionParent(
+      standardName,
+      landmarks,
+      coordinateSpace,
+      parentWorldQuaternion,
+      _desiredSideParent,
+    )
+  ) {
+    target.copy(_landmarkQuat);
+    return false;
+  }
+
+  _alignedRestSideParent.copy(_restSideParent).applyQuaternion(_landmarkQuat);
+  _projectedRestSideParent
+    .copy(_alignedRestSideParent)
+    .projectOnPlane(_desiredDirParent)
+    .normalize();
+  _projectedDesiredSideParent
+    .copy(_desiredSideParent)
+    .projectOnPlane(_desiredDirParent)
+    .normalize();
+
+  if (
+    _projectedRestSideParent.lengthSq() < 1e-6 ||
+    _projectedDesiredSideParent.lengthSq() < 1e-6
+  ) {
+    target.copy(_landmarkQuat);
+    return false;
+  }
+
+  _twistAxis.crossVectors(_projectedRestSideParent, _projectedDesiredSideParent);
+  const twistAngle = Math.atan2(
+    _desiredDirParent.dot(_twistAxis),
+    _projectedRestSideParent.dot(_projectedDesiredSideParent),
+  );
+
+  _twistQuat.setFromAxisAngle(_desiredDirParent, twistAngle);
+  target.copy(_twistQuat).multiply(_landmarkQuat);
+
+  if (influence !== undefined) {
+    target.slerp(_identityQuat, 1 - influence);
+  }
+
+  return true;
+}
+
 export function usePoseApplicationRefs(): PoseApplicationRefs {
-  const clockRef = useRef(new THREE.Clock());
+  const clockRef = useRef(new THREE.Timer());
   const prevRotationsRef = useRef<Map<string, THREE.Quaternion>>(new Map());
   return useMemo(() => ({ clockRef, prevRotationsRef }), []);
 }
@@ -148,6 +319,7 @@ export function applyPoseToGarment(
     return;
   }
 
+  refs.clockRef.current.update();
   const delta = refs.clockRef.current.getDelta();
   const slerpFactor = Math.min(1, delta * SLERP_SPEED);
 
@@ -194,6 +366,7 @@ export function applyLandmarkPoseToGarment(
   }
 
   const { coordinateSpace = 'normalized' } = options;
+  refs.clockRef.current.update();
   const delta = refs.clockRef.current.getDelta();
   const slerpFactor = Math.min(1, delta * SLERP_SPEED);
 
@@ -244,12 +417,26 @@ export function applyLandmarkPoseToGarment(
 
         _desiredDirParent
           .copy(_landmarkDir)
-          .applyQuaternion(_currentParentWorldQuat.invert())
+          .applyQuaternion(_inverseParentWorldQuat.copy(_currentParentWorldQuat).invert())
           .normalize();
 
         _landmarkQuat.setFromUnitVectors(_restDirParent, _desiredDirParent);
 
-        if (influence !== undefined) {
+        if (
+          isTorsoTwistBone(standardName) &&
+          applyTorsoTwistCorrection(
+            standardName,
+            currentBinding,
+            bones,
+            landmarks,
+            coordinateSpace,
+            _currentParentWorldQuat,
+            influence,
+            _landmarkQuat,
+          )
+        ) {
+          // 몸통 본은 up 축 정렬 뒤 side 축 twist까지 반영해 yaw를 복원한다.
+        } else if (influence !== undefined) {
           _landmarkQuat.slerp(_identityQuat, 1 - influence);
         }
 
@@ -288,5 +475,5 @@ export function resetPoseState(
 
 export function clearPoseHistory(refs: PoseApplicationRefs): void {
   refs.prevRotationsRef.current.clear();
-  refs.clockRef.current.start();
+  refs.clockRef.current.reset();
 }

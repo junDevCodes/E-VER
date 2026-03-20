@@ -51,15 +51,18 @@ export function WebcamBackground({ videoRef }: WebcamBackgroundProps) {
   const [texture, setTexture] = useState<THREE.VideoTexture | null>(null);
   const [videoSize, setVideoSize] = useState<VideoSize | null>(null);
   const textureRef = useRef<THREE.VideoTexture | null>(null);
-  const retryTimerRef = useRef<ReturnType<typeof setTimeout>>();
+  const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const textureUpdateCounterRef = useRef(0);
 
   useEffect(() => {
     const video = videoRef.current;
 
     if (!webcamReady || !video) {
-      setTexture(null);
-      setVideoSize(null);
+      if (retryTimerRef.current !== null) {
+        clearTimeout(retryTimerRef.current);
+        retryTimerRef.current = null;
+      }
+      textureUpdateCounterRef.current = 0;
       return;
     }
 
@@ -103,7 +106,10 @@ export function WebcamBackground({ videoRef }: WebcamBackgroundProps) {
 
     return () => {
       cancelled = true;
-      clearTimeout(retryTimerRef.current);
+      if (retryTimerRef.current !== null) {
+        clearTimeout(retryTimerRef.current);
+        retryTimerRef.current = null;
+      }
       video.removeEventListener('loadeddata', tryCreateTexture);
       video.removeEventListener('loadedmetadata', tryCreateTexture);
       video.removeEventListener('playing', tryCreateTexture);
@@ -114,6 +120,8 @@ export function WebcamBackground({ videoRef }: WebcamBackgroundProps) {
       }
 
       textureUpdateCounterRef.current = 0;
+      setTexture(null);
+      setVideoSize(null);
     };
   }, [videoRef, webcamReady]);
 
@@ -137,7 +145,7 @@ export function WebcamBackground({ videoRef }: WebcamBackgroundProps) {
   );
 
   // 텍스처가 준비되기 전에는 렌더링하지 않음 (흰색 플레인 방지)
-  if (!texture) {
+  if (!webcamReady || !texture) {
     return null;
   }
 

@@ -4,7 +4,7 @@
 // 시뮬레이션 라이프사이클은 clothLifecycle 모듈에 위임한다.
 
 import type { NormalizedLandmark } from '@mediapipe/tasks-vision';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type MutableRefObject } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { createBodyColliders } from '@/lib/physics/bodyColliders';
@@ -210,10 +210,10 @@ function updatePinnedPositions(
   pinnedPositions: Map<number, Float32Array>,
   proxyResult: ClothSimulationContext['proxyResult'],
   bindPositions: Float32Array,
-  bindPositionRef: React.MutableRefObject<THREE.Vector3>,
-  skinnedPositionRef: React.MutableRefObject<THREE.Vector3>,
-  weightedMatrixRef: React.MutableRefObject<THREE.Matrix4>,
-  boneMatrixRef: React.MutableRefObject<THREE.Matrix4>,
+  bindPositionRef: MutableRefObject<THREE.Vector3>,
+  skinnedPositionRef: MutableRefObject<THREE.Vector3>,
+  weightedMatrixRef: MutableRefObject<THREE.Matrix4>,
+  boneMatrixRef: MutableRefObject<THREE.Matrix4>,
 ): void {
   for (let pinnedIndex = 0; pinnedIndex < pinnedProxyIndices.length; pinnedIndex += 1) {
     const proxyIndex = pinnedProxyIndices[pinnedIndex];
@@ -277,7 +277,7 @@ function updateLandmarkColliders(
   viewportHeight: number,
   worldLandmarks: THREE.Vector3[],
   localColliderRadius: number,
-  colliderBufferRef: React.MutableRefObject<ReturnType<typeof createBodyColliders>>,
+  colliderBufferRef: MutableRefObject<ReturnType<typeof createBodyColliders>>,
   inverseMatrix: THREE.Matrix4,
   simulation: ClothSimulationContext['simulation'],
 ): void {
@@ -307,10 +307,10 @@ function writeSimulationToMesh(
   simulation: ClothSimulationContext['simulation'],
   proxyResult: ClothSimulationContext['proxyResult'],
   restOffsets: Float32Array,
-  skinnedPositionRef: React.MutableRefObject<THREE.Vector3>,
-  renderPositionRef: React.MutableRefObject<THREE.Vector3>,
-  weightedMatrixRef: React.MutableRefObject<THREE.Matrix4>,
-  boneMatrixRef: React.MutableRefObject<THREE.Matrix4>,
+  skinnedPositionRef: MutableRefObject<THREE.Vector3>,
+  renderPositionRef: MutableRefObject<THREE.Vector3>,
+  weightedMatrixRef: MutableRefObject<THREE.Matrix4>,
+  boneMatrixRef: MutableRefObject<THREE.Matrix4>,
   inverseMatrix: THREE.Matrix4,
 ): void {
   for (let index = 0; index < positionAttribute.count; index += 1) {

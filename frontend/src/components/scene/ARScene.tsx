@@ -16,10 +16,6 @@ import { useMeasurement } from '@/hooks/useMeasurement';
 import { usePoseTracker } from '@/hooks/usePoseTracker';
 import { useWebcam } from '@/hooks/useWebcam';
 import { computeBodyFirstFitting } from '@/lib/bodyPreset/bodyFirstFitting';
-import {
-  buildBodyPresetAssetUrl,
-  FIXED_BODY_PRESET_ID,
-} from '@/lib/bodyPreset/presetSelection';
 import { useAppStore } from '@/lib/store';
 import { isE2EMockMode } from '@/lib/testing/e2e';
 import type {
@@ -33,7 +29,6 @@ const RUNTIME_BONE_FALLBACK_ENABLED =
   process.env.NEXT_PUBLIC_ENABLE_RUNTIME_BONE_FALLBACK === 'true';
 const AVATAR_TRY_ON_DISABLED_MESSAGE =
   '아바타 착의 경로가 준비되지 않아 3D 의류 렌더링을 비활성화했습니다.';
-const FIXED_RIGGED_AVATAR_URL = buildBodyPresetAssetUrl(FIXED_BODY_PRESET_ID);
 
 const TRACKING_QUALITY_LEVEL_LABELS: Record<TrackingQualityLevel, string> = {
   idle: '대기',
@@ -163,6 +158,7 @@ export function ARScene() {
 
   const canMeasure = webcamReady && storeIsTracking;
   const [canvasReady, setCanvasReady] = useState(false);
+  const sceneCanvasReady = e2eMockMode || canvasReady;
 
   // 의류 URL 변경 시 로드 상태 초기화
   useEffect(() => {
@@ -183,7 +179,6 @@ export function ARScene() {
       return;
     }
 
-    setCanvasReady(true);
     setGarmentLoaded(false);
     setGarmentError(null);
 
@@ -309,7 +304,7 @@ export function ARScene() {
               {AVATAR_TRY_ON_ENABLED ? (
                 <AnimatedGarment
                   url={garmentUrl}
-                  bodyPresetUrl={FIXED_RIGGED_AVATAR_URL}
+                  bodyPresetUrl={resolvedBodyPreset.selection.modelUrl}
                   landmarks={landmarks}
                   worldLandmarks={worldLandmarks}
                   poseRig={poseRig}
@@ -346,8 +341,8 @@ export function ARScene() {
         data-testid="scene-status-panel"
         className="pointer-events-none absolute left-3 top-3 z-50 space-y-1 rounded-lg bg-black/70 px-3 py-2 font-mono text-xs text-white"
       >
-        <div data-testid="app-status-canvas" data-state={canvasReady ? 'ready' : 'pending'}>
-          Canvas: {canvasReady ? 'ready' : 'pending'}
+        <div data-testid="app-status-canvas" data-state={sceneCanvasReady ? 'ready' : 'pending'}>
+          Canvas: {sceneCanvasReady ? 'ready' : 'pending'}
         </div>
         <div data-testid="app-status-webcam" data-state={webcamReady ? 'ready' : 'pending'}>
           웹캠: {webcamReady ? 'ready' : 'pending'}
@@ -378,7 +373,7 @@ export function ARScene() {
           data-testid="app-status-body-preset"
           data-state={resolvedBodyPreset.loading ? 'pending' : 'ready'}
         >
-          바디프리셋: {FIXED_BODY_PRESET_ID}{' '}
+          바디프리셋: {resolvedBodyPreset.selection.presetId}{' '}
           {resolvedBodyPreset.loading ? 'pending' : 'ready'}
         </div>
         {garmentError && (
