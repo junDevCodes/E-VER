@@ -9,3 +9,7 @@ export async function PUT(request: Request) {
 
   return Response.json({ message: "Hello" });
 }
+
+export async function GET() {
+  return Response.json({ message: "haefjaoefajwf" });
+}
