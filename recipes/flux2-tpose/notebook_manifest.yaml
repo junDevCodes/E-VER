@@ -263,11 +263,11 @@ cells:
           return "yes" in answer.lower()
 
       def detect_open_front(img: Image.Image) -> bool:
-          """Detect whether a jacket/hoodie front is open (unzipped, unbuttoned)."""
+          """Detect whether a jacket/hoodie front is open (unzipped, unbuttoned, worn open)."""
           answer = _vlm_query(img, (
-              "Is this garment's front opening open or closed? "
-              "Open means: zipper is unzipped, buttons are unbuttoned, or the front panels are spread apart showing the inner lining or layers underneath. "
-              "Closed means: zipper is zipped up, buttons are buttoned, front is fully closed. "
+              "Look at the jacket or outer layer in this image. "
+              "Can you see a shirt, t-shirt, or inner layer through the front opening? "
+              "If yes, the jacket is OPEN. If the front is fully closed with no inner layer visible, it is CLOSED. "
               "Answer with exactly one word: open or closed"
           ), max_tokens=5)
           return "open" in answer.lower()
@@ -331,8 +331,10 @@ cells:
           open_phrase = ""
           if is_open and orientation == "front":
               open_phrase = (
-                  "The front is open and unzipped, with both front panels spread apart "
-                  "showing the inner lining. Do not close, zip up, or button the garment. "
+                  "IMPORTANT: The jacket front is wide open. Both left and right front panels "
+                  "are spread apart, revealing the inner side of the garment. "
+                  "The zipper or buttons are completely undone. "
+                  "Do NOT close, zip up, or button the jacket. Keep it open exactly as in the reference. "
               )
 
           prompt = (
