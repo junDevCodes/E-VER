@@ -18,7 +18,7 @@ importers:
         version: 9.5.0(@types/react@19.2.14)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(three@0.183.2)
       "@ssafy-mhk/e-ver":
         specifier: ^1.0.0
-        version: 1.0.0
+        version: 1.0.0(react@19.2.3)
       github-slugger:
         specifier: ^2.0.0
         version: 2.0.0
@@ -779,6 +779,14 @@ packages:
       {
         integrity: sha512-zt6OdqaDoOnJ1ZYsCYGt9YmWzDXl4vQdKTyJev62gFhRGKdx7mcT54V9KIjg+d2wi9EXsPvAPKe7i7WjfVWB8g==,
       }
+
+  "@ssafy-mhk/e-ver@1.0.0":
+    resolution:
+      {
+        integrity: sha512-deqICZi0OiA239YxWSdSfI9oCkanPlx0qA4rVEA+OiDeXutn2ztVAFKHRV6EW+vJZcNYl0TfaMV7RFaq0L8Uag==,
+      }
+    peerDependencies:
+      react: ">=16.8.0"
 
   "@swc/helpers@0.5.15":
     resolution:
@@ -3861,6 +3869,14 @@ packages:
     peerDependencies:
       react: ^19.2.3
 
+  react-dom@19.2.4:
+    resolution:
+      {
+        integrity: sha512-AXJdLo8kgMbimY95O2aKQqsz2iWi9jMgKJhRBAxECE4IFxfcazB2LmzloIoibJI3C12IlY20+KFaLv+71bUJeQ==,
+      }
+    peerDependencies:
+      react: ^19.2.4
+
   react-is@16.13.1:
     resolution:
       {
@@ -5149,6 +5165,11 @@ snapshots:
       - immer
 
   "@rtsao/scc@1.1.0": {}
+
+  "@ssafy-mhk/e-ver@1.0.0(react@19.2.3)":
+    dependencies:
+      react: 19.2.3
+      react-dom: 19.2.4(react@19.2.3)
 
   "@swc/helpers@0.5.15":
     dependencies:
@@ -7259,6 +7280,11 @@ snapshots:
       webpack: 5.105.4
 
   react-dom@19.2.3(react@19.2.3):
+    dependencies:
+      react: 19.2.3
+      scheduler: 0.27.0
+
+  react-dom@19.2.4(react@19.2.3):
     dependencies:
       react: 19.2.3
       scheduler: 0.27.0
