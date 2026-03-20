@@ -9,6 +9,8 @@ export default defineConfig({
     react(),
     dts({
       insertTypesEntry: true,
+      entryRoot: "src",
+      include: ["src/**/*.ts", "src/**/*.tsx"],
     }),
   ],
   build: {
@@ -29,7 +31,7 @@ export default defineConfig({
   },
   test: {
     globals: true,
-    environment: 'jsdom',
-    setupFiles: './src/test/setup.ts',
-  }
+    environment: "jsdom",
+    setupFiles: "./src/test/setup.ts",
+  },
 });

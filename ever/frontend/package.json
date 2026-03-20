@@ -1,13 +1,4 @@
 {
-  "name": "frontend",
-  "version": "0.1.0",
-  "private": true,
-  "scripts": {
-    "dev": "next dev",
-    "build": "next build",
-    "start": "next start",
-    "lint": "eslint"
-  },
   "dependencies": {
     "@mediapipe/tasks-vision": "^0.10.32",
     "@react-three/drei": "^10.7.7",
@@ -34,5 +25,15 @@
     "raw-loader": "^4.0.2",
     "tailwindcss": "^4",
     "typescript": "^5"
-  }
+  },
+  "name": "frontend",
+  "private": true,
+  "scripts": {
+    "build": "next build",
+    "dev": "next dev",
+    "lint": "eslint",
+    "start": "next start",
+    "tsc": "tsc --noEmit"
+  },
+  "version": "0.1.0"
 }
