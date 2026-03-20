@@ -1267,8 +1267,6 @@ cells:
           test_image = remove(test_image.convert("RGB"), session=_bg_session)
           alpha = np.array(test_image)[:,:,3]
           print(f"  Done: {int((alpha > 0).sum()):,} fg, {int((alpha == 0).sum()):,} bg pixels")
-          fg_pct = fg_mask.sum() / (arr.shape[0] * arr.shape[1]) * 100
-          print(f"  Foreground: {fg_pct:.1f}%, bg regions: {len(edge_labels)}")
 
       alpha = np.array(test_image)[:,:,3]
       print(f"  Final: non-transparent={int((alpha > 0).sum()):,}, transparent={int((alpha == 0).sum()):,}")
