@@ -82,7 +82,7 @@
 |------|----------|----------|------|
 | garment_variants 치수 | 치수 8개 컬럼 직접 포함 | `garment_sizes` 테이블 분리 (2NF 정규화) | 같은 사이즈·핏이면 색상과 무관하게 치수 동일 — 중복 제거 |
 | asset_status 상태값 | 6개 (pending/generating/rigging/optimizing/ready/failed) | 4개 (pending/processing/ready/failed) | Launch 카탈로그 온보딩은 공개 상태값 4개만 사용하고 세부 phase는 내부 trace로 분리 |
-| body_presets 구조 | gender+size 단순 격자 | taxonomy 기반 representative anchor 12종 | preset taxonomy와 `preset_id` 계약 반영 |
+| body_presets 구조 | gender+size 단순 격자 | SAM3DBody shape_params 사용자별 캐시 (archive.md §14) | 정적 12종 → 개인화 SAM3DBody 45차원 캐시 |
 | garments 필드 | 기본 필드만 | `material`, `price`, `external_url` 추가 | FR-003-04 가격·소재, 쇼핑몰 딥링크 반영 |
 | 태그 검색 | 미지원 | `tags`, `garment_tags` 테이블 추가 | FR-003-05 태그 기반 검색 반영 |
 | users 필드 | 기본 필드만 | `last_login_at` 추가 | FR-006-04 대시보드 마지막 접속 조회 반영 |
@@ -439,7 +439,9 @@ CREATE TABLE garment_images (
 
 ### garment_sizes — 의류 사이즈별 치수 (정규화 핵심)
 
-> **2NF 정규화**: 치수(어깨너비, 가슴둘레 등)는 `(garment_id, size, fit_type)` 에 함수적 종속이다.
+> **설계 변경**: fit_type(slim/regular/oversize) 기반 변형은 폐기, size_label(S~3XL) 독립 GLB로 대체 (archive.md §12)
+
+> **2NF 정규화**: 치수(어깨너비, 가슴단면 등)는 `(garment_id, size_label)` 에 함수적 종속이다.
 > 이전 설계에서는 `garment_variants`에 치수 컬럼이 포함되어 같은 사이즈·핏의 다른 색상 변형마다
 > 치수 데이터가 중복 저장되었다. 이를 분리하여 데이터 무결성과 유지보수성을 확보한다.
 
@@ -447,46 +449,49 @@ CREATE TABLE garment_images (
 |------|------|----------|------|
 | id | UUID | PK, DEFAULT gen_random_uuid() | 사이즈 고유 ID |
 | garment_id | UUID | FK → garments(id) ON DELETE CASCADE, NOT NULL | 소속 의류 ID |
-| size | VARCHAR(10) | NOT NULL, CHECK | 사이즈 (XS/S/M/L/XL/XXL/FREE) |
-| fit_type | VARCHAR(20) | NOT NULL, DEFAULT 'regular', CHECK | 핏 타입 (slim/regular/oversize) |
+| size_label | VARCHAR(10) | NOT NULL, CHECK | 사이즈 라벨 (XS/S/M/L/XL/2XL/3XL/FREE) — primary identifier |
+| fit_type | VARCHAR(20) | NULL | DEPRECATED — 마이그레이션 시 DROP 예정. size_label 독립 GLB로 대체 (archive.md §12) |
 | shoulder_width_cm | NUMERIC(5,1) | - | 어깨너비 (cm) |
-| chest_cm | NUMERIC(5,1) | - | 가슴둘레 (cm) |
+| chest_width_cm | NUMERIC(5,1) | - | 가슴단면 (cm) — 의류 실측 단면 기준 |
 | total_length_cm | NUMERIC(5,1) | - | 총장 (cm) |
-| waist_cm | NUMERIC(5,1) | - | 허리둘레 (cm) |
-| hip_cm | NUMERIC(5,1) | - | 힙둘레 (cm) |
+| waist_width_cm | NUMERIC(5,1) | - | 허리단면 (cm) — 의류 실측 단면 기준 |
+| hip_width_cm | NUMERIC(5,1) | - | 힙단면 (cm) — 의류 실측 단면 기준 |
 | sleeve_length_cm | NUMERIC(5,1) | - | 소매길이 (cm) |
 | inseam_cm | NUMERIC(5,1) | - | 인심 (cm, 하의용) |
 | rise_cm | NUMERIC(5,1) | - | 밑위 (cm, 하의용) |
+| thigh_cm | NUMERIC(5,1) | - | 허벅지 (cm, 하의용) — 2D 이미지 시착 thigh ease 분석에 사용 |
+| hem_cm | NUMERIC(5,1) | - | 밑단 (cm) — 하의/아우터 밑단 폭 |
 | created_at | TIMESTAMPTZ | DEFAULT NOW() | 생성 일시 |
 | updated_at | TIMESTAMPTZ | DEFAULT NOW() | 수정 일시 |
 
 > 모든 치수 컬럼은 NULL 허용 — 카테고리별 필요 항목이 다르기 때문.
-> - 상의(top): shoulder_width_cm, chest_cm, total_length_cm, sleeve_length_cm 필수 권장
-> - 하의(bottom): waist_cm, hip_cm, total_length_cm, inseam_cm, rise_cm 필수 권장
-> - 원피스(dress): shoulder_width_cm, chest_cm, waist_cm, total_length_cm 필수 권장
-> - 아우터(outer): shoulder_width_cm, chest_cm, total_length_cm, sleeve_length_cm 필수 권장
+> - 상의(top): shoulder_width_cm, chest_width_cm, total_length_cm, sleeve_length_cm 필수 권장
+> - 하의(bottom): waist_width_cm, hip_width_cm, total_length_cm, inseam_cm, rise_cm, thigh_cm 필수 권장
+> - 원피스(dress): shoulder_width_cm, chest_width_cm, waist_width_cm, total_length_cm 필수 권장
+> - 아우터(outer): shoulder_width_cm, chest_width_cm, total_length_cm, sleeve_length_cm 필수 권장
 
 ```sql
 CREATE TABLE garment_sizes (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     garment_id UUID NOT NULL REFERENCES garments(id) ON DELETE CASCADE,
-    size VARCHAR(10) NOT NULL CHECK (
-        size IN ('XS', 'S', 'M', 'L', 'XL', 'XXL', 'FREE')
+    size_label VARCHAR(10) NOT NULL CHECK (
+        size_label IN ('XS', 'S', 'M', 'L', 'XL', '2XL', '3XL', 'FREE')
     ),
-    fit_type VARCHAR(20) NOT NULL DEFAULT 'regular' CHECK (
-        fit_type IN ('slim', 'regular', 'oversize')
-    ),
+    -- DEPRECATED: fit_type은 마이그레이션 시 DROP 예정 (archive.md §12)
+    fit_type VARCHAR(20),
     shoulder_width_cm NUMERIC(5,1),
-    chest_cm NUMERIC(5,1),
+    chest_width_cm NUMERIC(5,1),
     total_length_cm NUMERIC(5,1),
-    waist_cm NUMERIC(5,1),
-    hip_cm NUMERIC(5,1),
+    waist_width_cm NUMERIC(5,1),
+    hip_width_cm NUMERIC(5,1),
     sleeve_length_cm NUMERIC(5,1),
     inseam_cm NUMERIC(5,1),
     rise_cm NUMERIC(5,1),
+    thigh_cm NUMERIC(5,1),
+    hem_cm NUMERIC(5,1),
     created_at TIMESTAMPTZ DEFAULT NOW(),
     updated_at TIMESTAMPTZ DEFAULT NOW(),
-    CONSTRAINT uq_garment_size UNIQUE (garment_id, size, fit_type),
+    CONSTRAINT uq_garment_size UNIQUE (garment_id, size_label),
     CONSTRAINT uq_garment_sizes_garment_id_id UNIQUE (garment_id, id)
 );
 ```
@@ -594,23 +599,25 @@ CREATE TABLE favorites (
 
 ---
 
-### body_presets — 바디 프리셋 (대표 anchor 12종)
+### body_presets — 바디 프리셋 (SAM3DBody shape_params 캐시)
 
-> 최종 기획서 Section 8.3 반영: `gender x size` 전체 격자가 아니라, taxonomy 기반 representative anchor 12종을 저장한다.
+> **설계 변경 (archive.md §14)**: 정적 12종 프리셋 → SAM3DBody shape_params 사용자별 캐시.
+> 이전 taxonomy 기반 12종(gender x silhouette x profile)은 폐기하고,
+> SAM3DBody shape_params(45차원)를 사용자별로 캐싱한다.
+> 용도: 개인화 바디 메쉬 재생성 시 GPU 재추론 없이 즉시 복원.
 
 | 컬럼 | 타입 | 제약조건 | 설명 |
 |------|------|----------|------|
 | id | UUID | PK, DEFAULT gen_random_uuid() | 프리셋 고유 ID |
-| preset_id | VARCHAR(80) | NOT NULL, UNIQUE | 외부 계약용 preset 키 (`{base_gender}_{size_band}_{upper_body_silhouette}_{torso_or_pelvis_profile}`) |
-| base_gender | VARCHAR(10) | NOT NULL, CHECK | 기본 성별 축 (male/female) |
-| size_band | VARCHAR(10) | NOT NULL, CHECK | 사이즈 밴드 (XS/S/M/L/XL/XXL) |
-| upper_body_silhouette | VARCHAR(20) | NOT NULL, CHECK | 상체 실루엣 (narrow/balanced/broad) |
-| torso_or_pelvis_profile | VARCHAR(20) | NOT NULL, CHECK | 몸통/골반 프로파일 (tapered/balanced/full) |
+| user_id | UUID | FK → users(id) ON DELETE CASCADE, NOT NULL | 사용자 ID (캐시 소유자) |
+| source | VARCHAR(20) | NOT NULL, DEFAULT 'sam3d_body', CHECK | 소스 (sam3d_body/default) |
+| base_gender | VARCHAR(10) | NOT NULL, CHECK | 기본 성별 (male/female) |
+| shape_params | JSONB | NOT NULL | SAM3DBody 45-dimension shape parameters |
 | model_url | VARCHAR(500) | NOT NULL | 3D 바디 모델 URL (.vrm) |
 | height_cm | NUMERIC(5,1) | NOT NULL | 키 (cm) |
-| chest_cm | NUMERIC(5,1) | NOT NULL | 가슴둘레 (cm) |
-| waist_cm | NUMERIC(5,1) | NOT NULL | 허리 둘레 (cm) |
-| hip_cm | NUMERIC(5,1) | NOT NULL | 엉덩이 둘레 (cm) |
+| chest_circumference_cm | NUMERIC(5,1) | NOT NULL | 가슴둘레 (cm) |
+| waist_circumference_cm | NUMERIC(5,1) | NOT NULL | 허리 둘레 (cm) |
+| hip_circumference_cm | NUMERIC(5,1) | NOT NULL | 엉덩이 둘레 (cm) |
 | shoulder_width_cm | NUMERIC(5,1) | NOT NULL | 어깨 너비 (cm) |
 | arm_length_cm | NUMERIC(5,1) | NOT NULL | 팔길이 (cm) |
 | inseam_cm | NUMERIC(5,1) | NOT NULL | 다리안쪽 길이 (cm) |
@@ -622,29 +629,22 @@ CREATE TABLE favorites (
 ```sql
 CREATE TABLE body_presets (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    preset_id VARCHAR(80) NOT NULL UNIQUE,
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    source VARCHAR(20) NOT NULL DEFAULT 'sam3d_body' CHECK (source IN ('sam3d_body', 'default')),
     base_gender VARCHAR(10) NOT NULL CHECK (base_gender IN ('male', 'female')),
-    size_band VARCHAR(10) NOT NULL CHECK (size_band IN ('XS', 'S', 'M', 'L', 'XL', 'XXL')),
-    upper_body_silhouette VARCHAR(20) NOT NULL CHECK (upper_body_silhouette IN ('narrow', 'balanced', 'broad')),
-    torso_or_pelvis_profile VARCHAR(20) NOT NULL CHECK (torso_or_pelvis_profile IN ('tapered', 'balanced', 'full')),
+    shape_params JSONB NOT NULL,
     model_url VARCHAR(500) NOT NULL,
     height_cm NUMERIC(5,1) NOT NULL,
-    chest_cm NUMERIC(5,1) NOT NULL,
-    waist_cm NUMERIC(5,1) NOT NULL,
-    hip_cm NUMERIC(5,1) NOT NULL,
+    chest_circumference_cm NUMERIC(5,1) NOT NULL,
+    waist_circumference_cm NUMERIC(5,1) NOT NULL,
+    hip_circumference_cm NUMERIC(5,1) NOT NULL,
     shoulder_width_cm NUMERIC(5,1) NOT NULL,
     arm_length_cm NUMERIC(5,1) NOT NULL,
     inseam_cm NUMERIC(5,1) NOT NULL,
     torso_length_cm NUMERIC(5,1) NOT NULL,
     neck_to_hip_cm NUMERIC(5,1) NOT NULL,
     created_at TIMESTAMPTZ DEFAULT NOW(),
-    updated_at TIMESTAMPTZ DEFAULT NOW(),
-    CONSTRAINT uq_body_preset_taxonomy UNIQUE (
-        base_gender,
-        size_band,
-        upper_body_silhouette,
-        torso_or_pelvis_profile
-    )
+    updated_at TIMESTAMPTZ DEFAULT NOW()
 );
 ```
 
@@ -936,6 +936,8 @@ ALTER TABLE fitting_sessions
 
 ### fit_evaluations — 핏 평가
 
+> **설계 변경 (archive.md §13)**: 기존 suitability % 기반 핏 평가는 폐기. 4부위 가중 사이즈 매칭(어깨 0.35, 가슴 0.35, 소매 0.15, 총장 0.15)으로 대체. 응답에 recommended_size(S~3XL) + confidence를 포함한다.
+
 > **변경**: `variant_id` → `garment_size_id`. 핏 평가는 신체 치수와 의류 치수의 비교이므로
 > 색상·패턴(variant)과 무관하다. 치수 정보를 가진 `garment_sizes`를 직접 참조한다.
 
@@ -944,8 +946,8 @@ ALTER TABLE fitting_sessions
 | id | UUID | PK, DEFAULT gen_random_uuid() | 평가 고유 ID |
 | measurement_id | UUID | FK → body_measurements(id) ON DELETE CASCADE, NOT NULL | 신체 측정 ID |
 | garment_size_id | UUID | FK → garment_sizes(id) ON DELETE CASCADE, NOT NULL | 의류 사이즈 ID (치수 비교 대상) |
-| fit_type | VARCHAR(20) | NOT NULL, CHECK | 핏 타입 (`slim`/`regular`/`oversize`) |
-| suitability_pct | FLOAT | NOT NULL, CHECK (0~100) | 종합 적합도 (%) |
+| fit_type | VARCHAR(20) | NULL | DEPRECATED — 마이그레이션 시 DROP 예정. 4부위 가중 사이즈 매칭으로 대체 (archive.md §13) |
+| suitability_pct | FLOAT | NULL | DEPRECATED — 마이그레이션 시 DROP 예정. confidence 기반 recommended_size로 대체 (archive.md §13) |
 | accuracy_grade | VARCHAR(20) | NOT NULL, CHECK | 측정 등급 (premium/standard/estimate) |
 | shoulder_diff_cm | NUMERIC(5,1) | - | 어깨 차이 (cm, 양수=여유/음수=타이트) |
 | chest_diff_cm | NUMERIC(5,1) | - | 가슴 차이 (cm) |
@@ -959,10 +961,9 @@ CREATE TABLE fit_evaluations (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     measurement_id UUID NOT NULL REFERENCES body_measurements(id) ON DELETE CASCADE,
     garment_size_id UUID NOT NULL REFERENCES garment_sizes(id) ON DELETE CASCADE,
-    fit_type VARCHAR(20) NOT NULL CHECK (
-        fit_type IN ('slim', 'regular', 'oversize')
-    ),
-    suitability_pct FLOAT NOT NULL CHECK (suitability_pct >= 0 AND suitability_pct <= 100),
+    -- DEPRECATED: fit_type, suitability_pct은 마이그레이션 시 DROP 예정 (archive.md §13)
+    fit_type VARCHAR(20),
+    suitability_pct FLOAT,
     accuracy_grade VARCHAR(20) NOT NULL CHECK (
         accuracy_grade IN ('premium', 'standard', 'estimate')
     ),
@@ -1235,9 +1236,9 @@ CREATE UNIQUE INDEX uq_garment_images_primary ON garment_images(garment_id)
 -- 의류별 사이즈 조회
 CREATE INDEX idx_garment_sizes_garment_id ON garment_sizes(garment_id);
 
--- 사이즈·핏별 조회 최적화
-CREATE INDEX idx_garment_sizes_garment_size_fit
-    ON garment_sizes(garment_id, size, fit_type);
+-- 사이즈별 조회 최적화
+CREATE INDEX idx_garment_sizes_garment_size_label
+    ON garment_sizes(garment_id, size_label);
 
 -- ============================================================
 -- 의류 변형
@@ -1434,7 +1435,9 @@ INSERT INTO brands (name, logo_url, website_url, contact_email) VALUES
     ('스타일랩', '/assets/brands/stylelab_logo.png', 'https://stylelab.kr', 'partner@stylelab.kr');
 
 -- ============================================================
--- 바디 프리셋 (taxonomy 기반 representative anchor 12종)
+-- 바디 프리셋 (SAM3DBody shape_params 캐시)
+-- ⚠️ 아래 시드 데이터는 이전 taxonomy 기반 12종 스키마 기준이며,
+-- SAM3DBody 캐시 스키마(user_id, source, shape_params)로 마이그레이션 시 교체 예정.
 -- ============================================================
 INSERT INTO body_presets (
     preset_id,
@@ -1444,9 +1447,9 @@ INSERT INTO body_presets (
     torso_or_pelvis_profile,
     model_url,
     height_cm,
-    chest_cm,
-    waist_cm,
-    hip_cm,
+    chest_circumference_cm,
+    waist_circumference_cm,
+    hip_circumference_cm,
     shoulder_width_cm,
     arm_length_cm,
     inseam_cm,
@@ -1458,13 +1461,13 @@ INSERT INTO body_presets (
     ('male_m_balanced_balanced',   'male',   'M',   'balanced', 'balanced', '/assets/body-presets/body_male_m_balanced_balanced.vrm',   175.0,  92.0, 80.0,  96.0, 44.0, 60.0, 78.0, 46.5, 55.0),
     ('male_m_broad_balanced',      'male',   'M',   'broad',    'balanced', '/assets/body-presets/body_male_m_broad_balanced.vrm',      176.0,  95.0, 81.0,  97.0, 46.0, 60.5, 78.0, 46.5, 55.0),
     ('male_l_broad_full',          'male',   'L',   'broad',    'full',     '/assets/body-presets/body_male_l_broad_full.vrm',          179.0, 100.0, 88.0, 102.0, 47.5, 62.0, 80.0, 47.5, 56.0),
-    ('male_xxl_balanced_full',     'male',   'XXL', 'balanced', 'full',     '/assets/body-presets/body_male_xxl_balanced_full.vrm',     183.0, 110.0, 98.0, 108.0, 49.0, 64.0, 82.0, 49.0, 58.0),
+    ('male_2xl_balanced_full',     'male',   '2XL', 'balanced', 'full',     '/assets/body-presets/body_male_2xl_balanced_full.vrm',     183.0, 110.0, 98.0, 108.0, 49.0, 64.0, 82.0, 49.0, 58.0),
     ('female_xs_narrow_balanced',  'female', 'XS',  'narrow',   'balanced', '/assets/body-presets/body_female_xs_narrow_balanced.vrm',  155.0,  78.0, 60.0,  84.0, 36.0, 54.0, 72.0, 40.0, 48.0),
     ('female_s_narrow_tapered',    'female', 'S',   'narrow',   'tapered',  '/assets/body-presets/body_female_s_narrow_tapered.vrm',    158.0,  82.0, 64.0,  88.0, 38.0, 55.0, 73.0, 41.0, 49.0),
     ('female_m_balanced_balanced', 'female', 'M',   'balanced', 'balanced', '/assets/body-presets/body_female_m_balanced_balanced.vrm', 163.0,  86.0, 68.0,  92.0, 40.0, 57.0, 75.0, 42.5, 50.5),
     ('female_m_broad_balanced',    'female', 'M',   'broad',    'balanced', '/assets/body-presets/body_female_m_broad_balanced.vrm',    164.0,  88.0, 69.0,  93.0, 42.0, 57.5, 75.0, 42.5, 50.5),
     ('female_l_broad_full',        'female', 'L',   'broad',    'full',     '/assets/body-presets/body_female_l_broad_full.vrm',        167.0,  94.0, 76.0,  98.0, 43.0, 58.5, 76.0, 43.0, 51.0),
-    ('female_xxl_balanced_full',   'female', 'XXL', 'balanced', 'full',     '/assets/body-presets/body_female_xxl_balanced_full.vrm',   170.0, 104.0, 86.0, 104.0, 44.5, 60.0, 78.0, 44.5, 53.0);
+    ('female_2xl_balanced_full',   'female', '2XL', 'balanced', 'full',     '/assets/body-presets/body_female_2xl_balanced_full.vrm',   170.0, 104.0, 86.0, 104.0, 44.5, 60.0, 78.0, 44.5, 53.0);
 
 -- ============================================================
 -- 관리자 계정
@@ -1582,16 +1585,18 @@ erDiagram
     garment_sizes {
         UUID id PK
         UUID garment_id FK "NOT NULL"
-        VARCHAR size "NOT NULL"
-        VARCHAR fit_type "NOT NULL DEFAULT 'regular'"
+        VARCHAR size_label "NOT NULL"
+        VARCHAR fit_type "DEPRECATED"
         NUMERIC shoulder_width_cm
-        NUMERIC chest_cm
+        NUMERIC chest_width_cm
         NUMERIC total_length_cm
-        NUMERIC waist_cm
-        NUMERIC hip_cm
+        NUMERIC waist_width_cm
+        NUMERIC hip_width_cm
         NUMERIC sleeve_length_cm
         NUMERIC inseam_cm
         NUMERIC rise_cm
+        NUMERIC thigh_cm
+        NUMERIC hem_cm
         TIMESTAMPTZ created_at
         TIMESTAMPTZ updated_at
     }
@@ -1627,16 +1632,15 @@ erDiagram
 
     body_presets {
         UUID id PK
-        VARCHAR preset_id UK "UNIQUE NOT NULL"
+        UUID user_id FK "NOT NULL (캐시 소유자)"
+        VARCHAR source "NOT NULL sam3d_body/default"
         VARCHAR base_gender "NOT NULL"
-        VARCHAR size_band "NOT NULL"
-        VARCHAR upper_body_silhouette "NOT NULL"
-        VARCHAR torso_or_pelvis_profile "NOT NULL"
+        JSONB shape_params "NOT NULL SAM3DBody 45-dim"
         VARCHAR model_url "NOT NULL"
         NUMERIC height_cm "NOT NULL"
-        NUMERIC chest_cm "NOT NULL"
-        NUMERIC waist_cm "NOT NULL"
-        NUMERIC hip_cm "NOT NULL"
+        NUMERIC chest_circumference_cm "NOT NULL"
+        NUMERIC waist_circumference_cm "NOT NULL"
+        NUMERIC hip_circumference_cm "NOT NULL"
         NUMERIC shoulder_width_cm "NOT NULL"
         NUMERIC arm_length_cm "NOT NULL"
         NUMERIC inseam_cm "NOT NULL"
@@ -1725,8 +1729,8 @@ erDiagram
         UUID id PK
         UUID measurement_id FK "NOT NULL"
         UUID garment_size_id FK "NOT NULL"
-        VARCHAR fit_type "NOT NULL slim/regular/oversize"
-        FLOAT suitability_pct "NOT NULL 0~100"
+        VARCHAR fit_type "DEPRECATED"
+        FLOAT suitability_pct "DEPRECATED"
         VARCHAR accuracy_grade "NOT NULL premium/standard/estimate"
         NUMERIC shoulder_diff_cm
         NUMERIC chest_diff_cm
@@ -1856,8 +1860,8 @@ erDiagram
 
 ### 제2정규형 (2NF) ✅
 - **핵심 정규화**: `garment_sizes` 테이블 분리
-  - 이전: 치수(shoulder_width_cm 등)가 `garment_variants`에 포함 → (garment_id, size, fit_type)에 종속이나 variant의 후보키 (garment_id, color, size, fit_type)의 부분 종속
-  - 이후: 치수는 `garment_sizes(garment_id, size, fit_type)`에 독립 저장 → 부분 종속 제거
+  - 이전: 치수(shoulder_width_cm 등)가 `garment_variants`에 포함 → (garment_id, size_label)에 종속이나 variant의 후보키의 부분 종속
+  - 이후: 치수는 `garment_sizes(garment_id, size_label)`에 독립 저장 → 부분 종속 제거
 
 ### 제3정규형 (3NF) ✅
 - 이행적 종속(transitive dependency) 없음
@@ -1893,7 +1897,7 @@ Alembic 마이그레이션 실행 순서:
 11. `011_create_tags` — tags 테이블 생성 + CI 유니크 인덱스 (uq_tags_name_ci)
 12. `012_create_garment_tags` — garment_tags 테이블 생성
 13. `013_create_favorites` — favorites 테이블 생성
-14. `014_create_body_presets` — body_presets 테이블 생성 (taxonomy 기반 representative anchor 12종)
+14. `014_create_body_presets` — body_presets 테이블 생성 (SAM3DBody shape_params 캐시)
 15. `015_create_user_body_profiles` — user_body_profiles 테이블 생성 (복합 유니크 포함)
 16. `016_create_sdk_configs` — sdk_configs 테이블 생성 (CHECK 보강: JSONB 배열 검증)
 17. `017_create_fitting_sessions` — fitting_sessions 테이블 생성 (CHECK 보강, measurement_id FK 제외)
@@ -1903,7 +1907,7 @@ Alembic 마이그레이션 실행 순서:
 21. `021_create_indexes` — 인덱스/부분 유니크 인덱스 생성
 22. `022_create_triggers` — updated_at 트리거 생성
 23. `023_seed_brands` — 브랜드 시드 데이터
-24. `024_seed_body_presets` — 바디 프리셋 시드 데이터 (representative anchor 12종)
+24. `024_seed_body_presets` — 바디 프리셋 시드 데이터 (SAM3DBody 기본 프리셋)
 25. `025_seed_admin_user` — 관리자 계정 + user_credentials 시드 데이터
 26. `026_seed_tags` — 기본 태그 시드 데이터
 
@@ -1926,14 +1930,14 @@ Alembic 마이그레이션 실행 순서:
 -- API 응답에서 variant + size 정보를 조합하여 반환
 SELECT
     v.id, v.color, v.pattern, v.model_url, v.is_default,
-    s.size, s.fit_type,
-    s.shoulder_width_cm, s.chest_cm, s.total_length_cm,
-    s.waist_cm, s.hip_cm, s.sleeve_length_cm,
+    s.size_label,
+    s.shoulder_width_cm, s.chest_width_cm, s.total_length_cm,
+    s.waist_width_cm, s.hip_width_cm, s.sleeve_length_cm,
     s.inseam_cm, s.rise_cm
 FROM garment_variants v
 JOIN garment_sizes s ON v.garment_size_id = s.id
 WHERE v.garment_id = :garment_id
-ORDER BY s.size, v.is_default DESC, v.color;
+ORDER BY s.size_label, v.is_default DESC, v.color;
 ```
 
 ### 핏 평가 조회 (특정 세션)
@@ -1941,16 +1945,16 @@ ORDER BY s.size, v.is_default DESC, v.color;
 ```sql
 -- 세션의 측정 → 핏 평가 → 사이즈 정보 조합
 SELECT
-    fe.suitability_pct, fe.accuracy_grade,
+    fe.accuracy_grade,
     fe.shoulder_diff_cm, fe.chest_diff_cm,
     fe.waist_diff_cm, fe.hip_diff_cm,
-    gs.size, gs.fit_type,
-    gs.shoulder_width_cm, gs.chest_cm
+    gs.size_label,
+    gs.shoulder_width_cm, gs.chest_width_cm
 FROM fit_evaluations fe
 JOIN garment_sizes gs ON fe.garment_size_id = gs.id
 JOIN body_measurements bm ON fe.measurement_id = bm.id
 WHERE bm.session_id = :session_id
-ORDER BY fe.suitability_pct DESC;
+ORDER BY gs.size_label;
 ```
 
 ---
@@ -1969,11 +1973,11 @@ ORDER BY fe.suitability_pct DESC;
 | brands | — | ❌ 미구현 | garments.brand가 VARCHAR(100), FK 관계 아님 |
 | garments | garment.py `Garment` | ⚠️ v1 | `int` PK, `brand` VARCHAR, material/price/asset_status/is_active 없음 |
 | garment_images | — | ❌ 미구현 | 상품 이미지 다각도 |
-| garment_sizes | garment.py `GarmentSize` | ⚠️ v1 | `label` vs ERD `size`, fit_type/sleeve_length/inseam/rise 없음 |
+| garment_sizes | garment.py `GarmentSize` | ⚠️ v1 | `label` vs ERD `size_label`, fit_type DEPRECATED, sleeve_length/inseam/rise/thigh/hem 없음 |
 | garment_variants | — | ❌ 미구현 | 색상·패턴·3D 모델 변형 |
 | tags, garment_tags | — | ❌ 미구현 | 태그 시스템 |
 | favorites | — | ❌ 미구현 | 즐겨찾기 |
-| body_presets | — | ❌ 미구현 | representative anchor 12종 바디 프리셋 |
+| body_presets | — | ❌ 미구현 | SAM3DBody shape_params 사용자별 캐시 |
 | body_measurements | measurement.py `Measurement` | ⚠️ v1 | 테이블명 `measurements` (ERD: `body_measurements`), session_id 없음, 좌우 분리 없음, measurement_method/confidence 없음 |
 | fit_evaluations | — | ❌ 미구현 | 핏 평가 |
 | fitting_sessions | — | ❌ 미구현 | 피팅 세션 |
@@ -1992,6 +1996,6 @@ ORDER BY fe.suitability_pct DESC;
 ### 마이그레이션 권장 순서
 
 1. `users` (UUID PK + user_credentials 분리) → `brands`
-2. `garments` (brand_id FK + asset_status) → `garment_sizes` (fit_type 추가) → `garment_variants`
+2. `garments` (brand_id FK + asset_status) → `garment_sizes` (size_label primary, fit_type DEPRECATED) → `garment_variants`
 3. `fitting_sessions` → `body_measurements` (테이블명 변경 + 좌우 분리) → `fit_evaluations`
 4. 나머지: refresh_tokens, user_body_profiles, garment_images, tags, favorites, body_presets, sdk_configs

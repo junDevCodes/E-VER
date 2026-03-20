@@ -65,7 +65,7 @@
 | 비교 항목 | 3D WebAR 시착 (본편) | 2D 이미지 시착 (본 문서) |
 |-----------|---------------------|------------------------|
 | **시착 방식** | 실시간 카메라 + 3D 오버레이 | 전신 사진 + AI 이미지 생성 |
-| **핵심 모델** | MediaPipe Pose + Three.js + VRM | FLUX.2-klein-9B + Qwen2.5-VL-3B |
+| **핵심 모델** | MediaPipe Pose + Three.js + MHR 126본 GLB (SAM3DBody). **[설계 변경]** VRM 13본 → MHR 126본, `@pixiv/three-vrm` 사용 안 함 | FLUX.2-klein-9B + Qwen2.5-VL-3B |
 | **에셋 의존** | 3D GLB 에셋 필수 (`asset_status = ready`) | 의류 사진 + 사이즈 차트만 필요 |
 | **핏 분석** | 메쉬 치수 vs 신체 치수 (실시간) | Ease 기반 실루엣 분석 (1회성) |
 | **렌더링** | 30fps+ 실시간 | 1장 생성에 수 초 (GPU 서버) |
@@ -149,6 +149,7 @@
   │
   8. AI가 착장 이미지를 생성한다
   │   └── Phase 4: Fashionpedia 속성 → 프롬프트 → FLUX.2-klein-9B
+  │   └── Face Swap: InsightFace로 원본 얼굴 합성 (yaw > 30° 시 skip)
   │
   9. 사이즈별 착장 이미지 + 핏 분석 결과를 비교한다
 ```
@@ -203,6 +204,14 @@
     │ 착용 가능 사이즈별 이미지 생성
     │
     ▼
+[Face Swap] InsightFace (buffalo_l + inswapper_128)
+    │ 생성 이미지의 얼굴을 원본 전신 사진의 얼굴로 교체
+    │ yaw > 30° → skip (측면 얼굴 시 생략)
+    │
+    ▼
+[GT 신뢰도 라벨] → [DB 저장]
+    │
+    ▼
 출력: 사이즈별 가상 착장 이미지 (1024×768) + 부위별 핏 분석 결과
 ```
 
@@ -239,8 +248,9 @@
 | **Qwen2.5-VL-3B-Instruct** | 의류 인식 (카테고리/닉네임/속성) + 착장 인식 | 3B | ~6-7GB (float16) | float16 |
 | **FLUX.2-klein-base-9B** | 텍스트+이미지 → 착장 이미지 생성 | 9B | ~29GB | bfloat16 |
 | **MediaPipe Pose Landmarker** | 전신 관절점 추출 (33 키포인트) + 실루엣 추출 | — | CPU/WASM | — |
+| **InsightFace buffalo_l + inswapper_128** | 얼굴 합성 (Face Swap) | — | ~1GB | — |
 
-> **총 VRAM**: ~31-32GB (Qwen2.5-VL + FLUX 동시 로드). A100 80GB에서 여유 충분.
+> **총 VRAM**: ~37GB (Qwen2.5-VL ~7GB + FLUX ~29GB + InsightFace ~1GB). A100 80GB에서 여유 충분.
 
 ### 5.2 핵심 의존성
 
@@ -260,6 +270,7 @@
 | Qwen2.5-VL-3B-Instruct | Apache 2.0 | O |
 | FLUX.2-klein-base-9B | 확인 필요 (BFL 라이선스) | 확인 필요 |
 | MediaPipe Pose Landmarker | Apache 2.0 | O |
+| InsightFace buffalo_l + inswapper_128 | 비상업 (학술용) | 확인 필요 |
 
 ### 5.4 런타임 환경
 
@@ -292,7 +303,7 @@
 | | 4 | jacket | shoulder, chest, sleeve, length |
 | | 5 | vest | shoulder, chest, length |
 | **Lowerbody** | 6 | pants | waist, hip, thigh, rise, outseam, hem |
-| | 7 | shorts | waist, hip, thigh, rise, outseam |
+| | 7 | shorts | waist, hip, thigh, rise, outseam, hem |
 | | 8 | skirt | waist, hip, outseam |
 | **Wholebody** | 9 | coat | shoulder, chest, sleeve, length |
 | | 10 | dress | shoulder, chest, waist, sleeve, length |
@@ -866,7 +877,7 @@ CREATE TABLE image_fitting_sessions (
     weight_kg NUMERIC(5,1) CHECK (weight_kg IS NULL OR weight_kg > 0),
     gender VARCHAR(10) NOT NULL CHECK (gender IN ('male', 'female')),
     selected_size VARCHAR(10) CHECK (
-        selected_size IS NULL OR selected_size IN ('XS', 'S', 'M', 'L', 'XL', 'XXL', 'FREE')
+        selected_size IS NULL OR selected_size IN ('XS', 'S', 'M', 'L', 'XL', '2XL', 'FREE')
     ),
     operation VARCHAR(20) NOT NULL DEFAULT 'replace' CHECK (
         operation IN ('replace', 'layer_outside', 'layer_under')
@@ -1012,7 +1023,7 @@ users ──< fitting_sessions                                   (3D AR 세션)
 | 몸무게 | 선택 | NUMERIC(5,1) | 20~300 kg |
 | 성별 | 필수 | ENUM | male/female |
 | 상품 ID | 필수 | UUID | garments.id |
-| 사이즈 | 선택 | ENUM | XS/S/M/L/XL/XXL/FREE |
+| 사이즈 | 선택 | ENUM | XS/S/M/L/XL/2XL/FREE |
 | 착장 모드 | 선택 | ENUM | replace/layer_outside/layer_under |
 
 ### 13.2 출력
