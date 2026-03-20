@@ -175,6 +175,14 @@ pipeline {
             }
             steps {
                 dir('ever') {
+                    // 프론트엔드 환경변수 파일 생성 (Jenkins Credentials → writeFile)
+                    withCredentials([
+                        string(credentialsId: 'NEXT_PUBLIC_TEST_API_HOST', variable: 'FE_API_HOST')
+                    ]) {
+                        writeFile file: "${env.HOST_PROJECT_DIR}/.env.frontend",
+                                  text: "NEXT_PUBLIC_TEST_API_HOST=${FE_API_HOST}\n"
+                    }
+
                     sh """
                         cp -f docker-compose.yml docker-compose.prod.yml \$HOST_PROJECT_DIR/
 
@@ -183,6 +191,7 @@ pipeline {
                             -p ${COMPOSE_PROJECT} \
                             -f docker-compose.yml \
                             -f docker-compose.prod.yml \
+                            --env-file .env.frontend \
                             up -d
                     """
                 }
@@ -234,9 +243,15 @@ pipeline {
                 expression { env.APP_REDEPLOY == 'true' }
             }
             steps {
+                // 백엔드 헬스체크
                 retry(10) {
                     sleep(time: 5, unit: 'SECONDS')
                     sh 'docker exec ever-nginx wget -qO /dev/null http://backend:8000/health || exit 1'
+                }
+                // 프론트엔드 헬스체크 (환경변수 주입 검증 포함)
+                retry(5) {
+                    sleep(time: 3, unit: 'SECONDS')
+                    sh 'docker exec ever-nginx wget -qO /dev/null http://frontend:3000/api/health || exit 1'
                 }
             }
         }
