@@ -1,7 +1,11 @@
 __pycache__/
 *.pyc
 *.pyo
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
 .env
+.env.*
 .git/
 .gitignore
 .vscode/
@@ -9,5 +13,8 @@ __pycache__/
 tests/
 venv/
 .venv/
+ever.db
+uploads/
+*.log
 *.md
 .pipeline-test
