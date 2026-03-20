@@ -1634,7 +1634,9 @@ cells:
     source: |
       #@title K) Gradio API Server { run: "auto" }
       import subprocess, sys
-      subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", "gradio"], stdout=subprocess.DEVNULL)
+      # gradio + rembg 설치 (Cell K 단독 실행 시에도 동작하도록)
+      for _pkg in ["gradio", "rembg[gpu]"]:
+          subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", _pkg], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
       import gradio as gr
       import os, time, random, torch, numpy as np, importlib
@@ -1645,6 +1647,11 @@ cells:
       print("Loading BiRefNet (ONNX) for background removal...")
       _bg_session = new_session("birefnet-general")
       print("BiRefNet session ready")
+
+      # pipeline 체크 (Cell H에서 로드해야 함)
+      if 'pipeline' not in dir() and 'pipeline' not in globals():
+          print("WARNING: pipeline not loaded. Cell H를 먼저 실행하세요!")
+          print("  Gradio 서버는 시작되지만 생성 시 에러 발생합니다.")
 
       def remove_background(img):
           """BiRefNet background removal -- handles white-on-white correctly"""
