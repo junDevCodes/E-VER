@@ -9,13 +9,14 @@ services:
   # ─── Frontend: next dev + 핫 리로드 ───
   frontend:
     build:
-      context: ./frontend
       target: dev
     container_name: ever-frontend
     volumes:
-      - ./frontend:/app
-      - /app/node_modules          # 호스트 node_modules 격리
-      - /app/.next                 # 빌드 캐시 격리
+      - ./frontend:/app/frontend
+      - ./sdk:/app/frontend/sdk
+      - ./sdk:/app/sdk
+      - /app/frontend/node_modules          # 호스트 node_modules 격리
+      - /app/frontend/.next                 # 빌드 캐시 격리
     networks:
       - app_frontend
 
@@ -27,7 +28,7 @@ services:
       - ./backend/app:/app/app        # 소스 핫 리로드
     environment:
       - DEBUG=true
-      - CORS_ORIGINS=http://localhost:3000
+      - FRONTEND_ORIGIN=http://localhost
 
   nginx:
     build:
