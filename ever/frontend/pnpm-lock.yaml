@@ -17,11 +17,8 @@ importers:
         specifier: ^9.5.0
         version: 9.5.0(@types/react@19.2.14)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(three@0.183.2)
       "@ssafy-mhk/e-ver":
-        specifier: link:../sdk
-        version: link:../sdk
-      e-ver:
-        specifier: link:../sdk
-        version: link:../sdk
+        specifier: ^1.0.0
+        version: 1.0.0
       github-slugger:
         specifier: ^2.0.0
         version: 2.0.0
