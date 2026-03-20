@@ -191,7 +191,7 @@ pipeline {
                             -p ${COMPOSE_PROJECT} \
                             -f docker-compose.yml \
                             -f docker-compose.prod.yml \
-                            --env-file .env.frontend \
+                            --env-file .env --env-file .env.frontend \
                             up -d
                     """
                 }
