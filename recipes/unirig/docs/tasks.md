@@ -35,6 +35,11 @@
 - [x] Weight sync for co-located vertices (anti-fragmentation)
 - [x] Rigging demo page (Three.js, Korean joint labels, UniRig bone mapping)
 - [x] Rigging quality research (5-source synthesis: PSD, DDM, weight smoothing, RSWT)
-- [ ] Alpha masking for clothing-only visibility (threshold tuning needed)
-- [ ] Vertex welding with UV preservation (current decimation breaks UV)
-- [ ] Webcam sync integration (MediaPipe → 52-joint bone mapping)
+- [x] Alpha masking for clothing-only visibility (threshold tuning needed)
+- [x] Vertex welding with UV preservation (current decimation breaks UV)
+- [x] Webcam sync integration (MediaPipe → 52-joint bone mapping)
+- [ ] clothing_mask_v3 버그: 머리 세모 안 잡힘 (skeleton joint 위치 기반으로 변경)
+- [ ] clothing_mask_v3 버그: 팔 파편 (SegFormer skin label 2x hide 가중치)
+- [ ] clothing_mask_v3 성능: voting 루프 numpy vectorize
+- [ ] vton_demo: restDir GLB에서 실제 추출 (A/T-pose 오프셋 보정)
+- [ ] 팀 코드 (humanParsing) 통합 테스트

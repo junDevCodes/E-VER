@@ -213,7 +213,8 @@ def step2_alpha_mask(verts, uvs, faces, gltf, buf):
     # Light blur for smooth edges
     alpha_map = gaussian_filter(alpha_map, sigma=1.5)
 
-    # Apply
+    # Apply (flip: glTF UV V-axis is inverted compared to image Y)
+    alpha_map = np.flipud(alpha_map)
     pixels[:, :, 3] = (np.clip(alpha_map, 0, 1) * 255).astype(np.uint8)
 
     # Save new texture
