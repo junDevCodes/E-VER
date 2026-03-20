@@ -1,10 +1,20 @@
 # E-ver 프로젝트 API 문서 프론트엔드
 
+## 프로젝트 실행
+
+```bash
+cd ever/sdk
+pnpm build
+pnpm link --global
+cd ../frontend
+pnpm add ../sdk
+```
 
 ## 프로젝트 디렉토리 구조
 
 ```
-📦 S14P21M104
+📦 ever
+├── 📂 sdk/               # sdk
 ├── 📂 frontend/          # 프론트엔드
 │   ├── 📂 src/
 │   │   ├── 📂 app/

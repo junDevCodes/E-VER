@@ -6,9 +6,12 @@ import "./scrollbar.css";
 
 export default function SdkDocsPage() {
   return (
-    <div className="flex flex-col lg:flex-row w-full h-full overflow-hidden items-start justify-start">
+    <div className="flex flex-col lg:flex-row w-full h-full items-start justify-start">
       {/* Main Content Area */}
-      <div id="docs-scroll-container" className="flex-1 px-10 py-[30px] overflow-y-auto flex flex-col items-start gap-5 relative z-10 h-full scrollbar-docs">
+      <div
+        id="docs-scroll-container"
+        className="flex-1 px-10 py-[30px] overflow-y-auto flex flex-col items-start gap-5 relative z-10 h-full scrollbar-docs"
+      >
         <MarkdownRenderer content={content} />
       </div>
 

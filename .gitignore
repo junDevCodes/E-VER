@@ -216,3 +216,14 @@ pyrightconfig.json
 
 ### Custom ###
 docs/plans/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# agent
+.agent/
+.agents/

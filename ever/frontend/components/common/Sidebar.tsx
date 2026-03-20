@@ -4,34 +4,36 @@ import { LINKS } from "./constants";
 
 export default function Sidebar() {
   return (
-    <aside className="h-full bg-[url('/images/nav-bg.svg')] bg-cover bg-center shrink-0 flex flex-col justify-center gap-[100px] py-[12px] w-[248px] z-50">
-      {/* 2. 사이드바 위에 위치한 로고의 배경 및 3. 로고 글자 */}
-      <div className="h-20 w-full flex items-center justify-center bg-[url('/images/film.png')] bg-cover bg-center relative shrink-0">
-        <div className="w-[210px] relative h-full">
-          <Image
-            src="/images/logo.png"
-            alt="Ever Logo"
-            fill
-            className="object-contain"
-          />
+    <aside className="h-full bg-[url('/images/nav-bg.svg')] bg-cover bg-center shrink-0 py-[12px] w-[248px] z-50 content-center">
+      <div className="flex flex-col gap-[100px] h-full max-h-160">
+        {/* 2. 사이드바 위에 위치한 로고의 배경 및 3. 로고 글자 */}
+        <div className="h-20 w-full flex items-center justify-center bg-[url('/images/film.png')] bg-cover bg-center relative shrink-0">
+          <div className="w-[210px] relative h-full">
+            <Image
+              src="/images/logo.png"
+              alt="Ever Logo"
+              fill
+              className="object-contain"
+            />
+          </div>
         </div>
-      </div>
 
-      {/* 4. 사이드바에 위치한 탭(링크)들 */}
-      <div className="w-full flex flex-col max-h-116 h-full justify-between">
-        {LINKS.map((item) => (
-          <Link
-            key={item.label}
-            href={item.href}
-            className="w-full cursor-pointer"
-          >
-            <div className="w-full h-16 bg-[url('/images/film.png')] bg-cover bg-center py-[2px] px-0 flex items-center justify-center relative">
-              <span className="font-pretendard text-[#FFFFFF] text-[3.125rem] font-bold leading-none tracking-widest z-10 whitespace-nowrap">
-                {item.label}
-              </span>
-            </div>
-          </Link>
-        ))}
+        {/* 4. 사이드바에 위치한 탭(링크)들 */}
+        <div className="w-full flex flex-col h-full justify-between">
+          {LINKS.map((item) => (
+            <Link
+              key={item.label}
+              href={item.href}
+              className="w-full cursor-pointer"
+            >
+              <div className="w-full h-16 bg-[url('/images/film.png')] bg-cover bg-center py-[2px] px-0 flex items-center justify-center relative">
+                <span className="font-pretendard text-[#FFFFFF] text-[3.125rem] font-bold leading-none tracking-widest z-10 whitespace-nowrap">
+                  {item.label}
+                </span>
+              </div>
+            </Link>
+          ))}
+        </div>
       </div>
     </aside>
   );

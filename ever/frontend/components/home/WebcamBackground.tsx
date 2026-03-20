@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 
 export default function WebcamBackground() {
   const videoRef = useRef<HTMLVideoElement>(null);
-  const [isCameraOn, setIsCameraOn] = useState(true);
+  const [isCameraOn, setIsCameraOn] = useState(false);
   const streamRef = useRef<MediaStream | null>(null);
 
   useEffect(() => {
@@ -26,7 +26,7 @@ export default function WebcamBackground() {
           audio: false,
         });
         streamRef.current = stream;
-        
+
         if (videoRef.current) {
           videoRef.current.srcObject = stream;
         }
@@ -53,7 +53,7 @@ export default function WebcamBackground() {
           autoPlay
           playsInline
           muted
-          className={`w-full h-full object-cover transform scale-x-[-1] transition-opacity duration-300 ${isCameraOn ? 'opacity-100' : 'opacity-0'}`}
+          className={`w-full h-full object-cover transform scale-x-[-1] transition-opacity duration-300 ${isCameraOn ? "opacity-100" : "opacity-0"}`}
         />
         {!isCameraOn && (
           <div className="absolute inset-0 flex items-center justify-center text-white/50 font-pretendard text-2xl">
