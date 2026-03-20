@@ -2,6 +2,10 @@ import * as THREE from 'three';
 import type { NormalizedLandmark } from '@mediapipe/tasks-vision';
 import { landmarkToThreePosition } from '@/lib/pose/coordinateTransform';
 import type { GarmentFitProfile } from '@/lib/garment/garmentInstance';
+import {
+  computeGarmentRootQuaternion,
+  computeStableShoulderWidth,
+} from '@/lib/garment/fitMotion';
 import { LANDMARK } from '@/types/pose';
 
 const MIN_REFERENCE_SIZE = 0.0001;
@@ -9,6 +13,32 @@ const MIN_BASE_SCALE = 0.15;
 const MAX_BASE_SCALE = 8;
 const SHOULDER_SCALE_WEIGHT = 0.6;
 const TORSO_SCALE_WEIGHT = 0.4;
+const SHOULDER_BODY_SCALE_WEIGHT = 0.25;
+const BODY_HEIGHT_SCALE_WEIGHT = 0.75;
+const STABLE_WIDTH_YAW_THRESHOLD = 0.1;
+const MIN_ROOT_FORWARD_LENGTH = 0.0001;
+const LANDMARK_VISIBILITY_THRESHOLD = 0.4;
+const MIN_BODY_HEIGHT_RATIO_TO_TORSO = 1.45;
+const BODY_HEIGHT_SCALE_BLEND_FACTOR = 0.35;
+const BODY_HEIGHT_SCALE_HOLD_FRAMES = 10;
+const ROOT_SCALE_BLEND_FACTOR = 0.28;
+
+const tempRootQuaternion = new THREE.Quaternion();
+const tempForward = new THREE.Vector3();
+
+type LandmarkSelection = number | readonly [number, number];
+
+const BODY_TOP_CANDIDATES: readonly LandmarkSelection[] = [
+  [LANDMARK.LEFT_EAR, LANDMARK.RIGHT_EAR],
+  LANDMARK.NOSE,
+  [LANDMARK.LEFT_SHOULDER, LANDMARK.RIGHT_SHOULDER],
+];
+
+const BODY_BOTTOM_CANDIDATES: readonly LandmarkSelection[] = [
+  [LANDMARK.LEFT_ANKLE, LANDMARK.RIGHT_ANKLE],
+  [LANDMARK.LEFT_HEEL, LANDMARK.RIGHT_HEEL],
+  [LANDMARK.LEFT_FOOT_INDEX, LANDMARK.RIGHT_FOOT_INDEX],
+];
 
 export interface TrackedModelTransformScratch {
   leftShoulder: THREE.Vector3;
@@ -17,10 +47,16 @@ export interface TrackedModelTransformScratch {
   rightHip: THREE.Vector3;
   shoulderCenter: THREE.Vector3;
   hipCenter: THREE.Vector3;
+  bodyTop: THREE.Vector3;
+  bodyBottom: THREE.Vector3;
   anchor: THREE.Vector3;
   scaledAnchor: THREE.Vector3;
   position: THREE.Vector3;
   scale: THREE.Vector3;
+  stabilizedBodyHeightScale: number | null;
+  missingBodyHeightFrames: number;
+  smoothedGlobalScale: number;
+  hasSmoothedGlobalScale: boolean;
 }
 
 export interface TrackedModelTransformOptions {
@@ -31,6 +67,8 @@ export interface TrackedModelTransformOptions {
   depthOffset?: number;
   sourceWidth?: number;
   sourceHeight?: number;
+  bodyYaw?: number;
+  worldLandmarks?: NormalizedLandmark[] | null;
 }
 
 function clamp(value: number, minimum: number, maximum: number): number {
@@ -45,10 +83,16 @@ export function createTrackedModelTransformScratch(): TrackedModelTransformScrat
     rightHip: new THREE.Vector3(),
     shoulderCenter: new THREE.Vector3(),
     hipCenter: new THREE.Vector3(),
+    bodyTop: new THREE.Vector3(),
+    bodyBottom: new THREE.Vector3(),
     anchor: new THREE.Vector3(),
     scaledAnchor: new THREE.Vector3(),
     position: new THREE.Vector3(),
     scale: new THREE.Vector3(1, 1, 1),
+    stabilizedBodyHeightScale: null,
+    missingBodyHeightFrames: 0,
+    smoothedGlobalScale: 1,
+    hasSmoothedGlobalScale: false,
   };
 }
 
@@ -116,19 +160,67 @@ export function updateTrackedModelTransform(
     .copy(scratch.leftHip)
     .add(scratch.rightHip)
     .multiplyScalar(0.5);
+  const rootQuaternion = computeGarmentRootQuaternion({
+    // 미러 웹캠에서는 화면 좌우가 뒤집히므로 좌우 landmark를 교차해서 해석한다.
+    leftShoulder: scratch.rightShoulder,
+    rightShoulder: scratch.leftShoulder,
+    leftHip: scratch.rightHip,
+    rightHip: scratch.leftHip,
+  }, tempRootQuaternion);
+  const inferredBodyYaw = rootQuaternion ? extractBodyYaw(rootQuaternion) : 0;
+  const effectiveBodyYaw = resolveEffectiveBodyYaw(
+    options.bodyYaw,
+    inferredBodyYaw,
+  );
 
-  const trackedShoulderWidth = scratch.leftShoulder.distanceTo(scratch.rightShoulder);
-  const trackedTorsoHeight = scratch.shoulderCenter.distanceTo(scratch.hipCenter);
+  const trackedProjectedShoulderWidth = distanceXY(
+    scratch.leftShoulder,
+    scratch.rightShoulder,
+  );
+  const trackedTorsoHeight = distanceXY(
+    scratch.shoulderCenter,
+    scratch.hipCenter,
+  );
+  const shouldUseStableWidth =
+    Boolean(options.worldLandmarks && options.worldLandmarks.length >= 33) ||
+    Math.abs(effectiveBodyYaw) >= STABLE_WIDTH_YAW_THRESHOLD;
+  const trackedShoulderWidth = shouldUseStableWidth
+    ? computeStableShoulderWidth({
+        projectedShoulderWidth: trackedProjectedShoulderWidth,
+        projectedTorsoHeight: trackedTorsoHeight,
+        bodyYaw: effectiveBodyYaw,
+        worldLandmarks: options.worldLandmarks,
+      })
+    : trackedProjectedShoulderWidth;
   const widthScale =
     trackedShoulderWidth / Math.max(fitProfile.referenceWidth, MIN_REFERENCE_SIZE);
   const torsoScale =
     trackedTorsoHeight / Math.max(fitProfile.referenceTorsoHeight, MIN_REFERENCE_SIZE);
+  const trackedBodyHeight = resolveTrackedBodyHeight(
+    landmarks,
+    viewportWidth,
+    viewportHeight,
+    trackedTorsoHeight,
+    scratch,
+    options,
+  );
+  const rawBodyHeightScale =
+    trackedBodyHeight !== null
+      ? trackedBodyHeight / Math.max(fitProfile.trackingHeight, MIN_REFERENCE_SIZE)
+      : null;
+  const bodyHeightScale = resolveStabilizedBodyHeightScale(
+    rawBodyHeightScale,
+    scratch,
+  );
   const baseScale = clamp(
-    widthScale * SHOULDER_SCALE_WEIGHT + torsoScale * TORSO_SCALE_WEIGHT,
+    bodyHeightScale !== null
+      ? widthScale * SHOULDER_BODY_SCALE_WEIGHT + bodyHeightScale * BODY_HEIGHT_SCALE_WEIGHT
+      : widthScale * SHOULDER_SCALE_WEIGHT + torsoScale * TORSO_SCALE_WEIGHT,
     MIN_BASE_SCALE,
     MAX_BASE_SCALE,
   );
-  const globalScale = baseScale * (options.scaleMultiplier ?? 1);
+  const targetGlobalScale = baseScale * (options.scaleMultiplier ?? 1);
+  const globalScale = resolveSmoothedGlobalScale(targetGlobalScale, scratch);
 
   scratch.scale.set(
     globalScale * (options.scaleX ?? 1),
@@ -149,4 +241,221 @@ export function applyTrackedModelTransform(
 ): void {
   target.position.copy(scratch.position);
   target.scale.copy(scratch.scale);
+}
+
+function extractBodyYaw(quaternion: THREE.Quaternion): number {
+  tempForward.set(0, 0, 1).applyQuaternion(quaternion);
+  tempForward.y = 0;
+
+  if (tempForward.lengthSq() <= MIN_ROOT_FORWARD_LENGTH) {
+    return 0;
+  }
+
+  tempForward.normalize();
+  return Math.atan2(tempForward.x, tempForward.z);
+}
+
+function resolveStabilizedBodyHeightScale(
+  bodyHeightScale: number | null,
+  scratch: TrackedModelTransformScratch,
+): number | null {
+  if (bodyHeightScale !== null) {
+    scratch.missingBodyHeightFrames = 0;
+    scratch.stabilizedBodyHeightScale =
+      scratch.stabilizedBodyHeightScale === null
+        ? bodyHeightScale
+        : THREE.MathUtils.lerp(
+            scratch.stabilizedBodyHeightScale,
+            bodyHeightScale,
+            BODY_HEIGHT_SCALE_BLEND_FACTOR,
+          );
+
+    return scratch.stabilizedBodyHeightScale;
+  }
+
+  if (scratch.stabilizedBodyHeightScale === null) {
+    scratch.missingBodyHeightFrames = 0;
+    return null;
+  }
+
+  scratch.missingBodyHeightFrames += 1;
+
+  if (scratch.missingBodyHeightFrames > BODY_HEIGHT_SCALE_HOLD_FRAMES) {
+    scratch.stabilizedBodyHeightScale = null;
+    return null;
+  }
+
+  return scratch.stabilizedBodyHeightScale;
+}
+
+function resolveSmoothedGlobalScale(
+  targetGlobalScale: number,
+  scratch: TrackedModelTransformScratch,
+): number {
+  if (!scratch.hasSmoothedGlobalScale) {
+    scratch.smoothedGlobalScale = targetGlobalScale;
+    scratch.hasSmoothedGlobalScale = true;
+    return targetGlobalScale;
+  }
+
+  scratch.smoothedGlobalScale = THREE.MathUtils.lerp(
+    scratch.smoothedGlobalScale,
+    targetGlobalScale,
+    ROOT_SCALE_BLEND_FACTOR,
+  );
+
+  return scratch.smoothedGlobalScale;
+}
+
+function resolveEffectiveBodyYaw(
+  bodyYaw: number | undefined,
+  inferredBodyYaw: number,
+): number {
+  const explicitYaw = bodyYaw ?? 0;
+
+  if (Math.abs(explicitYaw) >= Math.abs(inferredBodyYaw)) {
+    return explicitYaw;
+  }
+
+  return inferredBodyYaw;
+}
+
+function resolveTrackedBodyHeight(
+  landmarks: NormalizedLandmark[],
+  viewportWidth: number,
+  viewportHeight: number,
+  trackedTorsoHeight: number,
+  scratch: TrackedModelTransformScratch,
+  options: TrackedModelTransformOptions,
+): number | null {
+  const topResolved = resolveTrackedSelectionPosition(
+    BODY_TOP_CANDIDATES,
+    landmarks,
+    viewportWidth,
+    viewportHeight,
+    scratch.bodyTop,
+    options,
+  );
+  const bottomResolved = resolveTrackedSelectionPosition(
+    BODY_BOTTOM_CANDIDATES,
+    landmarks,
+    viewportWidth,
+    viewportHeight,
+    scratch.bodyBottom,
+    options,
+  );
+
+  if (!topResolved || !bottomResolved) {
+    return null;
+  }
+
+  const trackedBodyHeight = distanceXY(scratch.bodyTop, scratch.bodyBottom);
+
+  if (trackedBodyHeight <= trackedTorsoHeight * MIN_BODY_HEIGHT_RATIO_TO_TORSO) {
+    return null;
+  }
+
+  return trackedBodyHeight;
+}
+
+function distanceXY(
+  first: THREE.Vector3,
+  second: THREE.Vector3,
+): number {
+  const dx = first.x - second.x;
+  const dy = first.y - second.y;
+
+  return Math.sqrt(dx * dx + dy * dy);
+}
+
+function resolveTrackedSelectionPosition(
+  candidates: readonly LandmarkSelection[],
+  landmarks: NormalizedLandmark[],
+  viewportWidth: number,
+  viewportHeight: number,
+  target: THREE.Vector3,
+  options: TrackedModelTransformOptions,
+): boolean {
+  for (let index = 0; index < candidates.length; index += 1) {
+    if (
+      resolveTrackedSingleSelectionPosition(
+        candidates[index],
+        landmarks,
+        viewportWidth,
+        viewportHeight,
+        target,
+        options,
+      )
+    ) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+function resolveTrackedSingleSelectionPosition(
+  selection: LandmarkSelection,
+  landmarks: NormalizedLandmark[],
+  viewportWidth: number,
+  viewportHeight: number,
+  target: THREE.Vector3,
+  options: TrackedModelTransformOptions,
+): boolean {
+  if (typeof selection === 'number') {
+    const landmark = landmarks[selection];
+
+    if ((landmark?.visibility ?? 0) < LANDMARK_VISIBILITY_THRESHOLD) {
+      return false;
+    }
+
+    landmarkToThreePosition(
+      landmark,
+      viewportWidth,
+      viewportHeight,
+      {
+        mirrorX: true,
+        sourceWidth: options.sourceWidth,
+        sourceHeight: options.sourceHeight,
+        target,
+      },
+    );
+    return true;
+  }
+
+  const first = landmarks[selection[0]];
+  const second = landmarks[selection[1]];
+
+  if (
+    (first?.visibility ?? 0) < LANDMARK_VISIBILITY_THRESHOLD ||
+    (second?.visibility ?? 0) < LANDMARK_VISIBILITY_THRESHOLD
+  ) {
+    return false;
+  }
+
+  landmarkToThreePosition(
+    first,
+    viewportWidth,
+    viewportHeight,
+    {
+      mirrorX: true,
+      sourceWidth: options.sourceWidth,
+      sourceHeight: options.sourceHeight,
+      target,
+    },
+  );
+  tempForward.set(0, 0, 0);
+  landmarkToThreePosition(
+    second,
+    viewportWidth,
+    viewportHeight,
+    {
+      mirrorX: true,
+      sourceWidth: options.sourceWidth,
+      sourceHeight: options.sourceHeight,
+      target: tempForward,
+    },
+  );
+  target.add(tempForward).multiplyScalar(0.5);
+  return true;
 }

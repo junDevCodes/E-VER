@@ -35,6 +35,7 @@ export interface GarmentItem {
 }
 
 const SAMPLE_RIGGED_URL = resolveApiAssetUrl('/static/rigged/sample_20260311_rigged.glb');
+const USER_RIGGED_CLOTHING_V3_URL = resolveApiAssetUrl('/assets/garments/rigged_clothing_v3.glb');
 const SAMPLE_CUSTOM_URL = resolveApiAssetUrl('/static/glb/sample_garment.glb');
 const SAMPLE_628B_URL = resolveApiAssetUrl('/static/glb/628b6c44.glb');
 const SAMPLE_8A29_URL = resolveApiAssetUrl('/static/glb/8a29bfd5.glb');
@@ -82,6 +83,29 @@ export const FALLBACK_GARMENTS: GarmentItem[] = [
     pipelineStage: 'READY',
     pipelineProgress: 1,
     pipelineMessage: '기본 샘플 의류입니다.',
+    source: 'local',
+  },
+  {
+    id: 'user-rigged-clothing-v3',
+    name: '리깅 의류 v3',
+    category: 'top',
+    occlusionHint: 'upper_body',
+    description: '직접 추가한 리깅 GLB 의류 에셋입니다.',
+    thumbnail: '',
+    glbUrl: USER_RIGGED_CLOTHING_V3_URL,
+    meshUrl: USER_RIGGED_CLOTHING_V3_URL,
+    fallbackGlbUrl: USER_RIGGED_CLOTHING_V3_URL,
+    scaleHint: null,
+    occlusionProfile: resolveForegroundOcclusionProfile({
+      category: 'top',
+      occlusionHint: 'upper_body',
+      name: '리깅 의류 v3',
+      description: '직접 추가한 리깅 GLB 의류 에셋입니다.',
+      assetUrl: USER_RIGGED_CLOTHING_V3_URL,
+    }),
+    pipelineStage: 'READY',
+    pipelineProgress: 1,
+    pipelineMessage: '직접 추가한 리깅 의류 에셋입니다.',
     source: 'local',
   },
   {

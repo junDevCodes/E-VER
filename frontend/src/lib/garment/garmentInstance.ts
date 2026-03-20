@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js';
-import { normalizeBoneName } from '@/lib/pose/boneMapping';
+import { BONE_MAPPING, normalizeBoneName } from '@/lib/pose/boneMapping';
 import { createSimpleSkinning } from '@/lib/rigging/simpleSkinning';
 
 const SLEEVE_BONE_NAMES = [
@@ -11,6 +11,14 @@ const SLEEVE_BONE_NAMES = [
 ] as const;
 const RIGGED_SCENE_ROTATION_THRESHOLD = 1.35;
 const MAX_SKINNING_VERTICES = 300000;
+const MIN_FIT_REFERENCE_SIZE = 0.0001;
+const MIN_FIT_SCALE = 0.15;
+const MAX_FIT_SCALE = 8;
+const FIT_WIDTH_WEIGHT = 0.6;
+const FIT_TORSO_WEIGHT = 0.4;
+const BONE_ALIAS_USER_DATA_KEY = '__avatarBoneAlias';
+const HUMANOID_AXIS_EPSILON = 0.0001;
+const HUMANOID_CHAIN_MAX_DEPTH = 8;
 
 export interface GarmentInstance {
   scene: THREE.Group;
@@ -41,9 +49,25 @@ export interface GarmentFitProfile {
   hipCenter: THREE.Vector3;
   referenceWidth: number;
   referenceTorsoHeight: number;
+  trackingHeight: number;
   boundsCenter: THREE.Vector3;
   boundsSize: THREE.Vector3;
   hasBoneAnchors: boolean;
+}
+
+export interface FitProfileAlignmentOptions {
+  scaleMultiplier?: number;
+  scaleX?: number;
+  scaleY?: number;
+  scaleZ?: number;
+}
+
+type StandardHumanoidBoneName = keyof typeof BONE_MAPPING;
+type ChainDirection = 'up' | 'down' | 'positiveX' | 'negativeX';
+
+interface BoneAliasHydrationResult {
+  directCount: number;
+  aliasedCount: number;
 }
 
 /** 현재 bind pose 기준 본 상태를 캡처한다. */
@@ -86,60 +110,630 @@ function hasEmbeddedSkinning(root: THREE.Object3D): boolean {
   return found;
 }
 
-/**
- * 씬 계층에 있는 비균일 스케일 노드(예: body_world scale=0.01)를 찾아
- * 스케일을 geometry/bone/bindMatrix에 bake하고 노드 스케일을 1로 리셋한다.
- * SAM3Body 등 센티미터 단위 본 + 미터 단위 메쉬 모델에 대응한다.
- */
-function bakeNonUnitScale(scene: THREE.Group): void {
-  scene.updateMatrixWorld(true);
+function isStandardHumanoidBoneName(
+  boneName: string,
+): boneName is StandardHumanoidBoneName {
+  return Object.hasOwn(BONE_MAPPING, boneName);
+}
 
-  const scaledNodes: { node: THREE.Object3D; sx: number; sy: number; sz: number }[] = [];
+function getResolvedHumanoidBoneName(
+  bone: THREE.Bone,
+): StandardHumanoidBoneName | null {
+  const explicitAlias = bone.userData[BONE_ALIAS_USER_DATA_KEY];
+  if (
+    typeof explicitAlias === 'string' &&
+    isStandardHumanoidBoneName(explicitAlias)
+  ) {
+    return explicitAlias;
+  }
 
-  // 비균일 스케일 노드를 먼저 수집한다 (순회 중 수정 방지)
-  scene.traverse((node) => {
-    const s = node.scale;
-    const uniformScale = (s.x + s.y + s.z) / 3;
-    if (Math.abs(uniformScale - 1) < 0.001) {
+  const standardName = normalizeBoneName(bone.name);
+  return isStandardHumanoidBoneName(standardName) ? standardName : null;
+}
+
+function getSkeletonChildBones(
+  bone: THREE.Bone,
+  boneSet: Set<THREE.Bone>,
+): THREE.Bone[] {
+  return bone.children.filter(
+    (child): child is THREE.Bone => child instanceof THREE.Bone && boneSet.has(child),
+  );
+}
+
+function getBoneWorldPositionFromCache(
+  bone: THREE.Bone,
+  cache: Map<THREE.Bone, THREE.Vector3>,
+): THREE.Vector3 {
+  const cached = cache.get(bone);
+  if (cached) {
+    return cached;
+  }
+
+  const position = new THREE.Vector3();
+  bone.getWorldPosition(position);
+  cache.set(bone, position);
+  return position;
+}
+
+function countSkeletonDescendants(
+  bone: THREE.Bone,
+  boneSet: Set<THREE.Bone>,
+  memo: Map<THREE.Bone, number>,
+): number {
+  const cached = memo.get(bone);
+  if (cached !== undefined) {
+    return cached;
+  }
+
+  const count = getSkeletonChildBones(bone, boneSet).reduce(
+    (sum, child) => sum + 1 + countSkeletonDescendants(child, boneSet, memo),
+    0,
+  );
+  memo.set(bone, count);
+  return count;
+}
+
+function applyRecognizedBoneAliases(
+  skeleton: THREE.Skeleton,
+): number {
+  let recognizedCount = 0;
+
+  skeleton.bones.forEach((bone) => {
+    const standardName = normalizeBoneName(bone.name);
+    if (!isStandardHumanoidBoneName(standardName)) {
       return;
     }
-    if (node instanceof THREE.SkinnedMesh || node instanceof THREE.Bone) {
-      return;
-    }
-    scaledNodes.push({ node, sx: s.x, sy: s.y, sz: s.z });
+
+    bone.userData[BONE_ALIAS_USER_DATA_KEY] = standardName;
+    recognizedCount += 1;
   });
 
-  for (const { node, sx, sy, sz } of scaledNodes) {
-    const scaleMat = new THREE.Matrix4().makeScale(sx, sy, sz);
+  return recognizedCount;
+}
 
-    node.traverse((child) => {
-      if (child === node) {
+function countRecognizedHumanoidBones(
+  skeleton: THREE.Skeleton,
+): number {
+  return skeleton.bones.reduce((count, bone) => {
+    return getResolvedHumanoidBoneName(bone) ? count + 1 : count;
+  }, 0);
+}
+
+function scoreChildDirection(
+  delta: THREE.Vector3,
+  direction: ChainDirection,
+): number {
+  switch (direction) {
+    case 'up':
+      return delta.y * 2 - Math.abs(delta.x) * 0.35 - Math.abs(delta.z) * 0.15;
+    case 'down':
+      return -delta.y * 2 - Math.abs(delta.z) * 0.15 + Math.abs(delta.x) * 0.2;
+    case 'positiveX':
+      return delta.x * 2 - Math.max(-delta.y, 0) * 0.25 - Math.abs(delta.z) * 0.15;
+    case 'negativeX':
+      return -delta.x * 2 - Math.max(-delta.y, 0) * 0.25 - Math.abs(delta.z) * 0.15;
+    default:
+      return -Infinity;
+  }
+}
+
+function pickDirectionalChild(
+  bone: THREE.Bone,
+  direction: ChainDirection,
+  boneSet: Set<THREE.Bone>,
+  positionCache: Map<THREE.Bone, THREE.Vector3>,
+  descendantCounts: Map<THREE.Bone, number>,
+  excludedBones: Set<THREE.Bone> = new Set(),
+): THREE.Bone | null {
+  const bonePosition = getBoneWorldPositionFromCache(bone, positionCache);
+  let bestChild: THREE.Bone | null = null;
+  let bestScore = HUMANOID_AXIS_EPSILON;
+
+  getSkeletonChildBones(bone, boneSet).forEach((child) => {
+    if (excludedBones.has(child)) {
+      return;
+    }
+
+    const delta = getBoneWorldPositionFromCache(child, positionCache)
+      .clone()
+      .sub(bonePosition);
+    const directionScore = scoreChildDirection(delta, direction);
+    const score =
+      directionScore +
+      delta.length() * 0.1 +
+      countSkeletonDescendants(child, boneSet, descendantCounts) * 0.03;
+
+    if (score <= bestScore) {
+      return;
+    }
+
+    bestChild = child;
+    bestScore = score;
+  });
+
+  return bestChild;
+}
+
+function extractDirectionalChain(
+  startBone: THREE.Bone | null,
+  direction: ChainDirection,
+  boneSet: Set<THREE.Bone>,
+  positionCache: Map<THREE.Bone, THREE.Vector3>,
+  descendantCounts: Map<THREE.Bone, number>,
+): THREE.Bone[] {
+  if (!startBone) {
+    return [];
+  }
+
+  const chain: THREE.Bone[] = [startBone];
+  const visited = new Set<THREE.Bone>(chain);
+
+  while (chain.length < HUMANOID_CHAIN_MAX_DEPTH) {
+    const currentBone = chain[chain.length - 1];
+    const nextBone = pickDirectionalChild(
+      currentBone,
+      direction,
+      boneSet,
+      positionCache,
+      descendantCounts,
+    );
+
+    if (!nextBone || visited.has(nextBone)) {
+      break;
+    }
+
+    chain.push(nextBone);
+    visited.add(nextBone);
+  }
+
+  return chain;
+}
+
+function resolveHipsCandidate(
+  skeleton: THREE.Skeleton,
+  boneSet: Set<THREE.Bone>,
+  positionCache: Map<THREE.Bone, THREE.Vector3>,
+  descendantCounts: Map<THREE.Bone, number>,
+): THREE.Bone | null {
+  let bestBone: THREE.Bone | null = null;
+  let bestScore = -Infinity;
+
+  skeleton.bones.forEach((bone) => {
+    const position = getBoneWorldPositionFromCache(bone, positionCache);
+    let hasAbove = false;
+    let hasBelow = false;
+    let hasPositiveX = false;
+    let hasNegativeX = false;
+
+    skeleton.bones.forEach((otherBone) => {
+      if (otherBone === bone) {
         return;
       }
 
-      // 자식 위치에 스케일 적용 (cm → m 변환)
-      child.position.set(
-        child.position.x * sx,
-        child.position.y * sy,
-        child.position.z * sz,
-      );
+      const otherPosition = getBoneWorldPositionFromCache(otherBone, positionCache);
+      const deltaX = otherPosition.x - position.x;
+      const deltaY = otherPosition.y - position.y;
 
-      // SkinnedMesh의 bindMatrix에도 스케일 반영
-      if (child instanceof THREE.SkinnedMesh) {
-        child.bindMatrix.premultiply(scaleMat);
-        child.bindMatrixInverse.copy(child.bindMatrix).invert();
+      if (deltaY > HUMANOID_AXIS_EPSILON) {
+        hasAbove = true;
+      }
+      if (deltaY < -HUMANOID_AXIS_EPSILON) {
+        hasBelow = true;
+      }
+      if (deltaX > HUMANOID_AXIS_EPSILON) {
+        hasPositiveX = true;
+      }
+      if (deltaX < -HUMANOID_AXIS_EPSILON) {
+        hasNegativeX = true;
       }
     });
 
-    node.scale.set(1, 1, 1);
-    node.updateMatrixWorld(true);
+    const rootBonus =
+      bone.parent instanceof THREE.Bone && boneSet.has(bone.parent)
+        ? 0
+        : 1.5;
+    const score =
+      (hasAbove ? 4 : 0) +
+      (hasBelow ? 4 : 0) +
+      (hasPositiveX ? 2 : 0) +
+      (hasNegativeX ? 2 : 0) +
+      countSkeletonDescendants(bone, boneSet, descendantCounts) * 0.15 +
+      getSkeletonChildBones(bone, boneSet).length * 0.25 +
+      rootBonus;
+
+    if (score > bestScore) {
+      bestBone = bone;
+      bestScore = score;
+    }
+  });
+
+  return bestBone;
+}
+
+function resolveChestCandidate(
+  torsoChain: THREE.Bone[],
+  boneSet: Set<THREE.Bone>,
+  positionCache: Map<THREE.Bone, THREE.Vector3>,
+): THREE.Bone | null {
+  if (torsoChain.length === 0) {
+    return null;
   }
 
-  if (scaledNodes.length > 0) {
-    console.info(
-      `[bakeNonUnitScale] ${scaledNodes.length}개 스케일 노드 bake 완료:`,
-      scaledNodes.map((n) => `${n.node.name ?? '(unnamed)'} scale=(${n.sx},${n.sy},${n.sz})`),
+  const defaultIndex = Math.max(0, torsoChain.length - 3);
+  let bestBone = torsoChain[defaultIndex];
+  let bestScore = 1;
+
+  torsoChain.forEach((bone, index) => {
+    const nextTorsoBone = torsoChain[index + 1] ?? null;
+    const bonePosition = getBoneWorldPositionFromCache(bone, positionCache);
+    const sideBranchCount = getSkeletonChildBones(bone, boneSet).filter((child) => {
+      if (child === nextTorsoBone) {
+        return false;
+      }
+
+      const childPosition = getBoneWorldPositionFromCache(child, positionCache);
+      return Math.abs(childPosition.x - bonePosition.x) > HUMANOID_AXIS_EPSILON * 4;
+    }).length;
+
+    const score = sideBranchCount > 0 ? sideBranchCount * 10 + index : 0;
+    if (score > bestScore) {
+      bestBone = bone;
+      bestScore = score;
+    }
+  });
+
+  return bestBone;
+}
+
+function resolveSideBranchStarts(
+  torsoChain: THREE.Bone[],
+  boneSet: Set<THREE.Bone>,
+  positionCache: Map<THREE.Bone, THREE.Vector3>,
+  descendantCounts: Map<THREE.Bone, number>,
+): { positiveX: THREE.Bone | null; negativeX: THREE.Bone | null } {
+  let positiveX: THREE.Bone | null = null;
+  let negativeX: THREE.Bone | null = null;
+  let positiveScore = -Infinity;
+  let negativeScore = -Infinity;
+
+  torsoChain.forEach((bone, index) => {
+    const nextTorsoBone = torsoChain[index + 1] ?? null;
+    const bonePosition = getBoneWorldPositionFromCache(bone, positionCache);
+
+    getSkeletonChildBones(bone, boneSet).forEach((child) => {
+      if (child === nextTorsoBone) {
+        return;
+      }
+
+      const delta = getBoneWorldPositionFromCache(child, positionCache)
+        .clone()
+        .sub(bonePosition);
+      if (Math.abs(delta.x) <= HUMANOID_AXIS_EPSILON * 4) {
+        return;
+      }
+
+      const score =
+        Math.abs(delta.x) * 2 +
+        Math.max(delta.y, 0) * 0.35 +
+        countSkeletonDescendants(child, boneSet, descendantCounts) * 0.03 +
+        index * 0.1;
+
+      if (delta.x > 0 && score > positiveScore) {
+        positiveX = child;
+        positiveScore = score;
+      }
+
+      if (delta.x < 0 && score > negativeScore) {
+        negativeX = child;
+        negativeScore = score;
+      }
+    });
+  });
+
+  return { positiveX, negativeX };
+}
+
+function resolveLegBranchStarts(
+  hipsBone: THREE.Bone,
+  excludedBone: THREE.Bone | null,
+  boneSet: Set<THREE.Bone>,
+  positionCache: Map<THREE.Bone, THREE.Vector3>,
+  descendantCounts: Map<THREE.Bone, number>,
+): { positiveX: THREE.Bone | null; negativeX: THREE.Bone | null } {
+  let positiveX: THREE.Bone | null = null;
+  let negativeX: THREE.Bone | null = null;
+  let positiveScore = -Infinity;
+  let negativeScore = -Infinity;
+  const hipsPosition = getBoneWorldPositionFromCache(hipsBone, positionCache);
+
+  getSkeletonChildBones(hipsBone, boneSet).forEach((child) => {
+    if (child === excludedBone) {
+      return;
+    }
+
+    const delta = getBoneWorldPositionFromCache(child, positionCache)
+      .clone()
+      .sub(hipsPosition);
+    const score =
+      Math.max(-delta.y, 0) * 2 +
+      Math.abs(delta.x) +
+      countSkeletonDescendants(child, boneSet, descendantCounts) * 0.03;
+
+    if (delta.x > HUMANOID_AXIS_EPSILON && score > positiveScore) {
+      positiveX = child;
+      positiveScore = score;
+    }
+
+    if (delta.x < -HUMANOID_AXIS_EPSILON && score > negativeScore) {
+      negativeX = child;
+      negativeScore = score;
+    }
+  });
+
+  return { positiveX, negativeX };
+}
+
+function assignBoneAlias(
+  aliases: Map<THREE.Bone, StandardHumanoidBoneName>,
+  bone: THREE.Bone | null,
+  alias: StandardHumanoidBoneName,
+): void {
+  if (!bone || aliases.has(bone)) {
+    return;
+  }
+
+  aliases.set(bone, alias);
+}
+
+function assignArmChainAliases(
+  aliases: Map<THREE.Bone, StandardHumanoidBoneName>,
+  chain: THREE.Bone[],
+  side: 'Left' | 'Right',
+): void {
+  if (chain.length === 0) {
+    return;
+  }
+
+  const shoulderAlias = `${side}Shoulder` as StandardHumanoidBoneName;
+  const upperArmAlias = `${side}UpperArm` as StandardHumanoidBoneName;
+  const lowerArmAlias = `${side}LowerArm` as StandardHumanoidBoneName;
+  const handAlias = `${side}Hand` as StandardHumanoidBoneName;
+
+  if (chain.length >= 4) {
+    assignBoneAlias(aliases, chain[0], shoulderAlias);
+    assignBoneAlias(aliases, chain[1], upperArmAlias);
+    assignBoneAlias(aliases, chain[2], lowerArmAlias);
+    assignBoneAlias(aliases, chain[3], handAlias);
+    return;
+  }
+
+  if (chain.length === 3) {
+    assignBoneAlias(aliases, chain[0], upperArmAlias);
+    assignBoneAlias(aliases, chain[1], lowerArmAlias);
+    assignBoneAlias(aliases, chain[2], handAlias);
+    return;
+  }
+
+  if (chain.length === 2) {
+    assignBoneAlias(aliases, chain[0], upperArmAlias);
+    assignBoneAlias(aliases, chain[1], lowerArmAlias);
+    return;
+  }
+
+  assignBoneAlias(aliases, chain[0], upperArmAlias);
+}
+
+function assignLegChainAliases(
+  aliases: Map<THREE.Bone, StandardHumanoidBoneName>,
+  chain: THREE.Bone[],
+  side: 'Left' | 'Right',
+): void {
+  if (chain.length === 0) {
+    return;
+  }
+
+  const upperLegAlias = `${side}UpperLeg` as StandardHumanoidBoneName;
+  const lowerLegAlias = `${side}LowerLeg` as StandardHumanoidBoneName;
+  const footAlias = `${side}Foot` as StandardHumanoidBoneName;
+
+  assignBoneAlias(aliases, chain[0], upperLegAlias);
+  if (chain.length >= 2) {
+    assignBoneAlias(aliases, chain[1], lowerLegAlias);
+  }
+  if (chain.length >= 3) {
+    assignBoneAlias(aliases, chain[2], footAlias);
+  }
+}
+
+function propagateNearestAncestorAliases(
+  skeleton: THREE.Skeleton,
+  aliases: Map<THREE.Bone, StandardHumanoidBoneName>,
+  boneSet: Set<THREE.Bone>,
+): void {
+  skeleton.bones.forEach((bone) => {
+    if (aliases.has(bone)) {
+      return;
+    }
+
+    let parent = bone.parent;
+    while (parent) {
+      if (!(parent instanceof THREE.Bone) || !boneSet.has(parent)) {
+        parent = parent.parent;
+        continue;
+      }
+
+      const parentAlias = aliases.get(parent);
+      if (parentAlias) {
+        aliases.set(bone, parentAlias);
+        return;
+      }
+
+      parent = parent.parent;
+    }
+  });
+}
+
+function hydrateHumanoidBoneAliases(
+  skeleton: THREE.Skeleton,
+): BoneAliasHydrationResult {
+  const directCount = applyRecognizedBoneAliases(skeleton);
+  const aliases = new Map<THREE.Bone, StandardHumanoidBoneName>();
+  const boneSet = new Set(skeleton.bones);
+  const positionCache = new Map<THREE.Bone, THREE.Vector3>();
+  const descendantCounts = new Map<THREE.Bone, number>();
+
+  skeleton.bones.forEach((bone) => {
+    const alias = getResolvedHumanoidBoneName(bone);
+    if (alias) {
+      aliases.set(bone, alias);
+    }
+  });
+
+  if (aliases.size < 4) {
+    const hipsBone = resolveHipsCandidate(
+      skeleton,
+      boneSet,
+      positionCache,
+      descendantCounts,
     );
+    const torsoRoot = hipsBone
+      ? pickDirectionalChild(
+          hipsBone,
+          'up',
+          boneSet,
+          positionCache,
+          descendantCounts,
+        )
+      : null;
+    const torsoChain = extractDirectionalChain(
+      torsoRoot,
+      'up',
+      boneSet,
+      positionCache,
+      descendantCounts,
+    );
+    const chestBone = resolveChestCandidate(torsoChain, boneSet, positionCache);
+    const chestIndex = chestBone ? torsoChain.indexOf(chestBone) : -1;
+    const neckBone = chestBone
+      ? pickDirectionalChild(
+          chestBone,
+          'up',
+          boneSet,
+          positionCache,
+          descendantCounts,
+        )
+      : null;
+    const headBone = neckBone
+      ? pickDirectionalChild(
+          neckBone,
+          'up',
+          boneSet,
+          positionCache,
+          descendantCounts,
+        )
+      : null;
+    const armStarts = resolveSideBranchStarts(
+      torsoChain,
+      boneSet,
+      positionCache,
+      descendantCounts,
+    );
+    const leftArmChain = extractDirectionalChain(
+      armStarts.positiveX,
+      'positiveX',
+      boneSet,
+      positionCache,
+      descendantCounts,
+    );
+    const rightArmChain = extractDirectionalChain(
+      armStarts.negativeX,
+      'negativeX',
+      boneSet,
+      positionCache,
+      descendantCounts,
+    );
+    const legStarts = hipsBone
+      ? resolveLegBranchStarts(
+          hipsBone,
+          torsoRoot,
+          boneSet,
+          positionCache,
+          descendantCounts,
+        )
+      : { positiveX: null, negativeX: null };
+    const leftLegChain = extractDirectionalChain(
+      legStarts.positiveX,
+      'down',
+      boneSet,
+      positionCache,
+      descendantCounts,
+    );
+    const rightLegChain = extractDirectionalChain(
+      legStarts.negativeX,
+      'down',
+      boneSet,
+      positionCache,
+      descendantCounts,
+    );
+
+    assignBoneAlias(aliases, hipsBone, 'Hips');
+    if (torsoChain.length > 0) {
+      if (chestIndex > 0 && chestBone) {
+        assignBoneAlias(aliases, torsoChain[chestIndex - 1], 'Spine');
+        assignBoneAlias(aliases, chestBone, 'Chest');
+      } else if (torsoChain.length > 1) {
+        assignBoneAlias(aliases, torsoChain[0], 'Spine');
+        assignBoneAlias(aliases, torsoChain[1], 'Chest');
+      } else {
+        assignBoneAlias(aliases, torsoChain[0], 'Chest');
+      }
+    }
+
+    assignBoneAlias(aliases, neckBone, 'Neck');
+    assignBoneAlias(aliases, headBone, 'Head');
+    assignArmChainAliases(aliases, leftArmChain, 'Left');
+    assignArmChainAliases(aliases, rightArmChain, 'Right');
+    assignLegChainAliases(aliases, leftLegChain, 'Left');
+    assignLegChainAliases(aliases, rightLegChain, 'Right');
+  }
+
+  propagateNearestAncestorAliases(skeleton, aliases, boneSet);
+  aliases.forEach((alias, bone) => {
+    bone.userData[BONE_ALIAS_USER_DATA_KEY] = alias;
+  });
+
+  return {
+    directCount,
+    aliasedCount: countRecognizedHumanoidBones(skeleton),
+  };
+}
+
+function pushBoneBinding(
+  bones: GarmentBoneBindingMap,
+  boneName: string,
+  binding: GarmentBoneBinding,
+): void {
+  const namedBones = bones.get(boneName) ?? [];
+  if (!namedBones.some((currentBinding) => currentBinding.bone === binding.bone)) {
+    namedBones.push(binding);
+  }
+
+  bones.set(boneName, namedBones);
+}
+
+function registerBoneBinding(
+  bones: GarmentBoneBindingMap,
+  bone: THREE.Bone,
+): void {
+  const binding = captureBoneBinding(bone);
+  const resolvedBoneName = getResolvedHumanoidBoneName(bone);
+
+  if (resolvedBoneName) {
+    pushBoneBinding(bones, resolvedBoneName, binding);
+  }
+
+  if (!resolvedBoneName || resolvedBoneName !== bone.name) {
+    pushBoneBinding(bones, bone.name, binding);
   }
 }
 
@@ -172,12 +766,24 @@ function computeGeometryBounds(root: THREE.Object3D): THREE.Box3 {
       return;
     }
 
-    child.geometry.computeBoundingBox();
-    if (!child.geometry.boundingBox) {
-      return;
-    }
+    const hasSkinAttributes =
+      child.geometry.getAttribute('skinIndex') &&
+      child.geometry.getAttribute('skinWeight');
 
-    childBox.copy(child.geometry.boundingBox);
+    if (child instanceof THREE.SkinnedMesh && hasSkinAttributes) {
+      // 리깅 자산은 스킨 적용 후 실제 표면 바운드를 써야 기본 크기 축소를 막을 수 있다.
+      child.computeBoundingBox();
+      if (!child.boundingBox) {
+        return;
+      }
+      childBox.copy(child.boundingBox);
+    } else {
+      child.geometry.computeBoundingBox();
+      if (!child.geometry.boundingBox) {
+        return;
+      }
+      childBox.copy(child.geometry.boundingBox);
+    }
     const { min, max } = childBox;
     const corners = [
       [min.x, min.y, min.z],
@@ -251,17 +857,17 @@ export function computeGarmentFitProfile(
   scene.updateMatrixWorld(true);
 
   const boundingBox = computeGeometryBounds(scene);
-  const boundsCenter = boundingBox.getCenter(new THREE.Vector3());
-  const boundsSize = boundingBox.getSize(new THREE.Vector3());
+  const fullBoundsCenter = boundingBox.getCenter(new THREE.Vector3());
+  const fullBoundsSize = boundingBox.getSize(new THREE.Vector3());
   const fallbackShoulderCenter = new THREE.Vector3(
-    boundsCenter.x,
-    boundingBox.min.y + boundsSize.y * 0.74,
-    boundsCenter.z,
+    fullBoundsCenter.x,
+    boundingBox.min.y + fullBoundsSize.y * 0.74,
+    fullBoundsCenter.z,
   );
   const fallbackHipCenter = new THREE.Vector3(
-    boundsCenter.x,
-    boundingBox.min.y + boundsSize.y * 0.42,
-    boundsCenter.z,
+    fullBoundsCenter.x,
+    boundingBox.min.y + fullBoundsSize.y * 0.42,
+    fullBoundsCenter.z,
   );
   // UpperArm을 우선 사용한다 — SAM3Body 등 쇄골(clavicle)이 가슴 중심에 있는 모델 대응
   const leftShoulderPosition = getFirstAvailableBonePosition(bones, [
@@ -277,10 +883,10 @@ export function computeGarmentFitProfile(
   const rightUpperLeg = getFirstAvailableBonePosition(bones, ['RightUpperLeg']);
   const leftShoulder =
     leftShoulderPosition ??
-    fallbackShoulderCenter.clone().setX(boundsCenter.x + boundsSize.x * 0.18);
+    fallbackShoulderCenter.clone().setX(fullBoundsCenter.x + fullBoundsSize.x * 0.18);
   const rightShoulder =
     rightShoulderPosition ??
-    fallbackShoulderCenter.clone().setX(boundsCenter.x - boundsSize.x * 0.18);
+    fallbackShoulderCenter.clone().setX(fullBoundsCenter.x - fullBoundsSize.x * 0.18);
   const hips = hipsPosition ?? fallbackHipCenter;
   const shoulderCenter = leftShoulder.clone().add(rightShoulder).multiplyScalar(0.5);
   const hipCenter =
@@ -294,13 +900,29 @@ export function computeGarmentFitProfile(
   const rawReferenceTorsoHeight = shoulderCenter.distanceTo(hipCenter);
   const referenceWidth = hasShoulderAnchors
     ? Math.max(rawReferenceWidth, 0.0001)
-    : Math.max(rawReferenceWidth, boundsSize.x * 0.3, fallbackWidth);
+    : Math.max(rawReferenceWidth, fullBoundsSize.x * 0.3, fallbackWidth);
   const referenceTorsoHeight = hasBoneAnchors
     ? Math.max(rawReferenceTorsoHeight, 0.0001)
-    : Math.max(rawReferenceTorsoHeight, boundsSize.y * 0.28, 0.0001);
+    : Math.max(rawReferenceTorsoHeight, fullBoundsSize.y * 0.28, 0.0001);
   const anchor = hasBoneAnchors
     ? shoulderCenter.clone().add(hipCenter).multiplyScalar(0.5)
-    : boundsCenter.clone();
+    : fullBoundsCenter.clone();
+  const boundsBox = boundingBox.clone();
+
+  if (hasBoneAnchors) {
+    const minTorsoY = Math.min(shoulderCenter.y, hipCenter.y);
+    const maxTorsoY = Math.max(shoulderCenter.y, hipCenter.y);
+
+    boundsBox.min.y = Math.max(boundsBox.min.y, minTorsoY);
+    boundsBox.max.y = Math.min(boundsBox.max.y, maxTorsoY);
+
+    if (boundsBox.max.y <= boundsBox.min.y) {
+      boundsBox.copy(boundingBox);
+    }
+  }
+
+  const boundsCenter = boundsBox.getCenter(new THREE.Vector3());
+  const boundsSize = boundsBox.getSize(new THREE.Vector3());
 
   return {
     anchor,
@@ -308,10 +930,62 @@ export function computeGarmentFitProfile(
     hipCenter,
     referenceWidth,
     referenceTorsoHeight,
+    trackingHeight: Math.max(fullBoundsSize.y, referenceTorsoHeight, 0.0001),
     boundsCenter,
     boundsSize,
     hasBoneAnchors,
   };
+}
+
+/** 의류 fit profile을 아바타 fit profile에 맞춰 로컬 위치/스케일을 정렬한다. */
+export function applyFitProfileAlignment(
+  sourceFit: GarmentFitProfile,
+  targetFit: GarmentFitProfile,
+  target: THREE.Object3D,
+  options: FitProfileAlignmentOptions = {},
+): boolean {
+  if (
+    sourceFit.boundsSize.lengthSq() <= 0 ||
+    targetFit.boundsSize.lengthSq() <= 0
+  ) {
+    return false;
+  }
+
+  const widthScale =
+    targetFit.referenceWidth / Math.max(sourceFit.referenceWidth, MIN_FIT_REFERENCE_SIZE);
+  const torsoScale =
+    targetFit.referenceTorsoHeight /
+    Math.max(sourceFit.referenceTorsoHeight, MIN_FIT_REFERENCE_SIZE);
+  const fittedScale = Math.max(
+    MIN_FIT_SCALE,
+    Math.min(
+      MAX_FIT_SCALE,
+      widthScale * FIT_WIDTH_WEIGHT + torsoScale * FIT_TORSO_WEIGHT,
+    ),
+  );
+  const minimumWearableScale = Math.max(
+    targetFit.boundsSize.x / Math.max(sourceFit.boundsSize.x, MIN_FIT_REFERENCE_SIZE),
+    targetFit.boundsSize.y / Math.max(sourceFit.boundsSize.y, MIN_FIT_REFERENCE_SIZE),
+    targetFit.boundsSize.z / Math.max(sourceFit.boundsSize.z, MIN_FIT_REFERENCE_SIZE),
+  );
+  const baseScale = Math.max(fittedScale, minimumWearableScale);
+
+  if (minimumWearableScale > fittedScale + 0.001) {
+    console.info(
+      `[의류 fit] 아바타 bounds 외곽을 덮도록 최소 스케일 보정: fit ${fittedScale.toFixed(3)} → bounds ${minimumWearableScale.toFixed(3)}`,
+    );
+  }
+
+  const scale = new THREE.Vector3(
+    baseScale * (options.scaleX ?? 1),
+    baseScale * (options.scaleY ?? 1),
+    baseScale * (options.scaleZ ?? 1),
+  ).multiplyScalar(options.scaleMultiplier ?? 1);
+  const position = targetFit.anchor.clone().sub(sourceFit.anchor.clone().multiply(scale));
+
+  target.position.copy(position);
+  target.scale.copy(scale);
+  return true;
 }
 
 function countTotalVertices(root: THREE.Object3D): number {
@@ -355,6 +1029,7 @@ export function createGarmentInstance(
       child.visible = false;
     }
   });
+  scene.updateMatrixWorld(true);
 
   const bones: GarmentBoneBindingMap = new Map();
   const materials: THREE.Material[] = [];
@@ -381,26 +1056,24 @@ export function createGarmentInstance(
     }
 
     if (child instanceof THREE.SkinnedMesh) {
+      const aliasResult = hydrateHumanoidBoneAliases(child.skeleton);
+      if (aliasResult.directCount === 0 && aliasResult.aliasedCount > 0) {
+        console.info(
+          `[의류 인스턴스] 비표준 스켈레톤 별칭 추론 완료: ${child.name || '(unnamed)'} / ${aliasResult.aliasedCount}본`,
+        );
+      }
+
+      if (aliasResult.aliasedCount === 0) {
+        child.visible = false;
+        console.warn(
+          `[의류 인스턴스] 본 체인을 추론할 수 없는 SkinnedMesh를 제외합니다: ${child.name || '(unnamed)'}`,
+        );
+        return;
+      }
+
       skinnedMeshes.push(child);
       child.skeleton.bones.forEach((bone) => {
-        // 다양한 리깅 명명 규칙을 표준 이름으로 정규화하여 등록한다.
-        const standardName = normalizeBoneName(bone.name);
-        const namedBones = bones.get(standardName) ?? [];
-
-        if (!namedBones.some((binding) => binding.bone === bone)) {
-          namedBones.push(captureBoneBinding(bone));
-        }
-
-        bones.set(standardName, namedBones);
-
-        // 원본 이름이 표준 이름과 다르면 원본 이름으로도 등록 (rebind 호환)
-        if (standardName !== bone.name) {
-          const originalBones = bones.get(bone.name) ?? [];
-          if (!originalBones.some((binding) => binding.bone === bone)) {
-            originalBones.push(captureBoneBinding(bone));
-          }
-          bones.set(bone.name, originalBones);
-        }
+        registerBoneBinding(bones, bone);
       });
     }
   });
@@ -414,57 +1087,50 @@ export function createGarmentInstance(
     }
 
     const totalVertices = countTotalVertices(scene);
-
     if (shouldUseStaticMeshMode(totalVertices)) {
       console.info(
-        `[의류 인스턴스] 정점 ${totalVertices.toLocaleString()}개로 런타임 본 폴백을 건너뜁니다.`,
+        `[의류 인스턴스] 정점 ${totalVertices.toLocaleString()}개지만 SkinnedMesh 직접 착의를 위해 런타임 스키닝을 강행합니다.`,
       );
-    } else {
-      const plainMeshes: THREE.Mesh[] = [];
-      scene.traverse((child) => {
-        if (child instanceof THREE.Mesh && !(child instanceof THREE.SkinnedMesh)) {
-          plainMeshes.push(child);
+    }
+
+    const plainMeshes: THREE.Mesh[] = [];
+    scene.traverse((child) => {
+      if (child instanceof THREE.Mesh && !(child instanceof THREE.SkinnedMesh)) {
+        plainMeshes.push(child);
+      }
+    });
+
+    for (const mesh of plainMeshes) {
+      try {
+        const skinned = createSimpleSkinning(mesh);
+        const parent = mesh.parent;
+
+        if (parent) {
+          parent.add(skinned);
+          parent.remove(mesh);
         }
-      });
 
-      for (const mesh of plainMeshes) {
-        try {
-          const skinned = createSimpleSkinning(mesh);
-          const parent = mesh.parent;
+        skinnedMeshes.push(skinned);
+        geometries.push(skinned.geometry);
 
-          if (parent) {
-            parent.add(skinned);
-            parent.remove(mesh);
-          }
-
-          skinnedMeshes.push(skinned);
-          geometries.push(skinned.geometry);
-
-          if (Array.isArray(skinned.material)) {
-            materials.push(...skinned.material);
-          } else {
-            materials.push(skinned.material);
-          }
-
-          skinned.skeleton.bones.forEach((bone) => {
-            const namedBones = bones.get(bone.name) ?? [];
-
-            if (!namedBones.some((binding) => binding.bone === bone)) {
-              namedBones.push(captureBoneBinding(bone));
-            }
-
-            bones.set(bone.name, namedBones);
-          });
-
-          console.info(
-            `[의류 인스턴스] 자동 스키닝 적용 완료: ${mesh.name || '(unnamed)'} / 본 ${skinned.skeleton.bones.length}개`,
-          );
-        } catch (error) {
-          console.warn(
-            '[의류 인스턴스] 자동 스키닝에 실패해 정적 메쉬 모드로 유지합니다.',
-            error,
-          );
+        if (Array.isArray(skinned.material)) {
+          materials.push(...skinned.material);
+        } else {
+          materials.push(skinned.material);
         }
+
+        skinned.skeleton.bones.forEach((bone) => {
+          registerBoneBinding(bones, bone);
+        });
+
+        console.info(
+          `[의류 인스턴스] 자동 스키닝 적용 완료: ${mesh.name || '(unnamed)'} / 본 ${skinned.skeleton.bones.length}개`,
+        );
+      } catch (error) {
+        console.warn(
+          '[의류 인스턴스] 자동 스키닝에 실패해 아바타 착의를 중단합니다.',
+          error,
+        );
       }
     }
   }
@@ -482,11 +1148,10 @@ function buildSharedAvatarSkeleton(
 
   for (let index = 0; index < mesh.skeleton.bones.length; index += 1) {
     const garmentBone = mesh.skeleton.bones[index];
-    // 원본 이름과 표준화 이름 모두 시도
-    const standardName = normalizeBoneName(garmentBone.name);
+    const standardName = getResolvedHumanoidBoneName(garmentBone);
     const avatarBone =
       avatarBones.get(garmentBone.name)?.[0]?.bone ??
-      avatarBones.get(standardName)?.[0]?.bone;
+      (standardName ? avatarBones.get(standardName)?.[0]?.bone : undefined);
 
     if (!avatarBone) {
       // 매칭 안 되는 본은 Hips(루트)로 폴백
@@ -507,10 +1172,12 @@ function buildSharedAvatarSkeleton(
     );
   }
 
-  return new THREE.Skeleton(
-    sharedBones,
-    mesh.skeleton.boneInverses.map((inverse) => inverse.clone()),
-  );
+  const uniqueBones = new Set(sharedBones);
+  uniqueBones.forEach((bone) => {
+    bone.updateWorldMatrix(true, false);
+  });
+
+  return new THREE.Skeleton(sharedBones);
 }
 
 export function rebindSkinnedMeshesToAvatar(
@@ -525,8 +1192,14 @@ export function rebindSkinnedMeshesToAvatar(
       return;
     }
 
+    // DetachedBind는 바인드 시점의 bindMatrix를 그대로 유지하므로
+    // fit 정렬 뒤 현재 mesh 월드 행렬로 다시 바인딩해야
+    // 아바타 본과 의류 루트 좌표계가 동일하게 맞춰진다.
+    mesh.updateWorldMatrix(true, false);
     mesh.bindMode = THREE.DetachedBindMode;
-    mesh.bind(sharedSkeleton, mesh.bindMatrix.clone());
+    mesh.bind(sharedSkeleton, mesh.matrixWorld.clone());
+    mesh.skeleton.update();
+    mesh.updateMatrixWorld(true);
     reboundCount += 1;
   });
 
