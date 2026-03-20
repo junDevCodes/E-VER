@@ -5,12 +5,12 @@ services:
   # PostgreSQL 데이터베이스
   db:
     image: postgres:16-alpine
-    container_name: autofit-db
+    container_name: ever-db
     restart: unless-stopped
     environment:
-      POSTGRES_USER: autofit
-      POSTGRES_PASSWORD: autofit
-      POSTGRES_DB: autofit
+      POSTGRES_USER: ever
+      POSTGRES_PASSWORD: ever
+      POSTGRES_DB: ever
     ports:
       - "5432:5432"
     volumes:
@@ -18,7 +18,7 @@ services:
     networks:
       - app-network
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U autofit"]
+      test: ["CMD-SHELL", "pg_isready -U ever"]
       interval: 5s
       timeout: 3s
       retries: 5
@@ -28,14 +28,14 @@ services:
     build:
       context: ../backend
       dockerfile: Dockerfile
-    container_name: autofit-backend
+    container_name: ever-backend
     restart: unless-stopped
     ports:
       - "8000:8000"
     env_file:
       - ../.env
     environment:
-      - DATABASE_URL=postgresql+asyncpg://autofit:autofit@db:5432/autofit
+      - DATABASE_URL=postgresql+asyncpg://ever:ever@db:5432/ever
     volumes:
       - ../backend:/app
       - ../assets:/assets
@@ -51,7 +51,7 @@ services:
     build:
       context: ../frontend
       dockerfile: Dockerfile
-    container_name: autofit-frontend
+    container_name: ever-frontend
     restart: unless-stopped
     ports:
       - "3000:3000"
@@ -70,7 +70,7 @@ services:
   # Nginx 리버스 프록시
   nginx:
     image: nginx:alpine
-    container_name: autofit-nginx
+    container_name: ever-nginx
     restart: unless-stopped
     ports:
       - "80:80"

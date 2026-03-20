@@ -1,4 +1,4 @@
-# AutoFit 프로젝트 공통 명령어
+# Ever 프로젝트 공통 명령어
 # 사용법: make <명령어>
 
 COMPOSE_FILE := infra/docker-compose.yml
@@ -39,7 +39,7 @@ frontend-logs:
 
 ## PostgreSQL 셸 접속
 db-shell:
-	docker compose -f $(COMPOSE_FILE) exec db psql -U autofit
+	docker compose -f $(COMPOSE_FILE) exec db psql -U ever
 
 ## 시드 데이터 로드
 seed:
