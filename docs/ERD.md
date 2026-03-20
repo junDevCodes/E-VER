@@ -459,12 +459,14 @@ CREATE TABLE garment_images (
 | sleeve_length_cm | NUMERIC(5,1) | - | 소매길이 (cm) |
 | inseam_cm | NUMERIC(5,1) | - | 인심 (cm, 하의용) |
 | rise_cm | NUMERIC(5,1) | - | 밑위 (cm, 하의용) |
+| thigh_cm | NUMERIC(5,1) | - | 허벅지 (cm, 하의용) — 2D 이미지 시착 thigh ease 분석에 사용 |
+| hem_cm | NUMERIC(5,1) | - | 밑단 (cm) — 하의/아우터 밑단 폭 |
 | created_at | TIMESTAMPTZ | DEFAULT NOW() | 생성 일시 |
 | updated_at | TIMESTAMPTZ | DEFAULT NOW() | 수정 일시 |
 
 > 모든 치수 컬럼은 NULL 허용 — 카테고리별 필요 항목이 다르기 때문.
 > - 상의(top): shoulder_width_cm, chest_width_cm, total_length_cm, sleeve_length_cm 필수 권장
-> - 하의(bottom): waist_width_cm, hip_width_cm, total_length_cm, inseam_cm, rise_cm 필수 권장
+> - 하의(bottom): waist_width_cm, hip_width_cm, total_length_cm, inseam_cm, rise_cm, thigh_cm 필수 권장
 > - 원피스(dress): shoulder_width_cm, chest_width_cm, waist_width_cm, total_length_cm 필수 권장
 > - 아우터(outer): shoulder_width_cm, chest_width_cm, total_length_cm, sleeve_length_cm 필수 권장
 
@@ -485,6 +487,8 @@ CREATE TABLE garment_sizes (
     sleeve_length_cm NUMERIC(5,1),
     inseam_cm NUMERIC(5,1),
     rise_cm NUMERIC(5,1),
+    thigh_cm NUMERIC(5,1),
+    hem_cm NUMERIC(5,1),
     created_at TIMESTAMPTZ DEFAULT NOW(),
     updated_at TIMESTAMPTZ DEFAULT NOW(),
     CONSTRAINT uq_garment_size UNIQUE (garment_id, size_label),
@@ -1591,6 +1595,8 @@ erDiagram
         NUMERIC sleeve_length_cm
         NUMERIC inseam_cm
         NUMERIC rise_cm
+        NUMERIC thigh_cm
+        NUMERIC hem_cm
         TIMESTAMPTZ created_at
         TIMESTAMPTZ updated_at
     }
@@ -1967,7 +1973,7 @@ ORDER BY gs.size_label;
 | brands | — | ❌ 미구현 | garments.brand가 VARCHAR(100), FK 관계 아님 |
 | garments | garment.py `Garment` | ⚠️ v1 | `int` PK, `brand` VARCHAR, material/price/asset_status/is_active 없음 |
 | garment_images | — | ❌ 미구현 | 상품 이미지 다각도 |
-| garment_sizes | garment.py `GarmentSize` | ⚠️ v1 | `label` vs ERD `size_label`, fit_type DEPRECATED, sleeve_length/inseam/rise 없음 |
+| garment_sizes | garment.py `GarmentSize` | ⚠️ v1 | `label` vs ERD `size_label`, fit_type DEPRECATED, sleeve_length/inseam/rise/thigh/hem 없음 |
 | garment_variants | — | ❌ 미구현 | 색상·패턴·3D 모델 변형 |
 | tags, garment_tags | — | ❌ 미구현 | 태그 시스템 |
 | favorites | — | ❌ 미구현 | 즐겨찾기 |

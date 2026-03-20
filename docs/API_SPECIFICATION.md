@@ -1830,7 +1830,7 @@ def call_colab_endpoint(colab_url: str, api_name: str, **kwargs):
 | height_cm | number | O | 키 (cm) |
 | weight_kg | number | X | 몸무게 (kg) |
 | gender | string | O | `male` 또는 `female` |
-| selected_size | string | X | 특정 사이즈만 분석할 경우 (`XS`/`S`/`M`/`L`/`XL`/`XXL`/`FREE`) |
+| selected_size | string | X | 특정 사이즈만 분석할 경우 (`XS`/`S`/`M`/`L`/`XL`/`2XL`/`FREE`) |
 | operation | string | X | 착장 모드 (`replace`, `layer_outside`, `layer_under`) |
 | outfit_state | string(JSON) | X | 현재 착장 상태. `layer_outside`/`layer_under`일 때 기준 의류/슬롯 정보를 전달 |
 | body_data_consent | boolean | X | 신체 데이터/생성 결과 저장 동의 여부. 로그인 사용자만 `true` 가능 |
@@ -1877,12 +1877,26 @@ def call_colab_endpoint(colab_url: str, api_name: str, **kwargs):
       "garment_size_id": "770e8400-e29b-41d4-a716-446655440010",
       "size": "M",
       "is_wearable": true,
-      "overall_fit_label": "regular",
+      "overall_fit_label": "semi-fitted",
       "shoulder_ease_cm": 2.8,
       "chest_ease_cm": 3.5,
       "waist_ease_cm": 1.0,
       "hip_ease_cm": null,
-      "unwearable_reason": null
+      "thigh_ease_cm": null,
+      "shoulder_fit_label": "fitted",
+      "chest_fit_label": "semi-fitted",
+      "waist_fit_label": "close fitting",
+      "hip_fit_label": null,
+      "sleeve_length_label": null,
+      "garment_length_label": null,
+      "unwearable_reason": null,
+      "body_measurements_used": {
+        "height_cm": 175.5,
+        "weight_kg": 68.0,
+        "shoulder_width_cm": 44.2,
+        "chest_cm": 96.5,
+        "waist_cm": 80.3
+      }
     }
   ],
   "created_at": "2026-03-16T12:00:00Z"
@@ -1935,12 +1949,26 @@ def call_colab_endpoint(colab_url: str, api_name: str, **kwargs):
     "garment_size_id": "770e8400-e29b-41d4-a716-446655440010",
     "size": "M",
     "is_wearable": true,
-    "overall_fit_label": "regular",
+    "overall_fit_label": "semi-fitted",
     "shoulder_ease_cm": 2.8,
     "chest_ease_cm": 3.5,
     "waist_ease_cm": 1.0,
     "hip_ease_cm": null,
+    "thigh_ease_cm": null,
+    "shoulder_fit_label": "fitted",
+    "chest_fit_label": "semi-fitted",
+    "waist_fit_label": "close fitting",
+    "hip_fit_label": null,
+    "sleeve_length_label": null,
+    "garment_length_label": null,
     "unwearable_reason": null,
+    "body_measurements_used": {
+      "height_cm": 175.5,
+      "weight_kg": 68.0,
+      "shoulder_width_cm": 44.2,
+      "chest_cm": 96.5,
+      "waist_cm": 80.3
+    },
     "created_at": "2026-03-16T12:00:05Z"
   }
 ]

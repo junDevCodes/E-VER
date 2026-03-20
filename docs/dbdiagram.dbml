@@ -155,6 +155,8 @@ Table garment_sizes {
   sleeve_length_cm NUMERIC [note: '소매길이 (cm)']
   inseam_cm NUMERIC [note: '인심 (cm, 하의용)']
   rise_cm NUMERIC [note: '밑위 (cm, 하의용)']
+  thigh_cm NUMERIC [note: '허벅지 (cm, 하의용) — 2D 이미지 시착 thigh ease 분석에 사용']
+  hem_cm NUMERIC [note: '밑단 (cm) — 하의/아우터 밑단 폭']
   created_at TIMESTAMPTZ [default: `NOW()`, note: '생성 일시']
   updated_at TIMESTAMPTZ [default: `NOW()`, note: '수정 일시']
 
