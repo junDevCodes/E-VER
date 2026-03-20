@@ -29,4 +29,40 @@ describe('garmentInstance runtime skinning', () => {
     vi.doUnmock('@/lib/rigging/simpleSkinning');
     vi.resetModules();
   });
+
+  it('정점 수가 많아도 런타임 스키닝 경로를 유지해야 한다', async () => {
+    vi.resetModules();
+    const createSimpleSkinning = vi.fn((mesh: THREE.Mesh) => {
+      const skinned = new THREE.SkinnedMesh(mesh.geometry, mesh.material);
+      const bone = new THREE.Bone();
+      bone.name = 'Chest';
+      skinned.add(bone);
+      skinned.bind(new THREE.Skeleton([bone]));
+      return skinned;
+    });
+
+    vi.doMock('@/lib/rigging/simpleSkinning', () => ({
+      createSimpleSkinning,
+    }));
+
+    const { createGarmentInstance } = await import('@/lib/garment/garmentInstance');
+    const scene = new THREE.Group();
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute(
+      'position',
+      new THREE.Float32BufferAttribute(new Float32Array(300001 * 3), 3),
+    );
+    scene.add(new THREE.Mesh(geometry, new THREE.MeshBasicMaterial()));
+
+    const instance = createGarmentInstance(scene, {
+      enableRuntimeBoneFallback: true,
+    });
+
+    expect(createSimpleSkinning).toHaveBeenCalledTimes(1);
+    expect(instance.skinnedMeshes).toHaveLength(1);
+    expect(instance.bones.get('Chest')).toHaveLength(1);
+
+    vi.doUnmock('@/lib/rigging/simpleSkinning');
+    vi.resetModules();
+  });
 });

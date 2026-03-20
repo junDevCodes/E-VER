@@ -25,6 +25,53 @@ function createLandmarks(): NormalizedLandmark[] {
   return landmarks;
 }
 
+function createSideFacingLandmarks(): NormalizedLandmark[] {
+  const landmarks = createLandmarks();
+
+  landmarks[LANDMARK.LEFT_SHOULDER] = { x: 0.46, y: 0.2, z: 0.08, visibility: 1 };
+  landmarks[LANDMARK.RIGHT_SHOULDER] = { x: 0.54, y: 0.2, z: -0.12, visibility: 1 };
+  landmarks[LANDMARK.LEFT_HIP] = { x: 0.48, y: 0.6, z: 0.03, visibility: 1 };
+  landmarks[LANDMARK.RIGHT_HIP] = { x: 0.52, y: 0.6, z: -0.07, visibility: 1 };
+
+  return landmarks;
+}
+
+function createWorldLandmarks(): NormalizedLandmark[] {
+  const landmarks = Array.from({ length: 33 }, () => ({
+    x: 0,
+    y: 0,
+    z: 0,
+    visibility: 1,
+  }));
+
+  landmarks[LANDMARK.LEFT_SHOULDER] = {
+    x: -0.21,
+    y: 0.62,
+    z: 0,
+    visibility: 1,
+  };
+  landmarks[LANDMARK.RIGHT_SHOULDER] = {
+    x: 0.21,
+    y: 0.62,
+    z: 0,
+    visibility: 1,
+  };
+  landmarks[LANDMARK.LEFT_HIP] = {
+    x: -0.14,
+    y: 0.12,
+    z: 0,
+    visibility: 1,
+  };
+  landmarks[LANDMARK.RIGHT_HIP] = {
+    x: 0.14,
+    y: 0.12,
+    z: 0,
+    visibility: 1,
+  };
+
+  return landmarks;
+}
+
 function createFitProfile(): GarmentFitProfile {
   return {
     anchor: new THREE.Vector3(0, 1, 0),
@@ -32,10 +79,29 @@ function createFitProfile(): GarmentFitProfile {
     hipCenter: new THREE.Vector3(0, 0, 0),
     referenceWidth: 2,
     referenceTorsoHeight: 4,
+    trackingHeight: 8,
     boundsCenter: new THREE.Vector3(),
     boundsSize: new THREE.Vector3(2, 4, 1),
     hasBoneAnchors: true,
   };
+}
+
+function applyFullBodyLandmarks(
+  landmarks: NormalizedLandmark[],
+  options: {
+    topZ?: number;
+    bottomZ?: number;
+    visibility?: number;
+  } = {},
+): void {
+  const topZ = options.topZ ?? 0;
+  const bottomZ = options.bottomZ ?? 0;
+  const visibility = options.visibility ?? 1;
+
+  landmarks[LANDMARK.LEFT_EAR] = { x: 0.47, y: 0.08, z: topZ, visibility };
+  landmarks[LANDMARK.RIGHT_EAR] = { x: 0.53, y: 0.08, z: topZ, visibility };
+  landmarks[LANDMARK.LEFT_ANKLE] = { x: 0.46, y: 0.94, z: bottomZ, visibility };
+  landmarks[LANDMARK.RIGHT_ANKLE] = { x: 0.54, y: 0.94, z: bottomZ, visibility };
 }
 
 describe('trackedModelTransform', () => {
@@ -101,6 +167,30 @@ describe('trackedModelTransform', () => {
     expect(scratch.position.y).toBeCloseTo(-0.4666667);
   });
 
+  it('world landmark 비율이 있으면 측면에서도 어깨 폭 축소를 완화해야 한다', () => {
+    const scratch = createTrackedModelTransformScratch();
+    const landmarks = createLandmarks();
+
+    landmarks[LANDMARK.LEFT_SHOULDER] = { x: 0.46, y: 0.2, z: 0, visibility: 1 };
+    landmarks[LANDMARK.RIGHT_SHOULDER] = { x: 0.54, y: 0.2, z: 0, visibility: 1 };
+
+    updateTrackedModelTransform(
+      createFitProfile(),
+      landmarks,
+      10,
+      10,
+      scratch,
+      {
+        bodyYaw: 0.95,
+        worldLandmarks: createWorldLandmarks(),
+      },
+    );
+
+    expect(scratch.scale.x).toBeGreaterThan(1.3);
+    expect(scratch.scale.y).toBeGreaterThan(1.3);
+    expect(scratch.position.y).toBeLessThan(-0.3);
+  });
+
   it('계산 결과를 Object3D에 반영해야 한다', () => {
     const scratch = createTrackedModelTransformScratch();
     const object = new THREE.Group();
@@ -120,5 +210,128 @@ describe('trackedModelTransform', () => {
     expect(object.scale.x).toBeCloseTo(1);
     expect(object.scale.y).toBeCloseTo(1);
     expect(object.scale.z).toBeCloseTo(1);
+  });
+
+  it('bodyYaw 입력이 없어도 측면 landmark 깊이에서 안정 폭 보정을 유도해야 한다', () => {
+    const scratch = createTrackedModelTransformScratch();
+
+    updateTrackedModelTransform(
+      createFitProfile(),
+      createSideFacingLandmarks(),
+      10,
+      10,
+      scratch,
+    );
+
+    expect(scratch.scale.x).toBeGreaterThan(0.55);
+    expect(scratch.scale.y).toBeGreaterThan(0.55);
+  });
+
+  it('전신 landmark가 보이면 trackingHeight 기준으로 아바타 루트 스케일을 추가 보정해야 한다', () => {
+    const scratch = createTrackedModelTransformScratch();
+    const landmarks = createLandmarks();
+    const fitProfile = {
+      ...createFitProfile(),
+      trackingHeight: 10,
+    };
+
+    applyFullBodyLandmarks(landmarks);
+
+    updateTrackedModelTransform(
+      fitProfile,
+      landmarks,
+      10,
+      10,
+      scratch,
+    );
+
+    expect(scratch.scale.x).toBeLessThan(0.95);
+    expect(scratch.scale.y).toBeLessThan(0.95);
+  });
+
+  it('전신 landmark의 깊이 차이가 커도 루트 스케일은 화면 투영 크기를 기준으로 유지해야 한다', () => {
+    const scratch = createTrackedModelTransformScratch();
+    const landmarks = createLandmarks();
+    const fitProfile = {
+      ...createFitProfile(),
+      trackingHeight: 10,
+    };
+
+    applyFullBodyLandmarks(landmarks, { topZ: 0.6, bottomZ: -0.6 });
+
+    updateTrackedModelTransform(
+      fitProfile,
+      landmarks,
+      10,
+      10,
+      scratch,
+    );
+
+    expect(scratch.scale.x).toBeLessThan(0.95);
+    expect(scratch.scale.y).toBeLessThan(0.95);
+  });
+
+  it('전신 landmark가 잠깐 끊겨도 직전 아바타 스케일을 유지해야 한다', () => {
+    const scratch = createTrackedModelTransformScratch();
+    const fitProfile = {
+      ...createFitProfile(),
+      trackingHeight: 10,
+    };
+    const fullBodyLandmarks = createLandmarks();
+    applyFullBodyLandmarks(fullBodyLandmarks);
+
+    updateTrackedModelTransform(
+      fitProfile,
+      fullBodyLandmarks,
+      10,
+      10,
+      scratch,
+    );
+    const fittedScale = scratch.scale.x;
+
+    updateTrackedModelTransform(
+      fitProfile,
+      createLandmarks(),
+      10,
+      10,
+      scratch,
+    );
+
+    expect(fittedScale).toBeLessThan(0.95);
+    expect(scratch.scale.x).toBeCloseTo(fittedScale);
+    expect(scratch.scale.y).toBeCloseTo(fittedScale);
+  });
+
+  it('전신 landmark 부재가 길어지면 torso 폴백으로 천천히 복귀해야 한다', () => {
+    const scratch = createTrackedModelTransformScratch();
+    const fitProfile = {
+      ...createFitProfile(),
+      trackingHeight: 10,
+    };
+    const fullBodyLandmarks = createLandmarks();
+    applyFullBodyLandmarks(fullBodyLandmarks);
+
+    updateTrackedModelTransform(
+      fitProfile,
+      fullBodyLandmarks,
+      10,
+      10,
+      scratch,
+    );
+    const fittedScale = scratch.scale.x;
+
+    for (let index = 0; index < 12; index += 1) {
+      updateTrackedModelTransform(
+        fitProfile,
+        createLandmarks(),
+        10,
+        10,
+        scratch,
+      );
+    }
+
+    expect(fittedScale).toBeLessThan(0.95);
+    expect(scratch.scale.x).toBeGreaterThan(fittedScale);
+    expect(scratch.scale.x).toBeLessThan(1);
   });
 });

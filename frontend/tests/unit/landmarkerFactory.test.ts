@@ -1,7 +1,10 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import {
   DEFAULT_NUM_POSES,
+  MEDIAPIPE_TASKS_VISION_VERSION,
   MODEL_ASSET_PATHS,
   POSE_DETECTION_INTERVAL,
   WASM_FILES_URL,
@@ -13,6 +16,19 @@ describe('landmarkerFactory 상수', () => {
   it('WASM 파일 URL이 MediaPipe CDN을 가리켜야 한다', () => {
     expect(WASM_FILES_URL).toContain('mediapipe');
     expect(WASM_FILES_URL).toContain('wasm');
+    expect(WASM_FILES_URL).toContain(`@${MEDIAPIPE_TASKS_VISION_VERSION}/wasm`);
+  });
+
+  it('설치한 MediaPipe 패키지 버전과 WASM CDN 버전이 일치해야 한다', () => {
+    const packageJson = JSON.parse(
+      readFileSync(resolve(process.cwd(), 'package.json'), 'utf8'),
+    ) as {
+      dependencies: Record<string, string>;
+    };
+
+    expect(packageJson.dependencies['@mediapipe/tasks-vision']).toBe(
+      MEDIAPIPE_TASKS_VISION_VERSION,
+    );
   });
 
   it('모델 에셋 경로에 lite, full, heavy가 모두 있어야 한다', () => {

@@ -79,8 +79,8 @@ describe('bodyPresetSelection', () => {
   it('fallback 선택은 성별별 기본 preset URL을 생성해야 한다', () => {
     const selection = createFallbackBodyPresetSelection('female');
 
-    expect(selection.presetId).toBe('rigged_avatar');
-    expect(selection.modelUrl).toBe(buildBodyPresetAssetUrl('rigged_avatar'));
+    expect(selection.presetId).toBe('female-m-balanced-balanced');
+    expect(selection.modelUrl).toBe(buildBodyPresetAssetUrl('female-m-balanced-balanced'));
     expect(selection.source).toBe('fallback');
     expect(selection.taxonomy.sizeBand).toBe('M');
     expect(selection.metrics.heightCm).toBeNull();

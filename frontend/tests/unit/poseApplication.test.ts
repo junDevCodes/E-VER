@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import type { NormalizedLandmark } from '@mediapipe/tasks-vision';
 import type { GarmentBoneBinding, GarmentBoneBindingMap } from '@/lib/garment/garmentInstance';
 import type { PoseRig } from '@/types/pose';
-import { DEFAULT_SMOOTHING, LANDMARK } from '@/types/pose';
+import { LANDMARK } from '@/types/pose';
 
 function captureTestBinding(
   bone: THREE.Bone,
@@ -64,7 +64,8 @@ function createTestPoseRig(): PoseRig {
 }
 
 function createTestRefs() {
-  const clock = new THREE.Clock(true);
+  const clock = new THREE.Timer();
+  clock.update(0);
   clock.getDelta = () => 0.2; // slerpFactor = min(1, 0.2*6) = 1.0
   return {
     prevRotationsRef: { current: new Map<string, THREE.Quaternion>() },
@@ -223,5 +224,49 @@ describe('usePoseApplication (PoseRig/landmark rest*delta + slerp)', () => {
 
     expect(solved).toBe(true);
     expect(actual.angleTo(expected)).toBeLessThan(1e-6);
+  });
+
+  it('측면 회전 시 hips 본이 torso twist를 포함해 yaw를 복원해야 한다', async () => {
+    const { applyLandmarkPoseToGarment } = await import('@/components/scene/garment/usePoseApplication');
+    const hips = new THREE.Bone();
+    hips.name = 'Hips';
+
+    const spine = new THREE.Bone();
+    spine.name = 'Spine';
+    spine.position.set(0, 1, 0);
+    hips.add(spine);
+
+    const leftUpperLeg = new THREE.Bone();
+    leftUpperLeg.name = 'LeftUpperLeg';
+    leftUpperLeg.position.set(-0.45, -1, 0);
+    hips.add(leftUpperLeg);
+
+    const rightUpperLeg = new THREE.Bone();
+    rightUpperLeg.name = 'RightUpperLeg';
+    rightUpperLeg.position.set(0.45, -1, 0);
+    hips.add(rightUpperLeg);
+
+    hips.updateWorldMatrix(true, true);
+
+    const bones: GarmentBoneBindingMap = new Map([
+      ['Hips', [captureTestBinding(hips)]],
+      ['Spine', [captureTestBinding(spine)]],
+      ['LeftUpperLeg', [captureTestBinding(leftUpperLeg)]],
+      ['RightUpperLeg', [captureTestBinding(rightUpperLeg)]],
+    ]);
+    const refs = createTestRefs();
+    const landmarks = createTestLandmarks();
+
+    landmarks[LANDMARK.LEFT_SHOULDER] = { x: 0.46, y: 0.3, z: 0.12, visibility: 1 };
+    landmarks[LANDMARK.RIGHT_SHOULDER] = { x: 0.54, y: 0.3, z: -0.12, visibility: 1 };
+    landmarks[LANDMARK.LEFT_HIP] = { x: 0.47, y: 0.58, z: 0.06, visibility: 1 };
+    landmarks[LANDMARK.RIGHT_HIP] = { x: 0.53, y: 0.58, z: -0.06, visibility: 1 };
+
+    applyLandmarkPoseToGarment(landmarks, bones, refs);
+
+    const forward = new THREE.Vector3(0, 0, 1).applyQuaternion(hips.quaternion);
+
+    expect(Math.abs(forward.x)).toBeGreaterThan(0.1);
+    expect(hips.quaternion.equals(new THREE.Quaternion())).toBe(false);
   });
 });
