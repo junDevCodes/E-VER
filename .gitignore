@@ -1,5 +1,5 @@
 # ============================================
-# AutoFit 모노레포 .gitignore
+# Ever 모노레포 .gitignore
 # ============================================
 
 # ── OS ──
@@ -158,3 +158,6 @@ frontend/package-lock.json
 
 # ── 문서 초안 ──
 docs/plans/
+
+# ── 대용량 에셋 (MHR 바이너리) ──
+backend/scripts/mhr/mhr_assets/
