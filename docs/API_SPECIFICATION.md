@@ -1,8 +1,8 @@
 # REST API 명세서
 
-> AutoFit v2 WebAR — 백엔드 REST API 전체 명세
-> **문서 버전**: 1.2 | **최종 갱신**: 2026-03-11
-> **적용 범위**: 1~15장은 Launch MVP 구현 계약이다. 단, Section 7 `generate-3d`는 Post-Launch/internal 참고 계약이며 Launch 범위에 포함되지 않는다. 16장은 Post-MVP 참고 부록이다.
+> Ever v2 WebAR — 백엔드 REST API 전체 명세
+> **문서 버전**: 1.3 | **최종 갱신**: 2026-03-17
+> **적용 범위**: 1~15장은 Launch MVP 구현 계약이다. 단, Section 7 `generate-3d` 및 Colab GPU 파이프라인 엔드포인트(`body-avatars/generate`, `vton/image`)는 Post-Launch/internal 참고 계약이며 Launch 범위에 포함되지 않는다. 16장은 Post-MVP 참고 부록이다.
 > **스키마 기준**: DB 컬럼/관계/참조 무결성은 `ERD.md`를 단일 기준으로 한다
 
 ## 1. 공통 설계 원칙
@@ -656,15 +656,14 @@ Refresh Token으로 Access Token을 재발급한다.
       "id": "660e8400-e29b-41d4-a716-446655440010",
       "color": "white",
       "pattern": "solid",
-      "size": "M",
-      "fit_type": "regular",
+      "size_label": "M",
       "is_default": true,
       "model_url": "/assets/garments/550e8400-e29b-41d4-a716-446655440001/660e8400-e29b-41d4-a716-446655440010.glb",
       "shoulder_width_cm": 44.0,
-      "chest_cm": 96.0,
+      "chest_width_cm": 96.0,
       "total_length_cm": 68.0,
-      "waist_cm": null,
-      "hip_cm": null,
+      "waist_width_cm": null,
+      "hip_width_cm": null,
       "sleeve_length_cm": 22.0,
       "inseam_cm": null,
       "rise_cm": null
@@ -673,15 +672,14 @@ Refresh Token으로 Access Token을 재발급한다.
       "id": "660e8400-e29b-41d4-a716-446655440011",
       "color": "black",
       "pattern": "solid",
-      "size": "M",
-      "fit_type": "regular",
+      "size_label": "M",
       "is_default": false,
       "model_url": "/assets/garments/550e8400-e29b-41d4-a716-446655440001/660e8400-e29b-41d4-a716-446655440011.glb",
       "shoulder_width_cm": 44.0,
-      "chest_cm": 96.0,
+      "chest_width_cm": 96.0,
       "total_length_cm": 68.0,
-      "waist_cm": null,
-      "hip_cm": null,
+      "waist_width_cm": null,
+      "hip_width_cm": null,
       "sleeve_length_cm": 22.0,
       "inseam_cm": null,
       "rise_cm": null
@@ -930,14 +928,14 @@ Refresh Token으로 Access Token을 재발급한다.
 ```json
 {
   "include_measurements": true,
-  "target_fit_types": ["slim", "regular", "oversize"]
+  "target_sizes": ["S", "M", "L", "XL", "2XL", "3XL"]
 }
 ```
 
 | 필드 | 타입 | 필수 | 설명 |
 |------|------|------|------|
 | include_measurements | boolean | X | true 시 의류 실측 치수를 Blender 후처리의 스케일 보정/검수 기준으로 사용 |
-| target_fit_types | string[] | X | 생성할 핏 타입 목록. 현재 MVP는 `["regular"]`만 우선 지원 |
+| target_sizes | string[] | X | 생성할 사이즈 목록 (S~3XL). 미지정 시 사이즈 차트에 등록된 전체 사이즈 생성 |
 
 **응답 (200 OK):**
 ```json
@@ -971,6 +969,130 @@ Launch에는 본 엔드포인트가 노출되지 않는다. Post-Launch 승격 �
 
 ---
 
+### Colab Gradio 동적 URL 관리 패턴
+
+> Gradio `share=True`로 생성되는 공개 URL(예: `https://xxxxx.gradio.live`)은 **Colab 세션마다 변경**된다.
+> 클라이언트가 Gradio URL을 직접 호출하지 않고, **백엔드가 proxy로 중계**하여 URL 변경을 흡수한다.
+
+**설계 원칙:**
+
+| 원칙 | 설명 |
+|------|------|
+| 클라이언트 격리 | 프론트엔드/소비자는 Gradio URL을 알 필요 없음. 모든 호출은 `/api/v1/*` 경유 |
+| URL 설정 방식 | 환경 변수 또는 Redis 키로 관리. Colab 노트북 시작 시 자동 등록 또는 운영자 수동 갱신 |
+| 헬스체크 | 백엔드가 Gradio URL에 주기적 health check → 비정상 시 `503` 반환 + 운영자 알림 |
+| 타임아웃 | Gradio 호출 시 요청별 타임아웃 설정 (기본 120초, 모델에 따라 조정) |
+
+**환경 변수 예시:**
+
+```bash
+# .env (백엔드 서버)
+COLAB_TPOSE_URL=https://xxxxx.gradio.live          # flux2-tpose
+COLAB_TRELLIS_URL=https://yyyyy.gradio.live         # TRELLIS.2
+COLAB_SAM3D_URL=https://zzzzz.gradio.live           # SAM 3D Body
+COLAB_VTON_URL=https://bbbbb.gradio.live            # FLUX.2 VTON
+```
+
+**백엔드 proxy 패턴:**
+
+```python
+# 백엔드에서 Colab Gradio를 호출하는 공통 패턴
+from gradio_client import Client
+
+def call_colab_endpoint(colab_url: str, api_name: str, **kwargs):
+    """Gradio endpoint를 동기식으로 호출한다."""
+    client = Client(colab_url)
+    result = client.predict(**kwargs, api_name=api_name)
+    return result
+```
+
+> **향후 전환**: Colab→셀프호스트 GPU 전환 시, 환경 변수만 내부 GPU 서버 URL로 교체하면 클라이언트 코드 변경 없이 전환 가능.
+
+---
+
+### POST /api/v1/body-avatars/generate (user|manager|admin) — Post-Launch/internal
+
+> **Launch 범위 아님**: SAM 3D Body 기반 개인화 아바타 생성. Post-Launch/internal 참고 계약.
+
+사용자 전신 사진으로부터 개인화된 리깅 3D 아바타(GLB)를 생성한다. 백엔드가 Colab SAM 3D Body Gradio endpoint를 proxy 호출한다.
+
+**요청 (multipart/form-data):**
+
+| 필드 | 타입 | 필수 | 설명 |
+|------|------|------|------|
+| photo | File (image/*) | O | 전신 사진 (정면, 서 있는 자세, PNG/JPG) |
+
+**응답 (200 OK):**
+
+```json
+{
+  "avatar_url": "/assets/avatars/{user_id}/rigged_avatar.glb",
+  "status": "ready",
+  "vertices": 7432,
+  "joints": 53,
+  "skinning_verified": true,
+  "method": "personalized",
+  "file_size_kb": 128,
+  "elapsed_seconds": 42.1
+}
+```
+
+**에러:**
+
+- `400 VALIDATION_ERROR`: 이미지 누락 또는 형식 오류
+- `422 UNPROCESSABLE_ENTITY`: 인물 미검출 ("No person detected. Use a clear full-body photo.")
+- `500 INTERNAL_ERROR`: Colab Gradio 호출 실패 또는 MHR/Blender 오류
+- `503 SERVICE_UNAVAILABLE`: Colab 세션 비활성 (Gradio URL 만료)
+
+**폴백 동작:**
+
+- FBX 정점 수 불일치 시: 비개인화 기본 형상 리깅 GLB 반환 (`method: "stock"`)
+- 스키닝 검증 실패 시: `skinning_verified: false` + `avatar_url`에 `_unverified` 접미사
+
+---
+
+### POST /api/v1/vton/image (public) — Post-Launch/internal
+
+> **Launch 범위 아님**: FLUX.2 VTON 이미지 가상 시착 + 사이즈 제어. Post-Launch/internal 참고 계약. 현재 설계 단계.
+
+사용자 사진 + 의류 이미지 + 목표 사이즈를 입력받아 사이즈별 시착 결과 이미지를 생성한다.
+
+**요청 (multipart/form-data + JSON):**
+
+| 필드 | 타입 | 필수 | 설명 |
+|------|------|------|------|
+| photo | File (image/*) | O | 사용자 전신/상반신 사진 |
+| garment_image | File (image/png) | O | 의류 이미지 |
+| target_sizes | string (JSON array) | X | 목표 사이즈 목록 (기본: `["M"]`). 예: `["M","L","XL"]` |
+
+**응답 (200 OK):**
+
+```json
+{
+  "results": [
+    {
+      "size": "M",
+      "image_url": "/assets/generated/{session_id}/vton_M.png",
+      "fit_type": "regular"
+    },
+    {
+      "size": "L",
+      "image_url": "/assets/generated/{session_id}/vton_L.png",
+      "fit_type": "regular"
+    }
+  ],
+  "elapsed_seconds": 35.2
+}
+```
+
+**에러:**
+
+- `400 VALIDATION_ERROR`: 이미지 누락 또는 형식 오류
+- `500 INTERNAL_ERROR`: Colab FLUX.2 VTON 추론 실패
+- `503 SERVICE_UNAVAILABLE`: Colab 세션 비활성
+
+---
+
 ## 8. 의류 변형 API (Garment Variants)
 
 ### GET /api/v1/garments/{garment_id}/variants
@@ -991,15 +1113,14 @@ Launch에는 본 엔드포인트가 노출되지 않는다. Post-Launch 승격 �
     "garment_size_id": "770e8400-e29b-41d4-a716-446655440010",
     "color": "white",
     "pattern": "solid",
-    "size": "M",
-    "fit_type": "regular",
+    "size_label": "M",
     "is_default": true,
     "model_url": "/assets/garments/550e8400-e29b-41d4-a716-446655440001/660e8400-e29b-41d4-a716-446655440010.glb",
     "shoulder_width_cm": 44.0,
-    "chest_cm": 96.0,
+    "chest_width_cm": 96.0,
     "total_length_cm": 68.0,
-    "waist_cm": null,
-    "hip_cm": null,
+    "waist_width_cm": null,
+    "hip_width_cm": null,
     "sleeve_length_cm": 22.0,
     "inseam_cm": null,
     "rise_cm": null
@@ -1009,15 +1130,14 @@ Launch에는 본 엔드포인트가 노출되지 않는다. Post-Launch 승격 �
     "garment_size_id": "770e8400-e29b-41d4-a716-446655440011",
     "color": "white",
     "pattern": "solid",
-    "size": "L",
-    "fit_type": "regular",
+    "size_label": "L",
     "is_default": false,
     "model_url": "/assets/garments/550e8400-e29b-41d4-a716-446655440001/660e8400-e29b-41d4-a716-446655440011.glb",
     "shoulder_width_cm": 46.0,
-    "chest_cm": 100.0,
+    "chest_width_cm": 100.0,
     "total_length_cm": 70.0,
-    "waist_cm": null,
-    "hip_cm": null,
+    "waist_width_cm": null,
+    "hip_width_cm": null,
     "sleeve_length_cm": 23.0,
     "inseam_cm": null,
     "rise_cm": null
@@ -1033,8 +1153,8 @@ Launch에는 본 엔드포인트가 노출되지 않는다. Post-Launch 승격 �
 
 의류 변형 추가. vendor/manager/admin 권한 필요.
 
-> **저장 규칙**: 입력 DTO는 대시보드 UX 단순화를 위해 `size`, `fit_type`, 치수 필드를 함께 받는다.
-> 서버는 내부에서 `(garment_id, size, fit_type, 치수)` 기준으로 `garment_sizes`를 upsert한 뒤
+> **저장 규칙**: 입력 DTO는 대시보드 UX 단순화를 위해 `size_label`, 치수 필드를 함께 받는다.
+> 서버는 내부에서 `(garment_id, size_label, 치수)` 기준으로 `garment_sizes`를 upsert한 뒤
 > 생성/조회된 `garment_size_id`를 `garment_variants`에 연결한다.
 
 **요청:**
@@ -1042,12 +1162,11 @@ Launch에는 본 엔드포인트가 노출되지 않는다. Post-Launch 승격 �
 {
   "color": "navy",
   "pattern": "stripe",
-  "size": "L",
-  "fit_type": "regular",
+  "size_label": "L",
   "is_default": false,
   "model_url": "/assets/garments/550e8400-e29b-41d4-a716-446655440001/660e8400-e29b-41d4-a716-446655440099.glb",
   "shoulder_width_cm": 46.0,
-  "chest_cm": 100.0,
+  "chest_width_cm": 100.0,
   "total_length_cm": 70.0,
   "sleeve_length_cm": 23.0
 }
@@ -1057,15 +1176,14 @@ Launch에는 본 엔드포인트가 노출되지 않는다. Post-Launch 승격 �
 |------|------|------|------|
 | color | string | O | 색상 (1~50자) |
 | pattern | string | X | 패턴 (무지, 스트라이프 등) |
-| size | string | O | 사이즈 (`XS`, `S`, `M`, `L`, `XL`, `XXL`, `FREE`) |
-| fit_type | string | X | 핏 타입 (`slim`, `regular`, `oversize`), 기본값 `regular` |
+| size_label | string | O | 사이즈 라벨 (`XS`, `S`, `M`, `L`, `XL`, `2XL`, `3XL`, `FREE`) — primary identifier |
 | is_default | boolean | X | 기본 변형 여부 (의류당 1개만 true 가능) |
 | model_url | string | X | 변형별 별도 3D 모델 URL |
 | shoulder_width_cm | float | X | `garment_sizes` upsert용 어깨너비 (cm) |
-| chest_cm | float | X | `garment_sizes` upsert용 가슴둘레 (cm) |
+| chest_width_cm | float | X | `garment_sizes` upsert용 가슴단면 (cm) |
 | total_length_cm | float | X | `garment_sizes` upsert용 총장 (cm) |
-| waist_cm | float | X | `garment_sizes` upsert용 허리둘레 (cm) |
-| hip_cm | float | X | `garment_sizes` upsert용 힙둘레 (cm) |
+| waist_width_cm | float | X | `garment_sizes` upsert용 허리단면 (cm) |
+| hip_width_cm | float | X | `garment_sizes` upsert용 힙단면 (cm) |
 | sleeve_length_cm | float | X | `garment_sizes` upsert용 소매길이 (cm) |
 | inseam_cm | float | X | `garment_sizes` upsert용 인심 (cm, 하의용) |
 | rise_cm | float | X | `garment_sizes` upsert용 밑위 (cm, 하의용) |
@@ -1078,12 +1196,11 @@ Launch에는 본 엔드포인트가 노출되지 않는다. Post-Launch 승격 �
   "garment_size_id": "770e8400-e29b-41d4-a716-446655440099",
   "color": "navy",
   "pattern": "stripe",
-  "size": "L",
-  "fit_type": "regular",
+  "size_label": "L",
   "is_default": false,
   "model_url": "/assets/garments/550e8400-e29b-41d4-a716-446655440001/660e8400-e29b-41d4-a716-446655440099.glb",
   "shoulder_width_cm": 46.0,
-  "chest_cm": 100.0,
+  "chest_width_cm": 100.0,
   "total_length_cm": 70.0,
   "sleeve_length_cm": 23.0
 }
@@ -1197,7 +1314,7 @@ Launch에는 본 엔드포인트가 노출되지 않는다. Post-Launch 승격 �
       },
       "variant": {
         "color": "white",
-        "size": "M"
+        "size_label": "M"
       },
       "duration_seconds": 45,
       "created_at": "2026-02-27T09:30:00Z"
@@ -1299,9 +1416,9 @@ Launch에는 본 엔드포인트가 노출되지 않는다. Post-Launch 승격 �
     "torso_or_pelvis_profile": "balanced",
     "model_url": "/assets/body-presets/body_male_m_balanced_balanced.vrm",
     "shoulder_width_cm": 44.0,
-    "chest_cm": 92.0,
-    "waist_cm": 80.0,
-    "hip_cm": 96.0,
+    "chest_circumference_cm": 92.0,
+    "waist_circumference_cm": 80.0,
+    "hip_circumference_cm": 96.0,
     "height_cm": 175.0,
     "arm_length_cm": 60.0,
     "inseam_cm": 78.0,
@@ -1317,9 +1434,9 @@ Launch에는 본 엔드포인트가 노출되지 않는다. Post-Launch 승격 �
     "torso_or_pelvis_profile": "tapered",
     "model_url": "/assets/body-presets/body_female_s_narrow_tapered.vrm",
     "shoulder_width_cm": 36.0,
-    "chest_cm": 82.0,
-    "waist_cm": 64.0,
-    "hip_cm": 88.0,
+    "chest_circumference_cm": 82.0,
+    "waist_circumference_cm": 64.0,
+    "hip_circumference_cm": 88.0,
     "height_cm": 158.0,
     "arm_length_cm": 52.0,
     "inseam_cm": 70.0,
@@ -1330,7 +1447,7 @@ Launch에는 본 엔드포인트가 노출되지 않는다. Post-Launch 승격 �
 ```
 
 > 응답 필드명은 API 전반의 단위 표기 규칙에 맞춰 `_cm` 접미사를 사용한다.
-> `body_presets`는 `gender x size` 전체 격자가 아니라, taxonomy 기반 representative anchor preset 목록을 반환한다.
+> `body_presets`는 SAM3DBody shape_params 사용자별 캐시를 반환한다 (archive.md §14).
 > `body_presets`는 좌우 대칭을 전제하므로 `arm_length_cm`, `inseam_cm` 단일 필드를 사용한다. 좌우 분리 측정값은 `body_measurements`에서 관리한다.
 
 ---
@@ -1506,8 +1623,7 @@ Launch에는 본 엔드포인트가 노출되지 않는다. Post-Launch 승격 �
   },
   "garment_adjustment_input": {
     "garment_id": "garment_123",
-    "size": "M",
-    "fit_type": "regular",
+    "size_label": "M",
     "preset_id": "female_m_balanced_balanced"
   }
 }
@@ -1588,6 +1704,13 @@ Launch에는 본 엔드포인트가 노출되지 않는다. Post-Launch 승격 �
 
 핏 평가 결과를 저장한다.
 
+> **설계 변경 (archive.md §13)**: 기존 suitability % 기반 핏 평가는 폐기. 4부위 가중 사이즈 매칭(어깨 0.35, 가슴 0.35, 소매 0.15, 총장 0.15)으로 대체. 응답에 recommended_size(S~3XL) + confidence를 포함한다.
+> `suitability_pct`, `fit_type` 필드는 deprecated이다.
+>
+> **Size Matching Algorithm 상세**: 4부위 가중 매칭 — shoulder 0.35, chest 0.35, sleeve 0.15, length 0.15. 비대칭 페널티 적용(빡빡한 핏이 헐렁한 핏보다 높은 페널티). 상세 명세는 archive.md §13 참조.
+>
+> **단위 환산**: 매칭 시 신체 둘레 ÷ 2 → 단면 환산 후 의류 단면과 비교
+
 > 핏 평가는 색상/패턴과 무관한 **치수 비교 결과**이므로 `variant_id`가 아니라
 > `garment_size_id`를 저장한다. 시각적 선택 맥락은 `fitting_sessions.variant_id`에서 조회한다.
 
@@ -1600,8 +1723,6 @@ Launch에는 본 엔드포인트가 노출되지 않는다. Post-Launch 승격 �
 {
   "measurement_id": "990e8400-e29b-41d4-a716-446655440001",
   "garment_size_id": "770e8400-e29b-41d4-a716-446655440010",
-  "fit_type": "regular",
-  "suitability_pct": 87.5,
   "accuracy_grade": "standard",
   "shoulder_diff_cm": 2.8,
   "chest_diff_cm": 3.5,
@@ -1620,8 +1741,6 @@ Launch에는 본 엔드포인트가 노출되지 않는다. Post-Launch 승격 �
 |------|------|------|------|
 | measurement_id | UUID | O | 신체 측정 ID |
 | garment_size_id | UUID | O | 의류 사이즈 ID (`garment_sizes.id`, 치수 비교 기준) |
-| fit_type | string | O | 핏 타입 (`slim`, `regular`, `oversize`) |
-| suitability_pct | float | O | 종합 적합도 (%) |
 | accuracy_grade | string | O | 측정 정확도 등급 (`premium`·±1cm, `standard`·±2cm, `estimate`·±5cm) |
 | shoulder_diff_cm | float | X | 어깨 차이 (cm) |
 | chest_diff_cm | float | X | 가슴 차이 (cm) |
@@ -1635,7 +1754,7 @@ Launch에는 본 엔드포인트가 노출되지 않는다. Post-Launch 승격 �
 
 ### POST /api/v1/garments/{garment_id}/evaluate-fit
 
-특정 의류에 대해 즉석 핏 평가를 수행한다. 신체 측정 결과를 입력받아 모든 사이즈x핏 조합의 적합도를 반환한다.
+특정 의류에 대해 즉석 핏 평가를 수행한다. 신체 측정 결과를 입력받아 모든 사이즈(S~3XL)의 적합도를 반환한다.
 
 - **인증**: `(public)` 또는 JWT Bearer (`X-API-Key`는 Post-MVP SDK 참고)
 - 본 엔드포인트는 **저장 없이 계산 결과만 반환**한다.
@@ -1665,17 +1784,15 @@ Launch에는 본 엔드포인트가 노출되지 않는다. Post-Launch 승격 �
     {
       "garment_size_id": "770e8400-e29b-41d4-a716-446655440010",
       "variant_id": "660e8400-e29b-41d4-a716-446655440010",
-      "size": "M",
-      "fit_type": "regular",
-      "suitability_pct": 92.3,
+      "size_label": "M",
+      "confidence": 0.923,
       "is_recommended": true
     },
     {
       "garment_size_id": "770e8400-e29b-41d4-a716-446655440011",
       "variant_id": "660e8400-e29b-41d4-a716-446655440011",
-      "size": "L",
-      "fit_type": "slim",
-      "suitability_pct": 85.1,
+      "size_label": "L",
+      "confidence": 0.851,
       "is_recommended": false
     }
   ]
@@ -1713,7 +1830,7 @@ Launch에는 본 엔드포인트가 노출되지 않는다. Post-Launch 승격 �
 | height_cm | number | O | 키 (cm) |
 | weight_kg | number | X | 몸무게 (kg) |
 | gender | string | O | `male` 또는 `female` |
-| selected_size | string | X | 특정 사이즈만 분석할 경우 (`XS`/`S`/`M`/`L`/`XL`/`XXL`/`FREE`) |
+| selected_size | string | X | 특정 사이즈만 분석할 경우 (`XS`/`S`/`M`/`L`/`XL`/`2XL`/`FREE`) |
 | operation | string | X | 착장 모드 (`replace`, `layer_outside`, `layer_under`) |
 | outfit_state | string(JSON) | X | 현재 착장 상태. `layer_outside`/`layer_under`일 때 기준 의류/슬롯 정보를 전달 |
 | body_data_consent | boolean | X | 신체 데이터/생성 결과 저장 동의 여부. 로그인 사용자만 `true` 가능 |
@@ -1760,12 +1877,26 @@ Launch에는 본 엔드포인트가 노출되지 않는다. Post-Launch 승격 �
       "garment_size_id": "770e8400-e29b-41d4-a716-446655440010",
       "size": "M",
       "is_wearable": true,
-      "overall_fit_label": "regular",
+      "overall_fit_label": "semi-fitted",
       "shoulder_ease_cm": 2.8,
       "chest_ease_cm": 3.5,
       "waist_ease_cm": 1.0,
       "hip_ease_cm": null,
-      "unwearable_reason": null
+      "thigh_ease_cm": null,
+      "shoulder_fit_label": "fitted",
+      "chest_fit_label": "semi-fitted",
+      "waist_fit_label": "close fitting",
+      "hip_fit_label": null,
+      "sleeve_length_label": null,
+      "garment_length_label": null,
+      "unwearable_reason": null,
+      "body_measurements_used": {
+        "height_cm": 175.5,
+        "weight_kg": 68.0,
+        "shoulder_width_cm": 44.2,
+        "chest_cm": 96.5,
+        "waist_cm": 80.3
+      }
     }
   ],
   "created_at": "2026-03-16T12:00:00Z"
@@ -1818,12 +1949,26 @@ Launch에는 본 엔드포인트가 노출되지 않는다. Post-Launch 승격 �
     "garment_size_id": "770e8400-e29b-41d4-a716-446655440010",
     "size": "M",
     "is_wearable": true,
-    "overall_fit_label": "regular",
+    "overall_fit_label": "semi-fitted",
     "shoulder_ease_cm": 2.8,
     "chest_ease_cm": 3.5,
     "waist_ease_cm": 1.0,
     "hip_ease_cm": null,
+    "thigh_ease_cm": null,
+    "shoulder_fit_label": "fitted",
+    "chest_fit_label": "semi-fitted",
+    "waist_fit_label": "close fitting",
+    "hip_fit_label": null,
+    "sleeve_length_label": null,
+    "garment_length_label": null,
     "unwearable_reason": null,
+    "body_measurements_used": {
+      "height_cm": 175.5,
+      "weight_kg": 68.0,
+      "shoulder_width_cm": 44.2,
+      "chest_cm": 96.5,
+      "waist_cm": 80.3
+    },
     "created_at": "2026-03-16T12:00:05Z"
   }
 ]
@@ -2017,7 +2162,7 @@ Origin: https://modernwear.co.kr
 # 1. 로그인 (관리자)
 TOKEN=$(curl -s -X POST /api/v1/auth/login \
   -H "Content-Type: application/json" \
-  -d '{"email":"admin@autofit.com","password":"admin123!"}' \
+  -d '{"email":"admin@ever.com","password":"admin123!"}' \
   | jq -r '.access_token')
 
 # 2. 브랜드 등록
@@ -2057,7 +2202,7 @@ curl -s /api/v1/garments/$GARMENT_ID \
 curl -s -X POST /api/v1/garments/$GARMENT_ID/variants \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{"color":"white","size":"M","shoulder_width_cm":44.0,"chest_cm":96.0,"total_length_cm":68.0,"sleeve_length_cm":22.0}'
+  -d '{"color":"white","size_label":"M","shoulder_width_cm":44.0,"chest_width_cm":96.0,"total_length_cm":68.0,"sleeve_length_cm":22.0}'
 ```
 
 ---
@@ -2126,7 +2271,7 @@ MEASUREMENT_ID=$(curl -s -X POST /api/v1/body-measurements \
 curl -s -X POST /api/v1/fit-evaluations \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
-  -d "{\"measurement_id\":\"$MEASUREMENT_ID\",\"garment_size_id\":\"...\",\"fit_type\":\"regular\",\"suitability_pct\":87.5,\"accuracy_grade\":\"standard\",\"shoulder_diff_cm\":2.8,\"chest_diff_cm\":3.5}"
+  -d "{\"measurement_id\":\"$MEASUREMENT_ID\",\"garment_size_id\":\"...\",\"accuracy_grade\":\"standard\",\"shoulder_diff_cm\":2.8,\"chest_diff_cm\":3.5}"
 
 # 5. 의류별 즉석 핏 평가 (전 사이즈 비교)
 curl -s -X POST /api/v1/garments/550e8400.../evaluate-fit \

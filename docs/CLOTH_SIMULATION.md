@@ -1,7 +1,7 @@
 # Cloth Simulation 설계 문서 (우선순위 기반 계층화)
 
-> **문서 버전**: 2.1
-> **최종 갱신**: 2026-03-11
+> **문서 버전**: 2.2
+> **최종 갱신**: 2026-03-18
 > **범위**: 웹 브라우저 의류 시뮬레이션 설계 (SkinnedMesh 본 바인딩 MVP + 확장 계층)
 
 ---
@@ -19,24 +19,20 @@
 ┌─────────────────────────────────────────────────────────────┐
 │                  우선순위 기반 Cloth Simulation                │
 │                                                             │
-│  P0 (MVP): SkinnedMesh 본 바인딩                             │
+│  P0 (MVP): SkinnedMesh 본 바인딩 + LBS + Spring 보정          │
 │    → PoseMapper 본 회전으로 의류 SkinnedMesh 변형              │
-│    → VRM 아바타 본 구조에 의류 바인딩                          │
-│    → 핏 타입(slim/regular/oversize)별 메쉬 자동 선택           │
+│    → MHR 126본 스켈레톤에 의류 바인딩                          │
+│    → 사이즈별(S~3XL) 독립 GLB 자동 선택                       │
+│    → 소매/밑단 Spring 보정으로 관성·흔들림 표현                │
 │                                                             │
-│  P1 (MVP 필수): Normal Map Animation                        │
+│  P0.5 (텍스처 디테일): Normal Map Animation                  │
 │    → 관절 각도 기반 주름 노멀맵 블렌딩                         │
-│    → 물리 연산 없이 시각적 디테일 보완                         │
-│    → P0만으로는 Candy-Wrapper/주름 부재 등 품질 부족           │
-│    → GPU 비용 < 0.5ms, 정면 뷰에서 사실감 대폭 향상           │
+│    → 실측+실시간+물리 위에 시각적 디테일 보완                  │
+│    → GPU 비용 < 0.5ms, 정면 뷰에서 사실감 향상                │
 │                                                             │
 │  P2: VAT 프리베이크                                          │
 │    → Blender cloth sim → 텍스처 인코딩                       │
 │    → 사전 정의 모션에 대한 고품질 변형                         │
-│                                                             │
-│  P3 (스코프 아웃): 런타임 물리                                │
-│    → WebGPU XPBD 또는 WASM 기반 물리                         │
-│    → 6주 6명 팀에서 구현 비현실적, 도전 과제로 분류            │
 │                                                             │
 └─────────────────────────────────────────────────────────────┘
 ```
@@ -52,16 +48,17 @@
 
 ### 1.4 해결 전략
 
-MVP에서는 SkinnedMesh 본 바인딩(P0) + Normal Map Animation(P1)을 함께 구현한다.
+MVP에서는 SkinnedMesh 본 바인딩(P0) + Normal Map Animation(P0.5)을 함께 구현한다.
 P0만으로는 LBS의 Candy-Wrapper 효과, 주름/접힘 부재, 드레이프 미표현 등
 시각적 사실성이 부족하다 (EA DICE, Activision GDC 2019 "Wrinkling Normal Maps" 등
-산업 레퍼런스에서 확인). P1은 GPU 비용 < 0.5ms로 정면 뷰에서 사실감을 대폭 향상시키므로
+산업 레퍼런스에서 확인). P0.5는 GPU 비용 < 0.5ms로 정면 뷰에서 사실감을 대폭 향상시키므로
 MVP 필수로 포함한다. VAT(P2)는 특정 모션 시퀀스에 대한 고품질 표현이 필요할 때 확장한다.
-런타임 물리(P3)는 도전 과제로 분류한다.
+런타임 물리(LBS + Spring 보정)는 P0에 포함한다. Normal Map Animation은 P0.5이다.
 
-> **피팅 원칙**: 본 문서의 의류 변형은 body-first fitting 구조를 전제로 한다. 즉, 먼저 body preset 선택과 body mesh coarse morph를 수행하고, 그 결과 바디 위에 garment mesh를 size/fit_type 기준으로 미세 조정한다. 목표는 가상 공간 연출이 아니라 실시간 영상에서 실제로 입은 것처럼 보이는 시각적 사실성이다.
+> **본 조작 규칙**: 본 스켈레톤 조작은 회전(rotation)만 허용한다. 본 스케일(scale) 및 위치(position) 변경은 금지한다. (root 본의 위치 이동만 예외)
+> **피팅 원칙**: 본 문서의 의류 변형은 body-first fitting 구조를 전제로 한다. 즉, 먼저 body preset 선택과 body mesh coarse morph를 수행하고, 그 결과 바디 위에 garment mesh를 사이즈(S~3XL) 기준으로 미세 조정한다. 목표는 가상 공간 연출이 아니라 실시간 영상에서 실제로 입은 것처럼 보이는 시각적 사실성이다.
 > **로드맵**: Level 2에서는 body morph + garment adjustment의 책임을 분리해 안정화를 우선한다. 이후 Level 3에서는 garment deformation 품질도 함께 끌어올려 신체 사실성과 의류 사실성을 동시에 높인다.
-> **품질 목표**: 고사양 데스크톱의 상의 중심 캐주얼 룩에서는 P0+P1(+선택적 P2 VAT) 조합으로 거의 실사급에 근접한 라이브 피팅을 지향한다. 모바일은 같은 구조를 유지하되 품질 저감 폴백을 허용한다.
+> **품질 목표**: 고사양 데스크톱의 상의 중심 캐주얼 룩에서는 P0+P0.5(+선택적 P2 VAT) 조합으로 거의 실사급에 근접한 라이브 피팅을 지향한다. 모바일은 같은 구조를 유지하되 품질 저감 폴백을 허용한다.
 > **적용 범위**: 초기 high-realism 보장 범위는 캐주얼 상의/상하의, 정면~3-쿼터 시점, 단일 사용자, 실내 조명 조건으로 한정한다.
 > **Level 3 우선순위 해석**: 의류 변형 고도화는 중요하지만, high-realism 인상에 더 큰 영향을 주는 `occlusion`과 `lighting`을 먼저 해결한 뒤 고급 deformation(VAT/garment-specific sim)을 강화한다.
 
@@ -71,15 +68,15 @@ MVP 필수로 포함한다. VAT(P2)는 특정 모션 시퀀스에 대한 고품�
 
 ### 2.1 개요
 
-VRM 아바타의 본 구조에 의류 glTF 메쉬를 바인딩하여,
+MHR(Meta Human Rig) 126본 스켈레톤에 의류 glTF 메쉬를 바인딩하여,
 아바타 포즈 변경 시 의류가 자동으로 따라가도록 한다.
-런타임 물리 연산 없이 본 가중치(bone weight)만으로 의류 변형을 구현하므로,
+LBS + Spring 보정으로 의류 변형을 구현하며,
 모든 디바이스에서 안정적인 성능을 보장한다.
 
-### 2.2 VRM 아바타 → 의류 바인딩
+### 2.2 MHR 스켈레톤 → 의류 바인딩
 
-의류 메쉬는 VRM 아바타와 동일한 스켈레톤을 공유한다.
-의류 glTF를 제작할 때 아바타 스켈레톤 기준으로 본 가중치를 설정하면,
+의류 메쉬는 MHR 126본 스켈레톤과 동일한 계층 구조를 공유한다.
+의류 glTF를 제작할 때 rigged_avatar.glb의 MHR 스켈레톤 기준으로 본 가중치를 설정하면,
 런타임에는 스켈레톤 참조만 교체하면 된다.
 
 ```typescript
@@ -103,26 +100,30 @@ function rebindGarmentSkeleton(
 }
 ```
 
-### 2.2b VRM 아바타-의류 본 매핑 가이드
+### 2.2b MHR 스켈레톤-의류 본 매핑 가이드
 
-의류 glTF의 본 이름은 VRM Humanoid 본 이름과 일치해야 한다:
+의류 glTF의 본 이름은 MHR(Meta Human Rig) 본 이름과 일치해야 한다:
 
-| VRM Humanoid 본 | Blender 리깅 시 본 이름 | 용도 | 단계 |
-|----------------|----------------------|------|------|
-| hips | hips | 전체 위치/회전 루트 | MVP ✅ |
-| spine | spine | 상체 기울기 | MVP ✅ |
-| chest | chest | 상의 상단 | MVP ✅ |
-| neck | neck | 목, 상의 고정점 | MVP ✅ |
-| upperArm_L/R | upper_arm.L/R | 소매 상단 | MVP ✅ |
-| lowerArm_L/R | lower_arm.L/R | 소매 하단 | MVP ✅ |
-| upperLeg_L/R | upper_leg.L/R | 하의 상단 | MVP ✅ |
-| lowerLeg_L/R | lower_leg.L/R | 하의 하단 | MVP ✅ |
-| upperChest | upper_chest | chest↔neck 사이, 재킷/코트 레이어링 | **P1** |
-| hand_L/R | hand.L/R | 소매단 자연스러움 | **P1** |
-| foot_L/R | foot.L/R | 바지 끝단/신발 시착 | **P2** |
+| MHR 본 | 용도 | MediaPipe 매핑 소스 | 단계 |
+|--------|------|-------------------|------|
+| root | 전체 위치/회전 루트 | 23+24 중점 | MVP ✅ |
+| c_spine0~3 | 상체 기울기 | 11+12 중점 | MVP ✅ |
+| l_clavicle / l_uparm | 왼쪽 어깨 | 11 L shoulder | MVP ✅ |
+| l_lowarm | 왼쪽 팔꿈치 | 13 L elbow | MVP ✅ |
+| l_wrist | 왼쪽 손목 | 15 L wrist | MVP ✅ |
+| r_clavicle / r_uparm | 오른쪽 어깨 | 12 R shoulder | MVP ✅ |
+| r_lowarm | 오른쪽 팔꿈치 | 14 R elbow | MVP ✅ |
+| r_wrist | 오른쪽 손목 | 16 R wrist | MVP ✅ |
+| l_upleg | 왼쪽 힙 | 23 L hip | MVP ✅ |
+| l_lowleg | 왼쪽 무릎 | 25 L knee | MVP ✅ |
+| r_upleg | 오른쪽 힙 | 24 R hip | MVP ✅ |
+| r_lowleg | 오른쪽 무릎 | 26 R knee | MVP ✅ |
+| c_head | 머리 | 0 nose→head | MVP ✅ |
+| twist 본 44개 | 팔/몸통 회전 시 의류 변형 | (부모 본에서 보간) | MVP ✅ |
+| face 본 14개 | 향후 확장 | — | P2 |
 
-Blender에서 의류를 리깅할 때, VRM 아바타의 아마처를 직접 임포트하여
-동일한 본 이름/계층 구조를 공유하도록 한다.
+Blender에서 의류를 리깅할 때, rigged_avatar.glb의 MHR 아마추어를 임포트하여
+Weight Transfer(POLYINTERP_NEAREST)로 본 가중치를 전사한다.
 
 ### 2.3 본 가중치 전이 (Bone Weight Transfer)
 
@@ -145,23 +146,20 @@ interface GarmentAsset {
   garmentType: 'top' | 'bottom' | 'dress' | 'outer' | 'accessory'; // 치마는 bottom에 포함
 }
 
-// 의류 로드 및 아바타 바인딩
+// 의류 로드 및 MHR 아바타 바인딩
 async function loadAndBindGarment(
   garmentUrl: string,
-  vrm: VRM
+  avatarRoot: THREE.Object3D,
+  mhrSkeleton: THREE.Skeleton
 ): Promise<GarmentAsset> {
   const gltf = await loader.loadAsync(garmentUrl);
   const garmentMesh = gltf.scene.children[0] as THREE.SkinnedMesh;
 
-  // 아바타 스켈레톤에 바인딩
-  const avatarSkeleton = vrm.scene.getObjectByProperty(
-    'type', 'SkinnedMesh'
-  ) as THREE.SkinnedMesh;
+  // MHR 스켈레톤에 바인딩
+  bindGarmentToAvatar(garmentMesh, mhrSkeleton);
 
-  bindGarmentToAvatar(garmentMesh, avatarSkeleton.skeleton);
-
-  // 씬에 추가
-  vrm.scene.add(garmentMesh);
+  // 씬에 추가 (아바타는 visible=false, skeleton만 구동)
+  avatarRoot.add(garmentMesh);
 
   return {
     mesh: garmentMesh,
@@ -175,19 +173,19 @@ async function loadAndBindGarment(
 
 | 의류 타입 | 고정 본 | 자유 영역 |
 |----------|---------|----------|
-| 상의/top (T셔츠) | leftShoulder, rightShoulder, neck | 소매 끝단, 밑단 |
-| 아우터/outer (재킷) | leftShoulder, rightShoulder, neck, chest | 소매, 라펠, 밑단 |
-| 하의/bottom (바지) | hips | 바지 끝단 |
-| 하의/bottom (치마) | hips | 전체 치맛단 |
-| 원피스/dress | leftShoulder, rightShoulder, spine | 치맛단 |
+| 상의/top (T셔츠) | l_clavicle, r_clavicle, c_head | 소매 끝단, 밑단 |
+| 아우터/outer (재킷) | l_clavicle, r_clavicle, c_head, c_spine2 | 소매, 라펠, 밑단 |
+| 하의/bottom (바지) | root | 바지 끝단 |
+| 하의/bottom (치마) | root | 전체 치맛단 |
+| 원피스/dress | l_clavicle, r_clavicle, c_spine1 | 치맛단 |
 
 ### 2.5 한계 및 보완
 
-- **Candy-Wrapper 효과**: LBS(Linear Blend Skinning)가 관절 회전 시 중간 메쉬를 과도 수축 (팔꿈치/무릎 굽힘 시 소매가 비정상적으로 납작해짐) → P1 Normal Map으로 시각적 보완
-- **주름/접힘 부재**: 정적 토폴로지만 변환하므로 새 주름 생성 불가 → P1 Normal Map 필수
-- **드레이프 미표현**: 중력에 의한 처짐/흔들림 표현 불가 → P1 Normal Map으로 시각적 보완
-- **관통 문제**: 빠른 포즈 변경 시 의류가 바디를 관통할 수 있음 → **MVP에서는 미해결** (P3에서 Rapier.js 충돌 감지로 보완 예정. MVP에서는 본 스케일링 마진으로 최소화)
-- **소재별 차이 없음**: 면/실크/데님 등 재질 차이 표현 불가 → P1 Normal Map + 텍스처로 보완
+- **Candy-Wrapper 효과**: LBS(Linear Blend Skinning)가 관절 회전 시 중간 메쉬를 과도 수축 (팔꿈치/무릎 굽힘 시 소매가 비정상적으로 납작해짐) → P0.5 Normal Map으로 시각적 보완
+- **주름/접힘 부재**: 정적 토폴로지만 변환하므로 새 주름 생성 불가 → P0.5 Normal Map 필수
+- **드레이프 미표현**: 중력에 의한 처짐/흔들림 표현 불가 → P0.5 Normal Map으로 시각적 보완
+- **관통 문제**: 빠른 포즈 변경 시 의류가 바디를 관통할 수 있음 → **MVP에서는 미해결** (본 회전(rotation only) 기반 변형으로 관통 마진을 최소화)
+- **소재별 차이 없음**: 면/실크/데님 등 재질 차이 표현 불가 → P0.5 Normal Map + 텍스처로 보완
 
 ### 2.5b Stage A 검증 기준 (상의 단독)
 
@@ -245,97 +243,71 @@ Stage B는 상의+하의 동시 피팅에서 waist/hip 연결부와 2벌 동시 
 
 > 위 게이트를 통과하면 재킷/아우터, 원피스/스커트, robustness test로 확장한다.
 
-### 2.6 핏 타입별 메쉬 선택 및 시뮬레이션 파라미터
+### 2.6 사이즈별 독립 GLB 및 시뮬레이션 파라미터
 
-> **MVP 스코프 조정**: MVP에서는 regular 핏만 제작한다.
-> slim/oversize는 런타임에서 본 스케일링으로 근사하며, 후속에서 별도 메쉬로 교체한다.
+> **설계 변경**: FitType 3-variant(slim/regular/oversize) 시스템을 폐기하고,
+> 사이즈별(S~3XL) 독립 GLB를 사용한다. 각 사이즈는 Lattice Modifier(6×4×4)로
+> rigged_avatar.glb 기준 비균일 변형하여 생성한다. 본 스케일링은 근본적으로
+> 부정확하므로 채택하지 않는다. (archive.md §12 참조)
 
-#### 핏 타입별 메쉬 선택 로직
+#### 사이즈별 GLB 선택 로직
 
-사용자의 핏 평가 결과에 따라 적절한 핏 타입 메쉬를 자동 선택하여 로드한다.
+사용자의 신체 측정 결과에 따라 사이즈 매칭 알고리즘(archive.md §13)이
+최적 사이즈를 결정하고, 해당 사이즈의 독립 GLB를 로드한다.
 
 ```typescript
-type FitType = 'slim' | 'regular' | 'oversize';
+type SizeLabel = 'S' | 'M' | 'L' | 'XL' | '2XL' | '3XL';
 
-interface FitTypeMeshConfig {
-  fitType: FitType;
-  meshSuffix: string;        // GLB 파일 접미사
-  boneInfluenceRadius: number; // 본 영향 반경 (높을수록 부드러운 변형)
-  collisionMargin: number;    // 충돌 마진 (높을수록 바디와 간격 넓음)
+interface SizeGLBConfig {
+  sizeLabel: SizeLabel;
+  modelUrl: string;           // 사이즈별 독립 GLB URL
   normalMapIntensity: number; // 노멀맵 강도 (0~1)
 }
 
-const FIT_TYPE_CONFIGS: Record<FitType, FitTypeMeshConfig> = {
-  slim: {
-    fitType: 'slim',
-    meshSuffix: '_slim',
-    boneInfluenceRadius: 0.8,   // 타이트: 본 영향 반경 작음, 밀착 변형
-    collisionMargin: 0.002,     // 최소 마진: 바디에 밀착
-    normalMapIntensity: 0.9,    // 강한 주름: 밀착 시 주름 강조
-  },
-  regular: {
-    fitType: 'regular',
-    meshSuffix: '_regular',
-    boneInfluenceRadius: 1.0,   // 표준: 기본 본 영향 반경
-    collisionMargin: 0.005,     // 표준 마진
-    normalMapIntensity: 0.6,    // 중간 주름
-  },
-  oversize: {
-    fitType: 'oversize',
-    meshSuffix: '_oversize',
-    boneInfluenceRadius: 1.3,   // 넉넉: 본 영향 반경 넓음, 부드러운 변형
-    collisionMargin: 0.01,      // 넓은 마진: 바디와 간격 유지
-    normalMapIntensity: 0.3,    // 약한 주름: 오버사이즈는 주름 적음
-  },
-};
-
-async function loadFitTypeMesh(
-  garmentVariant: { model_url: string; fit_type: FitType },
-  vrm: VRM
+async function loadSizeGLB(
+  sizeLabel: SizeLabel,
+  garmentId: string,
+  mhrSkeleton: THREE.Skeleton
 ): Promise<GarmentAsset> {
-  const config = FIT_TYPE_CONFIGS[garmentVariant.fit_type];
-  const meshUrl = garmentVariant.model_url;
-
-  const gltf = await loader.loadAsync(meshUrl);
+  const modelUrl = `/assets/garments/${garmentId}/${sizeLabel}.glb`;
+  const gltf = await loader.loadAsync(modelUrl);
   const garmentMesh = gltf.scene.children[0] as THREE.SkinnedMesh;
 
-  // 아바타 스켈레톤에 바인딩
-  bindGarmentToAvatar(garmentMesh, getAvatarSkeleton(vrm));
+  // MHR 스켈레톤에 바인딩
+  garmentMesh.bind(mhrSkeleton);
 
   return {
     mesh: garmentMesh,
-    config,
+    sizeLabel,
     pinBones: gltf.userData.pinBones ?? [],
     garmentType: gltf.userData.garmentType ?? 'top',
   };
 }
 ```
 
-#### 핏 타입별 본 가중치 차이
+#### 사이즈별 GLB 특성
 
-| 핏 타입 | 본 영향 반경 | 효과 | 시각적 특징 |
-|---------|------------|------|-----------|
-| `slim` | 0.8 (좁음) | 본 회전에 타이트하게 추종 | 몸에 밀착, 주름 많음 |
-| `regular` | 1.0 (표준) | 기본 추종 | 적당한 여유, 자연스러운 실루엣 |
-| `oversize` | 1.3 (넓음) | 본 회전에 느슨하게 추종 | 넉넉한 실루엣, 부드러운 움직임 |
+| 사이즈 | Lattice 변형 | 노멀맵 강도 | 설명 |
+|--------|-------------|-----------|------|
+| S | 기준 대비 축소 | 0.8 | 작은 사이즈, 의류-바디 간격 좁음 → 주름 강조 |
+| M | 기준 (rigged_avatar 기준) | 0.6 | 기준 사이즈 (Lattice 원본) |
+| L | 기준 대비 확대 | 0.5 | 의류-바디 간격 약간 넓음 |
+| XL | 기준 대비 확대 | 0.4 | 의류-바디 간격 넓음 |
+| 2XL | 기준 대비 확대 + 허용 오차 확장 | 0.3 | 의류-바디 간격 넓음, 허용 오차 확장 |
+| 3XL | 기준 대비 확대 + 허용 오차 확장 | 0.3 | 최대 사이즈, 의류-바디 간격 가장 넓음 |
 
-#### 핏 타입별 충돌 마진
-
-| 핏 타입 | 충돌 마진 | Rapier.js 충돌체 | 설명 |
-|---------|----------|-----------------|------|
-| `slim` | 0.002m | 바디 표면에 밀착 | 최소 간격, 관통 감지 민감 |
-| `regular` | 0.005m | 약간 간격 | 표준 간격, 자연스러운 핏 |
-| `oversize` | 0.01m | 넓은 간격 | 바디와 충분한 공간, 넉넉한 핏 표현 |
+> **참고**: 각 사이즈 GLB는 Blender Lattice Modifier(6×4×4)로 비균일 변형되어
+> 어깨/가슴/허리/힙 비율이 사이즈별로 독립적으로 조정된다.
+> 2XL/3XL은 사이즈 차트 기반 역산 허용 오차가 확장된다 (archive.md §13 참조).
 
 ---
 
 ## 3. 런타임 물리 시뮬레이션
 
-> **P3 도전 과제 -- MVP 범위 밖**
+> **P0 핵심 — LBS + Spring 보정**
 >
-> 6주 6명 팀에서 WebGPU XPBD 구현은 현실적으로 어려움.
-> MVP에서는 SkinnedMesh(P0) + Normal Map(P1)으로 충분한 시착 경험을 제공한다.
-> 아래 내용은 향후 확장 시 참고 자료로 보존한다.
+> SkinnedMesh LBS를 기본으로 하고, 소매/밑단에 Spring 보정을 적용하여
+> 포즈 변화에 따른 관성 표현을 구현한다. WebGPU XPBD는 향후 확장 시 참고 자료로 보존한다.
 
 ### 3.1 Tier 1: WebGPU Compute Shader XPBD
 
@@ -381,11 +353,11 @@ compliance 파라미터를 통해 재질 특성을 정밀하게 제어한다.
 
 | 의류 타입 | 고정 핀 위치 | 부착 본 |
 |----------|------------|---------|
-| 상의/top (T셔츠) | 양쪽 어깨 꼭대기, 목둘레 | LeftShoulder, RightShoulder, Neck |
-| 아우터/outer (재킷) | 양쪽 어깨, 목둘레, 가슴 중앙 | LeftShoulder, RightShoulder, Neck, Chest |
-| 하의/bottom (바지) | 허리 둘레 전체 | Hips |
-| 하의/bottom (치마) | 허리 둘레 전체 | Hips |
-| 원피스/dress | 양쪽 어깨 + 허리 | LeftShoulder, RightShoulder, Spine |
+| 상의/top (T셔츠) | 양쪽 어깨 꼭대기, 목둘레 | l_clavicle, r_clavicle, c_head |
+| 아우터/outer (재킷) | 양쪽 어깨, 목둘레, 가슴 중앙 | l_clavicle, r_clavicle, c_head, c_spine2 |
+| 하의/bottom (바지) | 허리 둘레 전체 | root |
+| 하의/bottom (치마) | 허리 둘레 전체 | root |
+| 원피스/dress | 양쪽 어깨 + 허리 | l_clavicle, r_clavicle, c_spine1 |
 
 **자유 노드 (물리 시뮬레이션 대상)**:
 - 치맛단, 소매 끝단, 후드, 칼라, 리본
@@ -515,58 +487,75 @@ fn solve_distance_constraints(@builtin(global_invocation_id) id: vec3u) {
 
 ---
 
-### 3.2 Rapier.js 충돌 감지 (물리 보조)
+### 3.2 LBS + Spring 보정 (P0 런타임 물리)
 
 #### 3.2.1 개요
 
-Rapier.js는 SoftBody를 지원하지 않으므로 cloth sim 자체에는 사용할 수 없다.
-대신 **충돌 감지(의류-바디 관통 방지)** 와 **강체 물리(액세서리)**에 활용한다.
-
-SkinnedMesh 본 바인딩(P0)에서 빠른 포즈 변경 시 발생할 수 있는
-의류-바디 관통 문제를 Rapier.js 충돌 감지로 보완한다.
+SkinnedMesh LBS를 기본으로 하고, 소매/밑단 등 자유 영역에 Spring 보정을
+적용하여 포즈 변화에 따른 관성·흔들림을 표현한다. 외부 물리 엔진(Rapier.js 등)은
+사용하지 않으며, 경량 Spring 시뮬레이션으로 구현한다.
 
 ```typescript
-import { RigidBody, CuboidCollider } from '@react-three/rapier';
+interface SpringNode {
+  boneIndex: number;       // 대상 본 인덱스
+  restOffset: THREE.Vector3; // 본 기준 rest 위치
+  velocity: THREE.Vector3;   // 현재 속도
+  stiffness: number;       // 스프링 강성 (0~1)
+  damping: number;         // 감쇠 계수 (0~1)
+}
 
-// 바디 충돌체 설정 (아바타 본 위치 기반)
-function createBodyColliders(vrm: VRM): ColliderConfig[] {
-  return [
-    { bone: 'chest', shape: 'cuboid', halfExtents: [0.15, 0.2, 0.1] },
-    { bone: 'hips', shape: 'cuboid', halfExtents: [0.15, 0.1, 0.1] },
-    { bone: 'leftUpperArm', shape: 'capsule', halfHeight: 0.12, radius: 0.04 },
-    { bone: 'rightUpperArm', shape: 'capsule', halfHeight: 0.12, radius: 0.04 },
-    // ... 필요한 본에 충돌체 추가
-  ];
+// MHR 스켈레톤에서 Spring 보정 대상 본 조회
+function createSpringNodes(
+  mhrSkeleton: THREE.Skeleton,
+  garmentType: GarmentAsset['garmentType']
+): SpringNode[] {
+  const freeZoneBones = FREE_ZONE_BONES[garmentType]; // 소매 끝단, 밑단 등
+  return freeZoneBones.map(boneName => {
+    const bone = mhrSkeleton.getBoneByName(boneName);
+    if (!bone) return null;
+    return {
+      boneIndex: mhrSkeleton.bones.indexOf(bone),
+      restOffset: new THREE.Vector3(),
+      velocity: new THREE.Vector3(),
+      stiffness: 0.3,
+      damping: 0.85,
+    };
+  }).filter(Boolean) as SpringNode[];
+}
+
+// 매 프레임 Spring 보정 업데이트
+function updateSpringCorrection(
+  nodes: SpringNode[],
+  skeleton: THREE.Skeleton,
+  dt: number
+): void {
+  for (const node of nodes) {
+    const bone = skeleton.bones[node.boneIndex];
+    const target = bone.position.clone().add(node.restOffset);
+    const displacement = target.clone().sub(bone.position);
+
+    // Spring force: F = -k * x - c * v
+    const force = displacement.multiplyScalar(node.stiffness)
+      .sub(node.velocity.clone().multiplyScalar(node.damping));
+
+    node.velocity.add(force.multiplyScalar(dt));
+    bone.position.add(node.velocity.clone().multiplyScalar(dt));
+  }
 }
 ```
 
-#### 핏 타입별 충돌 파라미터 적용
+#### 3.2.2 Spring 보정 대상 본 (garmentType별)
 
-```typescript
-function applyFitTypeCollisionParams(
-  colliders: ColliderConfig[],
-  fitType: FitType
-): ColliderConfig[] {
-  const config = FIT_TYPE_CONFIGS[fitType];
+| 의류 타입 | 자유 영역 본 | 설명 |
+|----------|------------|------|
+| top | l_lowarm, r_lowarm, c_spine0 | 소매 끝단, 밑단 |
+| outer | l_lowarm, r_lowarm, c_spine0 | 소매, 밑단, 라펠 |
+| bottom | l_lowleg, r_lowleg | 바지 끝단 |
+| dress | l_lowarm, r_lowarm, l_upleg, r_upleg | 소매 끝단, 치맛단 |
 
-  return colliders.map(collider => ({
-    ...collider,
-    // 핏 타입에 따라 충돌체 크기 조정
-    halfExtents: collider.halfExtents
-      ? collider.halfExtents.map(e => e + config.collisionMargin) as [number, number, number]
-      : undefined,
-    radius: collider.radius
-      ? collider.radius + config.collisionMargin
-      : undefined,
-  }));
-}
-```
+#### 3.2.3 Ammo.js btSoftBody (참고용)
 
-#### 3.2.2 Ammo.js btSoftBody (P3 참고용)
-
-> **P3 참고 자료** -- 아래 코드는 런타임 물리(P3) 구현 시 참고용으로 보존한다.
-> Ammo.js는 SoftBody를 지원하지만, 무거운 WASM 번들(1MB+)과
-> TypeScript 타입 미흡 등의 DX 문제로 채택하지 않았다.
+> **참고**: 아래 코드는 P3 향후 검토용 참고 자료이다. P0 MVP에서는 LBS + Spring 보정만 사용하며, 외부 물리 엔진(Ammo.js, Rapier.js 등)은 사용하지 않는다.
 
 ```typescript
 import Ammo from 'ammo.js';
@@ -783,11 +772,11 @@ function selectVATFrame(
 
 ---
 
-## 5. P1: Normal Map Animation
+## 5. P0.5: Normal Map Animation
 
 ### 5.1 개요
 
-물리 시뮬레이션 없이 관절 각도에 따른 주름을 표현하기 위해,
+P0(실측 + 실시간 + 물리) 위에 텍스처 디테일을 추가하기 위해,
 프리셋 노멀맵을 블렌딩하는 방식이다.
 물리 연산 비용 제로로 시각적 품질을 향상시킨다.
 
@@ -824,7 +813,7 @@ function selectVATFrame(
 > **MVP 제작 전략**:
 > - Stage A 착수 시점에는 의류 타입별 generic 노멀맵 1세트를 최소 기준으로 준비한다.
 > - Launch 전 품질 고정 단계에서 우선 의류 5벌에 대해 2~4장 preset 세트로 확장한다.
-> - 베이킹 자동화 일정이 밀릴 경우, Launch 합격 기준은 `generic preset + fit_type별 강도 조절` 조합으로 먼저 맞추고 이후 per-garment 세트를 보강한다.
+> - 베이킹 자동화 일정이 밀릴 경우, Launch 합격 기준은 `generic preset + 사이즈별 강도 조절` 조합으로 먼저 맞추고 이후 per-garment 세트를 보강한다.
 
 | 의류 타입 | 노멀맵 수 | 변화 영역 | 설명 |
 |----------|----------|----------|------|
@@ -834,22 +823,18 @@ function selectVATFrame(
 | 치마 | 2장 | 전체 | 정적(서기)/동적(걷기) |
 | 재킷 | 4장 | 소매, 앞판, 등판, 라펠 | 가장 복잡한 주름 패턴 |
 
-### 5.3b 핏 타입별 노멀맵 강도
+### 5.3b 사이즈별 노멀맵 강도
 
-핏 타입에 따라 노멀맵 블렌딩 강도를 조정한다. 슬림핏은 주름이 강하고, 오버핏은 주름이 약하다.
-
-| 핏 타입 | 노멀맵 강도 | 근거 |
-|---------|-----------|------|
-| `slim` | 0.9 (강함) | 몸에 밀착되어 관절 주름이 선명하게 드러남 |
-| `regular` | 0.6 (중간) | 적당한 여유량으로 자연스러운 주름 |
-| `oversize` | 0.3 (약함) | 넉넉한 여유로 주름이 거의 없음, 부드러운 표면 |
+사이즈별 독립 GLB에 내장된 노멀맵 강도를 조정한다.
+작은 사이즈일수록 몸에 밀착되어 주름이 강하고, 큰 사이즈일수록 여유가 많아 주름이 약하다.
+(§2.6 사이즈별 GLB 특성 테이블 참조)
 
 ```typescript
 function getAdjustedWrinkleBlend(
   elbowAngle: number,
-  fitType: FitType
+  sizeLabel: SizeLabel
 ): { blendFactorAB: number; blendFactorBC: number } {
-  const intensity = FIT_TYPE_CONFIGS[fitType].normalMapIntensity;
+  const intensity = SIZE_NORMAL_MAP_INTENSITY[sizeLabel];
 
   let blendFactorAB = 0;
   let blendFactorBC = 0;
@@ -867,6 +852,16 @@ function getAdjustedWrinkleBlend(
 
   return { blendFactorAB, blendFactorBC };
 }
+
+// §2.6 테이블과 동일한 값
+const SIZE_NORMAL_MAP_INTENSITY: Record<SizeLabel, number> = {
+  S: 0.8,
+  M: 0.6,
+  L: 0.5,
+  XL: 0.4,
+  '2XL': 0.3,
+  '3XL': 0.3,
+};
 ```
 
 ### 5.4 런타임 블렌딩
@@ -925,7 +920,7 @@ function updateWrinkleBlend(elbowAngle: number): void {
 
 ### 5.5 Normal Map + SkinnedMesh 결합
 
-P0(SkinnedMesh 본 바인딩)과 P1(Normal Map Animation)을 결합하면
+P0(SkinnedMesh 본 바인딩)과 P0.5(Normal Map Animation)을 결합하면
 큰 동작은 본 바인딩으로, 미세한 주름은 노멀맵으로 표현하여 최적의 품질을 달성한다.
 
 ```
@@ -946,14 +941,14 @@ SkinnedMesh 본 바인딩 (거시적 동작)     Normal Map (미시적 주름)
 
 ### 6.1 기능 감지 플로우
 
-MVP에서는 SkinnedMesh(P0) + Normal Map(P1)이 기본이다. P1은 MVP 필수이며,
+MVP에서는 SkinnedMesh(P0) + Normal Map(P0.5)이 기본이다. P0.5는 MVP 필수이며,
 저사양 디바이스에서만 P0 only로 폴백한다.
 
 ```
 시작
   │
   ▼
-WebGL 2.0 지원?  ──(예)──▶  GPU Tier ≥ 2?  ──(예)──▶  P0 + P1: SkinnedMesh + NormalMap (MVP 기본)
+WebGL 2.0 지원?  ──(예)──▶  GPU Tier ≥ 2?  ──(예)──▶  P0 + P0.5: SkinnedMesh + NormalMap (MVP 기본)
   │                            │
   (아니오)                     (아니오)
   │                            │
@@ -975,7 +970,7 @@ function detectClothMode(): ClothMode {
   if (gl) {
     const gpuTier = estimateGPUTier(gl);
     if (gpuTier >= 2) {
-      return 'skinned-normalmap';  // P0 + P1
+      return 'skinned-normalmap';  // P0 + P0.5
     }
   }
 
@@ -1042,8 +1037,8 @@ const qualityOptions: ClothQualityOption[] = [
 │  ┌─────────────────┐                                     │
 │  │ 핏 평가 사이드바 │     [3D 시착 씬]                    │
 │  │                 │                                     │
-│  │ 핏 타입: 레귤러핏│                                     │
-│  │ 적합도: 87%     │                                     │
+│  │ 사이즈: M       │                                     │
+│  │ 신뢰도: 87%     │                                     │
 │  │ 정확도: 92%     │                                     │
 │  │                 │                                     │
 │  │ ▼ 상세 보기     │                                     │
@@ -1062,8 +1057,8 @@ const qualityOptions: ClothQualityOption[] = [
 | 요소 | 스타일 | 설명 |
 |------|--------|------|
 | 사이드바 배경 | 반투명 (rgba(0,0,0,0.7)) | 3D 씬 위 오버레이, 씬 가리지 않음 |
-| 핏 타입 뱃지 | 슬림핏=파란, 레귤러핏=초록, 오버핏=주황 | 색상으로 핏 구분 |
-| 적합도 게이지 | 0~100% 프로그레스 바 | 직관적 적합도 표시 |
+| 사이즈 뱃지 | S~M=파란, L~XL=초록, 2XL~3XL=주황 | 색상으로 사이즈 구간 구분 |
+| 신뢰도 게이지 | 0~100% 프로그레스 바 | Size Matching 신뢰도 표시 |
 | 정확도 표시 | 소수점 1자리 | 상한 99% 명시 |
 | 치수 차이 | 양수=초록(여유), 음수=빨강(타이트) | 색상으로 여유/타이트 구분 |
 | 조명 상태 인디케이터 | 좋음=초록, 보통=노랑, 역광=빨강 | LightEstimator 출력 기반, 역광 시 "조명 조정" 안내 |
@@ -1072,32 +1067,32 @@ const qualityOptions: ClothQualityOption[] = [
 
 | 항목 | 주기 | 설명 |
 |------|------|------|
-| 핏 타입 분류 | 1초 | 신체 재측정 결과 반영 |
-| 적합도/정확도 | 1초 | 측정 갱신에 연동 |
+| 사이즈 매칭 | 1초 | 신체 재측정 결과 반영 |
+| 신뢰도/정확도 | 1초 | 측정 갱신에 연동 |
 | 상세 치수 차이 | 1초 | 각 항목별 갱신 |
 | 시각 애니메이션 | 60fps | 게이지/뱃지 트랜지션 |
 
 ```typescript
 interface FitOverlayProps {
-  fitType: FitType;
-  suitabilityPct: number;
+  recommendedSize: SizeLabel;
+  confidence: number;        // Size Matching Algorithm 신뢰도 (0~1)
   accuracyPct: number;
   details: {
-    shoulder: { diffCm: number; fit: FitType };
-    chest: { diffCm: number; fit: FitType };
-    waist: { diffCm: number; fit: FitType };
-    hip: { diffCm: number; fit: FitType };
+    shoulder: { diffCm: number; sizeLabel: SizeLabel };
+    chest: { diffCm: number; sizeLabel: SizeLabel };
+    waist: { diffCm: number; sizeLabel: SizeLabel };
+    hip: { diffCm: number; sizeLabel: SizeLabel };
   };
   isExpanded: boolean;
   onToggleExpand: () => void;
 }
 
-// 핏 타입별 뱃지 색상
-const FIT_TYPE_COLORS: Record<FitType, string> = {
-  slim: '#3B82F6',     // 파란색
-  regular: '#10B981',  // 초록색
-  oversize: '#F59E0B', // 주황색
-};
+// 사이즈 구간별 뱃지 색상
+function getSizeBadgeColor(sizeLabel: SizeLabel): string {
+  if (['S', 'M'].includes(sizeLabel)) return '#3B82F6';     // 파란색
+  if (['L', 'XL'].includes(sizeLabel)) return '#10B981';    // 초록색
+  return '#F59E0B';                                          // 주황색 (2XL, 3XL)
+}
 ```
 
 ### 6b.4 환경 조명 연동
@@ -1132,7 +1127,7 @@ function getLightStatus(estimation: LightEstimation): keyof typeof LIGHT_STATUS_
 
 | 모드 | 타겟 FPS | 프레임 버짓 | GPU 메모리 | 비고 |
 |------|---------|-----------|-----------|------|
-| SkinnedMesh + NormalMap (P0+P1) | 60fps | < 3ms | ~20MB | MVP 기본 |
+| SkinnedMesh + NormalMap (P0+P0.5) | 60fps | < 3ms | ~20MB | MVP 기본 |
 | SkinnedMesh only (P0) | 60fps | < 1ms | ~10MB | 저사양 폴백 |
 | + VAT (P2) | 60fps | ~0ms (텍스처 샘플링) | ~30MB | 확장 |
 
@@ -1189,11 +1184,10 @@ class PhysicsScheduler {
 
 | 리소스 | 예상 크기 | 관리 전략 |
 |--------|----------|----------|
-| VRM 아바타 | 5~15MB | 초기 1회 로드, 캐시 |
-| 의류 메쉬 (GLB) | 1~5MB | Draco 압축, 온디맨드 로드 |
+| MHR 아바타 (rigged_avatar.glb) | 5~15MB | 초기 1회 로드, 캐시. visible=false (skeleton만 구동) |
+| 의류 메쉬 (사이즈별 GLB) | 1~5MB | Draco 압축, 온디맨드 로드 |
 | VAT 텍스처 | 2~10MB/모션 | KTX2 압축, 필요 모션만 로드 |
 | 노멀맵 프리셋 | 0.5~1MB/장 | KTX2 압축, 의류 로드 시 함께 |
-| Rapier.js WASM | ~2MB | 초기 1회 로드 — **P3 예정, MVP 미포함** |
 | Depth Anything V2 ONNX (P2) | ~25MB (FP16 Small) | IndexedDB 캐시, 세션간 재사용 |
 
 ---
@@ -1230,15 +1224,15 @@ class PhysicsScheduler {
 ```json
 {
   "extensions": {
-    "AUTOFIT_cloth_physics": {
+    "EVER_cloth_physics": {
       "material": "cotton",
       "pinVertices": [0, 1, 2, 50, 51, 52],
-      "pinBones": ["LeftShoulder", "RightShoulder", "Neck"],
+      "pinBones": ["l_clavicle", "r_clavicle", "c_head"],
       "distanceCompliance": 1e-8,
       "bendingCompliance": 1e-5,
       "particleMass": 0.3
     },
-    "AUTOFIT_vat": {
+    "EVER_vat": {
       "sequences": [
         {
           "id": "idle",
@@ -1256,10 +1250,10 @@ class PhysicsScheduler {
         }
       ]
     },
-    "AUTOFIT_wrinkle_maps": {
+    "EVER_wrinkle_maps": {
       "sets": [
         {
-          "joint": "leftElbow",
+          "joint": "l_lowarm",
           "maps": ["wrinkle_elbow_flat.ktx2", "wrinkle_elbow_mid.ktx2", "wrinkle_elbow_deep.ktx2"],
           "angleRange": [0, 150]
         }

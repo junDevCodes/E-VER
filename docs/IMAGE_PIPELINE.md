@@ -66,6 +66,17 @@
     │ 착용 가능 사이즈별 이미지 일괄 생성
     │
     ▼
+[Face Swap] InsightFace (buffalo_l + inswapper_128)
+    │ 생성 이미지의 얼굴을 원본 전신 사진의 얼굴로 교체
+    │ yaw > 30° → skip (측면 얼굴 시 생략)
+    │
+    ▼
+[GT 신뢰도 라벨] 신뢰도 등급 산출
+    │
+    ▼
+[DB 저장] 세션 + 분석 결과 저장
+    │
+    ▼
 출력: 사이즈별 가상 착장 이미지 + 부위별 핏 분석 결과
 ```
 
@@ -97,8 +108,9 @@
 | **Qwen2.5-VL-3B-Instruct** | 의류 인식 (카테고리/닉네임/속성) + 착장 인식 | 3B | ~6-7GB (float16) | float16 |
 | **FLUX.2-klein-base-9B** | 텍스트+이미지 → 착장 이미지 생성 | 9B | ~29GB | bfloat16 |
 | **MediaPipe Pose Landmarker (Heavy)** | 전신 관절점 추출 (33 키포인트) | — | CPU | float16 |
+| **InsightFace buffalo_l + inswapper_128** | 얼굴 합성 (Face Swap) | — | ~1GB | — |
 
-> **총 VRAM**: ~31-32GB (Qwen2.5-VL + FLUX 동시 로드). A100 80GB에서 여유 충분.
+> **총 VRAM**: ~37GB (Qwen2.5-VL ~7GB + FLUX ~29GB + InsightFace ~1GB). A100 80GB에서 여유 충분.
 
 ### 2.2 핵심 의존성
 
@@ -395,6 +407,18 @@ FLUX.2-klein-base-9B는 `image=` 파라미터로 참조 이미지를 전달할 �
 | width | 768 |
 | 텍스트 인코더 | Qwen3 8B (CLIP+T5 아님) |
 
+### 3.7 Face Swap (InsightFace)
+
+Phase 4에서 생성된 착장 이미지의 얼굴을 원본 전신 사진의 얼굴로 교체한다.
+
+| 항목 | 설명 |
+|------|------|
+| 모델 | InsightFace buffalo_l (얼굴 감지/임베딩) + inswapper_128 (얼굴 교체) |
+| VRAM | ~1GB |
+| Skip 조건 | yaw > 30° (측면 얼굴) → Face Swap 생략, 생성 이미지 그대로 사용 |
+
+> **한계**: FLUX 생성 이미지의 얼굴이 원본과 다를 수 있으므로, Face Swap으로 사용자 본인 얼굴을 합성하여 자연스러운 결과를 제공한다. 측면 각도가 큰 경우(yaw > 30°) 합성 품질이 저하되므로 생략한다.
+
 ---
 
 ## 4. 레이어링 시스템
@@ -616,7 +640,7 @@ FLUX.2-klein-base-9B는 `image=` 파라미터로 참조 이미지를 전달할 �
 | 14~15 | Phase 1-B: 현재 착장 인식 | 레이어 state 초기화 |
 | 16~19 | Phase 2: 신체 치수 추정 | 실루엣/측면 기반 측정 (프론트엔드) |
 | 20~25 | Phase 3: Ease 핏 분석 | Big 4 패턴 기준 |
-| 26~29 | Phase 4: 프롬프트 생성 + FLUX 로드 + 이미지 생성 | ~29GB VRAM |
+| 26~29 | Phase 4: 프롬프트 생성 + FLUX 로드 + 이미지 생성 + Face Swap (InsightFace) | ~29GB VRAM + ~1GB (InsightFace) |
 | 30~32 | 전체 파이프라인 통합 | 사진 업로드 → 사이즈별 이미지 생성 |
 | 33~34 | 레이어링 로직 테스트 | 7개 규칙 검증 (이미지 생성 없이) |
 | 35 | Gradio UI | 통합 인터페이스 |
@@ -644,4 +668,5 @@ FLUX.2-klein-base-9B는 `image=` 파라미터로 참조 이미지를 전달할 �
 | Qwen2.5-VL-3B-Instruct | Apache 2.0 | O |
 | FLUX.2-klein-base-9B | 확인 필요 | 확인 필요 |
 | MediaPipe Pose Landmarker | Apache 2.0 | O |
+| InsightFace buffalo_l + inswapper_128 | 비상업 (학술용) | 확인 필요 |
 | Qwen3 8B (FLUX.2 내장 인코더) | 확인 필요 | 확인 필요 |
