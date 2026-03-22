@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import * as THREE from 'three'
-import { BONE_CONFIGS, POSE_PRESETS, ROM_ENABLED, type BoneConfig } from '@/lib/ar/bone-config'
+import { BONE_CONFIGS, POSE_PRESETS, type BoneConfig } from '@/lib/ar/bone-config'
 
 // ─── Bone groups (display order) ─────────────────────────────────────
 
@@ -37,6 +37,7 @@ export default function DebugPosePlayer({ boneMap }: DebugPosePlayerProps) {
   const restQuats = useRef<Map<string, THREE.Quaternion>>(new Map())
   const [values, setValues] = useState<Record<string, number>>({})
   const [openGroups, setOpenGroups] = useState<Set<string>>(() => new Set(['L Arm', 'R Arm']))
+  const [romEnabled, setRomEnabled] = useState(false)
 
   // Capture bind-pose quaternions
   useEffect(() => {
@@ -74,6 +75,40 @@ export default function DebugPosePlayer({ boneMap }: DebugPosePlayerProps) {
     [applyBone],
   )
 
+  // Clamp existing values when ROM is toggled ON
+  const handleRomToggle = useCallback(
+    (enabled: boolean) => {
+      setRomEnabled(enabled)
+      if (!enabled || !boneMap) return
+      setValues((prev) => {
+        const next = { ...prev }
+        let changed = false
+        for (const [key, val] of Object.entries(next)) {
+          const [boneName, axis] = [key.slice(0, key.lastIndexOf('_')), key.slice(key.lastIndexOf('_') + 1)]
+          const cfg = BONE_CONFIGS[boneName]
+          if (!cfg) continue
+          const axisCfg = cfg[axis as 'x' | 'y' | 'z']
+          if (!axisCfg) continue
+          const [min, max] = axisCfg.range
+          const clamped = Math.max(min, Math.min(max, val))
+          if (clamped !== val) {
+            next[key] = clamped
+            changed = true
+          }
+        }
+        if (changed) {
+          // Re-apply all affected bones
+          const affectedBones = new Set(Object.keys(next).map((k) => k.slice(0, k.lastIndexOf('_'))))
+          for (const boneName of affectedBones) {
+            applyBone(boneName, next)
+          }
+        }
+        return next
+      })
+    },
+    [boneMap, applyBone],
+  )
+
   const resetBone = useCallback(
     (boneName: string) => {
       if (!boneMap) return
@@ -102,12 +137,10 @@ export default function DebugPosePlayer({ boneMap }: DebugPosePlayerProps) {
   const applyPreset = useCallback(
     (preset: typeof POSE_PRESETS[number]) => {
       if (!boneMap) return
-      // Reset all bones first
       for (const [name, bone] of boneMap) {
         const rest = restQuats.current.get(name)
         if (rest) bone.quaternion.copy(rest)
       }
-      // Build slider values from preset
       const next: Record<string, number> = {}
       for (const [boneName, axes] of Object.entries(preset.values)) {
         for (const [axis, deg] of Object.entries(axes)) {
@@ -115,7 +148,6 @@ export default function DebugPosePlayer({ boneMap }: DebugPosePlayerProps) {
         }
       }
       setValues(next)
-      // Apply each affected bone
       const affectedBones = new Set(Object.keys(preset.values))
       for (const boneName of affectedBones) {
         applyBone(boneName, next)
@@ -147,6 +179,23 @@ export default function DebugPosePlayer({ boneMap }: DebugPosePlayerProps) {
           Reset All
         </button>
       </div>
+
+      {/* ROM Toggle */}
+      <label className="flex items-center gap-2 mb-2 cursor-pointer select-none">
+        <input
+          type="checkbox"
+          checked={romEnabled}
+          onChange={(e) => handleRomToggle(e.target.checked)}
+          className="accent-orange-500"
+        />
+        <span className="text-xs">
+          ROM Limits {romEnabled ? (
+            <span className="text-orange-400 font-semibold">ON</span>
+          ) : (
+            <span className="text-gray-500">OFF</span>
+          )}
+        </span>
+      </label>
 
       {/* Presets */}
       <div className="flex flex-wrap gap-1 mb-2">
@@ -192,6 +241,7 @@ export default function DebugPosePlayer({ boneMap }: DebugPosePlayerProps) {
                       boneName={boneName}
                       config={cfg}
                       active={active}
+                      romEnabled={romEnabled}
                       values={values}
                       onSlider={handleSlider}
                       onReset={resetBone}
@@ -217,6 +267,7 @@ function BoneSliders({
   boneName,
   config,
   active,
+  romEnabled,
   values,
   onSlider,
   onReset,
@@ -224,6 +275,7 @@ function BoneSliders({
   boneName: string
   config: BoneConfig | undefined
   active: boolean
+  romEnabled: boolean
   values: Record<string, number>
   onSlider: (bone: string, axis: string, value: number) => void
   onReset: (bone: string) => void
@@ -247,19 +299,24 @@ function BoneSliders({
         const key = sk(boneName, axis)
         const val = values[key] ?? 0
         const axisCfg = config?.[axis]
-        const [min, max] = ROM_ENABLED ? (axisCfg?.range ?? [-180, 180]) : [-180, 180]
+        const romRange = axisCfg?.range ?? [-180, 180]
+        const [min, max] = romEnabled ? romRange : [-180, 180]
+        const atMin = romEnabled && val <= romRange[0]
+        const atMax = romEnabled && val >= romRange[1]
         const label = axisCfg?.label ?? axis.toUpperCase()
+        const rangeLabel = romEnabled ? `[${romRange[0]}, ${romRange[1]}]` : ''
+
         return (
           <div key={axis} className="flex items-center gap-1 h-5">
             <span
               className={`w-3 text-[10px] font-bold ${
                 axis === 'x' ? 'text-red-400' : axis === 'y' ? 'text-green-400' : 'text-blue-400'
               }`}
-              title={label}
+              title={`${label} ${rangeLabel}`}
             >
               {axis.toUpperCase()}
             </span>
-            <span className="w-16 text-[9px] text-gray-500 truncate" title={label}>
+            <span className="w-16 text-[9px] text-gray-500 truncate" title={`${label} ${rangeLabel}`}>
               {label}
             </span>
             <input
@@ -267,12 +324,18 @@ function BoneSliders({
               min={min}
               max={max}
               step={1}
-              value={val}
+              value={Math.max(min, Math.min(max, val))}
               onChange={(e) => onSlider(boneName, axis, Number(e.target.value))}
-              className="flex-1 h-1 accent-blue-500"
+              className={`flex-1 h-1 ${
+                atMin || atMax ? 'accent-orange-500' : 'accent-blue-500'
+              }`}
             />
-            <span className="w-10 text-right text-[10px] text-gray-400 tabular-nums">
-              {val}°
+            <span
+              className={`w-10 text-right text-[10px] tabular-nums ${
+                atMin || atMax ? 'text-orange-400 font-bold' : 'text-gray-400'
+              }`}
+            >
+              {Math.max(min, Math.min(max, val))}°
             </span>
           </div>
         )
