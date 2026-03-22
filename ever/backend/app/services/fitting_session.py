@@ -27,6 +27,9 @@ async def create_fitting_session(
     db: AsyncSession,
     payload: FittingSessionCreate,
     user: User | None,
+    *,
+    sdk_config_id: uuid.UUID | None = None,
+    sdk_brand_id: uuid.UUID | None = None,
 ) -> FittingSession:
     """피팅 세션을 생성한다.
 
@@ -46,7 +49,11 @@ async def create_fitting_session(
             raise ForbiddenError("게스트 사용자는 바디 프로필을 사용할 수 없습니다.")
 
     # garment 존재 확인
-    await _verify_garment_exists(db, payload.garment_id)
+    await _verify_garment_exists(
+        db,
+        payload.garment_id,
+        brand_id=sdk_brand_id,
+    )
 
     # variant 존재 및 garment 소속 확인
     if payload.variant_id is not None:
@@ -73,6 +80,7 @@ async def create_fitting_session(
         variant_id=payload.variant_id,
         body_preset_id=payload.body_preset_id,
         body_profile_id=payload.body_profile_id if user is not None else None,
+        sdk_config_id=sdk_config_id,
         depth_distance_m=payload.depth_distance_m,
         body_data_consent=payload.body_data_consent if user is not None else False,
         body_data_consented_at=consented_at,
@@ -280,11 +288,16 @@ async def list_all_fitting_sessions(
 async def _verify_garment_exists(
     db: AsyncSession,
     garment_id: uuid.UUID,
-) -> None:
+    *,
+    brand_id: uuid.UUID | None = None,
+) -> Garment:
     """garment가 존재하는지 확인한다."""
     garment = await db.get(Garment, garment_id)
     if garment is None:
         raise NotFoundError("의류를 찾을 수 없습니다.")
+    if brand_id is not None and garment.brand_id != brand_id:
+        raise NotFoundError("의류를 찾을 수 없습니다.")
+    return garment
 
 
 async def _verify_variant_belongs_to_garment(

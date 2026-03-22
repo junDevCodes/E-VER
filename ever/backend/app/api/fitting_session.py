@@ -15,7 +15,9 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.deps import get_current_user, get_optional_user, require_manager_or_admin
+from app.core.sdk_auth import get_optional_sdk_config_from_api_key
 from app.database import get_db
+from app.models.sdk_config import SdkConfig
 from app.models.user import User
 from app.schemas.fitting_session import (
     FittingSessionAdminListResponse,
@@ -47,6 +49,9 @@ async def create_session(
     payload: FittingSessionCreate,
     db: Annotated[AsyncSession, Depends(get_db)],
     user: Annotated[User | None, Depends(get_optional_user)],
+    sdk_config: Annotated[
+        SdkConfig | None, Depends(get_optional_sdk_config_from_api_key)
+    ],
 ) -> FittingSessionResponse:
     """피팅 세션을 생성한다.
 
@@ -54,7 +59,13 @@ async def create_session(
     - 인증 토큰이 있으면 로그인 사용자 세션이 생성된다.
     - garment_id는 필수이며, variant_id, body_preset_id, body_profile_id는 선택이다.
     """
-    session = await create_fitting_session(db, payload, user)
+    session = await create_fitting_session(
+        db,
+        payload,
+        user,
+        sdk_config_id=sdk_config.id if sdk_config is not None else None,
+        sdk_brand_id=sdk_config.brand_id if sdk_config is not None else None,
+    )
     return FittingSessionResponse.model_validate(session)
 
 
