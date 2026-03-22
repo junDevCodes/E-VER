@@ -67,7 +67,7 @@ async def test_검증_실패_시_표준_에러_응답과_fields를_반환한다(
     """
     response = await async_client.post(
         "/api/v1/auth/register",
-        json={"email": "", "password": "short", "nickname": ""},
+        json={"email": "", "password": "short", "name": ""},
     )
 
     body = response.json()
@@ -93,8 +93,8 @@ async def test_중복_리소스_생성_시_표준_에러_응답을_반환한다(
     """
     payload = {
         "email": "dup-err@example.com",
-        "password": "password1234",
-        "nickname": "중복테스트",
+        "password": "Password123!",
+        "name": "중복테스트",
     }
     first_response = await async_client.post("/api/v1/auth/register", json=payload)
     assert first_response.status_code == 201
