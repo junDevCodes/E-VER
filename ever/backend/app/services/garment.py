@@ -88,6 +88,7 @@ def _resolve_garment_image_path(image_url: str) -> Path | None:
 async def list_garments(
     db: AsyncSession,
     *,
+    brand_id: uuid.UUID | None = None,
     category: str | None = None,
     search: str | None = None,
     page: int = 1,
@@ -95,6 +96,9 @@ async def list_garments(
 ) -> tuple[list[Garment], int]:
     """카테고리/검색 필터와 페이지네이션을 적용하여 의류 목록과 전체 수를 반환한다."""
     base = select(Garment)
+
+    if brand_id is not None:
+        base = base.where(Garment.brand_id == brand_id)
 
     if category is not None:
         base = base.where(Garment.category == category)
@@ -170,6 +174,7 @@ async def get_garment_detail(db: AsyncSession, garment_id: uuid.UUID) -> Garment
         .options(
             selectinload(Garment.brand),
             selectinload(Garment.images),
+            selectinload(Garment.sizes),
             selectinload(Garment.variants).selectinload(GarmentVariant.garment_size),
         )
     )
@@ -582,6 +587,8 @@ _MEASUREMENT_FIELDS = frozenset(
         "sleeve_length_cm",
         "inseam_cm",
         "rise_cm",
+        "thigh_cm",
+        "hem_cm",
     }
 )
 
@@ -784,6 +791,119 @@ async def delete_garment_variant(
         return False
 
     await db.delete(variant)
+    await db.flush()
+    return True
+
+
+# ── 독립 Sizes CRUD ──────────────────────────────────────────────
+
+
+async def list_garment_sizes(
+    db: AsyncSession,
+    garment_id: uuid.UUID,
+) -> list[GarmentSize]:
+    """특정 의류의 사이즈 목록을 반환한다."""
+    stmt = (
+        select(GarmentSize)
+        .where(GarmentSize.garment_id == garment_id)
+        .order_by(GarmentSize.size)
+    )
+    result = await db.execute(stmt)
+    return list(result.scalars().all())
+
+
+async def get_garment_size(
+    db: AsyncSession,
+    garment_id: uuid.UUID,
+    size_id: uuid.UUID,
+) -> GarmentSize | None:
+    """특정 의류에 속한 사이즈 단건을 반환한다."""
+    stmt = select(GarmentSize).where(
+        GarmentSize.id == size_id,
+        GarmentSize.garment_id == garment_id,
+    )
+    result = await db.execute(stmt)
+    return result.scalar_one_or_none()
+
+
+async def create_garment_size(
+    db: AsyncSession,
+    garment_id: uuid.UUID,
+    size: str,
+    fit_type: str = "regular",
+    measurements: dict[str, float | None] | None = None,
+) -> GarmentSize:
+    """사이즈를 생성한다. (garment_id, size, fit_type) 기준 upsert."""
+    return await _upsert_garment_size(
+        db, garment_id, size, fit_type, measurements or {},
+    )
+
+
+async def bulk_upsert_garment_sizes(
+    db: AsyncSession,
+    garment_id: uuid.UUID,
+    size_entries: list[dict],
+) -> list[GarmentSize]:
+    """여러 사이즈를 일괄 upsert한다."""
+    results: list[GarmentSize] = []
+    for entry in size_entries:
+        size_label = entry.pop("size")
+        fit_type = entry.pop("fit_type", "regular")
+        gs = await _upsert_garment_size(
+            db, garment_id, size_label, fit_type, entry,
+        )
+        results.append(gs)
+    return results
+
+
+async def update_garment_size(
+    db: AsyncSession,
+    garment_id: uuid.UUID,
+    size_id: uuid.UUID,
+    *,
+    size: str | None = None,
+    fit_type: str | None = None,
+    measurements: dict[str, float | None] | None = None,
+) -> GarmentSize | None:
+    """사이즈 메타데이터와 실측 치수를 갱신한다."""
+    from decimal import Decimal
+
+    garment_size = await get_garment_size(db, garment_id, size_id)
+    if garment_size is None:
+        return None
+
+    updated = False
+    if size is not None:
+        garment_size.size = size
+        updated = True
+    if fit_type is not None:
+        garment_size.fit_type = fit_type
+        updated = True
+
+    if measurements:
+        for field, value in measurements.items():
+            if value is not None and field in _MEASUREMENT_FIELDS:
+                setattr(garment_size, field, Decimal(str(value)))
+                updated = True
+
+    if updated:
+        garment_size.updated_at = _now()
+        await db.flush()
+
+    return garment_size
+
+
+async def delete_garment_size(
+    db: AsyncSession,
+    garment_id: uuid.UUID,
+    size_id: uuid.UUID,
+) -> bool:
+    """사이즈를 삭제한다. 존재하지 않으면 False를 반환한다."""
+    garment_size = await get_garment_size(db, garment_id, size_id)
+    if garment_size is None:
+        return False
+
+    await db.delete(garment_size)
     await db.flush()
     return True
 
