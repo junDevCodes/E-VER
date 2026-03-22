@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import datetime
 from typing import TypeVar
 
@@ -36,6 +37,19 @@ def validate_email_format(value: str) -> str:
     if not normalized or "@" not in normalized:
         raise ValueError("올바른 이메일 주소를 입력해야 합니다.")
     return normalized
+
+
+def validate_password_policy(value: str) -> str:
+    """비밀번호 정책(8자 이상, 영문/숫자/특수문자 포함)을 검증한다."""
+    if len(value) < 8:
+        raise ValueError("비밀번호는 8자 이상이어야 합니다.")
+    if not re.search(r"[A-Za-z]", value):
+        raise ValueError("비밀번호에는 영문자가 포함되어야 합니다.")
+    if not re.search(r"\d", value):
+        raise ValueError("비밀번호에는 숫자가 포함되어야 합니다.")
+    if not re.search(r"[^A-Za-z0-9]", value):
+        raise ValueError("비밀번호에는 특수문자가 포함되어야 합니다.")
+    return value
 
 
 def validate_optional_email_format(value: str | None) -> str | None:
