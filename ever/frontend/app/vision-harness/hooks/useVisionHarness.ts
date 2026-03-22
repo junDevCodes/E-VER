@@ -1400,7 +1400,7 @@ export function useVisionHarness(): UseVisionHarnessReturn {
                       chest_depth_cm: chestDepth,
                       waist_depth_cm: waistDepth,
                       hip_depth_cm: hipDepth,
-                      timestamp_ms: performance.now(),
+                      timestamp_ms: Date.now(),
                     }
                   }
                 }

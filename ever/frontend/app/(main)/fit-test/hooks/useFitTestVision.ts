@@ -270,6 +270,9 @@ export function useFitTestVision(): UseFitTestVisionReturn {
 
   // Side capture (MP-1)
   const sideCapture = useSideCapture()
+  const processSideFrame = sideCapture.processSideFrame
+  const getSideMeasurementData = sideCapture.getSideMeasurementData
+  const resetSideCapture = sideCapture.reset
   const frontalShoulderWidthRef = useRef<number | null>(null)
 
   // Camera
@@ -399,11 +402,12 @@ export function useFitTestVision(): UseFitTestVisionReturn {
     stopQualityGateTick()
     disposePoseSession()
     stopStream()
+    resetSideCapture()
     setCameraState(CAMERA_SESSION_STATE.STOPPED)
     setPosePhase(POSE_LITE_PHASES.stopped)
     setPoseMessage('')
     setIsRunning(false)
-  }, [disposePoseSession, stopQualityGateTick, stopStream])
+  }, [disposePoseSession, resetSideCapture, stopQualityGateTick, stopStream])
 
   // ─── startHarness ───
 
@@ -434,6 +438,8 @@ export function useFitTestVision(): UseFitTestVisionReturn {
       qualityGateLogAtRef.current = 0
       qualityGateGradeCapRef.current = null
       measurementSmootherRef.current = createMeasurementSmoother()
+      resetSideCapture()
+      frontalShoulderWidthRef.current = null
       measurementLastAtRef.current = 0
       measurementLastPathRef.current = null
       measurementUserInputFiredRef.current = false
@@ -597,7 +603,7 @@ export function useFitTestVision(): UseFitTestVisionReturn {
                 }
               }
 
-              sideCapture.processSideFrame({
+              processSideFrame({
                 landmarks: scLandmarks ?? null,
                 segmentationMask: maskPixels,
                 maskWidth: maskWidth as number || 0,
@@ -676,7 +682,7 @@ export function useFitTestVision(): UseFitTestVisionReturn {
                 userHeightCm: userHeightCmRef.current,
                 userWeightKg: userWeightKgRef.current,
                 qualityGateVerdict: verdict,
-                sideMeasurementData: sideCapture.sideMeasurementData,
+                sideMeasurementData: getSideMeasurementData(),
               }
 
               const { result, userInputRequired, pathInfo, provenance } = measureBody(measureInput)
@@ -837,6 +843,9 @@ export function useFitTestVision(): UseFitTestVisionReturn {
       dispatchQualityGate,
       disposePoseSession,
       isRunning,
+      getSideMeasurementData,
+      processSideFrame,
+      resetSideCapture,
       startQualityGateTick,
       stopQualityGateTick,
       stopStream,
@@ -972,7 +981,7 @@ export function useFitTestVision(): UseFitTestVisionReturn {
     startHarness,
     stopHarness,
     sideCaptureState: sideCapture.state,
-    resetSideCapture: sideCapture.reset,
+    resetSideCapture,
     registerOverlayController,
     handleOverlayStateChange,
   }

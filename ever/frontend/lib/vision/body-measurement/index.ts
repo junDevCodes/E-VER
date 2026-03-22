@@ -74,6 +74,7 @@ export function measureBody(rawInput: MeasurementInputRaw): MeasureBodyOutput {
   const bmi = computeBmi(input.userHeightCm, input.userWeightKg)
   const occlusionSeverity = resolveOcclusionSeverity(verdict)
   const hasSideDepth = hasSideMeasurementData(input.sideMeasurementData)
+  const sideData = hasSideDepth ? input.sideMeasurementData : null
   const pathInfo = selectMeasurementPath({
     segmentationMask: input.segmentationMask,
     maskTimestampMs: input.maskTimestampMs,
@@ -132,7 +133,6 @@ export function measureBody(rawInput: MeasurementInputRaw): MeasureBodyOutput {
 
   // 5. 둘레 측정 (3개: chest, waist, hip)
   const method = pathInfo.method
-  const sideData = input.sideMeasurementData
 
   const chest_circumference_cm = computeCircumferenceForBodyPart(
     input, method, 'chest', scale, bmi, sideData
@@ -446,11 +446,22 @@ function extractFrontWidthCm(input: MeasurementInput, bodyPart: string, scale: n
   return null
 }
 
+/** 측면 데이터 최대 유효 기간 (ms) — useSideCapture SIDE_DATA_FRESHNESS_MS와 동일 */
+const SIDE_DATA_MAX_AGE_MS = 30_000
+
 /**
- * sideMeasurementData에 유효한 depth 값이 하나라도 있는지 확인한다.
+ * sideMeasurementData에 유효한 depth 값이 하나라도 있고, 만료되지 않았는지 확인한다.
+ * useSideCapture의 getter가 이미 만료 체크를 하지만 measureBody()가 직접 호출될 수도 있어
+ * 여기서도 한 번 더 방어적으로 검증한다.
  */
 function hasSideMeasurementData(sideData: SideMeasurementData | null | undefined): boolean {
   if (!sideData) return false
+
+  if (!Number.isFinite(sideData.timestamp_ms) || sideData.timestamp_ms <= 0) return false
+
+  const age = Date.now() - sideData.timestamp_ms
+  if (age < 0 || age > SIDE_DATA_MAX_AGE_MS) return false
+
   return (
     (sideData.chest_depth_cm !== null && sideData.chest_depth_cm > 0) ||
     (sideData.waist_depth_cm !== null && sideData.waist_depth_cm > 0) ||
