@@ -28,10 +28,7 @@ export function getPublicEnvMap(): Record<string, string> {
  */
 export function getClientEnv(key: string): string {
   if (typeof window !== "undefined") {
-    return (
-      (window as unknown as { __PUBLIC_ENV?: Record<string, string> })
-        .__PUBLIC_ENV?.[key] ?? ""
-    );
+    return window.__PUBLIC_ENV?.[key] ?? "";
   }
   return process.env[key] ?? "";
 }
