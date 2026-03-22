@@ -58,8 +58,29 @@ class Settings(BaseSettings):
     database_url: str = "sqlite+aiosqlite:///./ever.db"
     secret_key: str = "change-me-in-production"
     jwt_algorithm: str = "HS256"
-    access_token_expire_minutes: int = 60
-    refresh_token_expire_days: int = 14
+    access_token_expire_minutes: int = 15
+    refresh_token_expire_days: int = 7
+    refresh_cookie_name: str = "refresh_token"
+    refresh_cookie_secure: bool = False
+    refresh_cookie_samesite: str = "lax"
+    refresh_cookie_path: str = "/api/v1/auth"
+    email_verification_expire_minutes: int = 60
+    email_verification_url: str = "http://localhost:8000/api/v1/auth/verify-email"
+    email_verification_success_redirect_url: str = ""
+    email_verification_failure_redirect_url: str = ""
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_username: str = ""
+    smtp_password: str = ""
+    smtp_from_email: str = ""
+    smtp_from_name: str = "Ever"
+    smtp_starttls: bool = True
+    google_oauth_client_id: str = ""
+    google_oauth_client_secret: str = ""
+    google_oauth_authorize_url: str = "https://accounts.google.com/o/oauth2/v2/auth"
+    google_oauth_token_url: str = "https://oauth2.googleapis.com/token"
+    google_oauth_userinfo_url: str = "https://openidconnect.googleapis.com/v1/userinfo"
+    google_oauth_scope: str = "openid email profile"
 
     # TRELLIS API 설정 (외부 GPU 서버 Image-to-3D)
     trellis_api_url: str = ""
@@ -85,6 +106,26 @@ class Settings(BaseSettings):
     def max_upload_size_bytes(self) -> int:
         """최대 업로드 허용 바이트 크기를 반환한다."""
         return self.max_upload_size_mb * 1024 * 1024
+
+    @property
+    def smtp_enabled(self) -> bool:
+        """SMTP 실발송 가능 여부를 반환한다."""
+        return bool(
+            self.smtp_host
+            and self.smtp_port
+            and self.smtp_username
+            and self.smtp_password
+        )
+
+    @property
+    def refresh_cookie_max_age(self) -> int:
+        """리프레시 쿠키 max-age(초)를 반환한다."""
+        return self.refresh_token_expire_days * 24 * 60 * 60
+
+    @property
+    def google_oauth_enabled(self) -> bool:
+        """Google OAuth 구성 완료 여부를 반환한다."""
+        return bool(self.google_oauth_client_id and self.google_oauth_client_secret)
 
 
 @lru_cache
