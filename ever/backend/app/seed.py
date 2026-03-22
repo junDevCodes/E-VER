@@ -15,7 +15,6 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import async_session_factory
-from app.core.security import hash_password
 from app.models.body_preset import BodyPreset
 from app.models.brand import Brand
 from app.models.garment import Garment
@@ -23,6 +22,7 @@ from app.models.garment_size import GarmentSize
 from app.models.garment_variant import GarmentVariant
 from app.models.tag import Tag
 from app.models.user import User
+from app.services.auth import seed_admin_user
 from app.services.body_preset import resolve_preset_model_url
 
 logger = logging.getLogger(__name__)
@@ -46,7 +46,7 @@ BRANDS_DATA = [
 # ---------------------------------------------------------------------------
 ADMIN_DATA = {
     "email": "admin@ever.com",
-    "password": "admin1234",
+    "password": "admin1234!",
     "name": "관리자",
     "role": "admin",
 }
@@ -420,28 +420,13 @@ async def _seed_brands(db: AsyncSession) -> dict[str, Brand]:
 
 async def _seed_admin(db: AsyncSession) -> User:
     """관리자 계정을 시드한다."""
-    email = ADMIN_DATA["email"].strip().lower()
-    stmt = select(User).where(User.email == email).limit(1)
-    result = await db.execute(stmt)
-    user = result.scalar_one_or_none()
-
-    if user is not None:
-        user.name = ADMIN_DATA["name"]
-        user.role = ADMIN_DATA["role"]
-        user.is_active = True
-        await db.flush()
-        return user
-
-    user = User(
-        email=email,
+    user = await seed_admin_user(
+        db,
+        email=ADMIN_DATA["email"],
+        password=ADMIN_DATA["password"],
         name=ADMIN_DATA["name"],
-        password_hash=hash_password(ADMIN_DATA["password"]),
-        role=ADMIN_DATA["role"],
-        is_active=True,
     )
-    db.add(user)
-    await db.flush()
-    logger.info("관리자 시드: %s", email)
+    logger.info("관리자 시드: %s", user.email)
     return user
 
 
