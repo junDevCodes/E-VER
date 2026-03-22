@@ -54,7 +54,7 @@ E-VER = SDK (독립 웹앱 아님), 외부 쇼핑몰에 임베드하는 가상 �
 
 | 항목 | 파일 | 실제 내용 |
 |------|------|----------|
-| fit-test 페이지 | `app/(main)/fit-test/page.tsx` | 레이아웃만 (AR 로직 없음) |
+| fit-test 페이지 | `app/(main)/fit-test/page.tsx` | ✅ TryOnScene 교체 완료 (R3F + 아바타 + 의류 + 디버그 포즈) |
 | VirtualFittingScene | `components/home/VirtualFittingScene.tsx` | R3F Canvas 래퍼만 |
 | World | `scene/World.tsx` | OrbitControls + 빈 Stage |
 | 백엔드 | `ever/backend/app/main.py` | 9줄, `/health`만 |
@@ -63,37 +63,22 @@ E-VER = SDK (독립 웹앱 아님), 외부 쇼핑몰에 임베드하는 가상 �
 
 | 항목 | 기대 위치 | 상태 |
 |------|----------|------|
-| **GLB 로딩 런타임** | `lib/ar/` | **미구현** |
-| **Avatar skeleton 추출** | `lib/ar/` | **미구현** |
-| **Garment skeleton rebind** | `lib/ar/` | **미구현** |
+| ~~GLB 로딩 런타임~~ | `lib/ar/` | ✅ RT-03~05 구현 완료 |
+| ~~Avatar skeleton 추출~~ | `lib/ar/avatar-loader.ts` | ✅ RT-04 구현 완료 |
+| ~~Garment skeleton rebind~~ | `lib/ar/garment-binder.ts` | ✅ RT-06 구현 완료 |
 | **PoseMapper (런타임)** | `lib/ar/pose-mapper.ts` | **미구현** (screen-mapper만 존재) |
 | **PoseDriver (포즈 적용)** | `components/ARScene.tsx` | **미구현** |
 | **BodyTracker** | `lib/ar/` | **미구현** |
 | **QualityGate (런타임)** | `lib/ar/` | **미구현** |
-| **body-measurement 모듈** | `lib/vision/body-measurement/` | **디렉토리만 존재, 파일 없음** |
 | **백엔드 API 엔드포인트** | `ever/backend/app/api/` | **미구현** |
-| **ARScene 컴포넌트** | `fit-test/components/` | **미구현** |
-| **AvatarLoader 컴포넌트** | `fit-test/components/` | **미구현** |
 
-### 2.4 빌드 상태 ❌
+### 2.4 빌드 상태 ✅
 
 ```
-현재 빌드 깨짐 (관측된 실패 순서):
-
-1차 실패 (tsconfig/Next.js 유령 참조):
-  - tsconfig.json이 .next/dev/types/**/*.ts를 포함
-  - .next/dev/types/validator.ts:96이 app/vision-harness 경로를 참조
-  - app/vision-harness 디렉토리 미존재 → 타입 에러
-
-2차 실패 (누락 모듈 import):
-  - useSideCapture.ts → lib/vision/body-measurement/* import 실패 (파일 미존재)
-  - body-model-input.ts → contracts.ts import 실패 (파일 미존재)
-  - side-capture.test.ts → 미존재 모듈 import
-
-테스트 환경:
-  - package.json에 test 스크립트 없음
-  - vitest devDependency 없음
-  → pnpm test 자체가 불가능
+빌드 복구 완료 (RT-01/RT-02):
+  - pnpm build: PASS (Next.js 16.1.6 Turbopack)
+  - tsc --noEmit: 0 에러
+  - pnpm test:unit: 24 files, 548 tests PASS (vitest ^3.2.1)
 ```
 
 ### 2.5 스켈레톤 규격 혼선
@@ -149,13 +134,13 @@ GLB 에셋: MHR 기준
 이후: 확장 ─── 사이즈 매칭 + 의류 교체 UI + 5벌
 ```
 
-**현재 스프린트 진행 상황** (2026-03-22):
-- GA-01 bone contract: ✅ 완료 (extract_mhr_bones.py → mhr-bones.ts, 16/8/22본, 교차 확인 PASS)
-- GA-02 validate_glb.py: ❌ 미착수
-- GA-03~08 (의류 메시 확보~최종 검증): ❌ 미착수 — **Blender 수동 작업 필요**
-- Blender 스크립트 품질 개선 완료: JSON 기반 본 로드, cleanup_weights API 안정화, --skip-align
+**의류 에셋 스프린트 완료** (2026-03-22):
+- GA-01 bone contract: ✅ (extract_mhr_bones.py → mhr-bones.ts, 16/8/22본, 3차 리뷰 PASS)
+- GA-02 validate_glb.py: ✅ (8항목 자동 검증, rigged_avatar PASS / trellis REJECTED)
+- GA-03~08: ✅ (경로 C, Blender 5.1, garment_L.glb 541KB 8/8 PASS)
+- `ever/frontend/public/models/garment_L.glb` 배치 완료
 
-**다음 필수 작업**: GA-02 (validate_glb.py) → GA-03~08 (Blender 실행, 수동 작업 포함). 상세는 `task.md` 참조.
+**현재 스프린트**: 빌드 복구 + 런타임 연결부. 상세는 `task.md` 참조.
 
 ---
 
@@ -169,11 +154,11 @@ GLB 에셋: MHR 기준
 
 | ID | 작업 | 설명 | 산출물 |
 |----|------|------|--------|
-| S0-01 | 빌드 복구 | ① `tsconfig.json`에서 `.next/dev/types/**/*.ts` include 제거 **(필수, 재발 방지)** ② `.next/` 캐시 삭제 **(보조)** ③ `useSideCapture.ts`, `body-model-input.ts`의 깨진 import 제거 ④ **테스트 파일(`side-capture.test.ts`, `screen-mapper.test.ts` 등)의 vitest/미존재 모듈 import도 타입 체크에 걸리므로, 해당 파일 삭제 또는 tsconfig exclude 선행** | `pnpm build` 통과 |
+| S0-01 | 빌드 복구 ✅ | `pnpm build` PASS (Next.js 16.1.6 Turbopack). `.next/dev/types`는 Next.js 16 자동 관리. import 정상. | `pnpm build` 통과 |
 | S0-02 | bone contract 확정 ✅ | `scripts/extract_mhr_bones.py`(pygltflib)로 `rigged_avatar.glb`에서 본 목록 추출 → `lib/ar/mhr-bones.ts` 자동 생성, garment type별 required bones 분리 (UPPER 16본/LOWER 8본/FULL 22본). **완료: 3차 리뷰 PASS, JSON 단일 소스 동기화** | `scripts/extract_mhr_bones.py` → `lib/ar/mhr-bones.ts` |
-| S0-03 | 런타임 asset validator | 브라우저 로드 시 검증: SkinnedMesh 존재, garment type별 필수 본 존재, 스케일 | `lib/ar/runtime-validator.ts` |
-| S0-04 | 오프라인 GLB validator | Python 스크립트로 GLB 검증 (pygltflib): JOINTS_0, WEIGHTS_0, node.skin, NaN/Inf. 실행: `python scripts/validate_glb.py <path>` | `scripts/validate_glb.py` |
-| S0-05 | vitest 환경 구축 | vitest devDependency + test 스크립트 + vitest.config.ts + **깨진 기존 테스트 파일 정리** (`side-capture.test.ts` 등 미존재 모듈 import하는 파일 exclude 또는 삭제) | `pnpm test` 동작 |
+| S0-03 | 런타임 asset validator ✅ | 브라우저 로드 시 검증: SkinnedMesh 존재, garment type별 필수 본 존재, 스케일. 11 tests PASS | `lib/ar/runtime-validator.ts` |
+| S0-04 | 오프라인 GLB validator ✅ | Python 스크립트로 GLB 검증 (pygltflib): JOINTS_0, WEIGHTS_0, node.skin, NaN/Inf. 실행: `python scripts/validate_glb.py <path>` | `scripts/validate_glb.py` |
+| S0-05 | vitest 환경 구축 ✅ | vitest ^3.2.1 설치됨, `test:unit` 스크립트, 22 files 531 tests PASS | `pnpm test:unit` 동작 |
 
 **완료 기준**: `pnpm build` 통과, `pnpm test` 동작 (vitest 환경 신규 구축)
 
@@ -185,12 +170,12 @@ GLB 에셋: MHR 기준
 
 | ID | 작업 | 설명 | 산출물 |
 |----|------|------|--------|
-| S1-01 | AvatarLoader | GLTFLoader → SkinnedMesh 추출 → skeleton/bones/bindMatrix 노출 | `lib/ar/avatar-loader.ts` |
-| S1-02 | GarmentLoader | GLTFLoader+DRACOLoader → SkinnedMesh 추출 → 검증(S0-03) | `lib/ar/garment-loader.ts` |
-| S1-03 | rebindGarment | `garmentMesh.bind(avatar.skeleton, avatar.bindMatrix)` + 본 이름 매칭 검증 | `lib/ar/garment-binder.ts` |
-| S1-04 | DebugPosePlayer | 슬라이더/버튼으로 개별 본 회전 수동 조작 (MediaPipe 없이) | `components/DebugPosePlayer.tsx` |
-| S1-05 | TryOnScene | R3F Canvas: 아바타(투명) + 의류 + 디버그 포즈 + OrbitControls | `components/TryOnScene.tsx` |
-| S1-06 | 검증 페이지 | `/fit-test` 페이지를 TryOnScene + DebugPosePlayer로 교체 | `page.tsx` 수정 |
+| S1-01 | AvatarLoader ✅ | GLTFLoader → SkinnedMesh 추출 → skeleton/bones/bindMatrix 노출 | `lib/ar/avatar-loader.ts` |
+| S1-02 | GarmentLoader ✅ | GLTFLoader+DRACOLoader → SkinnedMesh 추출 → 검증(S0-03) | `lib/ar/garment-loader.ts` |
+| S1-03 | rebindGarment ✅ | `garmentMesh.bind(avatar.skeleton, avatar.bindMatrix)` + 본 이름 매칭 검증 | `lib/ar/garment-binder.ts` |
+| S1-04 | DebugPosePlayer ✅ | 슬라이더/버튼으로 개별 본 회전 수동 조작 (MediaPipe 없이) | `components/DebugPosePlayer.tsx` |
+| S1-05 | TryOnScene ✅ | R3F Canvas: 아바타(투명) + 의류 + 디버그 포즈 + OrbitControls | `components/TryOnScene.tsx` |
+| S1-06 | 검증 페이지 ✅ | `/fit-test` 페이지를 TryOnScene + DebugPosePlayer로 교체 | `page.tsx` 수정 |
 
 **검증 (음성/양성 분리)**:
 
@@ -359,15 +344,15 @@ GLB 에셋: MHR 기준
 ## 7. 전체 실행 순서
 
 ```
-★ 현재 스프린트 (1주) ── 의류 에셋 파이프라인
+✅ 완료 스프린트 ── 의류 에셋 파이프라인
   bone contract + validate_glb.py + 리깅된 GLB 1벌 생성
-  → "의류 GLB가 Blender 5포즈에서 자연스럽게 따라가는가?" 확인
+  → garment_L.glb 8/8 PASS ✅
 
-다음 스프린트 (1주) ── 빌드 복구 + 런타임 연결부
+✅ 현재 스프린트 (코드 완료) ── 빌드 복구 + 런타임 연결부
   빌드 그린 + AvatarLoader + GarmentLoader + rebind + 디버그 포즈
-  → "브라우저에서 GLB 로드하고 뼈 돌리면 메시 변형되는가?" 확인
+  RT-01~08 코드 완료, RT-09 브라우저 E2E 검증 대기
 
-이후 (1주) ── MediaPipe 연결
+★ 다음 (1주) ── MediaPipe 연결
   BodyTracker + PoseMapper + PoseDriver + CameraFeed
   → "카메라 앞에서 팔 올리면 소매가 따라 올라가는가?" 확인
 

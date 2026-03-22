@@ -205,14 +205,88 @@
 
 ---
 
+### 2026-03-22: GA-02 GLB 검증 도구 완성
+
+**범위**: 리깅된 의류 GLB 품질 자동 판정 도구
+
+**산출물**:
+- `scripts/validate_glb.py` — pygltflib + numpy 기반, CLI 도구
+  - 7개 검증 항목: Load, SkinnedMesh, JOINTS_0, WEIGHTS_0, node.skin, Required Bones, NaN/Inf, Scale
+  - `--type upper|lower|full` 옵션으로 garment type별 필수 본 검증
+  - `mhr_bones_dump.json` 단일 소스 연동 (GA-01 bone contract)
+  - PASS/REJECTED verdict + 상세 리포트 출력
+  - exit code 0(PASS) / 1(REJECTED)로 CI 연동 가능
+
+**검증 결과**:
+- `rigged_avatar.glb` (35.5MB, 19K verts, 126본) → **PASS** (8/8 항목 통과)
+- `trellis2_output.glb` (19.2MB, 272K verts, 정적) → **REJECTED** (5개 FAIL: SkinnedMesh, JOINTS_0, WEIGHTS_0, node.skin, Required Bones)
+- `garment_L.glb` (342KB, 8K verts, 정적+cm단위) → **REJECTED** (6개 FAIL: 리깅 없음 + Scale 126m)
+
+---
+
+### 2026-03-22: 의류 에셋 스프린트 완료
+
+**범위**: GA-01~08 전체 완료
+
+**최종 산출물**:
+- `garment_L.glb` — 541KB, 8,155 verts, 126 skin joints, validate_glb.py 8/8 PASS
+- 경로 C (아바타 추출) 사용: `blender_extract_garment.py` → Blender 5.1 포즈 추종 확인 → `blender_export_garment.py`로 export
+- `ever/frontend/public/models/garment_L.glb` 배치 완료
+
+**Blender 5.1 이슈 해결**:
+- `shape_key_remove` poll 실패 → `shape_key_clear()` 데이터 API로 교체
+- Export Skins 옵션 미표시 → `blender_export_garment.py` 스크립트 export로 해결
+- PermissionError → 출력 경로 변경으로 해결
+
+---
+
+### 2026-03-22: RT-01 빌드 복구 + RT-02 vitest 환경 확인
+
+**범위**: 프론트엔드 빌드 그린 복구 + 테스트 환경 동작 확인
+
+**결과**:
+- `pnpm build`: PASS (Next.js 16.1.6 Turbopack, 4.9s clean rebuild)
+- `pnpm test:unit`: 22 files, 531 tests 전수 PASS (3.08s)
+- tsconfig `.next/dev/types/**/*.ts`: Next.js 16 자동 관리, 제거 시 재추가됨 — 무해
+- body-measurement 모듈: 10개 소스 + 12개 테스트 존재, import 정상
+- vitest ^3.2.1 설치됨, `test:unit` 스크립트 존재
+
+**비고**: plan.md에서 기술된 빌드 에러(유령 참조, import 깨짐, vitest 미설치)가 이미 해결된 상태. 이전 세션에서 수정되었을 가능성 높음.
+
+---
+
+### 2026-03-22: RT-03~08 런타임 연결부 구현 완료
+
+**범위**: GLB 런타임 검증 → 로딩 → rebind → 디버그 UI → 통합 씬
+
+**산출물**:
+
+| # | 태스크 | 파일 | 내용 |
+|---|--------|------|------|
+| RT-03 | runtime-validator | `lib/ar/runtime-validator.ts` | 4개 검증(SkinnedMesh, Skeleton, RequiredBones, Scale), 11 tests |
+| RT-04 | AvatarLoader | `lib/ar/avatar-loader.ts` | GLTFLoader → skeleton/bones/boneMap/bindMatrix 추출 |
+| RT-05 | GarmentLoader | `lib/ar/garment-loader.ts` | GLTFLoader+DRACOLoader → validate → SkinnedMesh 추출 |
+| RT-06 | GarmentBinder | `lib/ar/garment-binder.ts` | rebind(garmentMesh, avatarSkeleton, bindMatrix) + 이름/순서 검증, 6 tests |
+| RT-07 | DebugPosePlayer | `app/(main)/fit-test/components/DebugPosePlayer.tsx` | 8개 본 슬라이더 + 5개 프리셋 포즈(T-pose, 양팔 올림/벌림, 비틀기, 다리) |
+| RT-08 | TryOnScene | `app/(main)/fit-test/components/TryOnScene.tsx` | R3F Canvas, 아바타(opacity=0.3)+의류+Grid+OrbitControls, /fit-test 페이지 교체 |
+
+**검증**:
+- tsc --noEmit: 0 에러
+- vitest: 24 files, 548 tests 전수 PASS
+- pnpm build: Next.js 16.1.6 clean build 성공
+
+**비고**: 기존 비전 테스트 페이지는 `/vision-harness`에 보존, `/fit-test`는 3D 시착 씬으로 교체
+
+---
+
 ## 미완료 블로커 (2026-03-22)
 
 | 항목 | 상태 | 블로커 |
 |------|------|--------|
-| 빌드 복구 | ❌ 깨짐 | vision-harness 유령 참조 + body-measurement import + vitest 미설치 |
-| 런타임 연결부 | ❌ 미구현 | AvatarLoader~PoseDriver 전체 미착수 |
-| 리깅된 의류 GLB | ❌ 미확보 | TRELLIS+Decimate+WT 파이프라인 실행 필요 |
-| 브라우저 AR 검증 | ❌ 대기 | 런타임 + 리깅 GLB 모두 필요 |
+| 빌드 복구 | ✅ 완료 | pnpm build PASS, 548 tests PASS |
+| 런타임 연결부 | ✅ 완료 | RT-03~08 전체 구현, 브라우저 E2E 검증 대기 |
+| 리깅된 의류 GLB | ✅ 완료 | garment_L.glb 8/8 PASS |
+| 브라우저 AR 검증 | ⬜ RT-09 | 브라우저에서 5포즈 검증 + 30fps 확인 필요 |
 | A2B 최적화 | ⬜ Level 2 | measure_mesh + gradient descent |
 | Cloth Sim 자동화 | ⬜ Level 2 | Docker + Blender 헤드리스 |
 | ML 학습 데이터 | ⬜ Level 3 | Level 2 운영 시 축적 |
