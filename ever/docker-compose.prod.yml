@@ -15,6 +15,15 @@ services:
         limits:
           memory: 512M
 
+  admin:
+    build:
+      context: ./admin-dashboard
+      target: prod
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+
   backend:
     build:
       context: ./backend

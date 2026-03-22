@@ -20,6 +20,17 @@ services:
     networks:
       - app_frontend
 
+  admin:
+    build:
+      context: ./admin-dashboard
+      target: dev
+    container_name: ever-admin
+    volumes:
+      - ./admin-dashboard:/app
+      - /app/node_modules
+    networks:
+      - app_frontend
+
   backend:
     build:
       context: ./backend

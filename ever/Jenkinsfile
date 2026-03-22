@@ -56,6 +56,7 @@ pipeline {
         IMAGE_FRONTEND  = 'ever-frontend'
         IMAGE_BACKEND   = 'ever-backend'
         IMAGE_NGINX     = 'ever-nginx'
+        IMAGE_ADMIN     = 'ever-admin'
         GITLAB_CREDENTIALS = 'gitlab-api-token'
     }
 
@@ -84,6 +85,8 @@ pipeline {
 
                     env.FRONTEND_CHANGED   = (changes.contains('ALL') || changes.any { it.startsWith('ever/frontend/') || it.startsWith('ever/tests/frontend/') }).toString()
                     env.BACKEND_CHANGED    = (changes.contains('ALL') || changes.any { it.startsWith('ever/backend/') || it.startsWith('ever/tests/backend/') }).toString()
+                    env.ADMIN_CHANGED      = (changes.contains('ALL') || changes.any { it.startsWith('ever/admin-dashboard/') }).toString()
+                    env.ASSETS_CHANGED     = (changes.contains('ALL') || changes.any { it.startsWith('ever/assets/') }).toString()
                     env.NGINX_CONF_CHANGED = (changes.contains('ALL') || changes.any { it.startsWith('ever/nginx/') || it.startsWith('ever/tests/nginx/') }).toString()
                     env.COMPOSE_CHANGED    = (changes.contains('ALL') || changes.any { it.startsWith('ever/docker-compose') || it.startsWith('ever/tests/compose/') }).toString()
                     env.MONITORING_CHANGED = (changes.contains('ALL') || changes.any { it.startsWith('ever/monitoring/') || it.startsWith('ever/tests/monitoring/') }).toString()
@@ -93,6 +96,8 @@ pipeline {
                     env.APP_REDEPLOY = (
                         env.FRONTEND_CHANGED == 'true' ||
                         env.BACKEND_CHANGED == 'true' ||
+                        env.ADMIN_CHANGED == 'true' ||
+                        env.ASSETS_CHANGED == 'true' ||
                         env.NGINX_CONF_CHANGED == 'true' ||
                         env.COMPOSE_CHANGED == 'true'
                     ).toString()
@@ -103,6 +108,8 @@ pipeline {
                     ├─────────────────────────────────┤
                     │ Frontend:   ${env.FRONTEND_CHANGED.padRight(18)} │
                     │ Backend:    ${env.BACKEND_CHANGED.padRight(18)} │
+                    │ Admin:      ${env.ADMIN_CHANGED.padRight(18)} │
+                    │ Assets:     ${env.ASSETS_CHANGED.padRight(18)} │
                     │ Nginx:      ${env.NGINX_CONF_CHANGED.padRight(18)} │
                     │ Compose:    ${env.COMPOSE_CHANGED.padRight(18)} │
                     │ Monitoring: ${env.MONITORING_CHANGED.padRight(18)} │
@@ -150,6 +157,24 @@ pipeline {
             }
         }
 
+        // ── Admin Dashboard 이미지 빌드 ──
+        stage('Build Admin') {
+            when {
+                expression { env.ADMIN_CHANGED == 'true' }
+            }
+            steps {
+                dir('ever') {
+                    sh """
+                        docker build \
+                            --target prod \
+                            --tag ${IMAGE_ADMIN}:latest \
+                            --tag ${IMAGE_ADMIN}:build-${BUILD_NUMBER} \
+                            ./admin-dashboard
+                    """
+                }
+            }
+        }
+
         // ── Nginx 이미지 빌드 ──
         // prod.conf를 이미지에 베이킹 (bind mount 의존 제거)
         stage('Build Nginx') {
@@ -178,6 +203,8 @@ pipeline {
                 dir('ever') {
                     sh """
                         cp -f docker-compose.yml docker-compose.prod.yml \$HOST_PROJECT_DIR/
+                        mkdir -p \$HOST_PROJECT_DIR/assets
+                        cp -rf assets/. \$HOST_PROJECT_DIR/assets/
 
                         cd \$HOST_PROJECT_DIR && \
                         docker compose \

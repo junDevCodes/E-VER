@@ -18,6 +18,16 @@ services:
       - app_frontend
     restart: unless-stopped
 
+  # ─── Admin Dashboard: Vite React SPA ───
+  admin:
+    build:
+      context: ./admin-dashboard
+    image: ever-admin:latest
+    container_name: ever-admin
+    networks:
+      - app_frontend
+    restart: unless-stopped
+
   # ─── Nginx: 단일 진입점 ───
   nginx:
     build:
@@ -26,6 +36,7 @@ services:
     container_name: ever-nginx
     volumes:
       - ./data:/data:ro
+      - ./assets:/data/assets:ro
     extra_hosts:
       - "host.docker.internal:host-gateway"
     networks:
@@ -33,6 +44,7 @@ services:
     depends_on:
       - backend
       - frontend
+      - admin
     restart: unless-stopped
 
   # ─── FastAPI: REST API ───
@@ -43,6 +55,7 @@ services:
     container_name: ever-backend
     volumes:
       - ./data:/data
+      - ./assets:/data/assets
     environment:
       - DATABASE_URL=postgresql+asyncpg://ever:${DB_PASSWORD}@db:5432/ever_db
       - REDIS_URL=redis://:${REDIS_PASSWORD:?REDIS_PASSWORD must be set}@redis:6379/0
