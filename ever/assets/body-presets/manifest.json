@@ -1,0 +1,133 @@
+[
+  {
+    "preset_id": "male-xs-balanced-tapered",
+    "glb_file": "male-xs-balanced-tapered.glb",
+    "glb_exists": true,
+    "glb_size_bytes": 384528,
+    "model_url": "/assets/body-presets/male-xs-balanced-tapered.glb",
+    "mesh_source": "MHR_LOD2",
+    "vertices": 10661,
+    "faces": 21318
+  },
+  {
+    "preset_id": "male-s-balanced-tapered",
+    "glb_file": "male-s-balanced-tapered.glb",
+    "glb_exists": true,
+    "glb_size_bytes": 384528,
+    "model_url": "/assets/body-presets/male-s-balanced-tapered.glb",
+    "mesh_source": "MHR_LOD2",
+    "vertices": 10661,
+    "faces": 21318
+  },
+  {
+    "preset_id": "male-m-balanced-balanced",
+    "glb_file": "male-m-balanced-balanced.glb",
+    "glb_exists": true,
+    "glb_size_bytes": 384516,
+    "model_url": "/assets/body-presets/male-m-balanced-balanced.glb",
+    "mesh_source": "MHR_LOD2",
+    "vertices": 10661,
+    "faces": 21318
+  },
+  {
+    "preset_id": "male-l-broad-balanced",
+    "glb_file": "male-l-broad-balanced.glb",
+    "glb_exists": true,
+    "glb_size_bytes": 384528,
+    "model_url": "/assets/body-presets/male-l-broad-balanced.glb",
+    "mesh_source": "MHR_LOD2",
+    "vertices": 10661,
+    "faces": 21318
+  },
+  {
+    "preset_id": "male-xl-broad-full",
+    "glb_file": "male-xl-broad-full.glb",
+    "glb_exists": true,
+    "glb_size_bytes": 384528,
+    "model_url": "/assets/body-presets/male-xl-broad-full.glb",
+    "mesh_source": "MHR_LOD2",
+    "vertices": 10661,
+    "faces": 21318
+  },
+  {
+    "preset_id": "male-xxl-broad-full",
+    "glb_file": "male-xxl-broad-full.glb",
+    "glb_exists": true,
+    "glb_size_bytes": 384528,
+    "model_url": "/assets/body-presets/male-xxl-broad-full.glb",
+    "mesh_source": "MHR_LOD2",
+    "vertices": 10661,
+    "faces": 21318
+  },
+  {
+    "preset_id": "female-xs-narrow-tapered",
+    "glb_file": "female-xs-narrow-tapered.glb",
+    "glb_exists": true,
+    "glb_size_bytes": 384528,
+    "model_url": "/assets/body-presets/female-xs-narrow-tapered.glb",
+    "mesh_source": "MHR_LOD2",
+    "vertices": 10661,
+    "faces": 21318
+  },
+  {
+    "preset_id": "female-s-narrow-balanced",
+    "glb_file": "female-s-narrow-balanced.glb",
+    "glb_exists": true,
+    "glb_size_bytes": 384528,
+    "model_url": "/assets/body-presets/female-s-narrow-balanced.glb",
+    "mesh_source": "MHR_LOD2",
+    "vertices": 10661,
+    "faces": 21318
+  },
+  {
+    "preset_id": "female-m-balanced-balanced",
+    "glb_file": "female-m-balanced-balanced.glb",
+    "glb_exists": true,
+    "glb_size_bytes": 384528,
+    "model_url": "/assets/body-presets/female-m-balanced-balanced.glb",
+    "mesh_source": "MHR_LOD2",
+    "vertices": 10661,
+    "faces": 21318
+  },
+  {
+    "preset_id": "female-l-balanced-full",
+    "glb_file": "female-l-balanced-full.glb",
+    "glb_exists": true,
+    "glb_size_bytes": 384528,
+    "model_url": "/assets/body-presets/female-l-balanced-full.glb",
+    "mesh_source": "MHR_LOD2",
+    "vertices": 10661,
+    "faces": 21318
+  },
+  {
+    "preset_id": "female-xl-broad-full",
+    "glb_file": "female-xl-broad-full.glb",
+    "glb_exists": true,
+    "glb_size_bytes": 384528,
+    "model_url": "/assets/body-presets/female-xl-broad-full.glb",
+    "mesh_source": "MHR_LOD2",
+    "vertices": 10661,
+    "faces": 21318
+  },
+  {
+    "preset_id": "female-xxl-broad-full",
+    "glb_file": "female-xxl-broad-full.glb",
+    "glb_exists": true,
+    "glb_size_bytes": 384528,
+    "model_url": "/assets/body-presets/female-xxl-broad-full.glb",
+    "mesh_source": "MHR_LOD2",
+    "vertices": 10661,
+    "faces": 21318
+  },
+  {
+    "preset_id": "rigged_avatar",
+    "glb_file": "rigged_avatar.glb",
+    "glb_exists": true,
+    "glb_size_bytes": 36417356,
+    "model_url": "/assets/body-presets/rigged_avatar.glb",
+    "mesh_source": "external_rigged",
+    "vertices": 0,
+    "faces": 0,
+    "note": "상세 리깅 아바타 (126본, 손가락/눈/턱 포함)"
+  }
+]

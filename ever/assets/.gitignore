@@ -1,0 +1,15 @@
+glb/*
+!glb/.gitkeep
+
+garments/*
+!garments/.gitkeep
+
+rigged/*
+!rigged/.gitkeep
+
+thumbnails/*
+!thumbnails/.gitkeep
+
+body-presets/*.glb
+body-presets/archive/*
+!body-presets/archive/.gitkeep

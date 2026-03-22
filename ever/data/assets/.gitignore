@@ -1,0 +1,7 @@
+*
+!.gitignore
+!body-presets/
+!garments/
+!glb/
+!rigged/
+!thumbnails/
