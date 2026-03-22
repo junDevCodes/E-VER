@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import * as THREE from 'three'
+import { BONE_CONFIGS, POSE_PRESETS, ROM_ENABLED, type BoneConfig } from '@/lib/ar/bone-config'
 
-// ─── Bone groups ─────────────────────────────────────────────────────
+// ─── Bone groups (display order) ─────────────────────────────────────
 
 interface BoneGroup {
   label: string
@@ -11,45 +12,18 @@ interface BoneGroup {
 }
 
 const BONE_GROUPS: BoneGroup[] = [
-  {
-    label: 'Spine',
-    bones: ['c_spine0', 'c_spine1', 'c_spine2', 'c_spine3'],
-  },
-  {
-    label: 'Neck / Head',
-    bones: ['c_neck', 'c_head'],
-  },
-  {
-    label: 'L Arm',
-    bones: ['l_clavicle', 'l_uparm', 'l_lowarm', 'l_wrist_twist', 'l_wrist'],
-  },
-  {
-    label: 'R Arm',
-    bones: ['r_clavicle', 'r_uparm', 'r_lowarm', 'r_wrist_twist', 'r_wrist'],
-  },
-  {
-    label: 'L Hand',
-    bones: ['l_thumb0', 'l_thumb1', 'l_thumb2', 'l_index1', 'l_index2', 'l_middle1', 'l_middle2', 'l_ring1', 'l_ring2', 'l_pinky0', 'l_pinky1', 'l_pinky2'],
-  },
-  {
-    label: 'R Hand',
-    bones: ['r_thumb0', 'r_thumb1', 'r_thumb2', 'r_index1', 'r_index2', 'r_middle1', 'r_middle2', 'r_ring1', 'r_ring2', 'r_pinky0', 'r_pinky1', 'r_pinky2'],
-  },
-  {
-    label: 'L Leg',
-    bones: ['l_upleg', 'l_lowleg', 'l_foot'],
-  },
-  {
-    label: 'R Leg',
-    bones: ['r_upleg', 'r_lowleg', 'r_foot'],
-  },
+  { label: 'Spine', bones: ['c_spine0', 'c_spine1', 'c_spine2', 'c_spine3'] },
+  { label: 'Neck / Head', bones: ['c_neck', 'c_head'] },
+  { label: 'L Arm', bones: ['l_clavicle', 'l_uparm', 'l_lowarm', 'l_wrist_twist', 'l_wrist'] },
+  { label: 'R Arm', bones: ['r_clavicle', 'r_uparm', 'r_lowarm', 'r_wrist_twist', 'r_wrist'] },
+  { label: 'L Leg', bones: ['l_upleg', 'l_lowleg', 'l_foot'] },
+  { label: 'R Leg', bones: ['r_upleg', 'r_lowleg', 'r_foot'] },
 ]
 
 const AXES: ('x' | 'y' | 'z')[] = ['x', 'y', 'z']
 const DEG2RAD = Math.PI / 180
 
-// Slider key: "boneName_axis"
-function sliderKey(bone: string, axis: string): string {
+function sk(bone: string, axis: string): string {
   return `${bone}_${axis}`
 }
 
@@ -79,9 +53,9 @@ export default function DebugPosePlayer({ boneMap }: DebugPosePlayerProps) {
       const rest = restQuats.current.get(boneName)
       if (!bone || !rest) return
 
-      const rx = (newValues[sliderKey(boneName, 'x')] ?? 0) * DEG2RAD
-      const ry = (newValues[sliderKey(boneName, 'y')] ?? 0) * DEG2RAD
-      const rz = (newValues[sliderKey(boneName, 'z')] ?? 0) * DEG2RAD
+      const rx = (newValues[sk(boneName, 'x')] ?? 0) * DEG2RAD
+      const ry = (newValues[sk(boneName, 'y')] ?? 0) * DEG2RAD
+      const rz = (newValues[sk(boneName, 'z')] ?? 0) * DEG2RAD
 
       const delta = new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz, 'XYZ'))
       bone.quaternion.copy(rest).multiply(delta)
@@ -92,7 +66,7 @@ export default function DebugPosePlayer({ boneMap }: DebugPosePlayerProps) {
   const handleSlider = useCallback(
     (boneName: string, axis: string, value: number) => {
       setValues((prev) => {
-        const next = { ...prev, [sliderKey(boneName, axis)]: value }
+        const next = { ...prev, [sk(boneName, axis)]: value }
         applyBone(boneName, next)
         return next
       })
@@ -109,9 +83,7 @@ export default function DebugPosePlayer({ boneMap }: DebugPosePlayerProps) {
       bone.quaternion.copy(rest)
       setValues((prev) => {
         const next = { ...prev }
-        for (const a of AXES) {
-          next[sliderKey(boneName, a)] = 0
-        }
+        for (const a of AXES) next[sk(boneName, a)] = 0
         return next
       })
     },
@@ -127,6 +99,31 @@ export default function DebugPosePlayer({ boneMap }: DebugPosePlayerProps) {
     setValues({})
   }, [boneMap])
 
+  const applyPreset = useCallback(
+    (preset: typeof POSE_PRESETS[number]) => {
+      if (!boneMap) return
+      // Reset all bones first
+      for (const [name, bone] of boneMap) {
+        const rest = restQuats.current.get(name)
+        if (rest) bone.quaternion.copy(rest)
+      }
+      // Build slider values from preset
+      const next: Record<string, number> = {}
+      for (const [boneName, axes] of Object.entries(preset.values)) {
+        for (const [axis, deg] of Object.entries(axes)) {
+          next[sk(boneName, axis)] = deg as number
+        }
+      }
+      setValues(next)
+      // Apply each affected bone
+      const affectedBones = new Set(Object.keys(preset.values))
+      for (const boneName of affectedBones) {
+        applyBone(boneName, next)
+      }
+    },
+    [boneMap, applyBone],
+  )
+
   const toggleGroup = useCallback((label: string) => {
     setOpenGroups((prev) => {
       const next = new Set(prev)
@@ -136,9 +133,8 @@ export default function DebugPosePlayer({ boneMap }: DebugPosePlayerProps) {
     })
   }, [])
 
-  const hasNonZero = (boneName: string): boolean => {
-    return AXES.some((a) => (values[sliderKey(boneName, a)] ?? 0) !== 0)
-  }
+  const hasNonZero = (boneName: string): boolean =>
+    AXES.some((a) => (values[sk(boneName, a)] ?? 0) !== 0)
 
   return (
     <div className="absolute right-4 top-4 z-20 w-72 bg-gray-900/90 text-white rounded-lg p-3 text-sm max-h-[90vh] overflow-y-auto">
@@ -152,84 +148,54 @@ export default function DebugPosePlayer({ boneMap }: DebugPosePlayerProps) {
         </button>
       </div>
 
+      {/* Presets */}
+      <div className="flex flex-wrap gap-1 mb-2">
+        {POSE_PRESETS.map((p) => (
+          <button
+            key={p.label}
+            onClick={() => applyPreset(p)}
+            className="px-2 py-1 bg-blue-600 hover:bg-blue-500 rounded text-xs"
+          >
+            {p.label}
+          </button>
+        ))}
+      </div>
+
       {/* Bone groups */}
       {BONE_GROUPS.map((group) => {
         const isOpen = openGroups.has(group.label)
-        const activeBones = group.bones.filter(hasNonZero)
+        const activeCount = group.bones.filter(hasNonZero).length
         return (
           <div key={group.label} className="border-t border-gray-700 pt-1 mt-1">
-            {/* Group header */}
             <button
               onClick={() => toggleGroup(group.label)}
               className="flex items-center justify-between w-full text-left py-1 text-xs font-semibold text-gray-200 hover:text-white"
             >
               <span>
                 {isOpen ? '▼' : '▶'} {group.label}
-                {activeBones.length > 0 && (
-                  <span className="ml-1 text-blue-400">({activeBones.length} active)</span>
+                {activeCount > 0 && (
+                  <span className="ml-1 text-blue-400">({activeCount})</span>
                 )}
               </span>
-              <span className="text-gray-500">{group.bones.length} bones</span>
+              <span className="text-gray-500">{group.bones.length}</span>
             </button>
 
-            {/* Group content */}
             {isOpen && (
-              <div className="pl-2 space-y-2 mt-1">
+              <div className="pl-1 space-y-2 mt-1">
                 {group.bones.map((boneName) => {
                   if (!boneMap?.has(boneName)) return null
+                  const cfg = BONE_CONFIGS[boneName]
                   const active = hasNonZero(boneName)
                   return (
-                    <div
+                    <BoneSliders
                       key={boneName}
-                      className={`rounded p-1.5 ${active ? 'bg-gray-800/80' : ''}`}
-                    >
-                      <div className="flex items-center justify-between mb-0.5">
-                        <span className={`text-[11px] font-mono ${active ? 'text-blue-300' : 'text-gray-400'}`}>
-                          {boneName}
-                        </span>
-                        {active && (
-                          <button
-                            onClick={() => resetBone(boneName)}
-                            className="text-[9px] text-gray-500 hover:text-red-400 px-1"
-                          >
-                            reset
-                          </button>
-                        )}
-                      </div>
-                      {AXES.map((axis) => {
-                        const key = sliderKey(boneName, axis)
-                        const val = values[key] ?? 0
-                        return (
-                          <div key={axis} className="flex items-center gap-1 h-5">
-                            <span
-                              className={`w-3 text-[10px] font-bold ${
-                                axis === 'x'
-                                  ? 'text-red-400'
-                                  : axis === 'y'
-                                    ? 'text-green-400'
-                                    : 'text-blue-400'
-                              }`}
-                            >
-                              {axis.toUpperCase()}
-                            </span>
-                            <input
-                              type="range"
-                              min={-180}
-                              max={180}
-                              step={1}
-                              value={val}
-                              onChange={(e) =>
-                                handleSlider(boneName, axis, Number(e.target.value))
-                              }
-                              className="flex-1 h-1 accent-blue-500"
-                            />
-                            <span className="w-10 text-right text-[10px] text-gray-400 tabular-nums">
-                              {val}°
-                            </span>
-                          </div>
-                        )
-                      })}
-                    </div>
+                      boneName={boneName}
+                      config={cfg}
+                      active={active}
+                      values={values}
+                      onSlider={handleSlider}
+                      onReset={resetBone}
+                    />
                   )
                 })}
               </div>
@@ -241,6 +207,76 @@ export default function DebugPosePlayer({ boneMap }: DebugPosePlayerProps) {
       {!boneMap && (
         <p className="text-yellow-400 text-xs mt-2">Waiting for model load...</p>
       )}
+    </div>
+  )
+}
+
+// ─── BoneSliders sub-component ───────────────────────────────────────
+
+function BoneSliders({
+  boneName,
+  config,
+  active,
+  values,
+  onSlider,
+  onReset,
+}: {
+  boneName: string
+  config: BoneConfig | undefined
+  active: boolean
+  values: Record<string, number>
+  onSlider: (bone: string, axis: string, value: number) => void
+  onReset: (bone: string) => void
+}) {
+  return (
+    <div className={`rounded p-1.5 ${active ? 'bg-gray-800/80' : ''}`}>
+      <div className="flex items-center justify-between mb-0.5">
+        <span className={`text-[11px] font-mono ${active ? 'text-blue-300' : 'text-gray-400'}`}>
+          {config?.label ?? boneName}
+        </span>
+        {active && (
+          <button
+            onClick={() => onReset(boneName)}
+            className="text-[9px] text-gray-500 hover:text-red-400 px-1"
+          >
+            reset
+          </button>
+        )}
+      </div>
+      {AXES.map((axis) => {
+        const key = sk(boneName, axis)
+        const val = values[key] ?? 0
+        const axisCfg = config?.[axis]
+        const [min, max] = ROM_ENABLED ? (axisCfg?.range ?? [-180, 180]) : [-180, 180]
+        const label = axisCfg?.label ?? axis.toUpperCase()
+        return (
+          <div key={axis} className="flex items-center gap-1 h-5">
+            <span
+              className={`w-3 text-[10px] font-bold ${
+                axis === 'x' ? 'text-red-400' : axis === 'y' ? 'text-green-400' : 'text-blue-400'
+              }`}
+              title={label}
+            >
+              {axis.toUpperCase()}
+            </span>
+            <span className="w-16 text-[9px] text-gray-500 truncate" title={label}>
+              {label}
+            </span>
+            <input
+              type="range"
+              min={min}
+              max={max}
+              step={1}
+              value={val}
+              onChange={(e) => onSlider(boneName, axis, Number(e.target.value))}
+              className="flex-1 h-1 accent-blue-500"
+            />
+            <span className="w-10 text-right text-[10px] text-gray-400 tabular-nums">
+              {val}°
+            </span>
+          </div>
+        )
+      })}
     </div>
   )
 }
