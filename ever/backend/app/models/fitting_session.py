@@ -74,6 +74,9 @@ class FittingSession(Base):
     body_profile_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("user_body_profiles.id", ondelete="SET NULL"),
     )
+    sdk_config_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("sdk_configs.id", ondelete="SET NULL"),
+    )
     # 순환 참조: body_measurements 생성 후 ALTER TABLE로 FK 추가 (use_alter=True)
     measurement_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("body_measurements.id", ondelete="SET NULL", use_alter=True),
@@ -115,6 +118,9 @@ class FittingSession(Base):
         back_populates="fitting_sessions",
     )
     body_profile: Mapped["UserBodyProfile | None"] = relationship(  # noqa: F821
+        back_populates="fitting_sessions",
+    )
+    sdk_config: Mapped["SdkConfig | None"] = relationship(  # noqa: F821
         back_populates="fitting_sessions",
     )
     body_measurements: Mapped[list["BodyMeasurement"]] = relationship(  # noqa: F821
