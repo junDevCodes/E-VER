@@ -1,0 +1,1137 @@
+{
+  "skinName": "body_world",
+  "jointCount": 126,
+  "bones": [
+    {
+      "name": "root",
+      "jointIndex": 0,
+      "nodeIndex": 202,
+      "children": [
+        "l_upleg",
+        "r_upleg",
+        "c_spine0"
+      ],
+      "parent": null
+    },
+    {
+      "name": "l_upleg",
+      "jointIndex": 1,
+      "nodeIndex": 26,
+      "children": [
+        "l_lowleg",
+        "l_upleg_twist0_proc",
+        "l_upleg_twist1_proc",
+        "l_upleg_twist2_proc",
+        "l_upleg_twist3_proc",
+        "l_upleg_twist4_proc"
+      ],
+      "parent": "root"
+    },
+    {
+      "name": "l_lowleg",
+      "jointIndex": 2,
+      "nodeIndex": 19,
+      "children": [
+        "l_foot",
+        "l_lowleg_twist1_proc",
+        "l_lowleg_twist2_proc",
+        "l_lowleg_twist3_proc",
+        "l_lowleg_twist4_proc"
+      ],
+      "parent": "l_upleg"
+    },
+    {
+      "name": "l_foot",
+      "jointIndex": 3,
+      "nodeIndex": 12,
+      "children": [
+        "l_talocrural"
+      ],
+      "parent": "l_lowleg"
+    },
+    {
+      "name": "l_talocrural",
+      "jointIndex": 4,
+      "nodeIndex": 11,
+      "children": [
+        "l_subtalar"
+      ],
+      "parent": "l_foot"
+    },
+    {
+      "name": "l_subtalar",
+      "jointIndex": 5,
+      "nodeIndex": 7,
+      "children": [
+        "l_transversetarsal"
+      ],
+      "parent": "l_talocrural"
+    },
+    {
+      "name": "l_transversetarsal",
+      "jointIndex": 6,
+      "nodeIndex": 6,
+      "children": [
+        "l_ball"
+      ],
+      "parent": "l_subtalar"
+    },
+    {
+      "name": "l_ball",
+      "jointIndex": 7,
+      "nodeIndex": 5,
+      "children": [],
+      "parent": "l_transversetarsal"
+    },
+    {
+      "name": "l_lowleg_twist1_proc",
+      "jointIndex": 8,
+      "nodeIndex": 13,
+      "children": [],
+      "parent": "l_lowleg"
+    },
+    {
+      "name": "l_lowleg_twist2_proc",
+      "jointIndex": 9,
+      "nodeIndex": 14,
+      "children": [],
+      "parent": "l_lowleg"
+    },
+    {
+      "name": "l_lowleg_twist3_proc",
+      "jointIndex": 10,
+      "nodeIndex": 15,
+      "children": [],
+      "parent": "l_lowleg"
+    },
+    {
+      "name": "l_lowleg_twist4_proc",
+      "jointIndex": 11,
+      "nodeIndex": 16,
+      "children": [],
+      "parent": "l_lowleg"
+    },
+    {
+      "name": "l_upleg_twist0_proc",
+      "jointIndex": 12,
+      "nodeIndex": 20,
+      "children": [],
+      "parent": "l_upleg"
+    },
+    {
+      "name": "l_upleg_twist1_proc",
+      "jointIndex": 13,
+      "nodeIndex": 21,
+      "children": [],
+      "parent": "l_upleg"
+    },
+    {
+      "name": "l_upleg_twist2_proc",
+      "jointIndex": 14,
+      "nodeIndex": 22,
+      "children": [],
+      "parent": "l_upleg"
+    },
+    {
+      "name": "l_upleg_twist3_proc",
+      "jointIndex": 15,
+      "nodeIndex": 23,
+      "children": [],
+      "parent": "l_upleg"
+    },
+    {
+      "name": "l_upleg_twist4_proc",
+      "jointIndex": 16,
+      "nodeIndex": 24,
+      "children": [],
+      "parent": "l_upleg"
+    },
+    {
+      "name": "r_upleg",
+      "jointIndex": 17,
+      "nodeIndex": 53,
+      "children": [
+        "r_lowleg",
+        "r_upleg_twist0_proc",
+        "r_upleg_twist1_proc",
+        "r_upleg_twist2_proc",
+        "r_upleg_twist3_proc",
+        "r_upleg_twist4_proc"
+      ],
+      "parent": "root"
+    },
+    {
+      "name": "r_lowleg",
+      "jointIndex": 18,
+      "nodeIndex": 46,
+      "children": [
+        "r_foot",
+        "r_lowleg_twist1_proc",
+        "r_lowleg_twist2_proc",
+        "r_lowleg_twist3_proc",
+        "r_lowleg_twist4_proc"
+      ],
+      "parent": "r_upleg"
+    },
+    {
+      "name": "r_foot",
+      "jointIndex": 19,
+      "nodeIndex": 39,
+      "children": [
+        "r_talocrural"
+      ],
+      "parent": "r_lowleg"
+    },
+    {
+      "name": "r_talocrural",
+      "jointIndex": 20,
+      "nodeIndex": 38,
+      "children": [
+        "r_subtalar"
+      ],
+      "parent": "r_foot"
+    },
+    {
+      "name": "r_subtalar",
+      "jointIndex": 21,
+      "nodeIndex": 34,
+      "children": [
+        "r_transversetarsal"
+      ],
+      "parent": "r_talocrural"
+    },
+    {
+      "name": "r_transversetarsal",
+      "jointIndex": 22,
+      "nodeIndex": 33,
+      "children": [
+        "r_ball"
+      ],
+      "parent": "r_subtalar"
+    },
+    {
+      "name": "r_ball",
+      "jointIndex": 23,
+      "nodeIndex": 32,
+      "children": [],
+      "parent": "r_transversetarsal"
+    },
+    {
+      "name": "r_lowleg_twist1_proc",
+      "jointIndex": 24,
+      "nodeIndex": 40,
+      "children": [],
+      "parent": "r_lowleg"
+    },
+    {
+      "name": "r_lowleg_twist2_proc",
+      "jointIndex": 25,
+      "nodeIndex": 41,
+      "children": [],
+      "parent": "r_lowleg"
+    },
+    {
+      "name": "r_lowleg_twist3_proc",
+      "jointIndex": 26,
+      "nodeIndex": 42,
+      "children": [],
+      "parent": "r_lowleg"
+    },
+    {
+      "name": "r_lowleg_twist4_proc",
+      "jointIndex": 27,
+      "nodeIndex": 43,
+      "children": [],
+      "parent": "r_lowleg"
+    },
+    {
+      "name": "r_upleg_twist0_proc",
+      "jointIndex": 28,
+      "nodeIndex": 47,
+      "children": [],
+      "parent": "r_upleg"
+    },
+    {
+      "name": "r_upleg_twist1_proc",
+      "jointIndex": 29,
+      "nodeIndex": 48,
+      "children": [],
+      "parent": "r_upleg"
+    },
+    {
+      "name": "r_upleg_twist2_proc",
+      "jointIndex": 30,
+      "nodeIndex": 49,
+      "children": [],
+      "parent": "r_upleg"
+    },
+    {
+      "name": "r_upleg_twist3_proc",
+      "jointIndex": 31,
+      "nodeIndex": 50,
+      "children": [],
+      "parent": "r_upleg"
+    },
+    {
+      "name": "r_upleg_twist4_proc",
+      "jointIndex": 32,
+      "nodeIndex": 51,
+      "children": [],
+      "parent": "r_upleg"
+    },
+    {
+      "name": "c_spine0",
+      "jointIndex": 33,
+      "nodeIndex": 198,
+      "children": [
+        "c_spine1"
+      ],
+      "parent": "root"
+    },
+    {
+      "name": "c_spine1",
+      "jointIndex": 34,
+      "nodeIndex": 195,
+      "children": [
+        "c_spine2"
+      ],
+      "parent": "c_spine0"
+    },
+    {
+      "name": "c_spine2",
+      "jointIndex": 35,
+      "nodeIndex": 192,
+      "children": [
+        "c_spine3"
+      ],
+      "parent": "c_spine1"
+    },
+    {
+      "name": "c_spine3",
+      "jointIndex": 36,
+      "nodeIndex": 189,
+      "children": [
+        "r_clavicle",
+        "l_clavicle",
+        "c_neck"
+      ],
+      "parent": "c_spine2"
+    },
+    {
+      "name": "r_clavicle",
+      "jointIndex": 37,
+      "nodeIndex": 111,
+      "children": [
+        "r_uparm"
+      ],
+      "parent": "c_spine3"
+    },
+    {
+      "name": "r_uparm",
+      "jointIndex": 38,
+      "nodeIndex": 109,
+      "children": [
+        "r_lowarm",
+        "r_uparm_twist0_proc",
+        "r_uparm_twist1_proc",
+        "r_uparm_twist2_proc",
+        "r_uparm_twist3_proc",
+        "r_uparm_twist4_proc"
+      ],
+      "parent": "r_clavicle"
+    },
+    {
+      "name": "r_lowarm",
+      "jointIndex": 39,
+      "nodeIndex": 102,
+      "children": [
+        "r_wrist_twist",
+        "r_lowarm_twist1_proc",
+        "r_lowarm_twist2_proc",
+        "r_lowarm_twist3_proc",
+        "r_lowarm_twist4_proc"
+      ],
+      "parent": "r_uparm"
+    },
+    {
+      "name": "r_wrist_twist",
+      "jointIndex": 40,
+      "nodeIndex": 96,
+      "children": [
+        "r_wrist"
+      ],
+      "parent": "r_lowarm"
+    },
+    {
+      "name": "r_wrist",
+      "jointIndex": 41,
+      "nodeIndex": 95,
+      "children": [
+        "r_pinky0",
+        "r_ring1",
+        "r_middle1",
+        "r_index1",
+        "r_thumb0"
+      ],
+      "parent": "r_wrist_twist"
+    },
+    {
+      "name": "r_pinky0",
+      "jointIndex": 42,
+      "nodeIndex": 62,
+      "children": [
+        "r_pinky1"
+      ],
+      "parent": "r_wrist"
+    },
+    {
+      "name": "r_pinky1",
+      "jointIndex": 43,
+      "nodeIndex": 60,
+      "children": [
+        "r_pinky2"
+      ],
+      "parent": "r_pinky0"
+    },
+    {
+      "name": "r_pinky2",
+      "jointIndex": 44,
+      "nodeIndex": 58,
+      "children": [
+        "r_pinky3"
+      ],
+      "parent": "r_pinky1"
+    },
+    {
+      "name": "r_pinky3",
+      "jointIndex": 45,
+      "nodeIndex": 56,
+      "children": [
+        "r_pinky_null"
+      ],
+      "parent": "r_pinky2"
+    },
+    {
+      "name": "r_pinky_null",
+      "jointIndex": 46,
+      "nodeIndex": 54,
+      "children": [],
+      "parent": "r_pinky3"
+    },
+    {
+      "name": "r_ring1",
+      "jointIndex": 47,
+      "nodeIndex": 69,
+      "children": [
+        "r_ring2"
+      ],
+      "parent": "r_wrist"
+    },
+    {
+      "name": "r_ring2",
+      "jointIndex": 48,
+      "nodeIndex": 67,
+      "children": [
+        "r_ring3"
+      ],
+      "parent": "r_ring1"
+    },
+    {
+      "name": "r_ring3",
+      "jointIndex": 49,
+      "nodeIndex": 65,
+      "children": [
+        "r_ring_null"
+      ],
+      "parent": "r_ring2"
+    },
+    {
+      "name": "r_ring_null",
+      "jointIndex": 50,
+      "nodeIndex": 63,
+      "children": [],
+      "parent": "r_ring3"
+    },
+    {
+      "name": "r_middle1",
+      "jointIndex": 51,
+      "nodeIndex": 76,
+      "children": [
+        "r_middle2"
+      ],
+      "parent": "r_wrist"
+    },
+    {
+      "name": "r_middle2",
+      "jointIndex": 52,
+      "nodeIndex": 74,
+      "children": [
+        "r_middle3"
+      ],
+      "parent": "r_middle1"
+    },
+    {
+      "name": "r_middle3",
+      "jointIndex": 53,
+      "nodeIndex": 72,
+      "children": [
+        "r_middle_null"
+      ],
+      "parent": "r_middle2"
+    },
+    {
+      "name": "r_middle_null",
+      "jointIndex": 54,
+      "nodeIndex": 70,
+      "children": [],
+      "parent": "r_middle3"
+    },
+    {
+      "name": "r_index1",
+      "jointIndex": 55,
+      "nodeIndex": 83,
+      "children": [
+        "r_index2"
+      ],
+      "parent": "r_wrist"
+    },
+    {
+      "name": "r_index2",
+      "jointIndex": 56,
+      "nodeIndex": 81,
+      "children": [
+        "r_index3"
+      ],
+      "parent": "r_index1"
+    },
+    {
+      "name": "r_index3",
+      "jointIndex": 57,
+      "nodeIndex": 79,
+      "children": [
+        "r_index_null"
+      ],
+      "parent": "r_index2"
+    },
+    {
+      "name": "r_index_null",
+      "jointIndex": 58,
+      "nodeIndex": 77,
+      "children": [],
+      "parent": "r_index3"
+    },
+    {
+      "name": "r_thumb0",
+      "jointIndex": 59,
+      "nodeIndex": 91,
+      "children": [
+        "r_thumb1"
+      ],
+      "parent": "r_wrist"
+    },
+    {
+      "name": "r_thumb1",
+      "jointIndex": 60,
+      "nodeIndex": 90,
+      "children": [
+        "r_thumb2"
+      ],
+      "parent": "r_thumb0"
+    },
+    {
+      "name": "r_thumb2",
+      "jointIndex": 61,
+      "nodeIndex": 88,
+      "children": [
+        "r_thumb3"
+      ],
+      "parent": "r_thumb1"
+    },
+    {
+      "name": "r_thumb3",
+      "jointIndex": 62,
+      "nodeIndex": 86,
+      "children": [
+        "r_thumb_null"
+      ],
+      "parent": "r_thumb2"
+    },
+    {
+      "name": "r_thumb_null",
+      "jointIndex": 63,
+      "nodeIndex": 84,
+      "children": [],
+      "parent": "r_thumb3"
+    },
+    {
+      "name": "r_lowarm_twist1_proc",
+      "jointIndex": 64,
+      "nodeIndex": 97,
+      "children": [],
+      "parent": "r_lowarm"
+    },
+    {
+      "name": "r_lowarm_twist2_proc",
+      "jointIndex": 65,
+      "nodeIndex": 98,
+      "children": [],
+      "parent": "r_lowarm"
+    },
+    {
+      "name": "r_lowarm_twist3_proc",
+      "jointIndex": 66,
+      "nodeIndex": 99,
+      "children": [],
+      "parent": "r_lowarm"
+    },
+    {
+      "name": "r_lowarm_twist4_proc",
+      "jointIndex": 67,
+      "nodeIndex": 100,
+      "children": [],
+      "parent": "r_lowarm"
+    },
+    {
+      "name": "r_uparm_twist0_proc",
+      "jointIndex": 68,
+      "nodeIndex": 103,
+      "children": [],
+      "parent": "r_uparm"
+    },
+    {
+      "name": "r_uparm_twist1_proc",
+      "jointIndex": 69,
+      "nodeIndex": 104,
+      "children": [],
+      "parent": "r_uparm"
+    },
+    {
+      "name": "r_uparm_twist2_proc",
+      "jointIndex": 70,
+      "nodeIndex": 105,
+      "children": [],
+      "parent": "r_uparm"
+    },
+    {
+      "name": "r_uparm_twist3_proc",
+      "jointIndex": 71,
+      "nodeIndex": 106,
+      "children": [],
+      "parent": "r_uparm"
+    },
+    {
+      "name": "r_uparm_twist4_proc",
+      "jointIndex": 72,
+      "nodeIndex": 107,
+      "children": [],
+      "parent": "r_uparm"
+    },
+    {
+      "name": "l_clavicle",
+      "jointIndex": 73,
+      "nodeIndex": 169,
+      "children": [
+        "l_uparm"
+      ],
+      "parent": "c_spine3"
+    },
+    {
+      "name": "l_uparm",
+      "jointIndex": 74,
+      "nodeIndex": 167,
+      "children": [
+        "l_lowarm",
+        "l_uparm_twist0_proc",
+        "l_uparm_twist1_proc",
+        "l_uparm_twist2_proc",
+        "l_uparm_twist3_proc",
+        "l_uparm_twist4_proc"
+      ],
+      "parent": "l_clavicle"
+    },
+    {
+      "name": "l_lowarm",
+      "jointIndex": 75,
+      "nodeIndex": 160,
+      "children": [
+        "l_wrist_twist",
+        "l_lowarm_twist1_proc",
+        "l_lowarm_twist2_proc",
+        "l_lowarm_twist3_proc",
+        "l_lowarm_twist4_proc"
+      ],
+      "parent": "l_uparm"
+    },
+    {
+      "name": "l_wrist_twist",
+      "jointIndex": 76,
+      "nodeIndex": 154,
+      "children": [
+        "l_wrist"
+      ],
+      "parent": "l_lowarm"
+    },
+    {
+      "name": "l_wrist",
+      "jointIndex": 77,
+      "nodeIndex": 153,
+      "children": [
+        "l_pinky0",
+        "l_ring1",
+        "l_middle1",
+        "l_index1",
+        "l_thumb0"
+      ],
+      "parent": "l_wrist_twist"
+    },
+    {
+      "name": "l_pinky0",
+      "jointIndex": 78,
+      "nodeIndex": 120,
+      "children": [
+        "l_pinky1"
+      ],
+      "parent": "l_wrist"
+    },
+    {
+      "name": "l_pinky1",
+      "jointIndex": 79,
+      "nodeIndex": 118,
+      "children": [
+        "l_pinky2"
+      ],
+      "parent": "l_pinky0"
+    },
+    {
+      "name": "l_pinky2",
+      "jointIndex": 80,
+      "nodeIndex": 116,
+      "children": [
+        "l_pinky3"
+      ],
+      "parent": "l_pinky1"
+    },
+    {
+      "name": "l_pinky3",
+      "jointIndex": 81,
+      "nodeIndex": 114,
+      "children": [
+        "l_pinky_null"
+      ],
+      "parent": "l_pinky2"
+    },
+    {
+      "name": "l_pinky_null",
+      "jointIndex": 82,
+      "nodeIndex": 112,
+      "children": [],
+      "parent": "l_pinky3"
+    },
+    {
+      "name": "l_ring1",
+      "jointIndex": 83,
+      "nodeIndex": 127,
+      "children": [
+        "l_ring2"
+      ],
+      "parent": "l_wrist"
+    },
+    {
+      "name": "l_ring2",
+      "jointIndex": 84,
+      "nodeIndex": 125,
+      "children": [
+        "l_ring3"
+      ],
+      "parent": "l_ring1"
+    },
+    {
+      "name": "l_ring3",
+      "jointIndex": 85,
+      "nodeIndex": 123,
+      "children": [
+        "l_ring_null"
+      ],
+      "parent": "l_ring2"
+    },
+    {
+      "name": "l_ring_null",
+      "jointIndex": 86,
+      "nodeIndex": 121,
+      "children": [],
+      "parent": "l_ring3"
+    },
+    {
+      "name": "l_middle1",
+      "jointIndex": 87,
+      "nodeIndex": 134,
+      "children": [
+        "l_middle2"
+      ],
+      "parent": "l_wrist"
+    },
+    {
+      "name": "l_middle2",
+      "jointIndex": 88,
+      "nodeIndex": 132,
+      "children": [
+        "l_middle3"
+      ],
+      "parent": "l_middle1"
+    },
+    {
+      "name": "l_middle3",
+      "jointIndex": 89,
+      "nodeIndex": 130,
+      "children": [
+        "l_middle_null"
+      ],
+      "parent": "l_middle2"
+    },
+    {
+      "name": "l_middle_null",
+      "jointIndex": 90,
+      "nodeIndex": 128,
+      "children": [],
+      "parent": "l_middle3"
+    },
+    {
+      "name": "l_index1",
+      "jointIndex": 91,
+      "nodeIndex": 141,
+      "children": [
+        "l_index2"
+      ],
+      "parent": "l_wrist"
+    },
+    {
+      "name": "l_index2",
+      "jointIndex": 92,
+      "nodeIndex": 139,
+      "children": [
+        "l_index3"
+      ],
+      "parent": "l_index1"
+    },
+    {
+      "name": "l_index3",
+      "jointIndex": 93,
+      "nodeIndex": 137,
+      "children": [
+        "l_index_null"
+      ],
+      "parent": "l_index2"
+    },
+    {
+      "name": "l_index_null",
+      "jointIndex": 94,
+      "nodeIndex": 135,
+      "children": [],
+      "parent": "l_index3"
+    },
+    {
+      "name": "l_thumb0",
+      "jointIndex": 95,
+      "nodeIndex": 149,
+      "children": [
+        "l_thumb1"
+      ],
+      "parent": "l_wrist"
+    },
+    {
+      "name": "l_thumb1",
+      "jointIndex": 96,
+      "nodeIndex": 148,
+      "children": [
+        "l_thumb2"
+      ],
+      "parent": "l_thumb0"
+    },
+    {
+      "name": "l_thumb2",
+      "jointIndex": 97,
+      "nodeIndex": 146,
+      "children": [
+        "l_thumb3"
+      ],
+      "parent": "l_thumb1"
+    },
+    {
+      "name": "l_thumb3",
+      "jointIndex": 98,
+      "nodeIndex": 144,
+      "children": [
+        "l_thumb_null"
+      ],
+      "parent": "l_thumb2"
+    },
+    {
+      "name": "l_thumb_null",
+      "jointIndex": 99,
+      "nodeIndex": 142,
+      "children": [],
+      "parent": "l_thumb3"
+    },
+    {
+      "name": "l_lowarm_twist1_proc",
+      "jointIndex": 100,
+      "nodeIndex": 155,
+      "children": [],
+      "parent": "l_lowarm"
+    },
+    {
+      "name": "l_lowarm_twist2_proc",
+      "jointIndex": 101,
+      "nodeIndex": 156,
+      "children": [],
+      "parent": "l_lowarm"
+    },
+    {
+      "name": "l_lowarm_twist3_proc",
+      "jointIndex": 102,
+      "nodeIndex": 157,
+      "children": [],
+      "parent": "l_lowarm"
+    },
+    {
+      "name": "l_lowarm_twist4_proc",
+      "jointIndex": 103,
+      "nodeIndex": 158,
+      "children": [],
+      "parent": "l_lowarm"
+    },
+    {
+      "name": "l_uparm_twist0_proc",
+      "jointIndex": 104,
+      "nodeIndex": 161,
+      "children": [],
+      "parent": "l_uparm"
+    },
+    {
+      "name": "l_uparm_twist1_proc",
+      "jointIndex": 105,
+      "nodeIndex": 162,
+      "children": [],
+      "parent": "l_uparm"
+    },
+    {
+      "name": "l_uparm_twist2_proc",
+      "jointIndex": 106,
+      "nodeIndex": 163,
+      "children": [],
+      "parent": "l_uparm"
+    },
+    {
+      "name": "l_uparm_twist3_proc",
+      "jointIndex": 107,
+      "nodeIndex": 164,
+      "children": [],
+      "parent": "l_uparm"
+    },
+    {
+      "name": "l_uparm_twist4_proc",
+      "jointIndex": 108,
+      "nodeIndex": 165,
+      "children": [],
+      "parent": "l_uparm"
+    },
+    {
+      "name": "c_neck",
+      "jointIndex": 109,
+      "nodeIndex": 188,
+      "children": [
+        "c_neck_twist1_proc",
+        "c_neck_twist0_proc",
+        "c_head"
+      ],
+      "parent": "c_spine3"
+    },
+    {
+      "name": "c_neck_twist1_proc",
+      "jointIndex": 110,
+      "nodeIndex": 170,
+      "children": [],
+      "parent": "c_neck"
+    },
+    {
+      "name": "c_neck_twist0_proc",
+      "jointIndex": 111,
+      "nodeIndex": 171,
+      "children": [],
+      "parent": "c_neck"
+    },
+    {
+      "name": "c_head",
+      "jointIndex": 112,
+      "nodeIndex": 186,
+      "children": [
+        "c_jaw",
+        "r_eye",
+        "l_eye",
+        "c_head_null"
+      ],
+      "parent": "c_neck"
+    },
+    {
+      "name": "c_jaw",
+      "jointIndex": 113,
+      "nodeIndex": 179,
+      "children": [
+        "c_teeth",
+        "c_jaw_null",
+        "c_tongue0"
+      ],
+      "parent": "c_head"
+    },
+    {
+      "name": "c_teeth",
+      "jointIndex": 114,
+      "nodeIndex": 172,
+      "children": [],
+      "parent": "c_jaw"
+    },
+    {
+      "name": "c_jaw_null",
+      "jointIndex": 115,
+      "nodeIndex": 173,
+      "children": [],
+      "parent": "c_jaw"
+    },
+    {
+      "name": "c_tongue0",
+      "jointIndex": 116,
+      "nodeIndex": 178,
+      "children": [
+        "c_tongue1"
+      ],
+      "parent": "c_jaw"
+    },
+    {
+      "name": "c_tongue1",
+      "jointIndex": 117,
+      "nodeIndex": 177,
+      "children": [
+        "c_tongue2"
+      ],
+      "parent": "c_tongue0"
+    },
+    {
+      "name": "c_tongue2",
+      "jointIndex": 118,
+      "nodeIndex": 176,
+      "children": [
+        "c_tongue3"
+      ],
+      "parent": "c_tongue1"
+    },
+    {
+      "name": "c_tongue3",
+      "jointIndex": 119,
+      "nodeIndex": 175,
+      "children": [
+        "c_tongue4"
+      ],
+      "parent": "c_tongue2"
+    },
+    {
+      "name": "c_tongue4",
+      "jointIndex": 120,
+      "nodeIndex": 174,
+      "children": [],
+      "parent": "c_tongue3"
+    },
+    {
+      "name": "r_eye",
+      "jointIndex": 121,
+      "nodeIndex": 181,
+      "children": [
+        "r_eye_null"
+      ],
+      "parent": "c_head"
+    },
+    {
+      "name": "r_eye_null",
+      "jointIndex": 122,
+      "nodeIndex": 180,
+      "children": [],
+      "parent": "r_eye"
+    },
+    {
+      "name": "l_eye",
+      "jointIndex": 123,
+      "nodeIndex": 183,
+      "children": [
+        "l_eye_null"
+      ],
+      "parent": "c_head"
+    },
+    {
+      "name": "l_eye_null",
+      "jointIndex": 124,
+      "nodeIndex": 182,
+      "children": [],
+      "parent": "l_eye"
+    },
+    {
+      "name": "c_head_null",
+      "jointIndex": 125,
+      "nodeIndex": 184,
+      "children": [],
+      "parent": "c_head"
+    }
+  ],
+  "garmentBones": {
+    "upper": [
+      "root",
+      "c_spine0",
+      "c_spine1",
+      "c_spine2",
+      "c_spine3",
+      "c_neck",
+      "l_clavicle",
+      "l_uparm",
+      "l_lowarm",
+      "l_wrist_twist",
+      "l_wrist",
+      "r_clavicle",
+      "r_uparm",
+      "r_lowarm",
+      "r_wrist_twist",
+      "r_wrist"
+    ],
+    "lower": [
+      "root",
+      "c_spine0",
+      "l_upleg",
+      "l_lowleg",
+      "l_foot",
+      "r_upleg",
+      "r_lowleg",
+      "r_foot"
+    ],
+    "full": [
+      "c_neck",
+      "c_spine0",
+      "c_spine1",
+      "c_spine2",
+      "c_spine3",
+      "l_clavicle",
+      "l_foot",
+      "l_lowarm",
+      "l_lowleg",
+      "l_uparm",
+      "l_upleg",
+      "l_wrist",
+      "l_wrist_twist",
+      "r_clavicle",
+      "r_foot",
+      "r_lowarm",
+      "r_lowleg",
+      "r_uparm",
+      "r_upleg",
+      "r_wrist",
+      "r_wrist_twist",
+      "root"
+    ]
+  }
+}
