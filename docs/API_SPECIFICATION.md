@@ -125,7 +125,7 @@ Idempotency-Key: <uuid>
 
 ### POST /api/v1/auth/register
 
-회원가입.
+일반 이메일 회원가입. 가입 직후에는 이메일 인증이 완료될 때까지 로그인할 수 없다.
 
 **요청:**
 ```json
@@ -150,9 +150,19 @@ Idempotency-Key: <uuid>
   "id": "550e8400-e29b-41d4-a716-446655440000",
   "email": "user@example.com",
   "name": "홍길동",
+  "nickname": "홍길동",
+  "role": "user",
+  "is_active": true,
+  "email_verified": false,
+  "email_verification_required": true,
+  "brand_id": null,
   "created_at": "2026-02-27T09:00:00Z"
 }
 ```
+
+**부가 동작:**
+- 서버가 이메일 인증 링크를 발송한다.
+- SMTP 미설정 개발 환경에서는 링크가 서버 로그에만 남을 수 있다.
 
 **에러:**
 - `409 CONFLICT`: 이미 등록된 이메일
@@ -161,7 +171,7 @@ Idempotency-Key: <uuid>
 
 ### POST /api/v1/auth/login
 
-로그인. JWT 액세스 토큰을 발급한다.
+이메일 로그인. JWT 액세스 토큰을 반환하고 Refresh Token을 `HttpOnly` 쿠키로 설정한다.
 
 **요청:**
 ```json
@@ -181,11 +191,23 @@ Idempotency-Key: <uuid>
 {
   "access_token": "eyJhbGciOiJIUzI1NiIs...",
   "token_type": "bearer",
-  "expires_in": 900
+  "expires_in": 900,
+  "user": {
+    "id": "550e8400-e29b-41d4-a716-446655440000",
+    "email": "user@example.com",
+    "name": "홍길동",
+    "nickname": "홍길동",
+    "role": "user",
+    "is_active": true,
+    "email_verified": true,
+    "brand_id": null,
+    "created_at": "2026-02-27T09:00:00Z",
+    "last_login_at": "2026-03-22T12:00:00Z"
+  }
 }
 ```
 
-**부가 동작(권장):** Refresh Token을 `HttpOnly` 쿠키로 설정한다.
+**부가 동작:** Refresh Token을 `HttpOnly` 쿠키로 설정한다.
 
 ```
 Set-Cookie: refresh_token=<token>; HttpOnly; Secure; SameSite=Lax; Path=/api/v1/auth/; Max-Age=604800
@@ -193,47 +215,165 @@ Set-Cookie: refresh_token=<token>; HttpOnly; Secure; SameSite=Lax; Path=/api/v1/
 
 **에러:**
 - `401 UNAUTHORIZED`: 이메일 또는 비밀번호 불일치
+- `403 FORBIDDEN`: 이메일 인증 미완료
 
 ---
 
 ### POST /api/v1/auth/refresh
 
-Refresh Token으로 Access Token을 재발급한다.
+Refresh Token 쿠키로 Access Token을 재발급한다. 요청 바디는 없다.
 
 - **인증**: `refresh_token` 쿠키
 - **권한**: `(user|vendor|manager|admin)`
+- **프론트 구현 메모**: 브라우저 요청 시 `credentials: "include"` 필요
 
 **응답 (200 OK):**
 ```json
 {
   "access_token": "eyJhbGciOiJIUzI1NiIs...",
   "token_type": "bearer",
-  "expires_in": 900
+  "expires_in": 900,
+  "user": {
+    "id": "550e8400-e29b-41d4-a716-446655440000",
+    "email": "user@example.com",
+    "name": "홍길동",
+    "nickname": "홍길동",
+    "role": "user",
+    "is_active": true,
+    "email_verified": true,
+    "brand_id": null,
+    "created_at": "2026-02-27T09:00:00Z",
+    "last_login_at": "2026-03-22T12:00:00Z"
+  }
 }
 ```
 
-**부가 동작(권장):** Refresh Token 회전(rotate) 시 새로운 `refresh_token` 쿠키를 다시 설정한다.
+**부가 동작:** Refresh Token 회전(rotate) 시 새로운 `refresh_token` 쿠키를 다시 설정한다.
 
 **에러:**
 - `401 UNAUTHORIZED`: refresh token 만료/폐기
+- `403 FORBIDDEN`: 허용되지 않은 `Origin`
 
 ---
 
 ### POST /api/v1/auth/logout
 
-현재 Refresh Token을 폐기하고 로그아웃 처리한다.
+현재 Refresh Token 쿠키를 폐기하고 로그아웃 처리한다.
 
 - **인증**: `refresh_token` 쿠키
+- **프론트 구현 메모**: 브라우저 요청 시 `credentials: "include"` 필요
 
 **응답 (204 No Content):** 본문 없음
 
-**부가 동작(권장):** `refresh_token` 쿠키 삭제(`Max-Age=0`).
+**부가 동작:** `refresh_token` 쿠키 삭제(`Max-Age=0`).
 
 ---
 
-## 3. 사용자 API (Users)
+### POST /api/v1/auth/verify-email/resend
 
-### GET /api/v1/users/me
+이메일 인증 메일을 재전송한다.
+
+**요청:**
+```json
+{
+  "email": "user@example.com"
+}
+```
+
+**응답 (204 No Content):** 본문 없음
+
+> 이메일 존재 여부를 노출하지 않기 위해, 이미 인증된 이메일 또는 미존재 이메일에도 동일하게 `204`를 반환할 수 있다.
+
+---
+
+### GET /api/v1/auth/verify-email?token=...
+
+메일 링크 클릭으로 이메일 인증을 완료한다.
+
+- **인증**: 불필요
+
+**응답 (200 OK):**
+```json
+{
+  "verified": true
+}
+```
+
+**부가 동작:**
+- `EMAIL_VERIFICATION_SUCCESS_REDIRECT_URL` 설정 시 해당 URL로 `303` 리다이렉트한다.
+- 실패 시 `EMAIL_VERIFICATION_FAILURE_REDIRECT_URL`로 리다이렉트할 수 있다.
+
+---
+
+### GET /api/v1/auth/google/authorize
+
+프론트엔드가 브라우저를 보낼 Google OAuth 인가 URL과 서명된 `state`를 발급한다.
+
+**쿼리 파라미터:**
+
+| 필드 | 타입 | 필수 | 설명 |
+|------|------|------|------|
+| redirect_uri | string | O | Google Console에 등록된 프론트엔드 콜백 URL |
+
+**응답 (200 OK):**
+```json
+{
+  "authorization_url": "https://accounts.google.com/o/oauth2/v2/auth?...",
+  "state": "eyJhbGciOiJIUzI1NiIs...",
+  "expires_in": 600
+}
+```
+
+**프론트 구현 순서:**
+1. `GET /auth/google/authorize?redirect_uri={frontend_callback}`
+2. `authorization_url`로 브라우저 이동
+3. 프론트 콜백 페이지에서 `code`, `state`를 읽는다
+4. `POST /auth/google/callback`으로 교환한다
+
+---
+
+### POST /api/v1/auth/google/callback
+
+Google authorization code를 Ever 세션으로 교환한다. 성공 시 이메일 로그인과 동일하게 Refresh Cookie를 설정한다.
+
+**요청:**
+```json
+{
+  "code": "4/0AVMBsJh...",
+  "state": "eyJhbGciOiJIUzI1NiIs...",
+  "redirect_uri": "http://localhost:3000/auth/google/callback"
+}
+```
+
+**응답 (200 OK):**
+```json
+{
+  "access_token": "eyJhbGciOiJIUzI1NiIs...",
+  "token_type": "bearer",
+  "expires_in": 900,
+  "user": {
+    "id": "550e8400-e29b-41d4-a716-446655440000",
+    "email": "user@example.com",
+    "name": "홍길동",
+    "nickname": "홍길동",
+    "role": "user",
+    "is_active": true,
+    "email_verified": true,
+    "brand_id": null,
+    "created_at": "2026-02-27T09:00:00Z",
+    "last_login_at": "2026-03-22T12:00:00Z"
+  }
+}
+```
+
+**계정 연동 규칙:**
+- 동일 `provider + provider_user_id`가 있으면 기존 계정 로그인
+- 동일 이메일의 기존 로컬 계정이 있으면 Google 계정을 자동 연동
+- 둘 다 없으면 새 `user` 계정을 생성
+
+---
+
+### GET /api/v1/auth/me
 
 현재 로그인 사용자 정보를 조회한다.
 
@@ -245,13 +385,19 @@ Refresh Token으로 Access Token을 재발급한다.
   "id": "550e8400-e29b-41d4-a716-446655440000",
   "email": "user@example.com",
   "name": "홍길동",
+  "nickname": "홍길동",
   "role": "user",
+  "is_active": true,
+  "email_verified": true,
   "brand_id": null,
-  "created_at": "2026-02-27T09:00:00Z"
+  "created_at": "2026-02-27T09:00:00Z",
+  "last_login_at": "2026-03-22T12:00:00Z"
 }
 ```
 
 ---
+
+## 3. 사용자 API (Users)
 
 ### GET /api/v1/users/me/body-profiles
 
@@ -656,15 +802,14 @@ Refresh Token으로 Access Token을 재발급한다.
       "id": "660e8400-e29b-41d4-a716-446655440010",
       "color": "white",
       "pattern": "solid",
-      "size": "M",
-      "fit_type": "regular",
+      "size_label": "M",
       "is_default": true,
       "model_url": "/assets/garments/550e8400-e29b-41d4-a716-446655440001/660e8400-e29b-41d4-a716-446655440010.glb",
       "shoulder_width_cm": 44.0,
-      "chest_cm": 96.0,
+      "chest_width_cm": 96.0,
       "total_length_cm": 68.0,
-      "waist_cm": null,
-      "hip_cm": null,
+      "waist_width_cm": null,
+      "hip_width_cm": null,
       "sleeve_length_cm": 22.0,
       "inseam_cm": null,
       "rise_cm": null
@@ -673,15 +818,14 @@ Refresh Token으로 Access Token을 재발급한다.
       "id": "660e8400-e29b-41d4-a716-446655440011",
       "color": "black",
       "pattern": "solid",
-      "size": "M",
-      "fit_type": "regular",
+      "size_label": "M",
       "is_default": false,
       "model_url": "/assets/garments/550e8400-e29b-41d4-a716-446655440001/660e8400-e29b-41d4-a716-446655440011.glb",
       "shoulder_width_cm": 44.0,
-      "chest_cm": 96.0,
+      "chest_width_cm": 96.0,
       "total_length_cm": 68.0,
-      "waist_cm": null,
-      "hip_cm": null,
+      "waist_width_cm": null,
+      "hip_width_cm": null,
       "sleeve_length_cm": 22.0,
       "inseam_cm": null,
       "rise_cm": null
@@ -930,14 +1074,14 @@ Refresh Token으로 Access Token을 재발급한다.
 ```json
 {
   "include_measurements": true,
-  "target_fit_types": ["slim", "regular", "oversize"]
+  "target_sizes": ["S", "M", "L", "XL", "2XL", "3XL"]
 }
 ```
 
 | 필드 | 타입 | 필수 | 설명 |
 |------|------|------|------|
 | include_measurements | boolean | X | true 시 의류 실측 치수를 Blender 후처리의 스케일 보정/검수 기준으로 사용 |
-| target_fit_types | string[] | X | 생성할 핏 타입 목록. 현재 MVP는 `["regular"]`만 우선 지원 |
+| target_sizes | string[] | X | 생성할 사이즈 목록 (S~3XL). 미지정 시 사이즈 차트에 등록된 전체 사이즈 생성 |
 
 **응답 (200 OK):**
 ```json
@@ -1115,15 +1259,14 @@ def call_colab_endpoint(colab_url: str, api_name: str, **kwargs):
     "garment_size_id": "770e8400-e29b-41d4-a716-446655440010",
     "color": "white",
     "pattern": "solid",
-    "size": "M",
-    "fit_type": "regular",
+    "size_label": "M",
     "is_default": true,
     "model_url": "/assets/garments/550e8400-e29b-41d4-a716-446655440001/660e8400-e29b-41d4-a716-446655440010.glb",
     "shoulder_width_cm": 44.0,
-    "chest_cm": 96.0,
+    "chest_width_cm": 96.0,
     "total_length_cm": 68.0,
-    "waist_cm": null,
-    "hip_cm": null,
+    "waist_width_cm": null,
+    "hip_width_cm": null,
     "sleeve_length_cm": 22.0,
     "inseam_cm": null,
     "rise_cm": null
@@ -1133,15 +1276,14 @@ def call_colab_endpoint(colab_url: str, api_name: str, **kwargs):
     "garment_size_id": "770e8400-e29b-41d4-a716-446655440011",
     "color": "white",
     "pattern": "solid",
-    "size": "L",
-    "fit_type": "regular",
+    "size_label": "L",
     "is_default": false,
     "model_url": "/assets/garments/550e8400-e29b-41d4-a716-446655440001/660e8400-e29b-41d4-a716-446655440011.glb",
     "shoulder_width_cm": 46.0,
-    "chest_cm": 100.0,
+    "chest_width_cm": 100.0,
     "total_length_cm": 70.0,
-    "waist_cm": null,
-    "hip_cm": null,
+    "waist_width_cm": null,
+    "hip_width_cm": null,
     "sleeve_length_cm": 23.0,
     "inseam_cm": null,
     "rise_cm": null
@@ -1157,8 +1299,8 @@ def call_colab_endpoint(colab_url: str, api_name: str, **kwargs):
 
 의류 변형 추가. vendor/manager/admin 권한 필요.
 
-> **저장 규칙**: 입력 DTO는 대시보드 UX 단순화를 위해 `size`, `fit_type`, 치수 필드를 함께 받는다.
-> 서버는 내부에서 `(garment_id, size, fit_type, 치수)` 기준으로 `garment_sizes`를 upsert한 뒤
+> **저장 규칙**: 입력 DTO는 대시보드 UX 단순화를 위해 `size_label`, 치수 필드를 함께 받는다.
+> 서버는 내부에서 `(garment_id, size_label, 치수)` 기준으로 `garment_sizes`를 upsert한 뒤
 > 생성/조회된 `garment_size_id`를 `garment_variants`에 연결한다.
 
 **요청:**
@@ -1166,12 +1308,11 @@ def call_colab_endpoint(colab_url: str, api_name: str, **kwargs):
 {
   "color": "navy",
   "pattern": "stripe",
-  "size": "L",
-  "fit_type": "regular",
+  "size_label": "L",
   "is_default": false,
   "model_url": "/assets/garments/550e8400-e29b-41d4-a716-446655440001/660e8400-e29b-41d4-a716-446655440099.glb",
   "shoulder_width_cm": 46.0,
-  "chest_cm": 100.0,
+  "chest_width_cm": 100.0,
   "total_length_cm": 70.0,
   "sleeve_length_cm": 23.0
 }
@@ -1181,15 +1322,14 @@ def call_colab_endpoint(colab_url: str, api_name: str, **kwargs):
 |------|------|------|------|
 | color | string | O | 색상 (1~50자) |
 | pattern | string | X | 패턴 (무지, 스트라이프 등) |
-| size | string | O | 사이즈 (`XS`, `S`, `M`, `L`, `XL`, `XXL`, `FREE`) |
-| fit_type | string | X | 핏 타입 (`slim`, `regular`, `oversize`), 기본값 `regular` |
+| size_label | string | O | 사이즈 라벨 (`XS`, `S`, `M`, `L`, `XL`, `2XL`, `3XL`, `FREE`) — primary identifier |
 | is_default | boolean | X | 기본 변형 여부 (의류당 1개만 true 가능) |
 | model_url | string | X | 변형별 별도 3D 모델 URL |
 | shoulder_width_cm | float | X | `garment_sizes` upsert용 어깨너비 (cm) |
-| chest_cm | float | X | `garment_sizes` upsert용 가슴둘레 (cm) |
+| chest_width_cm | float | X | `garment_sizes` upsert용 가슴단면 (cm) |
 | total_length_cm | float | X | `garment_sizes` upsert용 총장 (cm) |
-| waist_cm | float | X | `garment_sizes` upsert용 허리둘레 (cm) |
-| hip_cm | float | X | `garment_sizes` upsert용 힙둘레 (cm) |
+| waist_width_cm | float | X | `garment_sizes` upsert용 허리단면 (cm) |
+| hip_width_cm | float | X | `garment_sizes` upsert용 힙단면 (cm) |
 | sleeve_length_cm | float | X | `garment_sizes` upsert용 소매길이 (cm) |
 | inseam_cm | float | X | `garment_sizes` upsert용 인심 (cm, 하의용) |
 | rise_cm | float | X | `garment_sizes` upsert용 밑위 (cm, 하의용) |
@@ -1202,12 +1342,11 @@ def call_colab_endpoint(colab_url: str, api_name: str, **kwargs):
   "garment_size_id": "770e8400-e29b-41d4-a716-446655440099",
   "color": "navy",
   "pattern": "stripe",
-  "size": "L",
-  "fit_type": "regular",
+  "size_label": "L",
   "is_default": false,
   "model_url": "/assets/garments/550e8400-e29b-41d4-a716-446655440001/660e8400-e29b-41d4-a716-446655440099.glb",
   "shoulder_width_cm": 46.0,
-  "chest_cm": 100.0,
+  "chest_width_cm": 100.0,
   "total_length_cm": 70.0,
   "sleeve_length_cm": 23.0
 }
@@ -1321,7 +1460,7 @@ def call_colab_endpoint(colab_url: str, api_name: str, **kwargs):
       },
       "variant": {
         "color": "white",
-        "size": "M"
+        "size_label": "M"
       },
       "duration_seconds": 45,
       "created_at": "2026-02-27T09:30:00Z"
@@ -1423,9 +1562,9 @@ def call_colab_endpoint(colab_url: str, api_name: str, **kwargs):
     "torso_or_pelvis_profile": "balanced",
     "model_url": "/assets/body-presets/body_male_m_balanced_balanced.vrm",
     "shoulder_width_cm": 44.0,
-    "chest_cm": 92.0,
-    "waist_cm": 80.0,
-    "hip_cm": 96.0,
+    "chest_circumference_cm": 92.0,
+    "waist_circumference_cm": 80.0,
+    "hip_circumference_cm": 96.0,
     "height_cm": 175.0,
     "arm_length_cm": 60.0,
     "inseam_cm": 78.0,
@@ -1441,9 +1580,9 @@ def call_colab_endpoint(colab_url: str, api_name: str, **kwargs):
     "torso_or_pelvis_profile": "tapered",
     "model_url": "/assets/body-presets/body_female_s_narrow_tapered.vrm",
     "shoulder_width_cm": 36.0,
-    "chest_cm": 82.0,
-    "waist_cm": 64.0,
-    "hip_cm": 88.0,
+    "chest_circumference_cm": 82.0,
+    "waist_circumference_cm": 64.0,
+    "hip_circumference_cm": 88.0,
     "height_cm": 158.0,
     "arm_length_cm": 52.0,
     "inseam_cm": 70.0,
@@ -1454,7 +1593,7 @@ def call_colab_endpoint(colab_url: str, api_name: str, **kwargs):
 ```
 
 > 응답 필드명은 API 전반의 단위 표기 규칙에 맞춰 `_cm` 접미사를 사용한다.
-> `body_presets`는 `gender x size` 전체 격자가 아니라, taxonomy 기반 representative anchor preset 목록을 반환한다.
+> `body_presets`는 SAM3DBody shape_params 사용자별 캐시를 반환한다 (archive.md §14).
 > `body_presets`는 좌우 대칭을 전제하므로 `arm_length_cm`, `inseam_cm` 단일 필드를 사용한다. 좌우 분리 측정값은 `body_measurements`에서 관리한다.
 
 ---
@@ -1630,8 +1769,7 @@ def call_colab_endpoint(colab_url: str, api_name: str, **kwargs):
   },
   "garment_adjustment_input": {
     "garment_id": "garment_123",
-    "size": "M",
-    "fit_type": "regular",
+    "size_label": "M",
     "preset_id": "female_m_balanced_balanced"
   }
 }
@@ -1712,6 +1850,13 @@ def call_colab_endpoint(colab_url: str, api_name: str, **kwargs):
 
 핏 평가 결과를 저장한다.
 
+> **설계 변경 (archive.md §13)**: 기존 suitability % 기반 핏 평가는 폐기. 4부위 가중 사이즈 매칭(어깨 0.35, 가슴 0.35, 소매 0.15, 총장 0.15)으로 대체. 응답에 recommended_size(S~3XL) + confidence를 포함한다.
+> `suitability_pct`, `fit_type` 필드는 deprecated이다.
+>
+> **Size Matching Algorithm 상세**: 4부위 가중 매칭 — shoulder 0.35, chest 0.35, sleeve 0.15, length 0.15. 비대칭 페널티 적용(빡빡한 핏이 헐렁한 핏보다 높은 페널티). 상세 명세는 archive.md §13 참조.
+>
+> **단위 환산**: 매칭 시 신체 둘레 ÷ 2 → 단면 환산 후 의류 단면과 비교
+
 > 핏 평가는 색상/패턴과 무관한 **치수 비교 결과**이므로 `variant_id`가 아니라
 > `garment_size_id`를 저장한다. 시각적 선택 맥락은 `fitting_sessions.variant_id`에서 조회한다.
 
@@ -1724,8 +1869,6 @@ def call_colab_endpoint(colab_url: str, api_name: str, **kwargs):
 {
   "measurement_id": "990e8400-e29b-41d4-a716-446655440001",
   "garment_size_id": "770e8400-e29b-41d4-a716-446655440010",
-  "fit_type": "regular",
-  "suitability_pct": 87.5,
   "accuracy_grade": "standard",
   "shoulder_diff_cm": 2.8,
   "chest_diff_cm": 3.5,
@@ -1744,8 +1887,6 @@ def call_colab_endpoint(colab_url: str, api_name: str, **kwargs):
 |------|------|------|------|
 | measurement_id | UUID | O | 신체 측정 ID |
 | garment_size_id | UUID | O | 의류 사이즈 ID (`garment_sizes.id`, 치수 비교 기준) |
-| fit_type | string | O | 핏 타입 (`slim`, `regular`, `oversize`) |
-| suitability_pct | float | O | 종합 적합도 (%) |
 | accuracy_grade | string | O | 측정 정확도 등급 (`premium`·±1cm, `standard`·±2cm, `estimate`·±5cm) |
 | shoulder_diff_cm | float | X | 어깨 차이 (cm) |
 | chest_diff_cm | float | X | 가슴 차이 (cm) |
@@ -1759,7 +1900,7 @@ def call_colab_endpoint(colab_url: str, api_name: str, **kwargs):
 
 ### POST /api/v1/garments/{garment_id}/evaluate-fit
 
-특정 의류에 대해 즉석 핏 평가를 수행한다. 신체 측정 결과를 입력받아 모든 사이즈x핏 조합의 적합도를 반환한다.
+특정 의류에 대해 즉석 핏 평가를 수행한다. 신체 측정 결과를 입력받아 모든 사이즈(S~3XL)의 적합도를 반환한다.
 
 - **인증**: `(public)` 또는 JWT Bearer (`X-API-Key`는 Post-MVP SDK 참고)
 - 본 엔드포인트는 **저장 없이 계산 결과만 반환**한다.
@@ -1789,17 +1930,15 @@ def call_colab_endpoint(colab_url: str, api_name: str, **kwargs):
     {
       "garment_size_id": "770e8400-e29b-41d4-a716-446655440010",
       "variant_id": "660e8400-e29b-41d4-a716-446655440010",
-      "size": "M",
-      "fit_type": "regular",
-      "suitability_pct": 92.3,
+      "size_label": "M",
+      "confidence": 0.923,
       "is_recommended": true
     },
     {
       "garment_size_id": "770e8400-e29b-41d4-a716-446655440011",
       "variant_id": "660e8400-e29b-41d4-a716-446655440011",
-      "size": "L",
-      "fit_type": "slim",
-      "suitability_pct": 85.1,
+      "size_label": "L",
+      "confidence": 0.851,
       "is_recommended": false
     }
   ]
@@ -1837,7 +1976,7 @@ def call_colab_endpoint(colab_url: str, api_name: str, **kwargs):
 | height_cm | number | O | 키 (cm) |
 | weight_kg | number | X | 몸무게 (kg) |
 | gender | string | O | `male` 또는 `female` |
-| selected_size | string | X | 특정 사이즈만 분석할 경우 (`XS`/`S`/`M`/`L`/`XL`/`XXL`/`FREE`) |
+| selected_size | string | X | 특정 사이즈만 분석할 경우 (`XS`/`S`/`M`/`L`/`XL`/`2XL`/`FREE`) |
 | operation | string | X | 착장 모드 (`replace`, `layer_outside`, `layer_under`) |
 | outfit_state | string(JSON) | X | 현재 착장 상태. `layer_outside`/`layer_under`일 때 기준 의류/슬롯 정보를 전달 |
 | body_data_consent | boolean | X | 신체 데이터/생성 결과 저장 동의 여부. 로그인 사용자만 `true` 가능 |
@@ -1884,12 +2023,26 @@ def call_colab_endpoint(colab_url: str, api_name: str, **kwargs):
       "garment_size_id": "770e8400-e29b-41d4-a716-446655440010",
       "size": "M",
       "is_wearable": true,
-      "overall_fit_label": "regular",
+      "overall_fit_label": "semi-fitted",
       "shoulder_ease_cm": 2.8,
       "chest_ease_cm": 3.5,
       "waist_ease_cm": 1.0,
       "hip_ease_cm": null,
-      "unwearable_reason": null
+      "thigh_ease_cm": null,
+      "shoulder_fit_label": "fitted",
+      "chest_fit_label": "semi-fitted",
+      "waist_fit_label": "close fitting",
+      "hip_fit_label": null,
+      "sleeve_length_label": null,
+      "garment_length_label": null,
+      "unwearable_reason": null,
+      "body_measurements_used": {
+        "height_cm": 175.5,
+        "weight_kg": 68.0,
+        "shoulder_width_cm": 44.2,
+        "chest_cm": 96.5,
+        "waist_cm": 80.3
+      }
     }
   ],
   "created_at": "2026-03-16T12:00:00Z"
@@ -1942,12 +2095,26 @@ def call_colab_endpoint(colab_url: str, api_name: str, **kwargs):
     "garment_size_id": "770e8400-e29b-41d4-a716-446655440010",
     "size": "M",
     "is_wearable": true,
-    "overall_fit_label": "regular",
+    "overall_fit_label": "semi-fitted",
     "shoulder_ease_cm": 2.8,
     "chest_ease_cm": 3.5,
     "waist_ease_cm": 1.0,
     "hip_ease_cm": null,
+    "thigh_ease_cm": null,
+    "shoulder_fit_label": "fitted",
+    "chest_fit_label": "semi-fitted",
+    "waist_fit_label": "close fitting",
+    "hip_fit_label": null,
+    "sleeve_length_label": null,
+    "garment_length_label": null,
     "unwearable_reason": null,
+    "body_measurements_used": {
+      "height_cm": 175.5,
+      "weight_kg": 68.0,
+      "shoulder_width_cm": 44.2,
+      "chest_cm": 96.5,
+      "waist_cm": 80.3
+    },
     "created_at": "2026-03-16T12:00:05Z"
   }
 ]
@@ -2141,7 +2308,7 @@ Origin: https://modernwear.co.kr
 # 1. 로그인 (관리자)
 TOKEN=$(curl -s -X POST /api/v1/auth/login \
   -H "Content-Type: application/json" \
-  -d '{"email":"admin@ever.com","password":"admin123!"}' \
+  -d '{"email":"admin@ever.com","password":"admin1234!"}' \
   | jq -r '.access_token')
 
 # 2. 브랜드 등록
@@ -2181,7 +2348,7 @@ curl -s /api/v1/garments/$GARMENT_ID \
 curl -s -X POST /api/v1/garments/$GARMENT_ID/variants \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{"color":"white","size":"M","shoulder_width_cm":44.0,"chest_cm":96.0,"total_length_cm":68.0,"sleeve_length_cm":22.0}'
+  -d '{"color":"white","size_label":"M","shoulder_width_cm":44.0,"chest_width_cm":96.0,"total_length_cm":68.0,"sleeve_length_cm":22.0}'
 ```
 
 ---
@@ -2250,7 +2417,7 @@ MEASUREMENT_ID=$(curl -s -X POST /api/v1/body-measurements \
 curl -s -X POST /api/v1/fit-evaluations \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
-  -d "{\"measurement_id\":\"$MEASUREMENT_ID\",\"garment_size_id\":\"...\",\"fit_type\":\"regular\",\"suitability_pct\":87.5,\"accuracy_grade\":\"standard\",\"shoulder_diff_cm\":2.8,\"chest_diff_cm\":3.5}"
+  -d "{\"measurement_id\":\"$MEASUREMENT_ID\",\"garment_size_id\":\"...\",\"accuracy_grade\":\"standard\",\"shoulder_diff_cm\":2.8,\"chest_diff_cm\":3.5}"
 
 # 5. 의류별 즉석 핏 평가 (전 사이즈 비교)
 curl -s -X POST /api/v1/garments/550e8400.../evaluate-fit \

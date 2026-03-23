@@ -1,7 +1,7 @@
-# 요구사항 명세서 (SRS) — Ever v2 WebAR
+# 요구사항 명세서 (SRS) — E-VER WebAR
 
-> **문서 버전**: 1.2
-> **최종 갱신**: 2026-03-11
+> **문서 버전**: 1.3
+> **최종 갱신**: 2026-03-18
 > **대상 시스템**: WebAR 기반 가상 의류 시착 웹 애플리케이션
 > **문서 역할**: Launch MVP 요구사항 계약. 범위 우선순위는 `FINAL_PLANNING_DOCUMENT.md`, API 계약은 `API_SPECIFICATION.md`, DB 스키마는 `ERD.md`를 따른다.
 
@@ -11,7 +11,7 @@
 
 ### 1.1 목적
 
-Ever v2는 웹 브라우저에서 실시간 바디 트래킹과 3D 의류 렌더링을 통해
+E-VER는 웹 브라우저에서 실시간 바디 트래킹과 3D 의류 렌더링을 통해
 사용자가 온라인으로 의류를 가상 시착할 수 있는 WebAR 애플리케이션이다.
 
 ### 1.2 타겟 사용자
@@ -26,9 +26,7 @@ Ever v2는 웹 브라우저에서 실시간 바디 트래킹과 3D 의류 렌더
 ### 1.3 시스템 범위
 
 - **포함**: 실시간 바디 트래킹, 3D 의류 시착, 의류 카탈로그, 사전 등록 에셋 관리, 사용자 관리, 관리 대시보드
-- **미포함**: 결제 시스템, 재고 관리, 배송 추적 (외부 쇼핑몰 시스템 연동), 개인 의류 사진 업로드 기반 3D 생성/시착 (`generate-3d`, Post-Launch 실험 범위), 전신 사진 업로드 기반 2D 착장 이미지 생성 실행 경로 (`IMAGE_PIPELINE.md` 실험 범위)
-
-> 단, 카탈로그/에셋 관리 계약에는 후속 2D 보조 시착과의 호환성을 위해 `image_fit_status`와 공유 `garment_images` 메타데이터를 포함한다.
+- **미포함**: 결제 시스템, 재고 관리, 배송 추적 (외부 쇼핑몰 시스템 연동), 개인 의류 사진 업로드 기반 3D 생성/시착 (`generate-3d`, Post-Launch 실험 범위), 전신 사진 업로드 기반 2D 착장 이미지 생성 (`IMAGE_PIPELINE.md` 실험 범위)
 
 ### 1.4 연동 대상
 
@@ -59,7 +57,7 @@ Ever v2는 웹 브라우저에서 실시간 바디 트래킹과 3D 의류 렌더
 | FR-001-06 | 트래킹 결과에 스무딩 필터를 적용하여 떨림을 제거한다 | 1-Euro Filter 적응형 스무딩 (속도 기반 컷오프 조절, CHI 2012), 시각적 지터 최소화 |
 | FR-001-07 | 키포인트 오클루전 시 visibility 기반으로 처리한다 | 3단계 visibility 정책 적용: `visibility >= 0.5` 현재 값 사용, `0.3 <= visibility < 0.5` 이전 값과 블렌딩, `visibility < 0.3` 이전 값 유지 |
 | FR-001-08 | Depth Anything V2 Metric Depth(선택)로 사용자-카메라 거리 및 신체 부위별 전후 깊이를 추정한다 | ONNX Runtime Web 기반, 저주기(예: 1~5Hz) 추론. 부위별 depth 값으로 둘레(Ramanujan II 타원 근사) 산출에 활용. 실패 시 자동 비활성화 |
-| FR-001-09 | 정면/측면 2-view 실루엣 + 키포인트 교차검증으로 11개 신체 치수(cm)를 계산한다 | 측정 항목: 어깨 너비, 가슴 둘레, 허리 둘레, 힙 둘레, 팔 길이(좌/우), 다리 안쪽 길이(좌/우), 키, 상체 길이, 넥-힙 길이. 결과는 추정치이며 품질 게이트(신뢰도/가림/거리) 통과 시에만 갱신. **측정 방식 canonical 이름**: `silhouette_depth`(Path 1), `silhouette_bmi`(Path 2), `keypoint`(Path 3), `user_input`. **정확도 등급**: premium(±1cm, silhouette+depth — P2), standard(±2cm, silhouette 또는 user_input — MVP/P1), estimate(±5cm, keypoint only — MVP). **품질 게이트 판정**: standard 등급은 depth 없이도 silhouette 또는 user_input 조합으로 도달 가능하며, silhouette 기반 성공률과 정확도가 충분히 안정화되면 user_input fallback 비중을 축소한다. **측정 파이프라인**: **[MVP]** (1) 정면 실루엣(팔 클리핑) → 너비, (3) 타원(Ellipse, Ramanujan II 근사) 둘레 산출, (5) BMI 기반 연속 보간(lerpBmiFactor) 교차검증. **[P2 확장]** (2) 측면 실루엣(3D 회전 검증 85°~95°) → 깊이 프로필, (4) 키포인트-실루엣 교차검증으로 의류 두께 자동 감지/보정 (adaptive fusion), (6) 측면 실루엣 해부학적 특징점(대전자/C7)으로 길이 보정. **Level 2 신체 가상화**: 현재 11개 치수는 사이즈 추천과 바디 프리셋 선택의 핵심 입력으로 사용한다. **Level 3 확장**: depth 기반 전후 두께(chest/waist/hip depth), torso profile, posture 파라미터를 추가해 개인화된 3D 바디 보정을 강화한다. **의류 대응**: 오버핏 착용 시에도 측정 수행 — 키포인트(의류 무관) vs 실루엣(의류 포함) 차이로 의류 두께를 추정하여 자동 보정. UX 안내: "몸에 맞는 옷을 입으시면 측정 정확도가 올라갑니다" (권장, 필수 아님). **측면 검증**: World Landmark 3D 어깨/힙 회전각 + visibility 비대칭 + nose-ear 기하 3중 앙상블로 진짜 측면(85°~95°)만 허용 |
+| FR-001-09 | 구조화된 사용자 입력과 정면 실루엣/키포인트(Depth 가능 시)를 조합해 신체 치수 입력 계약을 구성한다 | 측정 항목: 어깨 너비, 가슴 둘레, 허리 둘레, 힙 둘레, 팔 길이(좌/우), 다리 안쪽 길이(좌/우), 키, 상체 길이, 넥-힙 길이. 결과는 추정치이며 품질 게이트(신뢰도/가림/거리) 통과 시에만 자동 측정값을 갱신한다. **측정 방식 canonical 이름**: `silhouette_depth`(Path 1), `silhouette_bmi`(Path 2), `keypoint`(Path 3), `user_input`. **운영 기준**: Launch MVP는 `structured user_input baseline`(키 필수, 몸무게 선택)을 기본 경로로 사용하고, 자동 측정은 `silhouette_bmi -> keypoint` 순으로 보강한다. **정확도 등급**: premium(±1cm, silhouette+depth — P2), standard(±2cm, silhouette 또는 구조화된 user_input — MVP/P1), estimate(±5cm, keypoint only — MVP). **추천 핵심 필드**: 어깨/가슴/허리/힙/키를 우선 사용하고, 나머지 6개 치수는 확장 필드로 관리한다. **측정 파이프라인**: **[MVP]** 정면 실루엣(팔 클리핑) + 타원(Ellipse, Ramanujan II 근사) 둘레 산출 + BMI 기반 연속 보간(lerpBmiFactor) + structured user input 결합. **[P2 확장]** 측면 실루엣(3D 회전 검증 85°~95°) → 깊이 프로필, 키포인트-실루엣 교차검증으로 의류 두께 자동 감지/보정(adaptive fusion), 측면 실루엣 해부학적 특징점(대전자/C7)으로 길이 보정. **Level 2 신체 가상화**: Launch에서는 추천 핵심 필드 안정화를 우선하고, 11개 치수 전체는 바디 프리셋 선택과 후속 보강 입력으로 단계적으로 확장한다. **Level 3 확장**: depth 기반 전후 두께(chest/waist/hip depth), torso profile, posture 파라미터를 추가해 개인화된 3D 바디 보정을 강화한다. **의류 대응**: 오버핏 착용 시에도 측정 수행 — 키포인트(의류 무관) vs 실루엣(의류 포함) 차이로 의류 두께를 추정하여 자동 보정. UX 안내: "몸에 맞는 옷을 입으시면 측정 정확도가 올라갑니다" (권장, 필수 아님). **측면 검증**: World Landmark 3D 어깨/힙 회전각 + visibility 비대칭 + nose-ear 기하 3중 앙상블로 진짜 측면(85°~95°)만 허용 |
 | FR-001-10 | 사용자 존재를 자동 감지한다 | depth 사용 시 거리(0.5~4m) 기반, 미사용 시 Pose 감지 기반으로 폴백 |
 | FR-001-11 | 다중 인원 환경에서 기준 사용자를 프레임 간 연속 추적한다 | IoU 기반 Person Lock, 프레임 간 대상 일관성 유지 (IoU > 0.5) |
 | FR-001-12 | 기준 사용자 소실 후 재등장 시 재식별한다 *(P1, 일정 여건 상 미달성 시 P2 하향)* | **단계적 ReID 전략 (운영 기준)**: **P0**: IoU Person Lock(FR-001-11) + segmentation mask 크기/위치 연속성으로 세션 내 기준 사용자를 유지한다. **P1**: 체형 특징 벡터(어깨/힙 비율, 신장, 팔/다리 비율) + 상반신 ROI 의류 색상 히스토그램(HSV 상위 3색)을 결합해 재등장 후보를 판정한다. 특징 벡터는 세션 메모리에만 유지하며 서버 전송/저장 금지. **P2 이후 검토**: 얼굴 기하 임베딩 또는 서버 저장 기반 identity 식별은 개인정보 정책, 로그인 연동, 보안 요구사항이 확정된 후 별도 기능으로 검토한다. |
@@ -84,18 +82,17 @@ Ever v2는 웹 브라우저에서 실시간 바디 트래킹과 3D 의류 렌더
 
 | ID | 요구사항 | 수용 기준 |
 |----|---------|----------|
-| FR-002-01 | 의류 3D 모델을 바디 본에 리깅하여 오버레이한다 | 포즈 솔버(PoseMapper)로 MediaPipe 33 키포인트를 VRM 본 회전값(쿼터니언)으로 변환하여 SkinnedMesh 부착. 1-Euro 필터로 본별 스무딩 적용 |
+| FR-002-01 | 의류 3D 모델을 바디 본에 리깅하여 오버레이한다 | 포즈 솔버(PoseMapper)로 MediaPipe 33 키포인트를 MHR 126-본 회전값(쿼터니언)으로 변환하여 SkinnedMesh 부착. 1-Euro 필터로 본별 스무딩 적용. **[설계 변경]** 스켈레톤이 VRM 13본에서 SAM3DBody 기반 MHR 126본(`rigged_avatar.glb`)으로 변경됨. `@pixiv/three-vrm` 사용 안 함 — GLTFLoader 직접 사용. Weight Transfer는 POLYINTERP_NEAREST 방식 적용 |
 | FR-002-02 | 사용자 포즈 변경 시 의류가 실시간으로 추종한다 | 포즈 변경 후 1프레임 이내 반영 |
-| FR-002-03 | 의류 변형은 SkinnedMesh 본 바인딩(P0) + 주름 표현(P1)으로 구현한다 | **P0**: SkinnedMesh 본 바인딩 포즈 추종. **P1 주름 표현 (단계적 폴백)**: 최대한 프리베이크 방식(포즈별 노멀맵 사전 생성)으로 진행하되, 에셋 파이프라인/일정상 풀 프리베이크 불가 판단 시 → (1) 주요 관절(팔꿈치/무릎/허리/어깨) 관절 구동 주름맵 블렌딩(관절당 2~4장, 관절 각도로 blend weight 구동), (2) 나머지 영역은 strain 기반 절차적 주름(메쉬 압축률에서 실시간 생성)으로 보조. 베이크 수는 상황에 맞게 조절(6~100장 연속 스펙트럼). **P2**: VAT(옵션). 저사양 디바이스에서 GPU 부하가 높을 경우 주름 표현 비활성화 후 P0 단독 폴백. **품질 목표**: 고사양 데스크톱의 상의 중심 캐주얼 룩에서 거의 실사급에 근접한 라이브 피팅을 목표로 하며, 모바일은 설득력 있는 실시간 피팅을 우선한다. |
+| FR-002-03 | 의류 변형은 SkinnedMesh LBS(P0) + 런타임 물리 LBS+Spring(P0) + Normal Map(P0.5) + 주름 표현(P1)으로 구현한다 | **P0**: SkinnedMesh LBS 본 바인딩 포즈 추종 + 런타임 물리(LBS + Spring). **P0.5**: Normal Map 기반 표면 디테일. **P1 주름 표현 (단계적 폴백)**: 최대한 프리베이크 방식(포즈별 노멀맵 사전 생성)으로 진행하되, 에셋 파이프라인/일정상 풀 프리베이크 불가 판단 시 → (1) 주요 관절(팔꿈치/무릎/허리/어깨) 관절 구동 주름맵 블렌딩(관절당 2~4장, 관절 각도로 blend weight 구동), (2) 나머지 영역은 strain 기반 절차적 주름(메쉬 압축률에서 실시간 생성)으로 보조. 베이크 수는 상황에 맞게 조절(6~100장 연속 스펙트럼). **P2**: VAT(옵션). 저사양 디바이스에서 GPU 부하가 높을 경우 주름 표현 비활성화 후 P0 단독 폴백. **품질 목표**: 고사양 데스크톱의 상의 중심 캐주얼 룩에서 거의 실사급에 근접한 라이브 피팅을 목표로 하며, 모바일은 설득력 있는 실시간 피팅을 우선한다. **[설계 변경]** 런타임 물리가 P3 → P0(LBS + Spring)으로, Normal Map이 P1 → P0.5로 우선순위 상향 |
 | FR-002-04 | 카메라 피드 위에 사용자가 실제로 옷을 입은 것처럼 보이는 3D 시착 결과를 합성하여 표시한다 | 카메라 배경 + 3D 오버레이 canvas 합성. 목표는 가상 공간 연출이 아니라 실시간 영상 위에서 실제 착용처럼 보이는 시각적 사실성 확보. **운영 목표**: 고사양 데스크톱에서는 거의 실사급에 근접한 라이브 피팅, 모바일에서는 graceful fallback을 포함한 설득력 있는 실시간 피팅을 지향한다. **공식 보장 범위**: 단일 사용자, 정면~3-쿼터, 거리 `1.5~2.5m`, 실내 정면광/약한 측면광, 캐주얼 상의/상하의 범위(Stage A/B). |
-| FR-002-05 | 바디 프리셋과 신체 메시 보정을 기반으로 의류 핏을 조정한다 | **Level 2 (1차 목표)**: 측정치 + shape profile로 바디 preset 선택 → body mesh coarse morph → 의류 size/fit_type별 미세 조정. **Level 3 (후속 확장)**: body morph와 garment deformation을 함께 고도화하여 신체 사실성과 의류 사실성을 동시에 높인다. 의류 메시만 단독 변형하지 않고 body-first fitting 구조를 따른다 |
+| FR-002-05 | SAM3DBody shape_params 기반 동적 바디 메시와 사이즈별 독립 GLB로 의류 핏을 조정한다 | **Level 2 (1차 목표)**: 측정치 + shape profile → SAM3DBody shape_params 동적 캐시로 바디 메시 생성 → 사이즈별 독립 GLB(S~3XL) 로드. **Level 3 (후속 확장)**: body morph와 garment deformation을 함께 고도화하여 신체 사실성과 의류 사실성을 동시에 높인다. 의류 메시만 단독 변형하지 않고 body-first fitting 구조를 따른다. **[설계 변경]** 정적 바디 프리셋 12종 → SAM3DBody shape_params 동적 캐시. FitType(slim/regular/oversize) → Per-size 독립 GLB(S~3XL). |
 | FR-002-06 | 상의+하의 동시 시착을 지원한다 | Stage B/Stretch 범위. Launch 공식 보장은 1벌이며, 최대 2개 의류 동시 렌더링은 후속 최적화 목표로 둔다 |
-| FR-002-07 | 핏 타입(슬림핏/레귤러핏/오버핏)을 실시간으로 전환하여 시착한다 | 사용자가 핏 타입 선택 시 해당 핏 메쉬 로드 및 표시 |
-| FR-002-08 | 실시간 핏 평가 결과(적합도%, 정확도%, 핏 타입)를 사이드바에 오버레이한다 | 핏 평가 UI가 3D 씬 위에 오버레이, 1초 간격 갱신 |
+| FR-002-07 | 사이즈(S~3XL)를 실시간으로 전환하여 시착한다 | 사용자가 사이즈 선택 시 해당 사이즈의 독립 GLB 로드 및 표시. **[설계 변경]** FitType(slim/regular/oversize) 전환 → Per-size 독립 GLB(S~3XL) 전환으로 변경 |
+| FR-002-08 | 실시간 사이즈 매칭 결과(추천 사이즈, 정확도%)를 사이드바에 오버레이한다 | 사이즈 매칭 UI가 3D 씬 위에 오버레이, 1초 간격 갱신. **[설계 변경]** FitEvaluation suitability_pct는 P0 → P3으로 연기, Size Matching Algorithm으로 대체 |
 | FR-002-09 | 백그라운드에서 주기적으로 신체 재측정하여 품질을 점진적으로 향상시킨다 | 최초 측정 후 5초 간격(품질 좋음일 때만) 재측정, 내부 `confidence_score` 상한 0.99, UI 표시값 최대 99% |
 | FR-002-10 | 다중 인원 상태(감지 수, 잠금 여부)를 시착 화면에 표시한다 | 기준 사용자 외 감지 시 "다른 사람이 화면에 보입니다" 경고 |
-| FR-002-11 | 3D 의류 렌더링 조명을 설정한다 | **P0**: 고정 조명 — AmbientLight(0.6) + DirectionalLight(0.4, 상단 45°). 카메라 auto-exposure로 절대 밝기 추정이 불가하므로 실시간 매칭 대신 고정값 사용. **P2**: Pose keypoints(0-10) face ROI 좌/우 luma 비율로 dominant light 방향 추정(auto-exposure에 불변인 방향성 비율 활용) → DirectionalLight 방향 조정(primary) + 강도 미세 조정(secondary, ±0.1 범위). 방향이 강도보다 시각적 영향이 크고 추정 안정성이 높음 |
-| FR-002-12 | `image_fit_status = available`인 상품은 3D 시착 화면에서 2D 보조 패널 진입점을 제공한다 | 3D가 준비된 상품은 3D를 primary로 유지하면서 "2D 이미지로도 보기" 패널/탭 노출. 3D 미준비 상품은 `image_2d`를 fallback primary로 사용 |
+| FR-002-11 | 3D 의류 렌더링 조명을 설정한다 | **P0 범위**: AmbientLight + DirectionalLight + 카메라 피드 기반 기본 depth/occlusion 처리 + Pose keypoints 기반 조명 방향 추정. **P0에서의 기본 조명(basic lighting)**은 고정 AmbientLight + 키포인트 기반 DirectionalLight 방향 추정으로 구현한다. **Gate Beta/P1**: 카메라 피드 실시간 분석 기반 전체 LightEstimator(환경광 추정, 그림자 색상 적응 등)는 Gate Beta 이후 단계에서 구현한다. **[설계 변경]** Depth/Occlusion/Lighting이 P2 → P0으로 우선순위 상향. 렌더링은 AR 오버레이 전용(아바타 비표시) |
 
 ---
 
@@ -112,12 +109,11 @@ Ever v2는 웹 브라우저에서 실시간 바디 트래킹과 3D 의류 렌더
 | ID | 요구사항 | 수용 기준 |
 |----|---------|----------|
 | FR-003-01 | 카테고리별 의류 목록을 표시한다 | top(상의), bottom(하의), dress(원피스), outer(아우터), accessory(액세서리) 5개 카테고리 |
-| FR-003-02 | 의류별 사이즈를 선택할 수 있다 | XS, S, M, L, XL, XXL, FREE 7개 사이즈 |
+| FR-003-02 | 의류별 사이즈를 선택할 수 있다 | XS, S, M, L, XL, 2XL, FREE 7개 사이즈 |
 | FR-003-03 | 의류별 색상/패턴을 변경할 수 있다 | 텍스처 교체 방식, 최소 3개 색상 옵션 |
 | FR-003-04 | 의류 상세 정보를 표시한다 | 이름, 가격, 소재, 사이즈 가이드 |
 | FR-003-05 | 의류 검색 기능을 제공한다 | 이름, 카테고리, 태그 기반 검색 |
 | FR-003-06 | 의류 목록을 페이지네이션/무한 스크롤로 제공한다 | 한 페이지 최대 20개, 스크롤 시 추가 로드 |
-| FR-003-07 | 의류별 3D/2D 시착 가능 상태를 함께 제공한다 | API가 `asset_status`, `image_fit_status`, 파생 `try_on_support`를 반환하고 프론트는 이를 그대로 사용 |
 
 ---
 
@@ -135,13 +131,12 @@ Ever v2는 웹 브라우저에서 실시간 바디 트래킹과 3D 의류 렌더
 |----|---------|----------|
 | FR-004-01 | 업체가 상품 기본 정보를 등록한다 | 이름, 카테고리, 소재, 핏, 브랜드 입력 |
 | FR-004-02 | 업체가 상품 이미지를 다중 업로드한다 | **정면(front)+후면(back) 필수**, 디테일(detail) 선택, 최대 20장. 사람 착용샷은 제외하고 단일 의류 사진만 허용 |
-| FR-004-03 | 업체가 사이즈별 실측 치수를 입력한다 | 어깨너비/가슴둘레/총장/허리/힙/소매/인심/밑위, 카테고리별 필수 항목 구분 |
+| FR-004-03 | 업체가 사이즈별 실측 치수를 입력한다 | 어깨너비/가슴단면/총장/허리/힙/소매/인심/밑위, 카테고리별 필수 항목 구분 |
 | FR-004-04 | 업로드된 이미지 기반으로 3D 모델을 자동 생성한다 | Image-to-3D API 호출, 비동기 처리, 상태 추적 (`pending` → `processing` → `ready`/`failed`). `processing` 내부에서는 T-Pose 정규화, TRELLIS.2 생성, 리깅, 최적화가 순차 수행될 수 있다 |
 | FR-004-05 | 생성된 3D 모델을 후처리하여 최적화한다 | Blender 리토폴로지 + gltf-transform Draco 압축 |
 | FR-004-06 | 최종 3D 에셋을 상품에 연결한다 | model_url 설정, 시착 화면에서 로드 가능 |
 | FR-004-07 | 카메라 없이도 3D 모델 뷰어로 상품을 확인한다 | 마네킹 뷰, 360도 회전 |
 | FR-004-08 | 의류 이미지(앞/뒤) + 실측 치수를 에셋 검수 기준으로 유지한다 | Launch에서는 이미지/실측 치수를 사전 제작 에셋의 품질 검수 기준으로 사용한다. 자동 `generate-3d` 경로는 Post-Launch 승격 후보로 별도 관리 |
-| FR-004-09 | 동일한 상품 이미지를 3D/2D 공용 원본 에셋으로 관리한다 | `garment_images` 1세트를 3D 생성/검수, 2D 속성 인식/보조 패널 미리보기에서 공용 사용하고 `asset_status`와 `image_fit_status`만 분리 관리 |
 
 > **Launch 경계**: 카탈로그용 의류는 Launch 전에 `상품 + 이미지 + 3D 에셋`을 사전 등록한다. 개인 사용자의 의류 사진 업로드 기반 `generate-3d`는 Launch 범위에서 제외하며, 안정 GPU gateway와 async job/status 인프라 확보 후 승격한다.
 
@@ -202,11 +197,11 @@ Ever v2는 웹 브라우저에서 실시간 바디 트래킹과 3D 의류 렌더
 
 | ID | 요구사항 | 수용 기준 |
 |----|---------|----------|
-| FR-007-01 | 신체 측정 결과(11개 치수, FR-001-09 참조)와 의류 실측 치수를 매칭하여 사이즈를 추천한다 | 핵심 비교 항목: 어깨 너비/가슴 둘레/허리 둘레/힙 둘레. 보조 항목: 팔 길이, 상체 길이. 가장 적합한 사이즈+핏 타입 조합 추천 |
-| FR-007-02 | 핏 타입별(슬림핏/레귤러핏/오버핏) 추천 사이즈를 제공한다 | 각 핏 타입에 대해 최적 사이즈와 적합도(%) 표시 |
-| FR-007-03 | 추천 결과를 시착 화면에 실시간 표시한다 | "M 레귤러핏 추천 (적합도 87%)" 형태로 표시 |
-| FR-007-04 | 사용자가 수동으로 사이즈와 핏 타입을 변경할 수 있다 | 추천과 무관하게 XS/S/M/L/XL/XXL/FREE × 슬림핏/레귤러핏/오버핏 조합 선택 가능 |
-| FR-007-05 | 사이즈 변경 시 핏 평가 결과가 실시간으로 갱신된다 | 사이즈 변경 후 1초 이내 적합도/정확도 재계산 |
+| FR-007-01 | 신체 측정 결과와 의류 실측 치수를 매칭하여 사이즈를 추천한다 | Launch 핵심 비교 항목은 어깨 너비/가슴 둘레/허리 둘레/힙/키이며, 보조 항목(팔 길이, 상체 길이 등)은 세부 핏 보강용으로 사용한다 |
+| FR-007-02 | 사이즈별(S~3XL) 추천을 제공한다 | Size Matching Algorithm으로 최적 사이즈 추천. **[설계 변경]** FitType(slim/regular/oversize) 축 제거 → Per-size 독립 GLB 체계. suitability_pct는 P3으로 연기 |
+| FR-007-03 | 추천 결과를 시착 화면에 실시간 표시한다 | "M 사이즈 추천" 형태로 표시 |
+| FR-007-04 | 사용자가 수동으로 사이즈를 변경할 수 있다 | 추천과 무관하게 S/M/L/XL/2XL/3XL 선택 가능 |
+| FR-007-05 | 사이즈 변경 시 해당 사이즈 GLB가 실시간으로 로드된다 | 사이즈 변경 후 해당 독립 GLB 즉시 교체 |
 
 ---
 
@@ -216,10 +211,10 @@ Ever v2는 웹 브라우저에서 실시간 바디 트래킹과 3D 의류 렌더
 |------|------|
 | **ID** | FR-008 |
 | **우선순위** | 선택 (P2) |
-| **설명** | Depth Anything V2 Metric Depth(가능 시)를 사용해 신체 측정 정확도를 보강한다. 미지원/불안정 환경에서는 `silhouette_bmi`/`keypoint`/`user_input`으로 폴백한다 |
+| **설명** | Depth Anything V2 Metric Depth(가능 시)를 사용해 신체 측정 정확도를 보강한다. 미지원/불안정 환경에서는 자동 측정을 `silhouette_bmi`/`keypoint`로 하향하고, 추천은 `structured user_input baseline`으로 유지한다 |
 
 > **우선순위 변경**: P1 → P2. 일정 우선순위 기준으로 MVP 이후로 연기한다.
-> 신체 측정은 `silhouette_bmi` -> `keypoint` -> `user_input` 순으로 폴백한다.
+> 자동 측정은 `silhouette_bmi -> keypoint` 순으로 폴백하고, 자동 측정이 불가능하면 `structured user_input baseline`으로 추천을 유지한다.
 > **현황 업데이트 (2026-03)**: Python baseline에서 Depth Anything V2 Small ONNX 통합이 완료되어
 > 기술적 불확실성은 해소된 상태이다. P2 분류는 기술 복잡도가 아닌 일정 우선순위로 유지하며,
 > FR-008-01의 `< 10초` 초기화 기준은 모델 로드 완료 시점 기준이다 (추론 자체는 별도 NFR-001-13/14 적용).
@@ -244,22 +239,22 @@ Ever v2는 웹 브라우저에서 실시간 바디 트래킹과 3D 의류 렌더
 | **우선순위** | 필수 (P0) |
 | **설명** | 신체 치수(측정 방식: `silhouette_depth`/`silhouette_bmi`/`keypoint`/`user_input`)와 의류 실측 치수를 실시간으로 비교하여 핏 적합도를 평가한다 |
 
-> **폴백 전략**: FR-009는 신체 치수 입력을 4가지 방식으로 지원하므로 FR-008(Depth 기반 측정, P2)이
+> **운영 전략**: FR-009는 신체 치수 입력을 4가지 방식으로 지원하므로 FR-008(Depth 기반 측정, P2)이
 > 미구현이어도 독립적으로 동작한다:
-> 1. **user_input** (P0): 사용자가 직접 키/몸무게/체형 입력
+> 1. **user_input** (P0): 키(필수), 몸무게/체형 힌트(선택) 기반 structured baseline
 > 2. **keypoint** (P0): MediaPipe 키포인트 비율 기반 추정
 > 3. **silhouette_bmi** (P0): 세그멘테이션 실루엣 + BMI 보간 기반 standard 경로
 > 4. **silhouette_depth** (P2): Depth Anything V2 기반 정밀 측정
 >
-> MVP에서는 `user_input + keypoint + silhouette_bmi`만으로 핏 평가를 제공한다.
+> MVP에서는 `structured user_input baseline`으로 추천 연속성을 확보하고, 자동 측정(`silhouette_bmi`, `keypoint`)으로 정확도를 보강한다.
 
 **세부 요구사항**:
 
 | ID | 요구사항 | 수용 기준 |
 |----|---------|----------|
-| FR-009-01 | 신체 치수와 의류 실측 치수의 차이를 기반으로 핏 타입(slim/regular/oversize)을 분류한다 | 여유량 < 3cm → slim, 3~8cm → regular, > 8cm → oversize |
+| FR-009-01 | 신체 치수와 의류 실측 치수의 차이를 기반으로 Size Matching Algorithm을 실행한다 | 사이즈별 독립 GLB 체계에서 부위별 여유량을 산출하여 최적 사이즈를 추천. **사이즈 매칭 알고리즘**: 4부위 가중 매칭 (shoulder 0.35, chest 0.35, sleeve 0.15, length 0.15). 비대칭 페널티 -- 빡빡한 핏이 헐렁한 핏보다 높은 페널티. 상세 명세는 archive §13 참조. **[설계 변경]** FitType(slim/regular/oversize) 분류 → Size Matching Algorithm으로 대체. suitability_pct는 P3으로 연기 |
 | FR-009-02 | 항목별(어깨/가슴/허리/힙) 적합도(%)를 산출한다 | 각 항목의 여유량이 해당 핏 타입 적정 범위 내 → 100%, 벗어난 정도에 비례하여 감소 |
-| FR-009-03 | 종합 적합도(%)와 측정 정확도(%)를 시착 화면에 실시간 표시한다 | 사이드바 오버레이, 1초 간격 갱신, 내부 `confidence_score` 상한 0.99, UI 표시값 최대 99% |
+| FR-009-03 | 추천 사이즈와 측정 정확도(%)를 시착 화면에 실시간 표시한다 | 사이드바 오버레이, 1초 간격 갱신, 내부 `confidence_score` 상한 0.99, UI 표시값 최대 99%. **[설계 변경]** 종합 적합도(suitability_pct)는 P3으로 연기 |
 | FR-009-04 | 핏 평가 상세 결과(항목별 차이cm, 핏 타입별 비교)를 확장 패널로 제공한다 | 확장 패널 클릭 시 상세 표 표시 |
 | FR-009-05 | 핏 평가 결과를 서버에 저장하여 이력 조회를 지원한다 | 로그인 + 옵트인 세션에서만 `POST /api/v1/fit-evaluations`로 저장 |
 
@@ -270,17 +265,17 @@ Ever v2는 웹 브라우저에서 실시간 바디 트래킹과 3D 의류 렌더
 | 항목 | 내용 |
 |------|------|
 | **ID** | FR-010 |
-| **우선순위** | 스코프 아웃 (P3) |
-| **설명** | 외부 쇼핑몰 통합을 위한 개발자 SDK와 오프라인 시착 기능을 제공한다 |
+| **우선순위** | 필수 (P0) |
+| **설명** | E-VER 자체가 SDK로 동작한다. 독립 웹앱이 아니라 외부 쇼핑몰에 임베드되는 SDK 형태가 기본 제품 형태이다 |
 
-> **⚠️ 스코프 조정**: SDK 모듈화 및 오프라인 지원은 6주 일정 내 구현이 비현실적이므로
-> MVP 이후 후속 작업으로 분류한다. 현재 우선순위 P2 → **P3 (스코프 아웃)** 으로 조정.
+> **[설계 변경]** SDK: P3 → P0. E-VER = SDK, 독립 웹앱이 아님. 오프라인 지원은 여전히 후속 과제(P3).
+> 기존 "독립 웹앱으로 먼저 만들고 나중에 SDK화" 전략에서 "처음부터 SDK로 설계" 전략으로 전환.
 
 **세부 요구사항**:
 
 | ID | 요구사항 | 수용 기준 |
 |----|---------|----------|
-| FR-010-01 | 가상 시착 기능을 모듈러 ES module SDK로 제공한다 | @ever/core, @ever/body-tracker, @ever/fit-evaluator, @ever/renderer |
+| FR-010-01 | 가상 시착 기능을 모듈러 ES module SDK로 제공한다 | @e-ver/core, @e-ver/body-tracker, @e-ver/fit-evaluator, @e-ver/renderer |
 | FR-010-02 | SDK API 키 기반 인증과 도메인 제한을 지원한다 | sdk_configs 테이블 관리, allowed_origins 검증 |
 | FR-010-03 | ONNX 모델과 GLB 에셋을 Service Worker + IndexedDB로 캐시하여 오프라인 시착을 지원한다 | 네트워크 없이 캐시된 에셋으로 시착 가능 |
 | FR-010-04 | SDK 사용량 통계(API 호출 수, 시착 횟수)를 대시보드에 제공한다 | rate_limit 적용, 사용량 모니터링 |
@@ -341,7 +336,7 @@ Ever v2는 웹 브라우저에서 실시간 바디 트래킹과 3D 의류 렌더
 | NFR-001-19 | Depth 모델 초기화 시간 | Cold: < 8초, Warm(IndexedDB 캐시): < 3초 *(Python baseline 실측: ~8.9초)* | IndexedDB 모델 캐싱(idb-keyval) + 세션 warm-up 추론 1회. 측정 화면 진입 전 백그라운드 프리로드(prefetch). FP16 모델 ~25MB로 다운로드 시간 단축 |
 | NFR-001-15 | MediaPipe + Depth 결합 FPS (데스크톱) | Pose ≥ 45fps (Depth 무영향) | Depth는 Web Worker에서 독립 실행 → MediaPipe Pose FPS에 영향 없음. Depth 자체는 측정 캡처 시 1-10회 추론(temporal fusion용). 실시간 프레임 추론 아님 |
 | NFR-001-16 | MediaPipe + Depth 결합 FPS (모바일) | Pose ≥ 25fps (Depth 무영향) | 동일. Depth Worker 분리 전제. 모바일에서 Depth 추론 불가 시 고정 ratio 폴백 |
-| NFR-001-17 | SDK 번들 크기 (@ever/core, gzip) | < 200KB | Vite tree-shaking 후 |
+| NFR-001-17 | SDK 번들 크기 (@e-ver/core, gzip) | < 200KB | Vite tree-shaking 후 |
 | NFR-001-18 | ONNX 모델 캐시 크기 | < 150MB | IndexedDB + Service Worker |
 
 ---
@@ -364,7 +359,7 @@ Ever v2는 웹 브라우저에서 실시간 바디 트래킹과 3D 의류 렌더
 | MediaPipe 초기화 실패 | WASM 로드 timeout(10초) 또는 OOM | 카탈로그 전용 모드 (3D 미사용) | "기기 호환성 문제로 가상 시착을 지원하지 않습니다" |
 | 트래킹 소실 | visibility < 0.3 전체 키포인트, 3초 지속 | 일시 정지 + 재감지 대기 | "화면에 전신이 보이도록 서주세요" |
 | 측정 품질 미달 | QualityGate 반복 실패 (3회) | 수동 입력 유도 UI | "정확한 추천을 위해 키를 입력해주세요" |
-| 의류 에셋 로드 실패 | 네트워크 에러 / GLB 파싱 에러 | 재시도(1회) + `image_fit_status='available'`면 2D 보조 패널/대체 CTA, 아니면 카탈로그 이미지 폴백 | "로딩에 실패했어요. 다시 시도하거나 다른 옷을 선택하세요" |
+| 의류 에셋 로드 실패 | 네트워크 에러 / GLB 파싱 에러 | 재시도(1회) + 카탈로그 이미지 폴백 | "로딩에 실패했어요. 다시 시도하거나 다른 옷을 선택하세요" |
 | GPU 컨텍스트 소실 | WebGL context lost 이벤트 | 씬 리셋 + 경량 모드(P0 only) 전환 | "그래픽 리소스를 정리하고 있어요" |
 | Depth 모델 실패 | ONNX 초기화 실패 / 추론 에러 | Depth 비활성화 → standard/estimate 유지 | 사용자 무안내 (백그라운드 처리) |
 | Thermal throttling | FPS < 목표의 50% 지속 5초 | 경량 모드 전환 (아래 NFR-002-07 참조) | "기기 성능에 맞춰 일부 효과를 줄였어요" |
@@ -379,7 +374,7 @@ Ever v2는 웹 브라우저에서 실시간 바디 트래킹과 3D 의류 렌더
 | Level 0 (정상) | FPS ≥ 목표의 80% | 모든 기능 활성 | — |
 | Level 1 (경고) | FPS < 목표의 80%, 3초 지속 | Depth 추론 주기 ½ 감소 + 주름 표현(P1) 비활성화 | FPS ≥ 목표의 85%, 5초 지속 |
 | Level 2 (절전) | FPS < 목표의 60%, 5초 지속 | Depth 완전 비활성화 + 렌더 해상도 75% + P1 효과 비활성화 | FPS ≥ 목표의 70%, 10초 지속 |
-| Level 3 (비상) | FPS < 목표의 50%, 5초 지속 | 3D 오버레이 비활성화 → `image_fit_status='available'`면 2D 보조/대체 모드, 아니면 카탈로그 이미지 + 수동 입력 모드 | 사용자 수동 복구 (새로고침) |
+| Level 3 (비상) | FPS < 목표의 50%, 5초 지속 | 3D 오버레이 비활성화 → 카탈로그 이미지 + 수동 입력 모드 | 사용자 수동 복구 (새로고침) |
 
 > Level 간 전환에는 **히스테리시스(hysteresis)**를 적용하여 빈번한 모드 전환(ping-pong)을 방지한다. 복구 임계값이 트리거 임계값보다 높고 유지 시간이 길어야 상위 레벨로 복귀한다.
 
@@ -465,7 +460,7 @@ Ever v2는 웹 브라우저에서 실시간 바디 트래킹과 3D 의류 렌더
 
 ```
 ┌─────────────────────────────────────────────────────┐
-│                    Ever v2 WebAR                  │
+│                    E-VER WebAR                  │
 │                                                     │
 │  ┌──────────┐                    ┌──────────────┐   │
 │  │ 가상시착  │◄──── 일반 사용자 ──▶│ 카탈로그 탐색│   │
@@ -507,7 +502,7 @@ Ever v2는 웹 브라우저에서 실시간 바디 트래킹과 3D 의류 렌더
 ### 5.1 핵심 엔티티
 
 - 상세 스키마/제약/인덱스: `ERD.md`와 `dbdiagram.dbml`을 단일 소스로 사용한다.
-- 핵심 엔티티: users, brands, garments, garment_images, garment_sizes, garment_variants, body_presets, user_body_profiles, fitting_sessions, body_measurements, fit_evaluations, favorites, sdk_configs, refresh_tokens, garment_attributes(Post-MVP), image_fitting_sessions(Post-MVP), image_fit_analyses(Post-MVP)
+- 핵심 엔티티: users, brands, garments, garment_images, garment_sizes, garment_variants, user_body_profiles, fitting_sessions, body_measurements, fit_evaluations, favorites, sdk_configs, refresh_tokens. **[설계 변경]** `body_presets` 테이블은 SAM3DBody shape_params 동적 캐시로 대체되어 정적 프리셋 12종 테이블이 불필요해짐
 
 ---
 
@@ -525,7 +520,7 @@ Ever v2는 웹 브라우저에서 실시간 바디 트래킹과 3D 의류 렌더
 
 | 인터페이스 | 프로토콜 | 설명 |
 |-----------|---------|------|
-| FE → BE API | REST (HTTPS) | 카탈로그, 사용자, 3D/2D 시착 세션 CRUD |
+| FE → BE API | REST (HTTPS) | 카탈로그, 사용자, 세션 CRUD |
 | BE → DB | TCP | PostgreSQL 연결 (SQLAlchemy) |
 | BE → Redis | TCP | 캐시 조회/저장, Pub/Sub |
 
@@ -575,7 +570,7 @@ Ever v2는 웹 브라우저에서 실시간 바디 트래킹과 3D 의류 렌더
 | FR-007 핏 기반 사이즈 추천 | P1 |
 | FR-008 Depth 기반 신체 측정 | P2 |
 | FR-009 실시간 핏 평가 | P0 |
-| FR-010 SDK 및 오프라인 지원 | P3 (스코프 아웃) |
+| FR-010 SDK (E-VER = SDK) | P0 (오프라인 지원은 P3) |
 
 ---
 
@@ -596,6 +591,7 @@ Ever v2는 웹 브라우저에서 실시간 바디 트래킹과 3D 의류 렌더
 | SkinnedMesh | 본 리깅이 적용된 3D 메쉬. 본 변환에 따라 변형 |
 | Depth Anything V2 | 단안 카메라 영상으로부터 depth map을 추정하는 모델. Metric Depth는 절대 스케일을 목표로 하나, 브라우저/디바이스/환경에 따라 보정이 필요할 수 있음 (선택 기능) |
 | Metric Depth | 상대 깊이(relative)가 아닌 절대 스케일(미터)을 목표로 하는 depth estimation 방식 |
-| Fit Type (핏 타입) | 의류와 신체 간 여유량에 따른 핏 분류. slim(슬림핏), regular(레귤러핏/적정핏), oversize(오버핏) |
-| 적합도 (Suitability) | 신체 치수와 의류 치수 간 핏 적합 정도를 백분율(%)로 표현한 값 |
+| Fit Type (핏 타입) | ~~의류와 신체 간 여유량에 따른 핏 분류. slim/regular/oversize~~ **[설계 변경]** FitType 축은 제거됨. Per-size 독립 GLB(S~3XL)로 대체. 핏 분류 대신 Size Matching Algorithm 사용 |
+| 적합도 (Suitability) | ~~신체 치수와 의류 치수 간 핏 적합 정도를 백분율(%)로 표현한 값~~ **[설계 변경]** suitability_pct는 P0 → P3으로 연기. Size Matching Algorithm으로 대체 |
+| MHR (Multi-Humanoid Rig) | SAM3DBody 기반 126-본 스켈레톤(`rigged_avatar.glb`). VRM 13본 대비 고밀도 관절 구조로 의류 변형 정밀도 향상 |
 | 정확도 (Accuracy) | 신체 측정 결과의 신뢰도를 표현한 값. 내부 저장 값은 `0.0~1.0` 범위의 `confidence_score`를 사용하며 상한은 `0.99`, UI 표시값은 최대 `99%`로 노출한다 |

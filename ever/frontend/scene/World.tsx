@@ -1,29 +1,55 @@
-import { OrbitControls, Stage, Center } from "@react-three/drei";
+"use client";
+
+import { Center, OrbitControls, Stage } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
+import { GarmentModel } from "@/sdk/src/components/GarmentModel";
+import { useEverStore } from "@/sdk/src/store/useEverStore";
 import { Lights } from "./components/environment/Lights";
 
+function PreviewStand() {
+  return (
+    <group position={[0, -0.2, 0]}>
+      <mesh position={[0, -0.95, 0]} receiveShadow>
+        <cylinderGeometry args={[0.65, 0.8, 0.12, 48]} />
+        <meshStandardMaterial color="#d9dcc8" metalness={0.05} roughness={0.9} />
+      </mesh>
+      <mesh castShadow>
+        <capsuleGeometry args={[0.38, 1.4, 12, 24]} />
+        <meshStandardMaterial color="#f0e7d6" metalness={0.02} roughness={0.92} />
+      </mesh>
+    </group>
+  );
+}
+
 export default function World() {
-    // 1. 프레임마다 실행될 애니메이션 로직 (선택 사항)
-    useFrame(() => {});
+  const activeGarmentUrl = useEverStore((state) => state.activeGarmentUrl);
 
-    return (
-        <>
-            {/* 2. 환경 설정: 배경색, 조명, 컨트롤러 */}
-            <OrbitControls
-                makeDefault
-                minPolarAngle={0}
-                maxPolarAngle={Math.PI / 1.75}
-            />
-            <Lights />
+  useFrame(() => {});
 
-            {/* 3. 무대 설정: 그림자, 반사, 자동 배치 등을 도와주는 Drei의 Stage */}
-            <Stage
-                intensity={0.5}
-                environment="city"
-                shadows={{ type: "contact", opacity: 0.2 }}
-            >
-                <Center>{/* 4. 실제 3D 오브젝트 */}</Center>
-            </Stage>
-        </>
-    );
+  return (
+    <>
+      <OrbitControls
+        makeDefault
+        minPolarAngle={0}
+        maxPolarAngle={Math.PI / 1.75}
+      />
+      <Lights />
+
+      <Stage
+        intensity={0.6}
+        environment="city"
+        shadows={{ type: "contact", opacity: 0.2 }}
+      >
+        <Center>
+          {activeGarmentUrl ? (
+            <group position={[0, -0.85, 0]}>
+              <GarmentModel url={activeGarmentUrl} />
+            </group>
+          ) : (
+            <PreviewStand />
+          )}
+        </Center>
+      </Stage>
+    </>
+  );
 }

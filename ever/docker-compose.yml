@@ -10,7 +10,8 @@ services:
   # ─── Frontend: Next.js Standalone ───
   frontend:
     build:
-      context: ./frontend
+      context: .
+      dockerfile: frontend/Dockerfile
     image: ever-frontend:latest
     container_name: ever-frontend
     networks:
@@ -24,7 +25,7 @@ services:
     image: ever-nginx:latest
     container_name: ever-nginx
     volumes:
-      - /home/ubuntu/ever/data/assets:/data/assets:ro
+      - ./data:/data:ro
     extra_hosts:
       - "host.docker.internal:host-gateway"
     networks:
@@ -40,10 +41,15 @@ services:
       context: ./backend
     image: ever-backend:latest
     container_name: ever-backend
+    volumes:
+      - ./data:/data
     environment:
-      - DATABASE_URL=postgresql://ever:${DB_PASSWORD}@db:5432/ever_db
+      - DATABASE_URL=postgresql+asyncpg://ever:${DB_PASSWORD}@db:5432/ever_db
       - REDIS_URL=redis://:${REDIS_PASSWORD:?REDIS_PASSWORD must be set}@redis:6379/0
       - JWT_SECRET_KEY=${JWT_SECRET_KEY}
+      - UPLOAD_DIR=/data/uploads
+      - ASSETS_DIR=/data/assets
+      - BLENDER_PATH=/usr/local/bin/blender
     networks:
       - app_frontend     # Nginx에서 프록시 수신
       - app_backend      # DB/Redis 접근

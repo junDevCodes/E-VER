@@ -32,3 +32,15 @@ Thumbs.db
 # Build artifacts
 *.tar
 *.gz
+
+# Local DB
+ever.db
+
+# Uploads (runtime)
+uploads/
+
+# pnpm store
+.pnpm-store/
+
+# MakeHuman binary assets
+scripts/mhr/mhr_assets/

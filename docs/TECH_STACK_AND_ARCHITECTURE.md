@@ -1,7 +1,7 @@
 # 기술 스택 및 아키텍처 결정 근거 문서 (v2.2 — WebAR)
 
-> **문서 버전**: 2.3
-> **최종 갱신**: 2026-03-17
+> **문서 버전**: 2.2
+> **최종 갱신**: 2026-03-11
 > **작성 기준**: 순수 엔지니어링 관점 — 라이선스, 성능, 생태계, 팀 역량
 > **문서 역할**: 구현 근거 문서. Launch 범위/계약 판단은 `FINAL_PLANNING_DOCUMENT.md`, `REQUIREMENTS_SPECIFICATION.md`, `API_SPECIFICATION.md`, `ERD.md`를 우선한다.
 
@@ -174,7 +174,7 @@ TensorRT, CUDA-GL interop, Warp XPBD 등 네이티브 GPU 스택에 의존하여
 | Tier | 주기 | 조건 | 설명 | 단계 | 현 구현 |
 |------|------|------|------|------|--------|
 | Tier 0 | 비활성 | 저사양/ONNX 실패/메모리 부족 | Depth 완전 비활성, `silhouette_bmi`/`keypoint`/`user_input` 폴백 | **MVP** (현재 기본 상태) | **현재 상태** |
-| Tier 1 | 1-2Hz | 모바일 중사양 | 최소 주기, 거리 추정 + 측정 보조 | **MVP 스코프** (DepthSensor 구현 시) | **미구현** — DepthSensor.ts 미존재 |
+| Tier 1 | 1-2Hz | 모바일 중사양 | 최소 주기, 거리 추정 + 측정 보조 | **MVP 선택적(optional)** — P0 필수 아님, Gate Beta(GB-1)에서 구현 | **미구현** — DepthSensor.ts 미존재 |
 | Tier 2 | 5Hz | 데스크톱/모바일 고사양 | 표준 주기, 측정 갱신 → premium grade 도달 | **P2** — WebGPU 성숙 후 | 미구현 |
 | Tier 3 | 5Hz + 캘리브레이션 | 데스크톱 고사양 + 사용자 키 입력 보정 | 최고 정밀도 | **P2** — Tier 2 안정화 후 | 미구현 |
 
@@ -187,10 +187,11 @@ TensorRT, CUDA-GL interop, Warp XPBD 등 네이티브 GPU 스택에 의존하여
 ### 2.3 포즈→본 매핑: PoseMapper (Kalidokit 대체)
 
 **선정 근거**:
-- MediaPipe Pose Landmarker v2 (`@mediapipe/tasks-vision`) 33 키포인트 → VRM 본 회전값(쿼터니언) 직접 변환
-- MVP 13본 VRM Humanoid 매핑: Hips, Spine, Chest, **Neck**, Head, UpperArm L/R, LowerArm L/R, UpperLeg L/R, LowerLeg L/R — PoseMapper.ts BONE_MAP 및 kalidokit PoseSolveResult와 일치
+- MediaPipe Pose Landmarker v2 (`@mediapipe/tasks-vision`) 33 키포인트 → MHR 126본 회전값(쿼터니언) 직접 변환
+- MHR 126본 직접 매핑: rigged_avatar.glb 스켈레톤 기반 (twist 본 44개 + face 본 14개 전체 유지) — PoseMapper.ts BONE_MAP 기준, 포즈 드라이브 본은 Hips, Spine, Chest, Neck, Head, UpperArm L/R, LowerArm L/R, UpperLeg L/R, LowerLeg L/R 등 핵심 본 중심
 - P1 확장 3본: UpperChest(shoulder twist 활용), Hand L/R — 총 16본
 - P2 확장 2본: Foot L/R — 총 18본
+- **126본 계층 설명**: PoseMapper는 MediaPipe 랜드마크에서 직접 구동하는 **주요 ~18본**을 매핑한다. 나머지 **108본**(twist 44 + finger 30 + face 14 + 기타)은 부모 본에서 보간되는 **패시브 계층**이다. 전체 MHR 스켈레톤은 126본이며 PoseMapper가 구동하는 본만으로도 의류 변형에 충분하다.
 - 본별 1-Euro 필터 적용으로 시각적 지터 최소화
 - 의존성 제로, 자체 구현으로 v2 API와 완전 호환
 
@@ -231,23 +232,23 @@ TensorRT, CUDA-GL interop, Warp XPBD 등 네이티브 GPU 스택에 의존하여
 
 | 우선순위 | 방식 | 설명 |
 |---------|------|------|
-| **P0 (MVP)** | SkinnedMesh 본 바인딩 | PoseMapper 본 회전으로 의류 SkinnedMesh 변형, VRM 아바타 본 구조에 의류 바인딩 |
-| **P1 (MVP 필수)** | Normal Map Animation | 관절 각도 → 주름 노멀맵 블렌딩, LBS 한계(Candy-Wrapper, 주름 부재) 보완. GPU 비용 < 0.5ms |
+| **P0 (MVP)** | SkinnedMesh 본 바인딩 | PoseMapper → MHR 126본 회전으로 의류 SkinnedMesh 변형, rigged_avatar.glb 기반 의류 바인딩 |
+| **P0.5 (텍스처 디테일)** | Normal Map Animation | 관절 각도 → 주름 노멀맵 블렌딩, LBS 한계 보완. GPU 비용 < 0.5ms |
 | **P2** | VAT 프리베이크 | Blender cloth sim → glTF VAT, 물리 연산 제로 |
-| **P3 (스코프 아웃)** | 런타임 물리 (WebGPU XPBD) | 6주 6명 팀에서 구현 비현실적, 도전 과제로 분류 |
+| **P0 (핵심)** | 런타임 물리 (LBS + Spring 보정) | SkinnedMesh LBS + 소매/밑단 Spring 보정, 실시간 의류 변형 기본 물리 |
 
 **선정 근거**:
 - SkinnedMesh 본 바인딩(P0)은 포즈 추종의 기반이지만, LBS(Linear Blend Skinning) 고유 한계로
   Candy-Wrapper 효과, 주름/접힘 부재, 드레이프 부재 등 시각 결함이 발생한다
-- Normal Map Animation(P1)은 GPU 비용 < 0.5ms로 이러한 LBS 결함을 효과적으로 보완하므로 MVP 필수
-- P0 + P1 조합으로 정면 시착 기준 충분한 시각 품질 확보 (업계 표준: EA DICE, Activision CoD GDC 2019)
-- 런타임 물리는 MVP 범위 밖으로 분류하여 개발 리스크 제거
+- Normal Map Animation(P0.5)은 GPU 비용 < 0.5ms로 이러한 LBS 결함을 효과적으로 보완하므로 MVP 필수
+- P0(SkinnedMesh + LBS+Spring) + P0.5(Normal Map) 조합으로 정면 시착 기준 충분한 시각 품질 확보 (업계 표준: EA DICE, Activision CoD GDC 2019)
+- 런타임 물리(LBS + Spring 보정)는 P0으로 승격, 소매/밑단 자연스러운 변형 확보
 
 ---
 
-### 2.5 물리 엔진: Rapier.js (@react-three/rapier) — P3 후속, MVP 미포함
+### 2.5 물리 엔진: Rapier.js (@react-three/rapier) — 후속 검토, MVP에서는 LBS+Spring으로 대체
 
-> **⚠️ MVP 스코프 제외**: Rapier.js는 P3(런타임 물리) 스코프 아웃이며, P0(SkinnedMesh) + P1(Normal Map)에서 물리 엔진이 불필요하다.
+> **⚠️ MVP 스코프 제외**: Rapier.js 범용 물리 엔진은 MVP 미포함. P0 런타임 물리는 LBS + Spring 보정으로 구현하며, Rapier.js는 P3 충돌 감지/강체 물리 필요 시 재검토한다.
 > `@react-three/rapier` WASM 바이너리 ~2.1MB(gzip ~800KB)가 번들에 포함되면 사용자 다운로드 증가.
 > **결정**: MVP 번들에서 제거 (P3 필요 시 재설치). `package.json`에서 `@react-three/rapier` 제거 권장.
 
@@ -269,16 +270,17 @@ TensorRT, CUDA-GL interop, Warp XPBD 등 네이티브 GPU 스택에 의존하여
 
 ---
 
-### 2.6 아바타: three-vrm + VRM
+### 2.6 아바타: MHR 126본 스켈레톤 (rigged_avatar.glb)
 
-**선정 근거**:
-- VRM 포맷은 일본 pixiv에서 유지보수하는 3D 아바타 표준 (glTF 확장)
-- PoseMapper와 VRM Humanoid 본 구조 직접 매핑 (Kalidokit 대체 후에도 호환 유지)
-- 풀바디 리깅 + 표정(BlendShape) + 시선(LookAt) 내장
-- three-vrm은 Three.js 공식 생태계, R3F에서 바로 사용 가능
-- VTuber 분야에서 검증된 안정성 (Wawa Sensei 튜토리얼 등 레퍼런스 다수)
+**설계 변경 (archive.md §5, §12)**:
+- **MHR(Meta Human Rig) 126본 직접 사용** — SAM3DBody GLB 네이밍, twist 본 44개 + face 본 14개 전체 유지
+- @pixiv/three-vrm 미사용 — VRM 13본은 MHR 126본으로 대체
+- rigged_avatar.glb: 35.6MB, 19,455 vertices, 126 joints, 1 skin
+- visible=false로 GPU 비용 0, 126본 갱신 < 0.1ms/frame
+- IndexedDB 캐시로 재방문 시 즉시 사용
+- 의류 리깅: Weight Transfer(POLYINTERP_NEAREST) from rigged_avatar.glb
 
-**라이선스**: MIT
+**라이선스**: MIT (자체 구현)
 
 ---
 
@@ -321,20 +323,20 @@ TensorRT, CUDA-GL interop, Warp XPBD 등 네이티브 GPU 스택에 의존하여
 
 ### 2.6c SDK Architecture
 
-> **⚠️ Post-MVP 참고 설계**: SDK 모듈화(@ever/* 패키지 분리)는 Launch MVP 구현 범위에 포함되지 않는다.
-> 현재 런칭 경로는 `frontend/` 단일 Next.js 앱이며, 본 절은 후속 임베드 제품화를 위한 참고 설계다.
+> **P0 재정의**: E-VER은 SDK(외부 쇼핑몰 임베드)로 재정의되었다 (archive.md §2 참조).
+> SDK 모듈화(@e-ver/* 패키지 분리)는 P0 핵심 목표이며, 현재 frontend/ 단일 앱에서 점진적으로 분리한다.
 
-**개요**: Ever 가상 시착 기능을 외부 쇼핑몰에 통합할 수 있도록 모듈러 ES module SDK로 확장하는 경우의 설계 방향이다.
+**개요**: E-VER 가상 시착 기능을 외부 쇼핑몰에 통합할 수 있도록 모듈러 ES module SDK로 확장하는 경우의 설계 방향이다.
 
 **SDK 코어 모듈 구성**:
 
 | 모듈 | 설명 |
 |------|------|
-| `@ever/core` | 초기화, 설정, 라이프사이클 관리 |
-| `@ever/body-tracker` | MediaPipe + Depth Anything V2 통합 바디 트래킹 |
-| `@ever/fit-evaluator` | 신체 측정 + 핏 평가 엔진 |
-| `@ever/renderer` | Three.js + R3F 기반 3D 렌더링 |
-| `@ever/ui` | 시착 UI 컴포넌트 (선택적) |
+| `@e-ver/core` | 초기화, 설정, 라이프사이클 관리 |
+| `@e-ver/body-tracker` | MediaPipe + Depth Anything V2 통합 바디 트래킹 |
+| `@e-ver/fit-evaluator` | 신체 측정 + 핏 평가 엔진 |
+| `@e-ver/renderer` | Three.js + R3F 기반 3D 렌더링 |
+| `@e-ver/ui` | 시착 UI 컴포넌트 (선택적) |
 
 **오프라인 지원 방향**: Service Worker + IndexedDB로 ONNX 모델과 GLB 에셋을 로컬 캐시하는 방식을 검토하되, Launch MVP에서는 미구현으로 둔다.
 
@@ -345,7 +347,7 @@ TensorRT, CUDA-GL interop, Warp XPBD 등 네이티브 GPU 스택에 의존하여
 | 항목 | 선택 | 근거 |
 |------|------|------|
 | 프레임워크 | Next.js 15 (App Router) | SSR/SSG 선택적 활용, AR 페이지는 클라이언트 렌더링 |
-| 언어 | TypeScript (strict) | 타입 안전성, 3D 좌표/본 타입 필수 |
+| 언어 | TypeScript (strict) | 타입 안전성, 3D 좌표/본 타입 필수. **참고:** `autofit/frontend/`(비전 검증 하네스)는 E1~E2까지 순수 JS로 운영됐으며, E3-A00b에서 TS strict 전면 전환 예정(2026-03-16 결정). |
 | 빌드 | Next.js (Turbopack dev) | 내장 번들러, HMR 지원 |
 | 상태 관리 | Zustand | 세밀한 상태 제어, 리렌더링 최적화 |
 | 서버 상태 관리 | TanStack Query 5.x | API 캐싱, 자동 리페치, 옵티미스틱 업데이트 |
@@ -360,7 +362,7 @@ NFR-001-10 "카탈로그 < 500KB, 피팅 추가 < 2.5MB" 요구사항 달성을 
 | 라우트 | 청크 구성 | 예상 크기 (gzip) | 로딩 시점 |
 |--------|----------|-----------------|----------|
 | `/catalog` | Next.js + Tailwind + TanStack Query + UI | < 500KB | 즉시 |
-| `/fitting` (lazy) | Three.js + R3F + three-vrm + PoseMapper | ~1.5MB | "가상 시착" 클릭 시 |
+| `/fitting` (lazy) | Three.js + R3F + PoseMapper + GLTFLoader | ~1.5MB | "가상 시착" 클릭 시 |
 | MediaPipe (lazy) | WASM + `pose_landmarker_lite.task` | ~10MB (캐시 후 0) | AR 진입 시 (카탈로그 진입 시 백그라운드 프리페치) |
 | ONNX Runtime (lazy, P2) | WASM + depth model FP16 | ~25MB (캐시 후 0) | 측정 모드 진입 시 |
 | 관리자 (lazy) | 통계 차트 + 관리 UI | 별도 청크 | 관리자 라우트 접근 시 |
@@ -373,7 +375,7 @@ NFR-001-10 "카탈로그 < 500KB, 피팅 추가 < 2.5MB" 요구사항 달성을 
 |--------|----------|-------------|
 | Three.js | 0.172.0 | R3F 8.18 호환 ✓ |
 | @react-three/fiber | 8.18.x | Three.js 0.172 호환 ✓ |
-| three-vrm | 설치 확인 필요 | Three.js 0.172 호환 여부 확인 |
+| GLTFLoader (Three.js 내장) | Three.js 0.172 내장 | MHR 126본 GLB 직접 로딩 |
 | @mediapipe/tasks-vision | 설치 확인 필요 | v2 API 사용 |
 | Next.js | **15.x** | App Router, Turbopack dev mode |
 | Zustand | **5.x** | `create()` API 변경, persist middleware 호환 확인 |
@@ -410,7 +412,7 @@ NFR-001-10 "카탈로그 < 500KB, 피팅 추가 < 2.5MB" 요구사항 달성을 
 | 메쉬 | glTF 2.0 / GLB | 웹 3D 표준, Three.js 네이티브 지원 |
 | 압축 | Draco | 메쉬 크기 80~90% 감소 |
 | 텍스처 | KTX2 (Basis Universal) | GPU 직접 디코딩, 메모리 75% 절약 |
-| 리깅 | glTF 스킨 + 본 | 표준 리깅, VRM Humanoid 본 구조 호환 |
+| 리깅 | glTF 스킨 + 본 | 표준 리깅, MHR 126본 스켈레톤 호환 |
 
 #### 에셋 로딩 및 캐싱 전략
 
@@ -482,12 +484,12 @@ NFR-001-10 "카탈로그 < 500KB, 피팅 추가 < 2.5MB" 요구사항 달성을 
 │  │ 1-Euro Filter │       │       │ PersonTracker  │                  │
 │  │      ↓        │       │       │ (실루엣 추출)  │                  │
 │  │ PoseMapper    │       │       │      ↓         │                  │
-│  │ (13본 쿼터니언)│       │       │ Body Measurer  │                  │
+│  │(126본 쿼터니언)│       │       │ Body Measurer  │                  │
 │  │      ↓        │       │       │ (11 항목, cm)  │                  │
-│  │ VRM 본 업데이트│       │       │      ↓         │                  │
+│  │ MHR 본 업데이트│       │       │      ↓         │                  │
 │  │      ↓        │       │       │ Fit Evaluation │                  │
 │  │ SkinnedMesh   │       │       │ (적합도/핏타입)│                  │
-│  │ + NormalMap(P1)│       │       │      ↓         │                  │
+│  │+NormalMap(P0.5)│       │       │      ↓         │                  │
 │  │      ↓        │       │       │ UI 오버레이    │                  │
 │  │ Three.js 렌더 │       │       └───────────────┘                  │
 │  └───────────────┘       │                                          │
@@ -503,7 +505,7 @@ NFR-001-10 "카탈로그 < 500KB, 피팅 추가 < 2.5MB" 요구사항 달성을 
 │  └──────────────────────┘    └──────────────────────┘              │
 │                                                                     │
 │  ┌ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ┐              │
-│  │ Post-MVP SDK Layer (@ever/*, 참고)             │              │
+│  │ Post-MVP SDK Layer (@e-ver/*, 참고)             │              │
 │  └ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ┘              │
 └────────────────────────────────────┬────────────────────────────────┘
                                      │ REST API (HTTPS)
@@ -541,11 +543,11 @@ NFR-001-10 "카탈로그 < 500KB, 피팅 추가 < 2.5MB" 요구사항 달성을 
    │
 3. 1-Euro Filter 적응형 스무딩
    │
-4. PoseMapper 포즈→본 매핑 (13본 쿼터니언)
+4. PoseMapper 포즈→본 매핑 (MHR 126본 쿼터니언)
    │
-5. VRM 아바타 본 업데이트 (three-vrm)
+5. MHR 아바타 본 업데이트 (GLTFLoader 직접 로딩)
    │
-6. 의류 SkinnedMesh 본 바인딩 (P0) + Normal Map 블렌딩 (P1)
+6. 의류 SkinnedMesh 본 바인딩 + LBS+Spring (P0) + Normal Map 블렌딩 (P0.5)
    │
 7. R3F 렌더 (WebGL) + 핏 평가 UI 오버레이
 
@@ -593,7 +595,7 @@ NFR-001-10 "카탈로그 < 500KB, 피팅 추가 < 2.5MB" 요구사항 달성을 
 | **iOS Safari 17+** | SkinnedMesh + NormalMap | 상동 | Depth 비활성화(기본) | 25-35fps | WebKit 메모리/열 제약 |
 | **iOS Safari 16 이하** | SkinnedMesh only | 상동 | Depth 비활성화 | 25-30fps | MediaPipe 성능 제한 |
 
-> **현재 구현 상태**: SkinnedMesh 의류 본 바인딩(P0), NormalMap(P1) 모두 미구현. 현재 모든 환경에서 "SkinnedMesh only" 이전 단계. Depth Anything V2는 P2 스코프.
+> **현재 구현 상태**: SkinnedMesh 의류 본 바인딩(P0), 런타임 물리 LBS+Spring(P0), NormalMap(P0.5) 모두 미구현. 현재 모든 환경에서 "SkinnedMesh only" 이전 단계. Depth Anything V2는 P2 스코프.
 
 ### ONNX Runtime Web 전제조건(요약)
 
@@ -626,16 +628,15 @@ function detectRenderTier(): 'full' | 'skinned-normalmap' | 'skinned-only' {
 
 ---
 
-## 5. GPU 파이프라인 기술 스택 (Colab 서버 사이드, Post-Launch/internal)
+## 5. 에셋 생성 기술 스택 (GPU 서버 사이드, Post-Launch/internal)
 
 > **런타임 환경**: Google Colab (NVIDIA Blackwell 102GB / A100 80GB)
-> **서빙 구조**: 4개 서비스 각각 Gradio endpoint 제공 (`share=True`)
+> **서빙 구조**: T-Pose / TRELLIS.2 각각 Gradio endpoint 제공
 > **호출 방식**: Launch 공식 사용자 경로에는 미노출. Post-Launch/internal 파이프라인에서 async job 또는 운영자 트리거 방식으로 사용한다.
-> **상세 설계**: `docs/AI_VTON_PROTOTYPE.md` 참조
 
-Colab GPU 런타임에서 실행되는 AI 모델 및 서비스이다.
+에셋 생성 파이프라인에 적용하는 외부 GPU 런타임용 AI 모델 및 라이브러리이다.
 이들은 클라이언트(브라우저)가 아닌 **Colab / 외부 GPU 런타임**에서 실행된다.
-Launch 카탈로그 시착은 사전 등록된 3D 에셋을 사용하며, 본 절은 Post-Launch/internal GPU 파이프라인의 참고 기술 스택이다.
+Launch 카탈로그 시착은 사전 등록된 3D 에셋을 사용하며, 본 절은 Post-Launch/internal `generate-3d` 파이프라인의 참고 기술 스택이다.
 
 ### 5.1 T-Pose 정규화 모델
 
@@ -659,8 +660,8 @@ Launch 카탈로그 시착은 사전 등록된 3D 에셋을 사용하며, 본 �
 | 항목 | 선택 | 근거 |
 |------|------|------|
 | 런타임 | Google Colab (Blackwell 102GB / A100 80GB) | GPU VRAM 충분, 빠른 실험 반복 |
-| 코드 관리 | Notebook/Recipe 기반 관리 (AI OpenSource Harness) | Colab 환경에서 반복 배포·수정 용이 |
-| API 서빙 | Gradio (`share=True`) | 공개 URL 즉시 생성, AI endpoint와 데모를 동일 구조로 운영 가능 |
+| 코드 관리 | Notebook/Recipe 기반 관리 | Colab 환경에서 반복 배포·수정 용이 |
+| API 서빙 | Gradio | 공개 URL 즉시 생성, AI endpoint와 데모를 동일 구조로 운영 가능 |
 | 호출 방식 | 운영자 트리거 또는 async job | Launch 사용자 경로에는 노출하지 않음 |
 | 운영 방식 | 외부 GPU 런타임 오케스트레이션 | 초기 MVP에서 셀프호스트 GPU 운영 부담 축소 |
 | 의존성 | diffusers (git HEAD), transformers ≥5.0, accelerate ≥1.12 | 최신 모델 파이프라인 호환 |
@@ -668,33 +669,7 @@ Launch 카탈로그 시착은 사전 등록된 3D 에셋을 사용하며, 본 �
 > Launch에서는 카탈로그용 3D 에셋을 사전 등록한다.
 > T-Pose/TRELLIS.2 경로는 Post-Launch/internal `generate-3d` 승격 후보로 유지한다.
 
-### 5.3 Colab GPU 서비스 요약
-
-| 서비스 | 용도 | 핵심 모델 | VRAM | Gradio API |
-|--------|------|----------|------|------------|
-| flux2-tpose | 의류 사진 → T-Pose 정규화 | FLUX.2 Klein 9B + Qwen2.5-VL-3B | ~35GB | `/convert` |
-| TRELLIS.2 | T-Pose → 3D GLB 메쉬 | Trellis2ImageTo3DPipeline (DINOv3) | ≥24GB | Gradio API |
-| SAM 3D Body | 전신 사진 → 리깅 3D 아바타 | SAM 3D Body DINOv3 + MHR TorchScript | ≥16GB | Gradio API |
-| FLUX.2 VTON | 사진 + 의류 → 사이즈별 시착 이미지 | FLUX.2 Klein 9B + VTON LoRA + Qwen3 | ~40GB | 계획 중 |
-
-### 5.4 SAM 3D Body (바디 아바타 생성)
-
-| 항목 | 선택 | 근거 |
-|------|------|------|
-| 체형 추론 | SAM 3D Body DINOv3 (`facebook/sam-3d-body-dinov3`) | Meta HMR 기반, gated 모델, 45차원 shape params 추출 |
-| T-Pose 생성 | MHR TorchScript (`mhr_model.pt`) | pymomentum-gpu 미호환 → TorchScript 대체 |
-| 리깅 + 익스포트 | Blender 4.2 LTS (헤드리스) | FBX 임포트 → 정점 오버라이드 → GLB 익스포트, 스킨 검증 |
-
-### 5.5 FLUX.2 VTON (이미지 VTON + 사이즈 제어)
-
-| 항목 | 선택 | 근거 |
-|------|------|------|
-| 베이스 모델 | FLUX.2 Klein 9B | Klein이 Base 대비 구도 보존 우수 |
-| VTON LoRA | `fal/flux-klein-9b-virtual-tryon-lora` (Apache 2.0) | 가상 시착 전용 LoRA |
-| 사이즈 제어 | SiCo 방향성 팽창 + Poisson 합성 | 어깨 앵커 고정 + 좌우/하단 차등 확장 |
-| 텍스트 제어 | Qwen3-8B + FITSPEC v4 (비율 기반) | 체형별 동적 프롬프트 생성 |
-
-### 5.6 TRELLIS.2 포팅 상태
+### 5.3 TRELLIS.2 포팅 상태
 
 | 항목 | 상태 |
 |------|------|
@@ -711,7 +686,7 @@ Launch 카탈로그 시착은 사전 등록된 3D 에셋을 사용하며, 본 �
 |---------------|-----------|----------|
 | RTMPose + TensorRT | MediaPipe Pose Landmarker | 브라우저 네이티브, GPU 불필요 |
 | CUDA-GL interop | WebGL/WebGPU | 브라우저 표준 그래픽 API |
-| Warp XPBD (NVIDIA) | SkinnedMesh + NormalMap + VAT | 본 바인딩 MVP, 런타임 물리 스코프 아웃 |
+| Warp XPBD (NVIDIA) | SkinnedMesh + LBS+Spring(P0) + NormalMap(P0.5) + VAT(P2) | 본 바인딩 + LBS+Spring MVP, 고급 물리는 후속 |
 | OpenGL + moderngl | Three.js + R3F | React 통합, 선언적 씬 그래프 |
 | PySide6 + QML | Next.js + Tailwind | 웹 UI, 모바일 반응형 |
 | CUDA 스트림 파이프라이닝 | requestAnimationFrame 루프 | 브라우저 이벤트 루프 기반 |
@@ -731,7 +706,7 @@ Launch 카탈로그 시착은 사전 등록된 3D 에셋을 사용하며, 본 �
 | MediaPipe | Apache 2.0 | O |
 | PoseMapper (자체 구현, Kalidokit 참고) | MIT | O |
 | Rapier.js | MIT / Apache 2.0 | O |
-| three-vrm | MIT | O |
+| ~~three-vrm~~ | ~~MIT~~ | 미사용 — GLTFLoader 직접 로딩으로 대체 |
 | Draco | Apache 2.0 | O |
 | Basis Universal (KTX2 트랜스코더) | Apache 2.0 | O |
 | React | MIT | O |
@@ -766,8 +741,6 @@ Launch 카탈로그 시착은 사전 등록된 3D 에셋을 사용하며, 본 �
 |--------|---------|----------|------|
 | FLUX.2 Klein 9B | 확인 필요 | 확인 필요 | Black Forest Labs 모델, 라이선스 조건 별도 확인 |
 | Qwen2.5-VL-3B-Instruct | Apache 2.0 | O | Alibaba Qwen |
-| SAM 3D Body DINOv3 | Meta 라이선스 | 확인 필요 | gated 모델, Meta 라이선스 동의 + HF_TOKEN 필요 |
-| VTON LoRA (fal) | Apache 2.0 | O | FLUX.2 Klein VTON LoRA |
 | diffusers | Apache 2.0 | O | HuggingFace |
 | transformers | Apache 2.0 | O | HuggingFace |
 | Gradio | Apache 2.0 | O | API 서빙 |
@@ -786,7 +759,7 @@ Launch 카탈로그 시착은 사전 등록된 3D 에셋을 사용하며, 본 �
 | # | 연결지점 | 위험도 | 검증 방법 | 소요 | 현 상태 |
 |---|---------|--------|----------|------|--------|
 | 1 | ~~Kalidokit v2 어댑터~~ | ~~HIGH~~ | PoseMapper(Tier B 직접 쿼터니언 솔버) 채택 | — | **✅ 해결됨** |
-| 2 | VRM + 의류 SkinnedMesh | HIGH | Blender 수동 리깅 1벌 → 런타임 bind | 1주 | **미구현** — 의류 SkinnedMesh 런타임 bind 코드 없음 |
+| 2 | MHR 126본 + 의류 SkinnedMesh | HIGH | Blender 수동 리깅 1벌 → 런타임 bind | 1주 | **미구현** — 의류 SkinnedMesh 런타임 bind 코드 없음 |
 | 3 | 카메라 + 세그멘테이션 마스크 기반 인물-배경 분리 | MEDIUM | 세그멘테이션 마스크 → 의류 클리핑/오클루전 처리 | 3-5일 | **미구현** |
 | 4 | Person Lock Stage 1-3 | MEDIUM | numPoses=3 + IoU + 재식별 테스트 | 4-5일 | **미구현** — IoU Lock 없음, numPoses=1 고정 |
 | 5 | 조명 추정 Tier 1-3 | LOW-MED | 역광/측광/순광 3조건 테스트 | 3-4일 | **미구현** — LightEstimator.ts `throw Error` 셸 |

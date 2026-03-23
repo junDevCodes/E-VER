@@ -2,18 +2,72 @@ import Image from "next/image";
 import { useEverGeneration, useEverStore } from "@ssafy-mhk/e-ver";
 import { useState } from "react";
 
-type ClothingItem = {
+type GarmentItem = {
   id: string;
-  size: string;
-  texture: string;
-  imageSrc: string;
+  name: string;
+  category: string;
+  material: string | null;
+  price: number | string | null;
+  thumbnail_url: string | null;
+  model_url: string | null;
+  asset_status: string;
+  is_active: boolean;
 };
 
-const DUMMY_CLOTHES: ClothingItem[] = [
-  { id: "1", size: "L", texture: "털", imageSrc: "/images/cloth1.png" },
-  { id: "2", size: "XL", texture: "나일론", imageSrc: "/images/cloth2.png" },
-  { id: "3", size: "XL", texture: "면", imageSrc: "/images/cloth3.png" },
+type GarmentListResponse = {
+  items: GarmentItem[];
+  total: number;
+  page: number;
+  size: number;
+};
+
+const FALLBACK_THUMBNAILS = [
+  "/images/cloth1.png",
+  "/images/cloth2.png",
+  "/images/cloth3.png",
 ];
+
+const STATUS_LABELS: Record<string, string> = {
+  uploaded: "업로드 완료",
+  trellis_pending: "3D 생성 대기",
+  trellis_complete: "기본 메쉬 준비",
+  rigging_pending: "리깅 대기",
+  rigging_in_progress: "리깅 진행 중",
+  rigging_complete: "리깅 완료",
+  rigging_failed: "리깅 실패",
+  rigging_fallback: "폴백 메쉬 사용",
+  ready: "미리보기 가능",
+};
+
+function normalizeAssetUrl(assetUrl: string | null): string | null {
+  if (!assetUrl) {
+    return null;
+  }
+
+  if (
+    assetUrl.startsWith("/") ||
+    assetUrl.startsWith("http://") ||
+    assetUrl.startsWith("https://")
+  ) {
+    return assetUrl;
+  }
+
+  return `/${assetUrl}`;
+}
+
+function formatPrice(price: number | string | null): string {
+  if (price === null || price === undefined || price === "") {
+    return "가격 미정";
+  }
+
+  const numericPrice =
+    typeof price === "number" ? price : Number.parseFloat(String(price));
+  if (Number.isNaN(numericPrice)) {
+    return "가격 미정";
+  }
+
+  return `${new Intl.NumberFormat("ko-KR").format(numericPrice)}원`;
+}
 
 export default function ClothingList() {
   const { createGarment, status, error } = useEverGeneration();
@@ -67,16 +121,91 @@ export default function ClothingList() {
             <span className="text-lg font-medium">size: {item.size}</span>
             <span className="text-lg font-medium">texture: {item.texture}</span>
           </div>
-          <div className="w-20 h-20 relative bg-white rounded-lg overflow-hidden shrink-0">
-            <Image
-              src={item.imageSrc}
-              alt={`${item.texture} clothing`}
-              fill
-              className="object-cover"
-            />
+        ) : (
+          <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
+            <div className="flex flex-col gap-3">
+              {items.map((item, index) => {
+                const thumbnailSrc =
+                  normalizeAssetUrl(item.thumbnail_url) ??
+                  FALLBACK_THUMBNAILS[index % FALLBACK_THUMBNAILS.length];
+                const isSelected = item.id === selectedId;
+                const isPreviewing =
+                  isSelected &&
+                  normalizeAssetUrl(item.model_url) === activeGarmentUrl;
+
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    aria-pressed={isSelected}
+                    onClick={() => void activateGarment(item)}
+                    className={`flex items-center gap-4 rounded-2xl border p-4 text-left transition ${
+                      isSelected
+                        ? "border-lime-300/70 bg-lime-300/15 text-white"
+                        : "border-white/10 bg-white/5 text-white/90 hover:bg-white/10"
+                    }`}
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <p className="truncate text-base font-semibold">
+                          {item.name}
+                        </p>
+                        {checkingId === item.id ? (
+                          <span className="rounded-full bg-white/10 px-2 py-1 text-[10px] font-medium text-white/70">
+                            확인 중
+                          </span>
+                        ) : null}
+                        {isPreviewing ? (
+                          <span className="rounded-full bg-lime-300/20 px-2 py-1 text-[10px] font-medium text-lime-100">
+                            씬 반영됨
+                          </span>
+                        ) : null}
+                      </div>
+                      <p className="mt-1 text-sm text-white/60">
+                        {item.category} · {item.material ?? "소재 정보 없음"}
+                      </p>
+                      <p className="mt-1 text-sm text-white/75">
+                        {formatPrice(item.price)}
+                      </p>
+                      <p className="mt-2 text-xs text-white/50">
+                        {STATUS_LABELS[item.asset_status] ?? item.asset_status}
+                      </p>
+                    </div>
+
+                    <div className="h-20 w-20 overflow-hidden rounded-2xl border border-white/10 bg-white/90 shadow-inner shadow-black/10">
+                      <img
+                        src={thumbnailSrc}
+                        alt={item.name}
+                        className="h-full w-full object-cover"
+                        loading="lazy"
+                      />
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
           </div>
-        </div>
-      ))}
-    </div>
+        )}
+      </div>
+
+      <div className="border-t border-white/10 px-5 py-4 text-sm text-white/70">
+        {selectedItem ? (
+          <p>
+            선택 중: <span className="font-medium text-white">{selectedItem.name}</span>
+          </p>
+        ) : (
+          <p>선택된 의류가 없습니다.</p>
+        )}
+        {previewMessage ? (
+          <p className="mt-1 text-xs leading-5 text-amber-100/80">
+            {previewMessage}
+          </p>
+        ) : (
+          <p className="mt-1 text-xs leading-5 text-white/45">
+            준비된 GLB가 있으면 카드 선택만으로 3D 씬에 연결됩니다.
+          </p>
+        )}
+      </div>
+    </aside>
   );
 }

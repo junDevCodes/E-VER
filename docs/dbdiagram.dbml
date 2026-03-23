@@ -126,7 +126,7 @@ Table garment_images {
   id UUID [pk, default: `gen_random_uuid()`, note: '이미지 고유 ID']
   garment_id UUID [not null, note: '소속 의류 ID']
   image_url VARCHAR(500) [not null, note: '이미지 URL']
-  image_type VARCHAR(30) [not null, note: 'front/back/side_left/side_right/detail/multi_angle/flat_lay/tpose_front/tpose_back']
+  image_type VARCHAR(30) [not null, note: 'front/back/side_left/side_right/detail/multi_angle/flat_lay/tpose_front/tpose_back. tpose_front/tpose_back: ASSET_PIPELINE Step 0.5 T-Pose 정규화 이미지 — 의류 사진을 정면/후면 T-Pose로 변환한 결과를 저장']
   sort_order INTEGER [not null, default: 0, note: '정렬 순서']
   is_primary BOOLEAN [not null, default: false, note: '대표 이미지 여부']
   created_at TIMESTAMPTZ [default: `NOW()`, note: '생성 일시']
@@ -135,6 +135,7 @@ Table garment_images {
   Note: '''
   상품 이미지 (다각도). 3D asset_status와 2D image_fit_status가 함께 사용하는 canonical source asset.
   CHECK: image_type IN ('front','back','side_left','side_right','detail','multi_angle','flat_lay','tpose_front','tpose_back')
+  tpose_front/tpose_back: ASSET_PIPELINE Step 0.5 T-Pose 정규화 이미지 (의류 사진 → T-Pose 변환 결과 저장용)
   CHECK: sort_order >= 0
   의류당 대표 이미지 1장 강제 (PostgreSQL DDL):
     CREATE UNIQUE INDEX uq_garment_primary_image ON garment_images (garment_id) WHERE is_primary;
@@ -144,28 +145,32 @@ Table garment_images {
 Table garment_sizes {
   id UUID [pk, default: `gen_random_uuid()`, note: '사이즈 고유 ID']
   garment_id UUID [not null, note: '소속 의류 ID']
-  size VARCHAR(10) [not null, note: 'XS/S/M/L/XL/XXL/FREE']
-  fit_type VARCHAR(20) [not null, default: 'regular', note: 'slim/regular/oversize']
+  size_label VARCHAR(10) [not null, note: '사이즈 라벨 (S/M/L/XL/2XL/3XL) — primary identifier']
+  fit_type VARCHAR(20) [note: 'DEPRECATED — 마이그레이션 시 DROP 예정. slim/regular/oversize → size_label(S~3XL) 독립 GLB로 대체 (archive.md §12). 신규 코드에서 참조 금지.']
   shoulder_width_cm NUMERIC [note: '어깨너비 (cm)']
-  chest_cm NUMERIC [note: '가슴둘레 (cm)']
+  chest_width_cm NUMERIC [note: '가슴단면 (cm) — 의류 실측 단면 기준']
   total_length_cm NUMERIC [note: '총장 (cm)']
-  waist_cm NUMERIC [note: '허리둘레 (cm)']
-  hip_cm NUMERIC [note: '힙둘레 (cm)']
+  waist_width_cm NUMERIC [note: '허리단면 (cm) — 의류 실측 단면 기준']
+  hip_width_cm NUMERIC [note: '힙단면 (cm) — 의류 실측 단면 기준']
   sleeve_length_cm NUMERIC [note: '소매길이 (cm)']
   inseam_cm NUMERIC [note: '인심 (cm, 하의용)']
   rise_cm NUMERIC [note: '밑위 (cm, 하의용)']
+  thigh_cm NUMERIC [note: '허벅지 (cm, 하의용) — 2D 이미지 시착 thigh ease 분석에 사용']
+  hem_cm NUMERIC [note: '밑단 (cm) — 하의/아우터 밑단 폭']
   created_at TIMESTAMPTZ [default: `NOW()`, note: '생성 일시']
   updated_at TIMESTAMPTZ [default: `NOW()`, note: '수정 일시']
 
   indexes {
-    (garment_id, size, fit_type) [unique, name: 'uq_garment_size']
+    (garment_id, size_label) [unique, name: 'uq_garment_size']
     (garment_id, id) [unique, name: 'uq_garment_sizes_garment_id_id']
   }
 
   Note: '''
+  설계 변경 (archive.md §12): fit_type(slim/regular/oversize) 기반 변형은 폐기.
+  size_label(S~3XL)이 primary identifier이며 각 사이즈별 독립 GLB를 사용한다.
+  fit_type 컬럼은 DEPRECATED — 다음 마이그레이션에서 DROP 예정. 신규 코드에서 참조 금지.
   의류 사이즈별 치수 (2NF 정규화 핵심). 모든 치수 컬럼 NULL 허용 — 카테고리별 필요 항목 상이.
-  CHECK: size IN ('XS','S','M','L','XL','XXL','FREE')
-  CHECK: fit_type IN ('slim','regular','oversize')
+  CHECK: size_label IN ('XS','S','M','L','XL','2XL','3XL','FREE')
   (garment_id, id) 복합 유니크: garment_variants Composite FK 참조 대상
   '''
 }
@@ -231,17 +236,19 @@ Table favorites {
 }
 
 Table body_presets {
+  // 설계 변경 (archive.md §14): 정적 12종 프리셋 → SAM3DBody shape_params 사용자별 캐시.
+  // 용도: SAM3DBody 추론 결과(45차원 shape_params + 신체 치수)를 사용자별로 캐싱하여
+  // 개인화 바디 메쉬 재생성 시 GPU 재추론 없이 즉시 복원한다.
   id UUID [pk, default: `gen_random_uuid()`, note: '프리셋 고유 ID']
-  preset_id VARCHAR(80) [not null, unique, note: '외부 계약용 preset 키']
+  user_id UUID [not null, note: '사용자 ID (캐시 소유자)']
+  source VARCHAR(20) [not null, default: 'sam3d_body', note: 'sam3d_body | default']
   base_gender VARCHAR(10) [not null, note: 'male/female']
-  size_band VARCHAR(10) [not null, note: 'XS/S/M/L/XL/XXL']
-  upper_body_silhouette VARCHAR(20) [not null, note: 'narrow/balanced/broad']
-  torso_or_pelvis_profile VARCHAR(20) [not null, note: 'tapered/balanced/full']
+  shape_params JSONB [not null, note: 'SAM3DBody 45-dimension shape parameters']
   model_url VARCHAR(500) [not null, note: '3D 바디 모델 URL (.vrm)']
   height_cm NUMERIC [not null, note: '키 (cm)']
-  chest_cm NUMERIC [not null, note: '가슴둘레 (cm)']
-  waist_cm NUMERIC [not null, note: '허리 둘레 (cm)']
-  hip_cm NUMERIC [not null, note: '엉덩이 둘레 (cm)']
+  chest_circumference_cm NUMERIC [not null, note: '가슴둘레 (cm)']
+  waist_circumference_cm NUMERIC [not null, note: '허리둘레 (cm)']
+  hip_circumference_cm NUMERIC [not null, note: '엉덩이둘레 (cm)']
   shoulder_width_cm NUMERIC [not null, note: '어깨 너비 (cm)']
   arm_length_cm NUMERIC [not null, note: '팔길이 (cm)']
   inseam_cm NUMERIC [not null, note: '다리안쪽 길이 (cm)']
@@ -250,16 +257,13 @@ Table body_presets {
   created_at TIMESTAMPTZ [default: `NOW()`, note: '생성 일시']
   updated_at TIMESTAMPTZ [default: `NOW()`, note: '수정 일시']
 
-  indexes {
-    (base_gender, size_band, upper_body_silhouette, torso_or_pelvis_profile) [unique, name: 'uq_body_preset_taxonomy']
-  }
-
   Note: '''
-  바디 프리셋 (taxonomy 기반 representative anchor 12종).
+  설계 변경 (archive.md §14): 정적 12종 프리셋 → SAM3DBody shape_params 사용자별 캐시.
+  이전 taxonomy 기반 12종(gender x silhouette x profile)은 폐기하고,
+  SAM3DBody shape_params(45차원)를 사용자별로 캐싱한다.
+  용도: 개인화 바디 메쉬 재생성 시 GPU 재추론 없이 즉시 복원.
+  CHECK: source IN ('sam3d_body','default')
   CHECK: base_gender IN ('male','female')
-  CHECK: size_band IN ('XS','S','M','L','XL','XXL')
-  CHECK: upper_body_silhouette IN ('narrow','balanced','broad')
-  CHECK: torso_or_pelvis_profile IN ('tapered','balanced','full')
   '''
 }
 
@@ -350,7 +354,7 @@ Table fitting_sessions {
   sdk_config_id UUID [note: 'SDK 설정 ID (SDK 경유 시)']
   garment_id UUID [note: '피팅한 의류 ID']
   variant_id UUID [note: '선택한 변형 ID']
-  body_preset_id UUID [note: '바디 프리셋 ID (정적 12종)']
+  body_preset_id UUID [note: '바디 프리셋 ID (SAM3DBody shape_params 캐시)']
   generated_avatar_id UUID [note: 'AI 개인화 아바타 ID (SAM 3D Body)']
   body_profile_id UUID [note: '사용자 신체 프로필 ID (로그인 사용자)']
   measurement_id UUID [note: '최종 신체 측정 ID (역정규화 — 성능 최적화)']
@@ -414,8 +418,8 @@ Table fit_evaluations {
   id UUID [pk, default: `gen_random_uuid()`, note: '평가 고유 ID']
   measurement_id UUID [not null, note: '신체 측정 ID']
   garment_size_id UUID [not null, note: '의류 사이즈 ID (치수 비교 대상)']
-  fit_type VARCHAR(20) [not null, note: 'slim/regular/oversize']
-  suitability_pct FLOAT [not null, note: '종합 적합도 (%, 0~100)']
+  fit_type VARCHAR(20) [null, note: 'DEPRECATED — 마이그레이션 시 DROP 예정. 4부위 가중 사이즈 매칭으로 대체 (archive.md §13). nullable — DROP 전 과도기에 신규 행은 NULL 허용']
+  suitability_pct FLOAT [null, note: 'DEPRECATED — 마이그레이션 시 DROP 예정. confidence 기반 recommended_size로 대체 (archive.md §13). nullable — DROP 전 과도기에 신규 행은 NULL 허용']
   accuracy_grade VARCHAR(20) [not null, note: 'premium/standard/estimate']
   shoulder_diff_cm NUMERIC [note: '어깨 차이 (cm, 양수=여유/음수=타이트)']
   chest_diff_cm NUMERIC [note: '가슴 차이 (cm)']
@@ -430,7 +434,7 @@ Table fit_evaluations {
 
   Note: '''
   핏 평가. variant가 아닌 garment_size를 참조 — 핏 평가는 치수 비교이므로 색상과 무관.
-  CHECK: suitability_pct >= 0 AND suitability_pct <= 100
+  CHECK: suitability_pct IS NULL OR (suitability_pct >= 0 AND suitability_pct <= 100)
   CHECK: accuracy_grade IN ('premium','standard','estimate')
   '''
 }
@@ -504,7 +508,7 @@ Table image_fitting_sessions {
   signed URL은 API 응답 시마다 재발급한다.
   CHECK: gender IN ('male','female')
   CHECK: weight_kg IS NULL OR weight_kg > 0
-  CHECK: selected_size IS NULL OR selected_size IN ('XS','S','M','L','XL','XXL','FREE')
+  CHECK: selected_size IS NULL OR selected_size IN ('XS','S','M','L','XL','2XL','FREE')
   CHECK: operation IN ('replace','layer_outside','layer_under')
   CHECK: measurement_method IN ('silhouette_front','silhouette_side','user_input')
   CHECK: accuracy_grade IS NULL OR accuracy_grade IN ('premium','standard','estimate')

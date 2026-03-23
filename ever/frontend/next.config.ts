@@ -2,6 +2,10 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   output: "standalone",
+  transpilePackages: ["@ssafy-mhk/e-ver"],
+  experimental: {
+    externalDir: true,
+  },
   images: {
     remotePatterns: [
       {

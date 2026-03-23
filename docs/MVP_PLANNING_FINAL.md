@@ -1,7 +1,7 @@
 # MVP 기획 확정본
 
 > 문서 목적: 현재까지 확정된 핵심 기획 결정을 한 곳에 압축 정리한 운영 기준 문서
-> 기준 일자: 2026-03-11
+> 기준 일자: 2026-03-18
 > 적용 범위: WebAR 실시간 3D 가상 피팅 MVP/P1 중심
 > 단, 카탈로그/에셋 계약은 후속 2D 보조 시착과 공유되므로 `image_fit_status`, 공용 `garment_images`, `try_on_support` 메타데이터를 함께 고려한다.
 
@@ -48,23 +48,32 @@
 - P1에서는 상시 추적은 Lite로 유지하고, 측정 캡처 구간에서만 Heavy를 선택적으로 사용한다.
 - YOLO detector 전환은 운영 경로에 포함하지 않고, 기존 자산은 IoU 후보 선택 로직 재활용 범위로 제한한다.
 
-### 3.2 2단계: preset 선택 + body morph
+### 3.2 2단계: SAM3DBody shape_params 기반 동적 바디 생성
 
-- 측정치 기반으로 가장 가까운 body preset을 선택한다.
-- preset 위에 `BodyShapeProfile`과 morph coefficient를 적용해 신체 메시를 coarse morph한다.
-- Level 2는 `preset + coarse morph` 구조다.
-- Level 3로 갈수록 preset 비중은 줄고, 연속적인 body parameter와 morph coefficient 비중이 커진다.
+> **[설계 변경]** 정적 바디 프리셋 12종 → SAM3DBody shape_params 동적 캐시로 전환.
+
+- 측정치 기반으로 SAM3DBody shape_params를 계산하고 동적으로 바디 메시를 생성/캐시한다.
+- `BodyShapeProfile`과 morph coefficient를 적용해 신체 메시를 생성한다.
+- Level 2는 `SAM3DBody shape_params + coarse morph` 구조다.
+- Level 3로 갈수록 연속적인 body parameter와 morph coefficient 정밀도가 향상된다.
 
 ### 3.3 3단계: 의류 적용 + 포즈 반영 + 실사 합성
 
 - 의류는 body-first fitting 구조를 따른다.
-- 순서: `body preset 선택 -> body mesh coarse morph -> garment adjustment -> PoseMapper -> Three.js 합성`
+- 순서: `SAM3DBody shape_params → body mesh 동적 생성 → 사이즈별 독립 GLB 로드 → PoseMapper(자체 쿼터니언 솔버) → Three.js AR 오버레이 합성`
 - PoseMapper는 측정 단계가 아니라, 사용자 포즈를 바디/의류 본 회전에 반영하는 렌더링 직전 단계다.
 - 최종 화면은 `실사 배경 + body 기준 위 garment 3D 오버레이 + 핏 UI`다.
 
-### 3.4 4단계: 핏 평가 + 세션 저장
+### 3.4 Two-Phase Hybrid Fitting
 
-- 실시간으로 fit type, suitability, accuracy grade를 계산한다.
+**Two-Phase Hybrid Fitting**: Phase 1(즉시) -- 비전 측정 -> 사이즈 매칭 -> 해당 사이즈 GLB 로드. Phase 2(선택, 10-30초 후) -- SAM3DBody shape_params로 정밀 보강, 교차검증 후 사이즈 재판정. (archive §6 참조)
+
+- Phase 1은 즉시 반응을 제공하여 UX 연속성을 확보한다.
+- Phase 2는 사용자 선택(옵트인) 또는 자동 백그라운드 보강으로, 정밀도가 향상되면 사이즈를 재추천한다.
+
+### 3.5 5단계: 핏 평가 + 세션 저장
+
+- 실시간으로 Size Matching Algorithm 기반 추천 사이즈와 accuracy grade를 계산한다. **[설계 변경]** fit type/suitability_pct → P3 연기, Size Matching Algorithm으로 대체.
 - fitting session과 측정 결과를 저장한다.
 
 ---
@@ -96,9 +105,11 @@
 
 ### 5.1 Level 2
 
+> **[설계 변경]** body preset 12종 → SAM3DBody shape_params 동적 캐시. FitType → Per-size 독립 GLB(S~3XL).
+
 - 1차 목표
 - 11개 신체 치수 + `BodyShapeProfile` 기반
-- body preset 선택 + body mesh coarse morph + garment adjustment
+- SAM3DBody shape_params 동적 바디 생성 + 사이즈별 독립 GLB(S~3XL) 로드
 - 목표는 실시간 영상에서 높은 시각적 설득력을 갖는 피팅 경험
 
 ### 5.2 Level 3
@@ -122,29 +133,23 @@
 
 ## 6. preset 전략
 
-### 6.1 Level 2 taxonomy
+### 6.1 SAM3DBody shape_params 기반 동적 바디 생성
 
-- 기본 구조: `base_gender(2: female/male) x size_band x upper_body_silhouette x torso_or_pelvis_profile`
-- posture와 extreme 체형은 taxonomy 확장보다 residual morph로 우선 처리한다.
+> **[설계 변경]** 정적 바디 프리셋 12종 taxonomy → SAM3DBody shape_params 동적 캐시로 전환.
+> 고정 anchor가 불필요해지며, shape_params로 연속적인 체형 표현이 가능하다.
 
-### 6.2 초기 preset 세트
+- 기본 구조: 측정치 + BodyShapeProfile → SAM3DBody shape_params 계산 → 동적 바디 메시 생성/캐시
+- posture와 extreme 체형도 shape_params 연속 공간에서 표현 가능
 
-- 초기 권장 수량: `female 6 + male 6 = 총 12개`
-- 목적: 전체 조합 완성이 아니라 대표 body anchor 우선 확보
-- 각 성별 6개 구성 원칙:
-  - 기준형 1
-  - 소형/대형 extreme 2
-  - 상체형/몸통형 차이 2
-  - 중간 메움 1
-- 실행 원칙:
-  - 구현 착수는 `기준형 2 + extreme 2 = 최소 4개 anchor`만으로 먼저 진행 가능
-  - Stage A 검증 종료 전까지는 대표 12개 anchor를 자산 트랙에서 병렬 제작한다
-  - Launch 콘텐츠 고정 시점에는 12개 anchor가 모두 준비되어 있어야 하며, 미완료 시 Launch 범위를 4개 anchor 기반 파일럿으로 축소하지 않고 Launch 일정을 재조정한다
+### 6.2 ~~초기 preset 세트~~ (설계 변경으로 폐기)
 
-### 6.3 preset의 장기 역할
+> **[설계 변경]** 정적 preset 12종 제작 계획은 SAM3DBody shape_params 동적 캐시로 대체되어 폐기됨.
+> shape_params는 측정치에서 실시간 계산되므로 사전 제작 anchor가 불필요하다.
 
-- Level 2와 초기 Level 3에서는 초기화 키로 사용
-- 장기적으로는 preset 의존도를 줄이고 morph coefficient 중심 구조로 이동
+### 6.3 shape_params의 장기 역할
+
+- Level 2에서는 측정치 기반 shape_params 계산으로 바디 메시 생성
+- Level 3로 갈수록 shape_params 정밀도 향상과 morph coefficient 연동으로 개인화 강화
 
 ---
 
@@ -196,7 +201,7 @@
 
 ### 8.2 데이터
 
-- 책임 범위: preset taxonomy, PresetSelector, BodyMorphResult, morph coefficient 설계
+- 책임 범위: SAM3DBody shape_params 설계, BodyMorphResult, morph coefficient 설계. **[설계 변경]** preset taxonomy/PresetSelector → SAM3DBody shape_params 동적 캐시
 
 ### 8.3 백엔드
 
@@ -206,7 +211,7 @@
 
 - `BodyMeasurement`
 - `BodyShapeProfile`
-- `PresetSelectorOutput`
+- ~~`PresetSelectorOutput`~~ **[설계 변경]** 제거 — SAM3DBody shape_params 동적 캐시로 대체
 - `BodyMorphResult`
 - `GarmentAdjustmentInput`
 
