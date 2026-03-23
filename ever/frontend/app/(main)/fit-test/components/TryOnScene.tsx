@@ -148,6 +148,8 @@ function SceneContent({
     return () => {
       disposed = true
     }
+    // deps: loadKey만 사용 — garmentUrl/garmentType은 selectedIdx 변경 시
+    // loadKey 증가를 통해 간접 트리거됨. 직접 deps에 넣으면 무한 리로드 위험.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loadKey])
 

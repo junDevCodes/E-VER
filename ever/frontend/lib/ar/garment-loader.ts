@@ -10,6 +10,10 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js'
 import { type GarmentType } from './mhr-bones'
 import { validateGlbScene, findSkinnedMeshes } from './runtime-validator'
+import { disposeSceneResources } from './dispose-utils'
+
+const DRACO_DECODER_PATH =
+  'https://www.gstatic.com/draco/versioned/decoders/1.5.7/'
 
 export interface GarmentData {
   scene: THREE.Group
@@ -23,9 +27,7 @@ function getLoader(): GLTFLoader {
   if (!_loader) {
     _loader = new GLTFLoader()
     const draco = new DRACOLoader()
-    draco.setDecoderPath(
-      'https://www.gstatic.com/draco/versioned/decoders/1.5.7/',
-    )
+    draco.setDecoderPath(DRACO_DECODER_PATH)
     _loader.setDRACOLoader(draco)
   }
   return _loader
@@ -61,15 +63,8 @@ export async function loadGarment(
 }
 
 /**
- * Dispose garment GPU resources (geometry + materials).
+ * Dispose all garment GPU resources (geometry + materials + textures).
  */
 export function disposeGarment(data: GarmentData): void {
-  for (const mesh of data.meshes) {
-    mesh.geometry.dispose()
-    if (Array.isArray(mesh.material)) {
-      mesh.material.forEach((m) => m.dispose())
-    } else {
-      mesh.material.dispose()
-    }
-  }
+  disposeSceneResources(data.scene)
 }

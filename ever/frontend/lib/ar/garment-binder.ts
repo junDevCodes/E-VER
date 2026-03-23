@@ -66,8 +66,9 @@ export function rebindGarment(
       }
     }
     if (orderMismatch) {
-      warnings.push(
-        'Bone order differs between garment and avatar — skinning may be incorrect',
+      throw new Error(
+        'Bone order differs between garment and avatar — index-based skinning will produce corrupted mesh. ' +
+          'Ensure garment and avatar are exported from the same armature with identical joint order.',
       )
     }
 

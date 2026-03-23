@@ -65,12 +65,11 @@ describe('rebindGarment', () => {
     )
   })
 
-  it('warns if bone order differs', () => {
+  it('throws if bone order differs', () => {
     const mesh = makeMesh(['c_spine0', 'root', 'c_spine1', 'l_uparm', 'r_uparm'])
-    const result = rebindGarment([mesh as any], avatarSkeleton, bindMatrix)
-    expect(result.warnings).toEqual(
-      expect.arrayContaining([expect.stringContaining('Bone order differs')]),
-    )
+    expect(() =>
+      rebindGarment([mesh as any], avatarSkeleton, bindMatrix),
+    ).toThrow('Bone order differs')
   })
 
   it('handles multiple meshes', () => {

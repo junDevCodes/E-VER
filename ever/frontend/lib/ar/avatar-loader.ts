@@ -12,6 +12,7 @@
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { findSkinnedMeshes } from './runtime-validator'
+import { disposeSceneResources } from './dispose-utils'
 
 export interface AvatarData {
   scene: THREE.Group
@@ -61,14 +62,8 @@ export async function loadAvatar(url: string): Promise<AvatarData> {
 }
 
 /**
- * Dispose avatar resources.
+ * Dispose all avatar GPU resources (geometry + materials + textures).
  */
 export function disposeAvatar(data: AvatarData): void {
-  data.skinnedMesh.geometry.dispose()
-  const mat = data.skinnedMesh.material
-  if (Array.isArray(mat)) {
-    mat.forEach((m) => m.dispose())
-  } else {
-    mat.dispose()
-  }
+  disposeSceneResources(data.scene)
 }
