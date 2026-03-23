@@ -47,7 +47,7 @@ WORKDIR /app
 RUN addgroup --system --gid 1001 nodejs && \
     adduser --system --uid 1001 nextjs
 
-COPY --from=build /app/frontend/public ./public
+COPY --from=build /app/frontend/public ./frontend/public
 COPY --from=build --chown=nextjs:nodejs /app/frontend/.next/standalone ./
 COPY --from=build --chown=nextjs:nodejs /app/frontend/.next/static ./frontend/.next/static
 
