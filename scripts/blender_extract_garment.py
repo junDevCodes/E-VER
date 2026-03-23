@@ -110,11 +110,11 @@ garment_obj.name = f"garment_{GARMENT_TYPE}_{CURRENT_SIZE}"
 print(f"  복제 완료: '{garment_obj.name}' ({len(garment_obj.data.vertices):,} verts)")
 
 # --- Shape Keys 제거 (Decimate 적용을 위해 필수) ---
+# Blender 5.x: bpy.ops 대신 shape_key_clear() 데이터 API 사용
 if garment_obj.data.shape_keys:
-    print(f"  Shape Keys 제거 ({len(garment_obj.data.shape_keys.key_blocks)}개)...")
-    bpy.context.view_layer.objects.active = garment_obj
-    while garment_obj.data.shape_keys:
-        bpy.ops.object.shape_key_remove(all=True)
+    sk_count = len(garment_obj.data.shape_keys.key_blocks)
+    print(f"  Shape Keys 제거 ({sk_count}개)...")
+    garment_obj.shape_key_clear()
     print(f"  Shape Keys 제거 완료")
 
 # --- 의류 영역 외 버텍스 삭제 ---
