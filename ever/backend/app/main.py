@@ -45,7 +45,7 @@ from app.database import Base, async_session_factory, engine
 from app.models import *  # noqa: F401, F403 — ORM 모델 등록
 from app.schemas.common import HealthResponse
 from app.seed import seed_body_presets
-from app.services.auth import ensure_auth_schema, seed_admin_user
+from app.services.auth import seed_admin_user
 from app.services.body_preset import update_preset_model_urls
 from app.services.garment import seed_sample_garment
 from app.services.pipeline import start_background_scanner, stop_background_scanner
@@ -71,7 +71,6 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
-        await conn.run_sync(ensure_auth_schema)
     logger.info("데이터베이스 테이블 생성 완료")
 
     async with async_session_factory() as db:

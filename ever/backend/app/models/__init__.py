@@ -15,6 +15,8 @@ from app.models.refresh_token import RefreshToken
 from app.models.tag import Tag, garment_tags
 from app.models.user import User
 from app.models.user_body_profile import UserBodyProfile
+from app.models.user_credential import UserCredential
+from app.models.user_oauth_account import UserOAuthAccount
 
 __all__ = [
     "UserRole",
@@ -33,4 +35,6 @@ __all__ = [
     "garment_tags",
     "User",
     "UserBodyProfile",
+    "UserCredential",
+    "UserOAuthAccount",
 ]

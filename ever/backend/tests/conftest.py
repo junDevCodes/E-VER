@@ -1,5 +1,7 @@
 """백엔드 테스트 공용 fixture를 제공한다."""
 
+# ruff: noqa: E402
+
 from __future__ import annotations
 
 import asyncio
@@ -21,7 +23,7 @@ import pytest
 from fastapi.testclient import TestClient
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import event
+from sqlalchemy import event, inspect
 from sqlalchemy.ext.asyncio import (
     AsyncConnection,
     AsyncEngine,
@@ -49,7 +51,7 @@ from app.schemas.garment import PipelineStage
 from app.models.brand import Brand
 from app.models.enums import UserRole
 from app.models.user import User
-from app.services.auth import ensure_auth_schema, register_user, seed_admin_user
+from app.services.auth import create_managed_user, register_user, seed_admin_user
 from app.services.garment import seed_sample_garment
 
 
@@ -104,7 +106,6 @@ async def test_engine() -> AsyncIterator[AsyncEngine]:
 
     async with engine.begin() as connection:
         await connection.run_sync(Base.metadata.create_all)
-        await connection.run_sync(ensure_auth_schema)
 
     yield engine
 
@@ -128,7 +129,14 @@ async def db_connection(test_engine: AsyncEngine) -> AsyncIterator[AsyncConnecti
 
         cleanup_transaction = await connection.begin()
         try:
+            existing_tables = set(
+                await connection.run_sync(
+                    lambda sync_connection: inspect(sync_connection).get_table_names()
+                )
+            )
             for table in reversed(Base.metadata.sorted_tables):
+                if table.name not in existing_tables:
+                    continue
                 await connection.execute(table.delete())
             await cleanup_transaction.commit()
         except Exception:
@@ -288,8 +296,8 @@ async def general_user(async_session: AsyncSession) -> User:
     return await register_user(
         async_session,
         email=f"member_{unique_id}@example.com",
-        password="password1234",
-        nickname="일반회원",
+        password="password1234!",
+        name="일반회원",
     )
 
 
@@ -335,19 +343,17 @@ async def vendor_user(
     test_brand: Brand,
 ) -> User:
     """vendor 역할의 테스트 사용자를 생성한다."""
-    from app.core.security import hash_password
-
     unique_id = uuid.uuid4().hex[:8]
-    user = User(
+    user = await create_managed_user(
+        async_session,
         email=f"vendor_{unique_id}@test.com",
+        password="vendor1234!",
         name="테스트 벤더",
-        password_hash=hash_password("vendor1234"),
-        role=UserRole.VENDOR.value,
+        role=UserRole.VENDOR,
         brand_id=test_brand.id,
         is_active=True,
+        email_verified=True,
     )
-    async_session.add(user)
-    await async_session.flush()
     return user
 
 
@@ -360,18 +366,17 @@ async def vendor_token(vendor_user: User) -> str:
 @pytest_asyncio.fixture
 async def manager_user(async_session: AsyncSession) -> User:
     """manager 역할의 테스트 사용자를 생성한다."""
-    from app.core.security import hash_password
-
     unique_id = uuid.uuid4().hex[:8]
-    user = User(
+    user = await create_managed_user(
+        async_session,
         email=f"manager_{unique_id}@test.com",
+        password="manager1234!",
         name="테스트 매니저",
-        password_hash=hash_password("manager1234"),
-        role=UserRole.MANAGER.value,
+        role=UserRole.MANAGER,
+        brand_id=None,
         is_active=True,
+        email_verified=True,
     )
-    async_session.add(user)
-    await async_session.flush()
     return user
 
 

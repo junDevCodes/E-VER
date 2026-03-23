@@ -8,15 +8,30 @@ from datetime import datetime, timezone
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
-from app.core.exceptions import ConflictError, NotFoundError, ValidationError
+from app.core.exceptions import NotFoundError, ValidationError
 from app.models.brand import Brand
-from app.core.security import hash_password
 from app.models.enums import UserRole
 from app.models.user import User
 from app.schemas.auth import UserCreateRequest, UserUpdateRequest
+from app.services.auth import create_managed_user
 
 logger = logging.getLogger(__name__)
+
+
+async def _load_user_with_auth_relations(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+) -> User | None:
+    """응답 직렬화에 필요한 인증 관계를 함께 로드한다."""
+    result = await db.execute(
+        select(User)
+        .options(selectinload(User.credential), selectinload(User.oauth_accounts))
+        .where(User.id == user_id)
+        .limit(1)
+    )
+    return result.scalar_one_or_none()
 
 
 async def _ensure_brand_exists(db: AsyncSession, brand_id: uuid.UUID) -> None:
@@ -40,6 +55,10 @@ async def list_users(
     """
     base_query = select(User)
     count_query = select(func.count()).select_from(User)
+    base_query = base_query.options(
+        selectinload(User.credential),
+        selectinload(User.oauth_accounts),
+    )
 
     # 역할 필터
     if role is not None:
@@ -82,27 +101,19 @@ async def create_user(
 
     vendor 역할에는 brand_id가 필수이며, 이메일 중복을 검증한다.
     """
-    # 이메일 중복 확인
-    existing = await db.execute(
-        select(User).where(User.email == payload.email).limit(1)
-    )
-    if existing.scalar_one_or_none() is not None:
-        raise ConflictError("이미 사용 중인 이메일입니다.")
-
     if payload.brand_id is not None:
         await _ensure_brand_exists(db, payload.brand_id)
 
-    user = User(
+    user = await create_managed_user(
+        db,
         email=payload.email,
+        password=payload.password,
         name=payload.name,
-        password_hash=hash_password(payload.password),
-        role=payload.role.value,
+        role=payload.role,
         brand_id=payload.brand_id,
         is_active=payload.is_active,
+        email_verified=True,
     )
-    db.add(user)
-    await db.flush()
-    await db.refresh(user)
     return user
 
 
@@ -119,7 +130,7 @@ async def update_user(
 
     update_data = payload.model_dump(exclude_unset=True)
     if not update_data:
-        return user
+        return await _load_user_with_auth_relations(db, user.id) or user
 
     # vendor 역할 전환 시 brand_id 교차 검증
     new_role = update_data.get("role")
@@ -144,5 +155,4 @@ async def update_user(
 
     user.updated_at = datetime.now(timezone.utc)
     await db.flush()
-    await db.refresh(user)
-    return user
+    return await _load_user_with_auth_relations(db, user.id) or user
