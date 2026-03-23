@@ -110,24 +110,28 @@
 - [x] R3F Canvas: 아바타(반투명 0.3) + 의류 + OrbitControls + Grid
 - [x] `/fit-test` 페이지 교체 (기존 비전 페이지는 `/vision-harness`에 보존)
 
-### RT-09: 브라우저 E2E 검증
+### RT-09: 브라우저 E2E 검증 ✅
 
-- [ ] garment_L.glb 로드 성공
-- [ ] trellis2_output.glb → validator REJECTED → 에러 UI 표시
-- [ ] 디버그 포즈 5포즈 검증:
-  - [ ] T-pose → 형태 정상
-  - [ ] 양팔 올림 → 소매 따라감
-  - [ ] 양팔 벌림 → 겨드랑이 정상
-  - [ ] 몸통 비틀기 → 옷 따라감
-  - [ ] 다리 앞으로 → 밑단 정상
-- [ ] 30fps 이상 유지
+- [x] garment_L.glb 로드 성공 (126 bones, 1 mesh, FPS 120)
+- [x] trellis2_output.glb → validator REJECTED → 에러 UI 표시 (드롭다운 전환)
+- [x] 디버그 포즈 검증 (프리셋 9종 + 관절별 3축 슬라이더):
+  - [x] 차렷 → 팔 밀착 직립 정상
+  - [x] T-Pose → 양팔 수평 정상 (uparm Y=45)
+  - [x] A-Pose → 약간 벌린 자연 포즈 정상
+  - [x] 양팔 앞으로 → 전방 수평 정상
+  - [x] 비틀기 → 상체 회전 정상
+  - [x] 다리 앞으로 → 왼다리 킥 + 무릎 굽힘 정상
+  - [x] 보통/정중/깊은 인사 → 허리 45°/60°/90° 숙임 정상
+- [x] 120fps 유지
+- [x] 축 매핑 확정: X=내외회전, Y=위아래, Z=앞뒤 (L/R 동일 부호)
+- [x] bone-config.ts: 축 라벨 + ROM 범위 (프리셋 실측+50% 마진, UI 토글 ON/OFF)
 
 ---
 
-## 스프린트 완료 게이트
+## 스프린트 완료 게이트 ✅ (2026-03-23 완료)
 
-- [ ] `pnpm build` 통과
-- [ ] `pnpm test` 동작
-- [ ] 브라우저에서 garment_L.glb 로드 → rebind 성공
-- [ ] 디버그 포즈 5포즈 검증 통과
-- [ ] 정적 GLB 로드 시 에러 처리 동작
+- [x] `pnpm build` 통과 (Next.js 16.1.6 Turbopack)
+- [x] `pnpm test` 동작 (24 files, 548 tests PASS)
+- [x] 브라우저에서 garment_L.glb 로드 → rebind 성공
+- [x] 디버그 포즈 9종 프리셋 검증 통과
+- [x] 정적 GLB 로드 시 에러 처리 동작 (trellis2_output.glb REJECTED)

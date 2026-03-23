@@ -279,14 +279,42 @@
 
 ---
 
-## 미완료 블로커 (2026-03-22)
+### 2026-03-23: RT-09 브라우저 E2E 검증 + 포즈 시스템 완성
+
+**범위**: 브라우저에서 GLB 로드 → 포즈 변형 → 검증 완료
+
+**산출물**:
+
+| 항목 | 내용 |
+|------|------|
+| bone-config.ts | MHR 축 매핑 확정 (X=회전, Y=외전, Z=굴곡), L/R 동일 부호, 프리셋 실측 기반 ROM |
+| DebugPosePlayer | 관절별 3축 슬라이더 + 축 라벨 + 접기/펼치기 + ROM ON/OFF 토글 |
+| 프리셋 9종 | 차렷, T-Pose, A-Pose, 양팔 앞으로, 비틀기, 다리 앞으로, 보통/정중/깊은 인사 |
+| POSE_REFERENCE.md | 축 매핑, 앵커 포즈, 관절값 구조 문서 |
+| TryOnScene | 의류 선택 드롭다운 + FPS 카운터 추가 |
+
+**검증 결과**:
+- garment_L.glb: 로드 성공, 126 bones, 1 mesh, 120fps
+- trellis2_output.glb: REJECTED → 에러 UI 정상 표시
+- 프리셋 9종 모두 자연스러운 포즈 변형 확인
+- ROM ON/OFF 토글 정상 동작
+
+**핵심 기술 결정**:
+- 축 매핑: 바인드 포즈 기준 Euler XYZ delta → Quaternion 곱셈
+- ROM 산출: 프리셋 실측값 + 50% 마진 (불가능 자세만 차단, 정상 동작 전부 허용)
+- 다리 Z축 부호 반전 (굴곡=음수, 팔과 반대)
+
+---
+
+## 미완료 블로커 (2026-03-23)
 
 | 항목 | 상태 | 블로커 |
 |------|------|--------|
 | 빌드 복구 | ✅ 완료 | pnpm build PASS, 548 tests PASS |
-| 런타임 연결부 | ✅ 완료 | RT-03~08 전체 구현, 브라우저 E2E 검증 대기 |
+| 런타임 연결부 | ✅ 완료 | RT-03~08 전체 구현 |
+| 브라우저 E2E | ✅ 완료 | RT-09 프리셋 9종 검증, 120fps |
 | 리깅된 의류 GLB | ✅ 완료 | garment_L.glb 8/8 PASS |
-| 브라우저 AR 검증 | ⬜ RT-09 | 브라우저에서 5포즈 검증 + 30fps 확인 필요 |
+| MediaPipe 연결 | ⬜ 다음 스프린트 | BodyTracker + PoseMapper + PoseDriver |
 | A2B 최적화 | ⬜ Level 2 | measure_mesh + gradient descent |
 | Cloth Sim 자동화 | ⬜ Level 2 | Docker + Blender 헤드리스 |
 | ML 학습 데이터 | ⬜ Level 3 | Level 2 운영 시 축적 |

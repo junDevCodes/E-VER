@@ -348,11 +348,11 @@ GLB 에셋: MHR 기준
   bone contract + validate_glb.py + 리깅된 GLB 1벌 생성
   → garment_L.glb 8/8 PASS ✅
 
-✅ 현재 스프린트 (코드 완료) ── 빌드 복구 + 런타임 연결부
-  빌드 그린 + AvatarLoader + GarmentLoader + rebind + 디버그 포즈
-  RT-01~08 코드 완료, RT-09 브라우저 E2E 검증 대기
+✅ 완료 스프린트 ── 빌드 복구 + 런타임 연결부 + E2E 검증
+  RT-01~09 전체 완료, 프리셋 9종 검증, 120fps, ROM 토글
+  bone-config 축 매핑 확정 (X=회전, Y=외전, Z=굴곡)
 
-★ 다음 (1주) ── MediaPipe 연결
+★ 현재 (1주) ── MediaPipe 연결
   BodyTracker + PoseMapper + PoseDriver + CameraFeed
   → "카메라 앞에서 팔 올리면 소매가 따라 올라가는가?" 확인
 
@@ -368,13 +368,14 @@ Level 3 (4주) ── ML 학습 + 브라우저 추론
 
 ## 8. 레벨 간 전환 게이트
 
-### 현재 스프린트 (의류 에셋) 완료 → 다음 스프린트 진입
+### 빌드 복구 + 런타임 스프린트 완료 ✅ (2026-03-23)
 
-- [ ] `pnpm build` 통과
-- [x] bone contract 확정 (mhr-bones.ts) — 2026-03-22 완료
-- [ ] validate_glb.py 동작
-- [ ] 리깅된 의류 GLB 1벌 (Blender 5포즈 통과)
-- [ ] validate_glb.py PASS
+- [x] `pnpm build` 통과 (548 tests PASS)
+- [x] bone contract 확정 (mhr-bones.ts)
+- [x] validate_glb.py 동작 (PASS/REJECTED)
+- [x] 리깅된 의류 GLB 1벌 (garment_L.glb 8/8 PASS)
+- [x] 브라우저 E2E 검증 (프리셋 9종, 120fps)
+- [x] 축 매핑 + ROM 제한 (bone-config.ts)
 
 ### Level 1 완료 (Sprint 4 후) → Level 2 진입
 
