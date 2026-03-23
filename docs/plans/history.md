@@ -306,6 +306,36 @@
 
 ---
 
+### 2026-03-23: feat/garment-workflow 브랜치 push + 파일 정리
+
+**범위**: 전체 작업 커밋 정리 + 불필요 파일 삭제 + 리모트 push
+
+**커밋 이력** (origin/dev 대비 16건):
+1. `9fe75a5` docs: Blender garment fitting 워크플로우 문서
+2. `131bf42` feat: GA-01 bone contract + Blender 스크립트
+3. `2a5c9ea` fix: side capture 버그 + Blender 견고성
+4. `42e6f53` docs: GA-01 완료 반영
+5. `7f51037` feat: RT-03~08 런타임 연결부
+6. `8264b77` docs: RT 진행 상황
+7. `11d982f` feat: bone-config + 프리셋 9종
+8. `c2cf93e` docs: MHR 포즈 레퍼런스
+9. `2a1685d` feat: ROM 제한 UI 토글
+10. `6317237` Revert ROM 재정비
+11. `8fa6bab` feat: 느슨한 ROM
+12. `b46f63d` docs: RT-09 E2E 검증
+13. `266ba52` fix: dispose + bone order
+14. `19c4c9b` feat: GA-02 GLB 검증 도구
+15. `35d3bd5` docs: Sprint 3 사전 분석
+16. `39e7d35` docs: Sprint 3 계획 수립
+
+**삭제된 파일**:
+- `garment_L.glb` (루트 중복, ever/frontend/public/models/에 배치됨)
+- `problem.png` (임시 디버깅 이미지)
+- `docs/archive/*.glb` (public/models/ 중복)
+- `public/models/manualTest*.glb` (테스트용 임시)
+
+---
+
 ## 미완료 블로커 (2026-03-23)
 
 | 항목 | 상태 | 블로커 |
@@ -314,7 +344,7 @@
 | 런타임 연결부 | ✅ 완료 | RT-03~08 전체 구현 |
 | 브라우저 E2E | ✅ 완료 | RT-09 프리셋 9종 검증, 120fps |
 | 리깅된 의류 GLB | ✅ 완료 | garment_L.glb 8/8 PASS |
-| MediaPipe 연결 | ⬜ 다음 스프린트 | BodyTracker + PoseMapper + PoseDriver |
+| MediaPipe 연결 | ⬜ Sprint 3 | ar-prototype 머지 대기 → 통합 + facing 감지 |
 | A2B 최적화 | ⬜ Level 2 | measure_mesh + gradient descent |
 | Cloth Sim 자동화 | ⬜ Level 2 | Docker + Blender 헤드리스 |
 | ML 학습 데이터 | ⬜ Level 3 | Level 2 운영 시 축적 |
