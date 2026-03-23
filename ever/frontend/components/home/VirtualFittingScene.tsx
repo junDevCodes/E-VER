@@ -2,7 +2,7 @@
 
 import { Suspense } from "react";
 import { Canvas } from "@react-three/fiber";
-import { useEverStore } from "@/sdk/src/store/useEverStore";
+import { useEverStore } from "@ssafy-mhk/e-ver";
 import World from "@/scene/World";
 
 export default function VirtualFittingScene() {
