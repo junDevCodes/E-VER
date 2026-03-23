@@ -27,6 +27,7 @@ COPY --from=deps /app/frontend/node_modules /app/frontend/node_modules
 COPY --from=deps /app/sdk /app/sdk
 COPY frontend /app/frontend
 WORKDIR /app/frontend
+RUN pnpm install --frozen-lockfile
 RUN pnpm build
 
 # ── 개발 ──
