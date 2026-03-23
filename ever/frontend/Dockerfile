@@ -21,12 +21,12 @@ COPY sdk /app/sdk
 WORKDIR /app/frontend
 RUN pnpm install --frozen-lockfile
 
-# ── 빌드 ──
+# ── 빌드 (self-contained: COPY --from=deps의 symlink 깨짐 방지) ──
 FROM base AS build
-COPY --from=deps /app/frontend/node_modules /app/frontend/node_modules
-COPY --from=deps /app/sdk /app/sdk
+COPY sdk /app/sdk
 COPY frontend /app/frontend
 WORKDIR /app/frontend
+RUN pnpm install --frozen-lockfile
 RUN pnpm build
 
 # ── 개발 ──

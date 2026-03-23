@@ -1,4 +1,3 @@
-import path from "path";
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
@@ -16,9 +15,6 @@ const nextConfig: NextConfig = {
     ]
   },
   turbopack: {
-    resolveAlias: {
-      "@ssafy-mhk/e-ver": path.resolve(__dirname, "../sdk/src/index.ts"),
-    },
     rules: {
       "*.md": {
         loaders: ["raw-loader"],
