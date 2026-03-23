@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   AuthApiError,
   exchangeGoogleCode,
@@ -20,11 +20,13 @@ export default function GoogleCallbackHandler() {
     "Google 계정 확인을 진행하고 있습니다.",
   );
   const [error, setError] = useState<string | null>(null);
+  const isCalledRef = useRef(false);
 
   useEffect(() => {
-    if (hasInvalidQuery) {
+    if (hasInvalidQuery || isCalledRef.current) {
       return;
     }
+    isCalledRef.current = true;
 
     const redirectUri = `${window.location.origin}/auth/google/callback`;
 
