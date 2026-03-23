@@ -1,3 +1,5 @@
+"use client";
+
 import Image from "next/image";
 import Link from "next/link";
 import { LINKS } from "./constants";
@@ -26,13 +28,22 @@ export default function Sidebar() {
               href={item.href}
               className="w-full cursor-pointer"
             >
-              <div className="w-full h-16 bg-[url('/images/film.png')] bg-cover bg-center py-[2px] px-0 flex items-center justify-center relative">
-                <span className="font-pretendard text-[#FFFFFF] text-[3.125rem] font-bold leading-none tracking-widest z-10 whitespace-nowrap">
+              <div className="w-full h-16 bg-[url('/images/film.png')] bg-cover bg-center py-0.5 px-0 flex items-center justify-center relative">
+                <span className="font-pretendard text-white text-[3.125rem] font-bold leading-none tracking-widest z-10 whitespace-nowrap">
                   {item.label}
                 </span>
               </div>
             </Link>
           ))}
+
+          <div className="flex justify-center">
+            <Link
+              href="/login"
+              className="bg-[url('/images/film.png')] bg-cover bg-center font-bold py-2 text-white px-7 text-2xl"
+            >
+              LOGIN
+            </Link>
+          </div>
         </div>
       </div>
     </aside>

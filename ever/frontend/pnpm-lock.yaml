@@ -20,9 +20,6 @@ importers:
       '@ssafy-mhk/e-ver':
         specifier: link:../sdk
         version: link:../sdk
-      e-ver:
-        specifier: link:../sdk
-        version: link:../sdk
       github-slugger:
         specifier: ^2.0.0
         version: 2.0.0
