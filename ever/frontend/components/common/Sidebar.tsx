@@ -15,6 +15,7 @@ export default function Sidebar() {
               src="/images/logo.png"
               alt="Ever Logo"
               fill
+              sizes="210px"
               className="object-contain"
             />
           </div>

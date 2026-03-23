@@ -29,6 +29,7 @@ export default function ClothingList() {
               src={item.imageSrc}
               alt={`${item.texture} clothing`}
               fill
+              sizes="80px"
               className="object-cover"
             />
           </div>
