@@ -49,11 +49,11 @@ RUN addgroup --system --gid 1001 nodejs && \
 
 COPY --from=build /app/frontend/public ./public
 COPY --from=build --chown=nextjs:nodejs /app/frontend/.next/standalone ./
-COPY --from=build --chown=nextjs:nodejs /app/frontend/.next/static ./.next/static
+COPY --from=build --chown=nextjs:nodejs /app/frontend/.next/static ./frontend/.next/static
 
 USER nextjs
 EXPOSE 3000
 ENV PORT=3000
 ENV HOSTNAME="0.0.0.0"
 
-CMD ["node", "server.js"]
+CMD ["node", "frontend/server.js"]
