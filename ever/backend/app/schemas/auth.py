@@ -5,13 +5,14 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.models.enums import UserRole
 from app.schemas.common import (
     validate_email_format,
     validate_explicit_non_nullable,
     validate_non_blank,
+    validate_password_policy,
 )
 
 
@@ -20,7 +21,12 @@ class UserRegisterRequest(BaseModel):
 
     email: str = Field(..., max_length=255)
     password: str = Field(..., min_length=8, max_length=128)
-    nickname: str = Field(..., min_length=1, max_length=100)
+    name: str = Field(
+        ...,
+        min_length=1,
+        max_length=100,
+        validation_alias=AliasChoices("name", "nickname"),
+    )
 
     @field_validator("email")
     @classmethod
@@ -28,11 +34,48 @@ class UserRegisterRequest(BaseModel):
         """이메일 형식을 간단히 검증하고 정규화한다."""
         return validate_email_format(value)
 
-    @field_validator("nickname")
+    @field_validator("password")
     @classmethod
-    def validate_nickname(cls, value: str) -> str:
-        """닉네임이 공백만으로 구성되지 않았는지 검증한다."""
-        return validate_non_blank(value, "닉네임")
+    def validate_password(cls, value: str) -> str:
+        """비밀번호 정책을 검증한다."""
+        return validate_password_policy(value)
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, value: str) -> str:
+        """이름이 공백만으로 구성되지 않았는지 검증한다."""
+        return validate_non_blank(value, "이름")
+
+
+class LoginRequest(BaseModel):
+    """이메일 로그인 요청 모델이다."""
+
+    email: str = Field(..., max_length=255)
+    password: str = Field(..., min_length=8, max_length=128)
+
+    @field_validator("email")
+    @classmethod
+    def validate_email(cls, value: str) -> str:
+        """이메일 형식을 검증한다."""
+        return validate_email_format(value)
+
+
+class ResendVerificationEmailRequest(BaseModel):
+    """이메일 인증 메일 재전송 요청 모델이다."""
+
+    email: str = Field(..., max_length=255)
+
+    @field_validator("email")
+    @classmethod
+    def validate_email(cls, value: str) -> str:
+        """이메일 형식을 검증한다."""
+        return validate_email_format(value)
+
+
+class EmailVerificationResponse(BaseModel):
+    """이메일 인증 완료 응답 모델이다."""
+
+    verified: bool = True
 
 
 class UserResponse(BaseModel):
@@ -50,9 +93,16 @@ class UserResponse(BaseModel):
     nickname: str
     role: UserRole
     is_active: bool
+    email_verified: bool
     brand_id: uuid.UUID | None = None
     created_at: datetime
     last_login_at: datetime | None = None
+
+
+class UserRegistrationResponse(UserResponse):
+    """회원가입 응답 모델이다."""
+
+    email_verification_required: bool = True
 
 
 class UserCreateRequest(BaseModel):
@@ -70,6 +120,12 @@ class UserCreateRequest(BaseModel):
     def validate_email(cls, value: str) -> str:
         """이메일 형식을 간단히 검증하고 정규화한다."""
         return validate_email_format(value)
+
+    @field_validator("password")
+    @classmethod
+    def validate_password(cls, value: str) -> str:
+        """비밀번호 정책을 검증한다."""
+        return validate_password_policy(value)
 
     @field_validator("name")
     @classmethod
@@ -132,11 +188,26 @@ class TokenResponse(BaseModel):
     """로그인 토큰 응답 모델이다."""
 
     access_token: str
-    refresh_token: str
     token_type: str = "bearer"
+    expires_in: int
+    user: UserResponse
 
 
-class RefreshTokenRequest(BaseModel):
-    """토큰 갱신 요청 모델이다."""
+class GoogleAuthorizationResponse(BaseModel):
+    """Google OAuth 시작 응답 모델이다."""
 
-    refresh_token: str = Field(..., min_length=1)
+    authorization_url: str
+    state: str
+    expires_in: int
+
+
+class GoogleLoginRequest(BaseModel):
+    """Google OAuth 콜백 코드 교환 요청 모델이다."""
+
+    code: str = Field(..., min_length=1)
+    state: str = Field(..., min_length=1)
+    redirect_uri: str = Field(..., min_length=1, max_length=2048)
+
+
+class EmptyResponse(BaseModel):
+    """본문 없는 성공 응답 대체 모델이다."""

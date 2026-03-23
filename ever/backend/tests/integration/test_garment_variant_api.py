@@ -18,7 +18,6 @@ from app.models.brand import Brand
 from app.models.garment import Garment
 from app.models.garment_size import GarmentSize
 from app.models.garment_variant import GarmentVariant
-from app.models.user import User
 from app.schemas.garment import AssetStatus
 
 
@@ -258,6 +257,40 @@ async def test_동일_사이즈_다른_색상_변형_생성_시_기존_사이즈
     result = await async_session.execute(stmt)
     sizes = list(result.scalars().all())
     assert len(sizes) == 1
+
+
+@pytest.mark.asyncio
+async def test_사이즈_수정으로_중복_조합이_되면_409(
+    async_client: AsyncClient,
+    async_session: AsyncSession,
+    admin_token: str,
+    test_brand: Brand,
+) -> None:
+    """다른 size row를 기존 (size, fit_type) 조합으로 바꾸면 409를 반환해야 한다."""
+    garment = await _create_garment(async_session, test_brand.id)
+
+    create_sizes_response = await async_client.post(
+        f"/api/v1/garment/{garment.id}/sizes",
+        json={
+            "sizes": [
+                {"size": "M", "fit_type": "regular", "shoulder_width_cm": 44.0},
+                {"size": "L", "fit_type": "slim", "shoulder_width_cm": 46.0},
+            ]
+        },
+        headers={"Authorization": f"Bearer {admin_token}"},
+    )
+    assert create_sizes_response.status_code == 201
+    sizes = create_sizes_response.json()
+    duplicate_target_id = sizes[1]["id"]
+
+    update_response = await async_client.put(
+        f"/api/v1/garment/{garment.id}/sizes/{duplicate_target_id}",
+        json={"size": "M", "fit_type": "regular"},
+        headers={"Authorization": f"Bearer {admin_token}"},
+    )
+
+    assert update_response.status_code == 409
+    assert update_response.json()["detail"] == "동일한 사이즈/핏 타입 조합이 이미 존재합니다."
 
 
 @pytest.mark.asyncio

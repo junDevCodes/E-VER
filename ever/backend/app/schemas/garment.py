@@ -187,7 +187,7 @@ class BrandSummary(BaseModel):
 
 ALLOWED_IMAGE_TYPES = frozenset({
     "front", "back", "detail", "side_left", "side_right",
-    "multi_angle", "flat_lay",
+    "multi_angle", "flat_lay", "tpose_front", "tpose_back",
 })
 
 
@@ -213,7 +213,7 @@ class GarmentImageResponse(BaseModel):
     is_primary: bool
 
 
-ALLOWED_SIZES = frozenset({"XS", "S", "M", "L", "XL", "XXL", "FREE"})
+ALLOWED_SIZES = frozenset({"XS", "S", "M", "L", "XL", "XXL", "2XL", "3XL", "FREE"})
 ALLOWED_FIT_TYPES = frozenset({"slim", "regular", "oversize"})
 
 
@@ -241,6 +241,8 @@ class GarmentVariantCreate(BaseModel):
     sleeve_length_cm: float | None = Field(default=None, ge=0)
     inseam_cm: float | None = Field(default=None, ge=0)
     rise_cm: float | None = Field(default=None, ge=0)
+    thigh_cm: float | None = Field(default=None, ge=0)
+    hem_cm: float | None = Field(default=None, ge=0)
 
     @field_validator("color")
     @classmethod
@@ -292,6 +294,8 @@ class GarmentVariantUpdate(BaseModel):
     sleeve_length_cm: float | None = Field(default=None, ge=0)
     inseam_cm: float | None = Field(default=None, ge=0)
     rise_cm: float | None = Field(default=None, ge=0)
+    thigh_cm: float | None = Field(default=None, ge=0)
+    hem_cm: float | None = Field(default=None, ge=0)
 
     @field_validator("color")
     @classmethod
@@ -350,16 +354,19 @@ class GarmentVariantResponse(BaseModel):
     sleeve_length_cm: float | None = None
     inseam_cm: float | None = None
     rise_cm: float | None = None
+    thigh_cm: float | None = None
+    hem_cm: float | None = None
 
 
 class GarmentDetailResponse(GarmentResponse):
     """의류 상세 응답 모델이다.
 
-    기본 GarmentResponse에 brand, images, variants를 추가한다.
+    기본 GarmentResponse에 brand, images, sizes, variants를 추가한다.
     """
 
     brand: BrandSummary | None = None
     images: list[GarmentImageResponse] = []
+    sizes: list["GarmentSizeResponse"] = []
     variants: list[GarmentVariantResponse] = []
 
 
@@ -385,3 +392,123 @@ class GarmentListResponse(BaseModel):
     total: int
     page: int = 1
     size: int = 20
+
+
+# ── 의류 사이즈 스키마 ──────────────────────────────────────────────
+
+
+class GarmentSizeCreate(BaseModel):
+    """의류 사이즈 생성 입력 모델이다.
+
+    업체가 사이즈 차트를 직접 입력할 때 사용한다.
+    """
+
+    size: str = Field(..., min_length=1, max_length=10)
+    fit_type: str = Field(default="regular", min_length=1, max_length=20)
+    shoulder_width_cm: float | None = Field(default=None, ge=0)
+    chest_cm: float | None = Field(default=None, ge=0)
+    total_length_cm: float | None = Field(default=None, ge=0)
+    waist_cm: float | None = Field(default=None, ge=0)
+    hip_cm: float | None = Field(default=None, ge=0)
+    sleeve_length_cm: float | None = Field(default=None, ge=0)
+    inseam_cm: float | None = Field(default=None, ge=0)
+    rise_cm: float | None = Field(default=None, ge=0)
+    thigh_cm: float | None = Field(default=None, ge=0)
+    hem_cm: float | None = Field(default=None, ge=0)
+
+    @field_validator("size")
+    @classmethod
+    def validate_size(cls, value: str) -> str:
+        """사이즈가 허용된 값인지 검증한다."""
+        if value not in ALLOWED_SIZES:
+            raise ValueError(
+                f"사이즈는 {', '.join(sorted(ALLOWED_SIZES))} 중 하나여야 합니다."
+            )
+        return value
+
+    @field_validator("fit_type")
+    @classmethod
+    def validate_fit_type(cls, value: str) -> str:
+        """핏 타입이 허용된 값인지 검증한다."""
+        if value not in ALLOWED_FIT_TYPES:
+            raise ValueError(
+                f"핏 타입은 {', '.join(sorted(ALLOWED_FIT_TYPES))} 중 하나여야 합니다."
+            )
+        return value
+
+
+class GarmentSizeUpdate(BaseModel):
+    """의류 사이즈 수정 입력 모델이다.
+
+    모든 필드가 선택적이며, 전송된 필드만 갱신한다.
+    """
+
+    size: str | None = Field(default=None, min_length=1, max_length=10)
+    fit_type: str | None = Field(default=None, min_length=1, max_length=20)
+    shoulder_width_cm: float | None = Field(default=None, ge=0)
+    chest_cm: float | None = Field(default=None, ge=0)
+    total_length_cm: float | None = Field(default=None, ge=0)
+    waist_cm: float | None = Field(default=None, ge=0)
+    hip_cm: float | None = Field(default=None, ge=0)
+    sleeve_length_cm: float | None = Field(default=None, ge=0)
+    inseam_cm: float | None = Field(default=None, ge=0)
+    rise_cm: float | None = Field(default=None, ge=0)
+    thigh_cm: float | None = Field(default=None, ge=0)
+    hem_cm: float | None = Field(default=None, ge=0)
+
+    @field_validator("size")
+    @classmethod
+    def validate_size(cls, value: str | None) -> str | None:
+        """사이즈가 허용된 값인지 검증한다."""
+        if value is None:
+            return None
+        if value not in ALLOWED_SIZES:
+            raise ValueError(
+                f"사이즈는 {', '.join(sorted(ALLOWED_SIZES))} 중 하나여야 합니다."
+            )
+        return value
+
+    @field_validator("fit_type")
+    @classmethod
+    def validate_fit_type(cls, value: str | None) -> str | None:
+        """핏 타입이 허용된 값인지 검증한다."""
+        if value is None:
+            return None
+        if value not in ALLOWED_FIT_TYPES:
+            raise ValueError(
+                f"핏 타입은 {', '.join(sorted(ALLOWED_FIT_TYPES))} 중 하나여야 합니다."
+            )
+        return value
+
+
+class GarmentSizeBulkCreate(BaseModel):
+    """의류 사이즈 일괄 생성/갱신 입력 모델이다.
+
+    여러 사이즈의 실측 정보를 한 번에 입력할 때 사용한다.
+    (garment_id, size, fit_type) 기준으로 upsert된다.
+    """
+
+    sizes: list[GarmentSizeCreate] = Field(..., min_length=1, max_length=20)
+
+
+class GarmentSizeResponse(BaseModel):
+    """의류 사이즈 응답 모델이다."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    garment_id: uuid.UUID
+    size: str
+    fit_type: str
+    shoulder_width_cm: float | None = None
+    chest_cm: float | None = None
+    total_length_cm: float | None = None
+    waist_cm: float | None = None
+    hip_cm: float | None = None
+    sleeve_length_cm: float | None = None
+    inseam_cm: float | None = None
+    rise_cm: float | None = None
+    thigh_cm: float | None = None
+    hem_cm: float | None = None
+    created_at: datetime
+    updated_at: datetime
