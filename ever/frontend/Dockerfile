@@ -26,6 +26,7 @@ FROM base AS build
 COPY --from=deps /app/frontend/node_modules /app/frontend/node_modules
 COPY --from=deps /app/sdk /app/sdk
 COPY frontend /app/frontend
+RUN ln -s /app/frontend/node_modules /app/node_modules
 WORKDIR /app/frontend
 RUN pnpm build
 
@@ -34,6 +35,7 @@ FROM base AS dev
 COPY --from=deps /app/frontend/node_modules /app/frontend/node_modules
 COPY --from=deps /app/sdk /app/sdk
 COPY frontend /app/frontend
+RUN ln -s /app/frontend/node_modules /app/node_modules
 WORKDIR /app/frontend
 EXPOSE 3000
 CMD ["pnpm", "dev"]
@@ -45,13 +47,13 @@ WORKDIR /app
 RUN addgroup --system --gid 1001 nodejs && \
     adduser --system --uid 1001 nextjs
 
-COPY --from=build /app/frontend/public ./public
+COPY --from=build /app/frontend/public ./frontend/public
 COPY --from=build --chown=nextjs:nodejs /app/frontend/.next/standalone ./
-COPY --from=build --chown=nextjs:nodejs /app/frontend/.next/static ./.next/static
+COPY --from=build --chown=nextjs:nodejs /app/frontend/.next/static ./frontend/.next/static
 
 USER nextjs
 EXPOSE 3000
 ENV PORT=3000
 ENV HOSTNAME="0.0.0.0"
 
-CMD ["node", "server.js"]
+CMD ["node", "frontend/server.js"]
