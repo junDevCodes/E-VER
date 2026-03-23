@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useCallback } from "react";
+import { getClientEnv } from "@/utils/public-env";
 
 export type JsonValue =
   | string
@@ -87,7 +88,7 @@ export function useApiTester(
 
         const url = new URL(
           `/api${path}`,
-          process.env.NEXT_PUBLIC_TEST_API_HOST,
+          getClientEnv("NEXT_PUBLIC_TEST_API_HOST"),
         );
 
         const res = await fetch(url.toString(), {

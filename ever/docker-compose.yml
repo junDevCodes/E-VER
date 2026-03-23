@@ -14,6 +14,14 @@ services:
       dockerfile: frontend/Dockerfile
     image: ever-frontend:latest
     container_name: ever-frontend
+    environment:
+      - NEXT_PUBLIC_TEST_API_HOST=${NEXT_PUBLIC_TEST_API_HOST}
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://localhost:3000/api/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
     networks:
       - app_frontend
     restart: unless-stopped
