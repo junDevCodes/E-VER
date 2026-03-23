@@ -140,29 +140,31 @@
 
 ## 현재 스프린트: MediaPipe 실시간 포즈 (Sprint 3)
 
-### S3-00: dev pull + ar-prototype 코드 확보
+### S3-00: ar-prototype 포즈 코드 수동 추출
 
-- [ ] `git pull origin dev` 완료
-- [ ] ar-prototype 포즈 코드 존재 확인 (landmarkPoseSolver, usePoseTracker 등)
-- [ ] 충돌 해소 + `pnpm build` 통과
+- [ ] dev 머지 여부 확인 → 머지됨: `git pull` / 미머지: `git show` 수동 추출
+- [ ] 7파일 → `ever/frontend/lib/ar/pose/` 배치
+- [ ] 가져오지 않을 파일 확인 (usePoseTracker, smoothing, landmarkerFactory, segmentation)
 
-### S3-01: 코드 이동 + import 정리
+### S3-01: import 경로 전면 재작성
 
-- [ ] ar-prototype 코드 → `ever/frontend/lib/ar/pose/` 이동 (또는 머지 경로 확인)
-- [ ] import 경로 조정
-- [ ] 타입 중복 해소 (LANDMARK 상수 등)
+- [ ] `@/types/pose` → `@/lib/ar/pose/types` 변환
+- [ ] `@/lib/pose/*` → `@/lib/ar/pose/*` 변환
+- [ ] LANDMARK 상수 중복 해소 (현재 것 유지, re-export)
 - [ ] `pnpm build` 통과
 
-### S3-02: 스무딩 전략 통일
+### S3-02: pose-lite-session ↔ solverz 연동
 
-- [ ] 1-Euro Filter 유지, LandmarkSmoother 제거
-- [ ] usePoseTracker 스무딩 교체
+- [ ] pose-lite-session 유지, usePoseTracker 미사용 결정 반영
+- [ ] FrameContract → landmarkPoseSolver 어댑터 작성
+- [ ] `resetToBindPose()` 유틸 추가 (모드 전환 시 Euler/Quaternion 리셋)
 
 ### S3-03: facingDetector 신규 작성
 
 - [ ] `lib/ar/pose/facing-detector.ts` 작성
 - [ ] 복합 판정 3신호: 어깨 순서 + 코 visibility + 귀 대칭
-- [ ] 연속 프레임 안정화 (후면 5프레임, 정면 3프레임)
+- [ ] **옆모습 = 정면 분류** (보수적 freeze)
+- [ ] **비대칭 히스테리시스**: 후면 5프레임 → freeze, 정면 8프레임 → unfreeze
 - [ ] 단위 테스트 작성
 
 ### S3-04: usePoseApplication freeze 통합
@@ -173,21 +175,25 @@
 
 ### S3-05: CameraFeed 컴포넌트
 
-- [ ] 웹캠 → video → R3F 배경 (또는 HTML 오버레이)
-- [ ] 미러링 적용
+- [ ] 카메라 공유 전략: useFitTestVision과 같은 video ref 공유
+- [ ] HTML video 위 R3F Canvas 투명 오버레이
+- [ ] 미러링 (CSS scaleX(-1))
 - [ ] 카메라 권한 실패 폴백
 
 ### S3-06: PoseDriver
 
 - [ ] `useFrame`에서 매 프레임 landmarks → bone rotation 적용
 - [ ] facingDetector 연동
-- [ ] DebugPosePlayer와 모드 전환
+- [ ] 모드 전환 시 `resetToBindPose()` 호출
+- [ ] **좌표계 디버그** (landmarkToVec3 ↔ bone-config 축 호환 확인)
 
-### S3-07: TryOnScene 통합
+### S3-07: TryOnScene 모드 분기
 
-- [ ] CameraFeed + PoseDriver + 의류 통합
-- [ ] 디버그/라이브 모드 전환 UI
-- [ ] 아바타 투명도 조절
+- [ ] `mode: 'debug' | 'live'` 상태 추가
+- [ ] debug → DebugPosePlayer (기존 변경 없음)
+- [ ] live → CameraFeed + PoseDriver (신규)
+- [ ] 전환 시 `resetToBindPose()` 호출
+- [ ] **기존 프리셋 9종 보존** (회귀 방지)
 
 ### S3-08: E2E 브라우저 검증
 
@@ -199,16 +205,19 @@
 - [ ] 몸통 비틀기 → 의류 따라감
 - [ ] **뒤돌기 → freeze (팔 반전 없음)**
 - [ ] **정면 복귀 → slerp 복원**
+- [ ] **옆모습 → freeze 안 걸림**
 - [ ] 30fps 이상
-- [ ] 디버그 ↔ 라이브 전환 정상
+- [ ] 디버그 ↔ 라이브 전환 정상 (crash 없음)
+- [ ] **회귀: 프리셋 9종 동작 확인**
 
 ---
 
 ## Sprint 3 완료 게이트
 
 - [ ] `pnpm build` 통과
-- [ ] ar-prototype 포즈 코드 통합 완료
-- [ ] facing 감지 동작 (뒤돌기 freeze, 복귀 unfreeze)
+- [ ] ar-prototype 솔버 + 적용 로직 통합 완료
+- [ ] facing 감지 동작 (뒤돌기 freeze, 복귀 unfreeze, 옆모습 정면 분류)
 - [ ] 카메라 → 포즈 → 의류 실시간 변형
 - [ ] 30fps 유지
-- [ ] E2E 10개 항목 통과
+- [ ] 디버그 모드 회귀 통과 (프리셋 9종)
+- [ ] E2E 12개 항목 통과
