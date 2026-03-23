@@ -44,6 +44,8 @@ class GarmentSize(Base):
     sleeve_length_cm: Mapped[Decimal | None] = mapped_column(Numeric(5, 1))
     inseam_cm: Mapped[Decimal | None] = mapped_column(Numeric(5, 1))
     rise_cm: Mapped[Decimal | None] = mapped_column(Numeric(5, 1))
+    thigh_cm: Mapped[Decimal | None] = mapped_column(Numeric(5, 1))
+    hem_cm: Mapped[Decimal | None] = mapped_column(Numeric(5, 1))
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
