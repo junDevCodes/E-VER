@@ -24,11 +24,15 @@ services:
     build:
       context: ./backend
       target: dev
+    ports:
+      - "127.0.0.1:8000:8000"
     volumes:
       - ./backend/app:/app/app        # 소스 핫 리로드
     environment:
       - DEBUG=true
       - FRONTEND_ORIGIN=http://localhost
+      - COLAB_GPU_URL=${COLAB_GPU_URL}
+      - COLAB_GPU_API_KEY=${COLAB_GPU_API_KEY}
 
   nginx:
     build:

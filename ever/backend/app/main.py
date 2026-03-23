@@ -23,6 +23,7 @@ from app.api.brand import brand_router
 from app.api.favorite import favorite_router
 from app.api.fitting_session import fitting_session_router
 from app.api.generate_3d import router as generate_3d_router
+from app.api.image_fitting import router as image_fitting_router
 from app.api.user import user_router
 from app.core.config import (
     BODY_PRESET_ASSETS_DIR,
@@ -150,6 +151,7 @@ app.include_router(measurement.router)
 app.include_router(pipeline.router)
 app.include_router(body_preset_router)
 app.include_router(generate_3d_router)
+app.include_router(image_fitting_router)
 
 
 @app.middleware("http")

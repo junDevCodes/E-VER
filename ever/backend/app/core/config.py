@@ -81,6 +81,14 @@ class Settings(BaseSettings):
     # 전체 파이프라인 최대 재시도 횟수 (백그라운드 스캐너 복구 시)
     pipeline_max_retries: int = 3
 
+    # Colab GPU 서버 설정 (2D 이미지 피팅)
+    colab_gpu_url: str = ""
+    colab_gpu_api_key: str = ""
+    colab_gpu_timeout_seconds: int = 120
+    colab_gpu_generate_timeout_seconds: int = 10
+    colab_gpu_poll_interval_seconds: int = 3
+    colab_gpu_poll_max_seconds: int = 180
+
     @property
     def max_upload_size_bytes(self) -> int:
         """최대 업로드 허용 바이트 크기를 반환한다."""

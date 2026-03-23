@@ -8,9 +8,12 @@ from app.models.favorite import favorites
 from app.models.fit_evaluation import FitEvaluation
 from app.models.fitting_session import FittingSession
 from app.models.garment import Garment
+from app.models.garment_attribute import GarmentAttribute
 from app.models.garment_image import GarmentImage
 from app.models.garment_size import GarmentSize
 from app.models.garment_variant import GarmentVariant
+from app.models.image_fit_analysis import ImageFitAnalysis
+from app.models.image_fitting_session import ImageFittingSession
 from app.models.refresh_token import RefreshToken
 from app.models.tag import Tag, garment_tags
 from app.models.user import User
@@ -25,9 +28,12 @@ __all__ = [
     "FitEvaluation",
     "FittingSession",
     "Garment",
+    "GarmentAttribute",
     "GarmentImage",
     "GarmentSize",
     "GarmentVariant",
+    "ImageFitAnalysis",
+    "ImageFittingSession",
     "RefreshToken",
     "Tag",
     "garment_tags",
