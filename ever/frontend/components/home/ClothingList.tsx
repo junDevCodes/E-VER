@@ -2,7 +2,7 @@
 /* eslint-disable @next/next/no-img-element */
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useEverStore } from "@ssafy-mhk/e-ver";
+import { useEverStore } from "@ever-sdk/store/useEverStore";
 
 type GarmentItem = {
   id: string;

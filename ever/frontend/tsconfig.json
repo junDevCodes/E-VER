@@ -20,7 +20,9 @@
       }
     ],
     "paths": {
-      "@/*": ["./*"]
+      "@/*": ["./*"],
+      "@ever-sdk": ["../sdk/src/index.ts"],
+      "@ever-sdk/*": ["../sdk/src/*"]
     }
   },
   "include": [
