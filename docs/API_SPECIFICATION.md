@@ -125,7 +125,7 @@ Idempotency-Key: <uuid>
 
 ### POST /api/v1/auth/register
 
-회원가입.
+일반 이메일 회원가입. 가입 직후에는 이메일 인증이 완료될 때까지 로그인할 수 없다.
 
 **요청:**
 ```json
@@ -150,9 +150,19 @@ Idempotency-Key: <uuid>
   "id": "550e8400-e29b-41d4-a716-446655440000",
   "email": "user@example.com",
   "name": "홍길동",
+  "nickname": "홍길동",
+  "role": "user",
+  "is_active": true,
+  "email_verified": false,
+  "email_verification_required": true,
+  "brand_id": null,
   "created_at": "2026-02-27T09:00:00Z"
 }
 ```
+
+**부가 동작:**
+- 서버가 이메일 인증 링크를 발송한다.
+- SMTP 미설정 개발 환경에서는 링크가 서버 로그에만 남을 수 있다.
 
 **에러:**
 - `409 CONFLICT`: 이미 등록된 이메일
@@ -161,7 +171,7 @@ Idempotency-Key: <uuid>
 
 ### POST /api/v1/auth/login
 
-로그인. JWT 액세스 토큰을 발급한다.
+이메일 로그인. JWT 액세스 토큰을 반환하고 Refresh Token을 `HttpOnly` 쿠키로 설정한다.
 
 **요청:**
 ```json
@@ -181,11 +191,23 @@ Idempotency-Key: <uuid>
 {
   "access_token": "eyJhbGciOiJIUzI1NiIs...",
   "token_type": "bearer",
-  "expires_in": 900
+  "expires_in": 900,
+  "user": {
+    "id": "550e8400-e29b-41d4-a716-446655440000",
+    "email": "user@example.com",
+    "name": "홍길동",
+    "nickname": "홍길동",
+    "role": "user",
+    "is_active": true,
+    "email_verified": true,
+    "brand_id": null,
+    "created_at": "2026-02-27T09:00:00Z",
+    "last_login_at": "2026-03-22T12:00:00Z"
+  }
 }
 ```
 
-**부가 동작(권장):** Refresh Token을 `HttpOnly` 쿠키로 설정한다.
+**부가 동작:** Refresh Token을 `HttpOnly` 쿠키로 설정한다.
 
 ```
 Set-Cookie: refresh_token=<token>; HttpOnly; Secure; SameSite=Lax; Path=/api/v1/auth/; Max-Age=604800
@@ -193,47 +215,165 @@ Set-Cookie: refresh_token=<token>; HttpOnly; Secure; SameSite=Lax; Path=/api/v1/
 
 **에러:**
 - `401 UNAUTHORIZED`: 이메일 또는 비밀번호 불일치
+- `403 FORBIDDEN`: 이메일 인증 미완료
 
 ---
 
 ### POST /api/v1/auth/refresh
 
-Refresh Token으로 Access Token을 재발급한다.
+Refresh Token 쿠키로 Access Token을 재발급한다. 요청 바디는 없다.
 
 - **인증**: `refresh_token` 쿠키
 - **권한**: `(user|vendor|manager|admin)`
+- **프론트 구현 메모**: 브라우저 요청 시 `credentials: "include"` 필요
 
 **응답 (200 OK):**
 ```json
 {
   "access_token": "eyJhbGciOiJIUzI1NiIs...",
   "token_type": "bearer",
-  "expires_in": 900
+  "expires_in": 900,
+  "user": {
+    "id": "550e8400-e29b-41d4-a716-446655440000",
+    "email": "user@example.com",
+    "name": "홍길동",
+    "nickname": "홍길동",
+    "role": "user",
+    "is_active": true,
+    "email_verified": true,
+    "brand_id": null,
+    "created_at": "2026-02-27T09:00:00Z",
+    "last_login_at": "2026-03-22T12:00:00Z"
+  }
 }
 ```
 
-**부가 동작(권장):** Refresh Token 회전(rotate) 시 새로운 `refresh_token` 쿠키를 다시 설정한다.
+**부가 동작:** Refresh Token 회전(rotate) 시 새로운 `refresh_token` 쿠키를 다시 설정한다.
 
 **에러:**
 - `401 UNAUTHORIZED`: refresh token 만료/폐기
+- `403 FORBIDDEN`: 허용되지 않은 `Origin`
 
 ---
 
 ### POST /api/v1/auth/logout
 
-현재 Refresh Token을 폐기하고 로그아웃 처리한다.
+현재 Refresh Token 쿠키를 폐기하고 로그아웃 처리한다.
 
 - **인증**: `refresh_token` 쿠키
+- **프론트 구현 메모**: 브라우저 요청 시 `credentials: "include"` 필요
 
 **응답 (204 No Content):** 본문 없음
 
-**부가 동작(권장):** `refresh_token` 쿠키 삭제(`Max-Age=0`).
+**부가 동작:** `refresh_token` 쿠키 삭제(`Max-Age=0`).
 
 ---
 
-## 3. 사용자 API (Users)
+### POST /api/v1/auth/verify-email/resend
 
-### GET /api/v1/users/me
+이메일 인증 메일을 재전송한다.
+
+**요청:**
+```json
+{
+  "email": "user@example.com"
+}
+```
+
+**응답 (204 No Content):** 본문 없음
+
+> 이메일 존재 여부를 노출하지 않기 위해, 이미 인증된 이메일 또는 미존재 이메일에도 동일하게 `204`를 반환할 수 있다.
+
+---
+
+### GET /api/v1/auth/verify-email?token=...
+
+메일 링크 클릭으로 이메일 인증을 완료한다.
+
+- **인증**: 불필요
+
+**응답 (200 OK):**
+```json
+{
+  "verified": true
+}
+```
+
+**부가 동작:**
+- `EMAIL_VERIFICATION_SUCCESS_REDIRECT_URL` 설정 시 해당 URL로 `303` 리다이렉트한다.
+- 실패 시 `EMAIL_VERIFICATION_FAILURE_REDIRECT_URL`로 리다이렉트할 수 있다.
+
+---
+
+### GET /api/v1/auth/google/authorize
+
+프론트엔드가 브라우저를 보낼 Google OAuth 인가 URL과 서명된 `state`를 발급한다.
+
+**쿼리 파라미터:**
+
+| 필드 | 타입 | 필수 | 설명 |
+|------|------|------|------|
+| redirect_uri | string | O | Google Console에 등록된 프론트엔드 콜백 URL |
+
+**응답 (200 OK):**
+```json
+{
+  "authorization_url": "https://accounts.google.com/o/oauth2/v2/auth?...",
+  "state": "eyJhbGciOiJIUzI1NiIs...",
+  "expires_in": 600
+}
+```
+
+**프론트 구현 순서:**
+1. `GET /auth/google/authorize?redirect_uri={frontend_callback}`
+2. `authorization_url`로 브라우저 이동
+3. 프론트 콜백 페이지에서 `code`, `state`를 읽는다
+4. `POST /auth/google/callback`으로 교환한다
+
+---
+
+### POST /api/v1/auth/google/callback
+
+Google authorization code를 Ever 세션으로 교환한다. 성공 시 이메일 로그인과 동일하게 Refresh Cookie를 설정한다.
+
+**요청:**
+```json
+{
+  "code": "4/0AVMBsJh...",
+  "state": "eyJhbGciOiJIUzI1NiIs...",
+  "redirect_uri": "http://localhost:3000/auth/google/callback"
+}
+```
+
+**응답 (200 OK):**
+```json
+{
+  "access_token": "eyJhbGciOiJIUzI1NiIs...",
+  "token_type": "bearer",
+  "expires_in": 900,
+  "user": {
+    "id": "550e8400-e29b-41d4-a716-446655440000",
+    "email": "user@example.com",
+    "name": "홍길동",
+    "nickname": "홍길동",
+    "role": "user",
+    "is_active": true,
+    "email_verified": true,
+    "brand_id": null,
+    "created_at": "2026-02-27T09:00:00Z",
+    "last_login_at": "2026-03-22T12:00:00Z"
+  }
+}
+```
+
+**계정 연동 규칙:**
+- 동일 `provider + provider_user_id`가 있으면 기존 계정 로그인
+- 동일 이메일의 기존 로컬 계정이 있으면 Google 계정을 자동 연동
+- 둘 다 없으면 새 `user` 계정을 생성
+
+---
+
+### GET /api/v1/auth/me
 
 현재 로그인 사용자 정보를 조회한다.
 
@@ -245,13 +385,19 @@ Refresh Token으로 Access Token을 재발급한다.
   "id": "550e8400-e29b-41d4-a716-446655440000",
   "email": "user@example.com",
   "name": "홍길동",
+  "nickname": "홍길동",
   "role": "user",
+  "is_active": true,
+  "email_verified": true,
   "brand_id": null,
-  "created_at": "2026-02-27T09:00:00Z"
+  "created_at": "2026-02-27T09:00:00Z",
+  "last_login_at": "2026-03-22T12:00:00Z"
 }
 ```
 
 ---
+
+## 3. 사용자 API (Users)
 
 ### GET /api/v1/users/me/body-profiles
 
@@ -2162,7 +2308,7 @@ Origin: https://modernwear.co.kr
 # 1. 로그인 (관리자)
 TOKEN=$(curl -s -X POST /api/v1/auth/login \
   -H "Content-Type: application/json" \
-  -d '{"email":"admin@ever.com","password":"admin123!"}' \
+  -d '{"email":"admin@ever.com","password":"admin1234!"}' \
   | jq -r '.access_token')
 
 # 2. 브랜드 등록

@@ -123,9 +123,10 @@ pipeline {
                     sh """
                         docker build \
                             --target prod \
+                            --file frontend/Dockerfile \
                             --tag ${IMAGE_FRONTEND}:latest \
                             --tag ${IMAGE_FRONTEND}:build-${BUILD_NUMBER} \
-                            ./frontend
+                            .
                     """
                 }
             }
