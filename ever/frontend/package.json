@@ -22,7 +22,10 @@
     "react-markdown": "^10.1.0",
     "rehype-slug": "^6.0.0",
     "remark-gfm": "^4.0.1",
-    "three": "^0.183.2"
+    "three": "^0.183.2",
+    "zustand": "^5.0.12",
+    "leva": "^0.10.1",
+    "@pixiv/three-vrm": "^3.5.1"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",
@@ -36,6 +39,7 @@
     "raw-loader": "^4.0.2",
     "tailwindcss": "^4",
     "typescript": "^5",
+    "jsdom": "^26.1.0",
     "vitest": "^3.2.1"
   }
 }

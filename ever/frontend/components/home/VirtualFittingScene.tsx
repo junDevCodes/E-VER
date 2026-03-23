@@ -1,26 +1,33 @@
 "use client";
 
 import { Suspense } from "react";
-import { Canvas } from "@react-three/fiber";
+import dynamic from "next/dynamic";
+import { useAppStore } from "@/lib/ar/store";
+import { useStoreBridge } from "@/lib/ar/storeBridge";
 import { useEverStore } from "@/sdk/src/store/useEverStore";
-import World from "@/scene/World";
+
+const ARScene = dynamic(
+  () =>
+    import("@/components/ar/scene/ARScene").then((mod) => ({
+      default: mod.ARScene,
+    })),
+  { ssr: false },
+);
 
 export default function VirtualFittingScene() {
-  const activeGarmentUrl = useEverStore((state) => state.activeGarmentUrl);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const activeGarmentUrl = useEverStore((state: any) => state.activeGarmentUrl) as string | null;
+
+  // ClothingList에서 선택한 garment URL → AR store로 동기화
+  useStoreBridge(activeGarmentUrl);
 
   return (
     <div className="absolute inset-0 w-full h-full z-10 pointer-events-none">
-      <Canvas className="pointer-events-auto">
+      <div className="pointer-events-auto w-full h-full">
         <Suspense fallback={null}>
-          <World />
+          <ARScene />
         </Suspense>
-      </Canvas>
-
-      {!activeGarmentUrl ? (
-        <div className="pointer-events-none absolute left-4 top-20 max-w-xs rounded-2xl border border-white/10 bg-black/30 px-4 py-3 text-sm text-white/70 backdrop-blur-md">
-          백엔드에서 불러온 의류를 선택하면 여기서 3D 미리보기를 시도합니다.
-        </div>
-      ) : null}
+      </div>
     </div>
   );
 }
