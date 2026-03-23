@@ -1207,434 +1207,20 @@ cells:
       print(f"Pipeline ready ({time.time()-t0:.0f}s)")
 
   # ================================================================
-  # I) Inference Test
+  # I) Gradio API
   # ================================================================
   - type: markdown
     source: |
-      ## I) Minimal Inference Test
-
-  - type: code
-    source: |
-      #@title I) Inference Test { run: "auto" }
-      import time, os, torch
-      from PIL import Image
-
-      #@markdown ### Test Image
-      IMAGE_SOURCE = "upload"  #@param ["upload", "url", "generate"]
-      TEST_IMAGE_URL = "https://raw.githubusercontent.com/microsoft/TRELLIS.2/5565d240c4a494caaf9ece7a554542b76ffa36d3/assets/example_image/T.png"  #@param {type:"string"}
-
-      if IMAGE_SOURCE == "url":
-          import urllib.request
-          img_path = "/content/test_input.png"
-          if not os.path.exists(img_path):
-              try:
-                  urllib.request.urlretrieve(TEST_IMAGE_URL, img_path)
-              except Exception as e:
-                  print(f"URL download failed: {e}")
-                  print("Falling back to generated test image")
-                  IMAGE_SOURCE = "generate"
-          if os.path.exists(img_path):
-              test_image = Image.open(img_path)
-
-      if IMAGE_SOURCE == "upload":
-          from google.colab import files
-          uploaded = files.upload()
-          test_image = Image.open(list(uploaded.keys())[0])
-
-      if IMAGE_SOURCE == "generate" or "test_image" not in dir():
-          test_image = Image.new("RGBA", (512, 512), (200, 200, 200, 255))
-
-      if test_image.mode != "RGBA":
-          test_image = test_image.convert("RGBA")
-
-      # Background removal (BiRefNet via ONNX — HF Space와 동일 아키텍처)
-      # u2net은 흰색 옷을 배경으로 오인. BiRefNet ONNX는 transformers v5 crash 없이 사용 가능.
-      import numpy as np
-      print(f"Input: {test_image.size}, mode={test_image.mode}")
-
-      alpha_in = np.array(test_image)[:,:,3] if test_image.mode == "RGBA" else np.full(np.array(test_image).shape[:2], 255, dtype=np.uint8)
-      has_cutout = int((alpha_in == 0).sum()) > alpha_in.shape[0] * alpha_in.shape[1] * 0.01
-
-      if has_cutout:
-          print("  Image already has alpha cutout, using as-is")
-      else:
-          import subprocess, sys
-          subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", "rembg[gpu]"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-          from rembg import remove, new_session
-          print("  Loading BiRefNet (ONNX)...")
-          _bg_session = new_session("birefnet-general")
-          print("  Removing background with BiRefNet...")
-          test_image = remove(test_image.convert("RGB"), session=_bg_session)
-          alpha = np.array(test_image)[:,:,3]
-          print(f"  Done: {int((alpha > 0).sum()):,} fg, {int((alpha == 0).sum()):,} bg pixels")
-
-      alpha = np.array(test_image)[:,:,3]
-      print(f"  Final: non-transparent={int((alpha > 0).sum()):,}, transparent={int((alpha == 0).sum()):,}")
-
-      torch.cuda.empty_cache()
-
-      # ================================================================
-      # STEP 0: Backend & Mesh Extraction Diagnostic
-      # ================================================================
-      print("=" * 60)
-      print("STEP 0: Backend & Mesh Extraction Diagnostic")
-      print("=" * 60)
-
-      # --- Env vars ---
-      for _k in ['ATTN_BACKEND', 'SPARSE_ATTN_BACKEND', 'SPARSE_CONV_BACKEND',
-                  'FLEX_GEMM_AUTOTUNE_CACHE_PATH']:
-          print(f"  {_k}: {os.environ.get(_k, '(not set)')}")
-
-      # --- FlexGEMM check ---
-      _flex_ok = False
-      try:
-          import flex_gemm
-          _flex_ok = True
-          print(f"  flex_gemm: LOADED")
-          _atp = os.environ.get('FLEX_GEMM_AUTOTUNE_CACHE_PATH', '')
-          if _atp and os.path.exists(_atp):
-              print(f"    autotune cache: {os.path.getsize(_atp)} bytes")
-          else:
-              print(f"    autotune cache: MISSING (HF Space ships 927KB)")
-      except ImportError as _e:
-          print(f"  flex_gemm: IMPORT FAILED ({_e})")
-
-      # --- spconv check ---
-      try:
-          import spconv as _spconv_diag
-          print(f"  spconv: v{getattr(_spconv_diag, '__version__', '?')}")
-          if not _flex_ok:
-              print(f"  >>> WARNING: FlexGEMM unavailable, spconv is sole backend")
-              print(f"  >>> Issue #99: spconv may produce dust/point-cloud output!")
-      except ImportError:
-          print(f"  spconv: not installed")
-
-      # --- Actual sparse backend in trellis2 ---
-      try:
-          from trellis2.modules.sparse import conv as _sp_conv_mod
-          for _attr in ['_BACKEND', 'BACKEND', 'backend', '__backend__']:
-              if hasattr(_sp_conv_mod, _attr):
-                  print(f"  trellis2 sparse conv backend: {getattr(_sp_conv_mod, _attr)}")
-                  break
-      except Exception:
-          pass
-
-      # --- Clean up previous FDG monkey-patches (from earlier Cell I runs) ---
-      # Diagnosis done: 87.2% intersected with flex_gemm = shape decoder OK.
-      # No wrapper needed — just ensure clean function references everywhere.
-      _fdg_data = {}
-      try:
-          import importlib, sys as _sys_diag
-          # Reload entire o_voxel package tree to wipe all patches
-          _ovm = [n for n in sorted(_sys_diag.modules) if n.startswith('o_voxel')]
-          for _n in reversed(_ovm):
-              try: importlib.reload(_sys_diag.modules[_n])
-              except Exception: pass
-          import o_voxel.convert
-          _clean_fdg = o_voxel.convert.flexible_dual_grid_to_mesh
-          # Reset all other modules (fdg_vae etc) to use the clean function
-          for _mn, _m in list(_sys_diag.modules.items()):
-              if _m and not _mn.startswith('o_voxel') and hasattr(_m, 'flexible_dual_grid_to_mesh'):
-                  setattr(_m, 'flexible_dual_grid_to_mesh', _clean_fdg)
-          print(f"  flexible_dual_grid_to_mesh: CLEAN (previous patches removed)")
-      except Exception as _e:
-          print(f"  FDG cleanup failed: {_e}")
-
-      print()
-      t0 = time.time()
-
-      #@markdown ### Sampling Parameters (HF Space defaults)
-      SEED = 0  #@param {type:"integer"}
-      RANDOMIZE_SEED = True  #@param {type:"boolean"}
-
-      try:
-          import random
-          if RANDOMIZE_SEED:
-              SEED = random.randint(0, 2147483647)
-          print(f"Seed: {SEED}")
-
-          # Monkey-patch to capture Stage 1 sparse structure
-          # ALWAYS reset first to prevent recursive wrapping from Cell I re-runs
-          for _a in ['sample_sparse_structure', '_orig_sample_ss']:
-              try: delattr(pipeline, _a)
-              except AttributeError: pass
-          # Now pipeline.sample_sparse_structure resolves to the CLASS method (unpatched)
-          pipeline._orig_sample_ss = pipeline.sample_sparse_structure
-          _captured_ss_coords = [None]
-          def _patched_sample_ss(*args, **kwargs):
-              coords = pipeline._orig_sample_ss(*args, **kwargs)
-              _captured_ss_coords[0] = coords.cpu().clone() if hasattr(coords, 'cpu') else coords
-              n = len(coords)
-              print(f"\n  [Stage 1] Sparse structure: {n} active voxels")
-              return coords
-          pipeline.sample_sparse_structure = _patched_sample_ss
-
-          # ============================================================
-          # QUALITY SETTINGS (여기서 품질 조정)
-          # ============================================================
-          # steps: 디노이징 반복 횟수. 높을수록 디테일 좋아짐. 12=기본, 20~30=고품질, 시간 비례 증가
-          # guidance_strength: 입력 이미지 충실도. 높을수록 이미지에 가까움. 너무 높으면 artifact
-          # guidance_rescale: classifier-free guidance 보정. 보통 건드릴 필요 없음
-          # rescale_t: rescale timestep. 보통 건드릴 필요 없음
-          STEPS = 12               # [12=빠름] [20=균형] [30=고품질, 느림]
-          SS_GUIDANCE = 7.5         # 구조 충실도 [5~15, 기본 7.5]
-          SHAPE_GUIDANCE = 7.5      # 형태 선명도 [5~15, 기본 7.5]
-          TEX_GUIDANCE = 1.0        # 텍스처 디테일 [0~5, 기본 1.0, 높이면 색 선명]
-
-          raw_output = pipeline.run(
-              test_image,
-              seed=SEED,
-              preprocess_image=False,
-              sparse_structure_sampler_params={
-                  "steps": STEPS,
-                  "guidance_strength": SS_GUIDANCE,
-                  "guidance_rescale": 0.7,
-                  "rescale_t": 5,
-              },
-              shape_slat_sampler_params={
-                  "steps": STEPS,
-                  "guidance_strength": SHAPE_GUIDANCE,
-                  "guidance_rescale": 0.5,
-                  "rescale_t": 3,
-              },
-              tex_slat_sampler_params={
-                  "steps": STEPS,
-                  "guidance_strength": TEX_GUIDANCE,
-                  "guidance_rescale": 0,
-                  "rescale_t": 3,
-              },
-              pipeline_type="1024_cascade",
-          )
-          elapsed = time.time() - t0
-          print(f"\nDone in {elapsed:.1f}s")
-
-          # Print shim usage stats
-          print(f"\n--- xformers shim stats ---")
-          print(f"  Total calls: {_shim_stats['calls']}")
-          print(f"  BlockDiagonal: {_shim_stats['block_diag']}")
-          print(f"  Dense 4D: {_shim_stats['dense_4d']}")
-          print(f"  Dense 3D: {_shim_stats['dense_3d']}")
-          print(f"  NaN inputs: {_shim_stats['nan_in']}")
-          print(f"  NaN outputs: {_shim_stats['nan_out']}")
-          if _shim_stats['calls'] == 0:
-              print(f"  ⚠️ SHIM NEVER CALLED — attention is using a different backend!")
-          print(f"---")
-
-          # Analyze Stage 1 sparse structure
-          if _captured_ss_coords[0] is not None:
-              ss = _captured_ss_coords[0].numpy() if hasattr(_captured_ss_coords[0], 'numpy') else np.asarray(_captured_ss_coords[0])
-              # ss shape: [N, 4] where col 0=batch, cols 1-3=xyz
-              ss_xyz = ss[:, 1:] if ss.shape[1] == 4 else ss
-              print(f"\n  [Stage 1 Analysis]")
-              print(f"    Voxels: {len(ss_xyz)}")
-              print(f"    Range: X=[{ss_xyz[:,0].min()},{ss_xyz[:,0].max()}], Y=[{ss_xyz[:,1].min()},{ss_xyz[:,1].max()}], Z=[{ss_xyz[:,2].min()},{ss_xyz[:,2].max()}]")
-              ss_span = ss_xyz.max(axis=0) - ss_xyz.min(axis=0) + 1
-              ss_fill = len(ss_xyz) / max(1, ss_span[0]*ss_span[1]*ss_span[2])
-              print(f"    Span: {ss_span}, fill={ss_fill:.4f}")
-              # Check connectivity of Stage 1
-              ss_set = set(map(tuple, ss_xyz))
-              ss_sample = min(5000, len(ss_xyz))
-              ss_idx = np.random.choice(len(ss_xyz), ss_sample, replace=False)
-              ss_nbrs = []
-              for idx in ss_idx:
-                  c = tuple(ss_xyz[idx])
-                  n = sum(1 for dx,dy,dz in [(1,0,0),(-1,0,0),(0,1,0),(0,-1,0),(0,0,1),(0,0,-1)] if (c[0]+dx,c[1]+dy,c[2]+dz) in ss_set)
-                  ss_nbrs.append(n)
-              ss_nbrs = np.array(ss_nbrs)
-              ss_iso = (ss_nbrs == 0).sum()
-              print(f"    Isolated: {ss_iso}/{ss_sample} ({ss_iso/ss_sample*100:.1f}%)")
-              print(f"    Mean neighbors: {ss_nbrs.mean():.2f}")
-              if ss_iso / ss_sample > 0.3:
-                  print(f"    ⚠️ Stage 1 ALREADY fragmented — diffusion/decoder issue!")
-              else:
-                  print(f"    ✓ Stage 1 structure looks connected")
-
-          print(f"Raw output type: {type(raw_output)}")
-
-          # pipeline.run() returns a list (one result per image)
-          output = raw_output[0] if isinstance(raw_output, list) and len(raw_output) > 0 else raw_output
-          print(f"Result type: {type(output)}")
-
-          if hasattr(output, 'vertices'):
-              verts = output.vertices
-              if hasattr(verts, 'cpu'):
-                  verts = verts.cpu().numpy()
-              z_range = float(verts[:,2].max() - verts[:,2].min())
-              xy_range = max(float(verts[:,0].max() - verts[:,0].min()), float(verts[:,1].max() - verts[:,1].min()))
-              print(f"  Mesh: {len(output.vertices)} verts, {len(output.faces)} faces")
-              print(f"  X: [{verts[:,0].min():.3f}, {verts[:,0].max():.3f}]")
-              print(f"  Y: [{verts[:,1].min():.3f}, {verts[:,1].max():.3f}]")
-              print(f"  Z: [{verts[:,2].min():.3f}, {verts[:,2].max():.3f}]")
-              print(f"  Depth ratio: {z_range/xy_range:.1%} {'⚠️ FLAT!' if z_range/xy_range < 0.2 else '✓ 3D'}")
-              print(f"  Face/Vert ratio: {len(output.faces)/len(output.vertices):.3f} (normal ~2.0, fragmented <0.5)")
-
-              # ====== Voxel adjacency diagnostic ======
-              # Check if voxels are continuous (neighbors exist) or scattered
-              coords = output.coords
-              if hasattr(coords, 'cpu'):
-                  coords_np = coords.cpu().numpy()
-              else:
-                  coords_np = np.asarray(coords)
-              print(f"\n  --- Voxel Grid Diagnostic ---")
-              print(f"  Active voxels: {len(coords_np)}")
-              print(f"  Coord range: X=[{coords_np[:,0].min()},{coords_np[:,0].max()}], Y=[{coords_np[:,1].min()},{coords_np[:,1].max()}], Z=[{coords_np[:,2].min()},{coords_np[:,2].max()}]")
-              grid_span = coords_np.max(axis=0) - coords_np.min(axis=0) + 1
-              print(f"  Grid span: {grid_span} (volume={grid_span[0]*grid_span[1]*grid_span[2]:,})")
-              fill_ratio = len(coords_np) / max(1, grid_span[0]*grid_span[1]*grid_span[2])
-              print(f"  Fill ratio: {fill_ratio:.4f} ({fill_ratio*100:.2f}%)")
-
-              # Check neighbor connectivity (6-connected)
-              coord_set = set(map(tuple, coords_np))
-              offsets = [(1,0,0),(-1,0,0),(0,1,0),(0,-1,0),(0,0,1),(0,0,-1)]
-              sample_size = min(10000, len(coords_np))
-              sample_idx = np.random.choice(len(coords_np), sample_size, replace=False)
-              neighbor_counts = []
-              for idx in sample_idx:
-                  c = tuple(coords_np[idx])
-                  n = sum(1 for dx,dy,dz in offsets if (c[0]+dx,c[1]+dy,c[2]+dz) in coord_set)
-                  neighbor_counts.append(n)
-              neighbor_counts = np.array(neighbor_counts)
-              isolated = (neighbor_counts == 0).sum()
-              print(f"  Neighbor connectivity (sampled {sample_size}):")
-              print(f"    Isolated (0 neighbors): {isolated} ({isolated/sample_size*100:.1f}%)")
-              print(f"    1 neighbor: {(neighbor_counts==1).sum()} ({(neighbor_counts==1).sum()/sample_size*100:.1f}%)")
-              print(f"    2+ neighbors: {(neighbor_counts>=2).sum()} ({(neighbor_counts>=2).sum()/sample_size*100:.1f}%)")
-              print(f"    Mean neighbors: {neighbor_counts.mean():.2f}")
-              if isolated / sample_size > 0.5:
-                  print(f"    ⚠️ >50% ISOLATED — shape decoder (spconv) producing scattered voxels!")
-              elif isolated / sample_size > 0.1:
-                  print(f"    ⚠️ >10% isolated — some decoder issues")
-              else:
-                  print(f"    ✓ Voxels are well-connected — mesh extraction issue")
-
-              # Render preview in Colab
-              import matplotlib
-              matplotlib.use('Agg')
-              import matplotlib.pyplot as plt
-              fig, axes = plt.subplots(1, 3, figsize=(15, 5))
-              for ax, (title, i, j) in zip(axes, [('Front XY', 0, 1), ('Side XZ', 0, 2), ('Side YZ', 1, 2)]):
-                  ax.set_title(title)
-                  sample = np.random.choice(len(verts), min(20000, len(verts)), replace=False)
-                  ax.scatter(verts[sample, i], verts[sample, j], s=0.05, alpha=0.3)
-                  ax.set_aspect('equal')
-              plt.tight_layout()
-              plt.savefig('/content/mesh_preview.png', dpi=150)
-              plt.show()
-              print("  Preview saved: /content/mesh_preview.png")
-
-          elif isinstance(output, dict):
-              for k, v in output.items():
-                  if hasattr(v, 'shape'):
-                      print(f"  {k}: shape={v.shape}")
-                  else:
-                      print(f"  {k}: {type(v).__name__}")
-          else:
-              print(f"  Content: {output}")
-
-          # ====== Mesh Quality Check (replaces FDG intercept) ======
-          if hasattr(output, 'vertices') and hasattr(output, 'faces'):
-              nv, nf = len(output.vertices), len(output.faces)
-              r = nf / max(1, nv)
-              print(f"\n--- Mesh Quality ---")
-              print(f"  {nv} verts, {nf} faces, ratio={r:.3f}")
-              if r < 0.5:
-                  print(f"  DUST detected! Face/Vert ratio should be ~2.0")
-              else:
-                  print(f"  Mesh looks healthy (ratio ~2.0)")
-
-          print("\nSUCCESS")
-      except Exception as e:
-          print(f"\nFAILED ({time.time()-t0:.1f}s): {e}")
-          import traceback
-          traceback.print_exc()
-
-  # ================================================================
-  # J) Mesh Export
-  # ================================================================
-  - type: markdown
-    source: |
-      ## J) Mesh Export (Optional)
-
-  - type: code
-    source: |
-      #@title J) GLB Export { run: "auto" }
-      import os, time, torch
-
-      if 'output' not in dir():
-          raise RuntimeError("Run Cell I first.")
-
-      # ============================================================
-      # GLB EXPORT QUALITY (여기서 메시/텍스처 품질 조정)
-      # ============================================================
-      # DECIMATION_TARGET: 최종 폴리곤(face) 수. 높을수록 디테일 좋음, 파일 커짐
-      #   100000 = 경량 (AR/웹용)
-      #   300000 = 기본 (HF Space 기본값)
-      #   500000 = 고품질
-      #  1000000 = 최고품질 (example.py 기본값, 파일 ~50MB)
-      # TEXTURE_SIZE: PBR 텍스처 해상도. 높을수록 표면 디테일 선명
-      #   1024 = 경량
-      #   2048 = 기본
-      #   4096 = 고품질 (VRAM 더 사용)
-      #@markdown ### Export Settings
-      DECIMATION_TARGET = 300000   #@param {type:"integer"}
-      TEXTURE_SIZE = 2048          #@param [1024, 2048, 4096] {type:"raw"}
-
-      # ================================================================
-      # o_voxel to_glb (PBR textured mesh)
-      # ================================================================
-      print("=" * 60)
-      print("GLB Export via o_voxel.postprocess.to_glb")
-      print("=" * 60)
-
-      required = ["nvdiffrast", "cumesh", "o_voxel"]
-      missing = [e for e in required if not NATIVE_EXT_STATUS.get(e)]
-
-      if missing:
-          raise RuntimeError(f"Missing native extensions: {missing}. Re-run Cell E.")
-
-      import o_voxel
-      t0 = time.time()
-      glb = o_voxel.postprocess.to_glb(
-          vertices          = output.vertices,
-          faces             = output.faces,
-          attr_volume       = output.attrs,
-          coords            = output.coords,
-          attr_layout       = output.layout,
-          voxel_size        = output.voxel_size,
-          aabb              = [[-0.5, -0.5, -0.5], [0.5, 0.5, 0.5]],
-          decimation_target = DECIMATION_TARGET,
-          texture_size      = TEXTURE_SIZE,
-          remesh            = True,
-          remesh_band       = 1,
-          remesh_project    = 0,
-          verbose           = True,
-      )
-      out_path = "/content/trellis2_output.glb"
-      glb.export(out_path)
-      print(f"\nExported: {out_path} ({os.path.getsize(out_path)/1e6:.1f} MB, {time.time()-t0:.0f}s)")
-
-      # ================================================================
-      # Download
-      # ================================================================
-      from google.colab import files
-      print(f"Downloading: {out_path}")
-      files.download(out_path)
-
-  # ================================================================
-  # K) Gradio API
-  # ================================================================
-  - type: markdown
-    source: |
-      ## K) Gradio API Endpoint
+      ## I) Gradio API Endpoint
 
       이미지를 업로드하면 GLB 파일을 반환하는 API 엔드포인트를 실행합니다.
       `share=True`로 외부 접속 가능한 공개 URL이 생성됩니다.
 
   - type: code
     source: |
-      #@title K) Gradio API Server { run: "auto" }
+      #@title I) Gradio API Server { run: "auto" }
       import subprocess, sys
-      # gradio + rembg 설치 (Cell K 단독 실행 시에도 동작하도록)
+      # gradio + rembg 설치 (Cell I 단독 실행 시에도 동작하도록)
       for _pkg in ["gradio", "rembg[gpu]"]:
           subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", _pkg], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
@@ -1752,7 +1338,21 @@ cells:
           print(f"Total: {time.time()-t_total:.1f}s")
 
           torch.cuda.empty_cache()
-          return out_path
+
+          # Export 후 메타데이터 (trimesh 없이)
+          export_size_kb = int(os.path.getsize(out_path) / 1024)
+          metadata = {
+              "raw_vertices": len(result.vertices),
+              "raw_faces": len(result.faces),
+              "decimation_target": decimation_target,
+              "texture_size": texture_size,
+              "export_file_size_kb": export_size_kb,
+              "elapsed_seconds": round(time.time() - t_total, 1),
+              "seed": seed,
+              "steps": steps,
+          }
+
+          return out_path, metadata
 
       # --- Gradio UI ---
       with gr.Blocks(title="TRELLIS.2 — Image to 3D") as demo:
@@ -1776,12 +1376,14 @@ cells:
                   run_btn = gr.Button("3D 생성", variant="primary")
               with gr.Column():
                   glb_output = gr.File(label="GLB 다운로드")
+                  metadata_output = gr.JSON(label="메타데이터", visible=False)
                   model_3d = gr.Model3D(label="3D 미리보기")
 
           run_btn.click(
               fn=image_to_glb,
               inputs=[img_input, seed, randomize, steps, ss_guide, slat_guide, tex_guide, decimate, tex_size],
-              outputs=[glb_output],
+              outputs=[glb_output, metadata_output],
+              api_name="generate",
           ).then(
               fn=lambda x: x,
               inputs=[glb_output],
