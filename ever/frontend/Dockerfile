@@ -26,6 +26,7 @@ FROM base AS build
 COPY --from=deps /app/frontend/node_modules /app/frontend/node_modules
 COPY --from=deps /app/sdk /app/sdk
 COPY frontend /app/frontend
+RUN ln -s /app/frontend/node_modules /app/node_modules
 WORKDIR /app/frontend
 RUN pnpm build
 
@@ -34,6 +35,7 @@ FROM base AS dev
 COPY --from=deps /app/frontend/node_modules /app/frontend/node_modules
 COPY --from=deps /app/sdk /app/sdk
 COPY frontend /app/frontend
+RUN ln -s /app/frontend/node_modules /app/node_modules
 WORKDIR /app/frontend
 EXPOSE 3000
 CMD ["pnpm", "dev"]
