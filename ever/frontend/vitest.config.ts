@@ -1,10 +1,24 @@
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vitest/config'
 
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
+
 export default defineConfig({
+  resolve: {
+    alias: {
+      '@': path.resolve(__dirname, '.'),
+      '@general': path.resolve(__dirname, './tests/general'),
+    },
+  },
   test: {
-    environment: 'node',
+    environment: 'jsdom',
     globals: true,
-    include: ['lib/**/*.test.ts'],
+    setupFiles: ['./tests/general/setup.ts'],
+    include: [
+      'lib/**/*.test.ts',
+      'tests/unit/**/*.test.ts',
+    ],
     passWithNoTests: true,
   },
 })
