@@ -15,8 +15,8 @@
 - [x] Cell D2: Qwen2.5-VL-3B Captioner (bf16 + SDPA)
 - [x] Cell E: Preprocessing + Auto-Captioning 함수
 - [x] Cell F: VLM-Guided Prompt Builder (Anchor-Delta 패턴)
-- [x] Cell G: Single Inference Test (캡셔닝 → 프롬프트 → 추론)
-- [x] Cell H: Gradio App + API Endpoint
+- [x] ~~Cell G: Single Inference Test~~ (제거됨 — Gradio API 전용으로 전환)
+- [x] Cell G: Gradio App + API Endpoint (구 Cell H)
 
 ## Notebook Generation
 - [x] notebook_manifest.yaml 작성
@@ -67,7 +67,7 @@
 
 ## 캡션 구조적 특징 + 앞/뒤 동시 입력 (2026-03-06 Session 4 후반)
 - [x] 캡션 프롬프트에 hood/zipper/collar 구조적 특징 추가
-- [x] 앞/뒤 사진 동시 업로드 → 독립 T-pose 생성 (Cell G, H)
+- [x] 앞/뒤 사진 동시 업로드 → 독립 T-pose 생성 (Cell G Gradio)
 - [x] 2-stage 파이프라인 시도 (front T-pose → back 형태 추종) → 색상/재질 손실로 revert
 - [x] Stage 1.5 hood fold 시도 → in-context conditioning이 텍스트 오버라이드 불가 확인 → revert
 - [x] 이미지 순서 변경 시도 (back first) → 퀄리티 개선 없음 → revert
