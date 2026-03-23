@@ -140,7 +140,10 @@ GLB 에셋: MHR 기준
 - GA-03~08: ✅ (경로 C, Blender 5.1, garment_L.glb 541KB 8/8 PASS)
 - `ever/frontend/public/models/garment_L.glb` 배치 완료
 
-**현재 스프린트**: 빌드 복구 + 런타임 연결부. 상세는 `task.md` 참조.
+**빌드+런타임 스프린트 완료** (2026-03-23): RT-01~09 전항 PASS, 프리셋 9종 120fps, bone-config 축 매핑 확정
+
+**현재 스프린트**: Sprint 3 — MediaPipe 실시간 포즈 + Facing 감지. 상세는 `task.md` 참조.
+**전제**: `feat/ar-prototype` → dev 머지 후 시작. 사전 분석: `docs/research/ar-prototype-code-analysis.md`
 
 ---
 
@@ -218,23 +221,46 @@ GLB 에셋: MHR 기준
 
 ---
 
-### Sprint 3: MediaPipe 포즈 드라이버 연결 (1주)
+### Sprint 3: MediaPipe 포즈 드라이버 연결 (1주) ← ★ 현재
 
-**목표**: 디버그 포즈 대신 실시간 카메라 추적으로 전환
+**목표**: ar-prototype 포즈 코드 통합 + facing 감지 버그 수정 + 실시간 AR
 
+**전제**: `feat/ar-prototype`이 dev에 머지된 상태
+
+**Phase 0 — dev pull**:
+| ID | 작업 | 산출물 |
+|----|------|--------|
+| S3-00 | dev pull + ar-prototype 코드 확보 | 최신 dev 기반 브랜치 |
+
+**Phase 1 — 코드 통합**:
 | ID | 작업 | 설명 | 산출물 |
 |----|------|------|--------|
-| S3-01 | BodyTracker | MediaPipe Pose Lite 초기화 + onFrame 콜백 | `lib/ar/body-tracker.ts` |
-| S3-02 | PoseMapper | 33 관절 좌표 → MHR 본 쿼터니언 변환 (swing-twist yaw, arm path) | `lib/ar/pose-mapper.ts` |
-| S3-03 | PoseDriver | useFrame에서 매 프레임 skeleton.bones[i].quaternion 갱신 | `components/PoseDriver.tsx` |
-| S3-04 | QualityGate | reject/freeze/unfreeze 로직 | `lib/ar/quality-gate.ts` |
-| S3-05 | CameraFeed | VideoTexture 배경 + AR 오버레이 합성 | `components/CameraFeed.tsx` |
-| S3-06 | 통합 검증 | 카메라 → 포즈 추적 → 의류 실시간 변형 → 30fps | 영상 증적 |
+| S3-01 | 코드 이동 + import 정리 | ar-prototype → `lib/ar/pose/` 이동, 타입 통합 | `pnpm build` PASS |
+| S3-02 | 스무딩 통일 | 1-Euro Filter 유지, LandmarkSmoother 제거 | 단일 스무딩 전략 |
+
+**Phase 2 — Facing 감지 (핵심 신규)**:
+| ID | 작업 | 설명 | 산출물 |
+|----|------|------|--------|
+| S3-03 | facingDetector | 복합 판정 (어깨순서+코vis+귀대칭, 2/3 동의) + 연속 프레임 안정화 | `facing-detector.ts` + 테스트 |
+| S3-04 | freeze 통합 | usePoseApplication에 facing→freeze/unfreeze 전환, slerp 보간 | 수정된 usePoseApplication |
+
+**Phase 3 — 실시간 연결**:
+| ID | 작업 | 설명 | 산출물 |
+|----|------|------|--------|
+| S3-05 | CameraFeed | 웹캠 → R3F 배경 + 미러링 | `CameraFeed.tsx` |
+| S3-06 | PoseDriver | useFrame 매 프레임 bone 갱신 + facing 연동 | `PoseDriver.tsx` |
+| S3-07 | TryOnScene 통합 | 카메라+포즈+의류 통합, 디버그/라이브 모드 전환 | 수정된 TryOnScene |
+
+**Phase 4 — 검증**:
+| ID | 작업 | 산출물 |
+|----|------|--------|
+| S3-08 | E2E 검증 10항목 | 영상/스크린샷 증적 |
 
 **완료 기준**:
 - 카메라 앞에서 팔 올리면 의류 소매가 따라 올라감
-- 뒤돌기 시 freeze, 복귀 시 unfreeze
+- **뒤돌기 시 freeze, 복귀 시 unfreeze** (facing 감지)
 - 30fps 유지
+- 참고 분석: `docs/research/ar-prototype-code-analysis.md`
 
 ---
 
@@ -352,9 +378,10 @@ GLB 에셋: MHR 기준
   RT-01~09 전체 완료, 프리셋 9종 검증, 120fps, ROM 토글
   bone-config 축 매핑 확정 (X=회전, Y=외전, Z=굴곡)
 
-★ 현재 (1주) ── MediaPipe 연결
-  BodyTracker + PoseMapper + PoseDriver + CameraFeed
-  → "카메라 앞에서 팔 올리면 소매가 따라 올라가는가?" 확인
+★ 현재 (1주) ── MediaPipe 실시간 포즈 + Facing 감지
+  ar-prototype 통합 + facingDetector + CameraFeed + PoseDriver
+  → "카메라 앞에서 팔 올리면 소매 따라감, 뒤돌면 freeze" 확인
+  전제: feat/ar-prototype → dev 머지 후 시작
 
 이후 (1주) ── 확장
   사이즈 매칭 + 교체 UI + 5벌

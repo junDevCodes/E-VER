@@ -135,3 +135,80 @@
 - [x] 브라우저에서 garment_L.glb 로드 → rebind 성공
 - [x] 디버그 포즈 9종 프리셋 검증 통과
 - [x] 정적 GLB 로드 시 에러 처리 동작 (trellis2_output.glb REJECTED)
+
+---
+
+## 현재 스프린트: MediaPipe 실시간 포즈 (Sprint 3)
+
+### S3-00: dev pull + ar-prototype 코드 확보
+
+- [ ] `git pull origin dev` 완료
+- [ ] ar-prototype 포즈 코드 존재 확인 (landmarkPoseSolver, usePoseTracker 등)
+- [ ] 충돌 해소 + `pnpm build` 통과
+
+### S3-01: 코드 이동 + import 정리
+
+- [ ] ar-prototype 코드 → `ever/frontend/lib/ar/pose/` 이동 (또는 머지 경로 확인)
+- [ ] import 경로 조정
+- [ ] 타입 중복 해소 (LANDMARK 상수 등)
+- [ ] `pnpm build` 통과
+
+### S3-02: 스무딩 전략 통일
+
+- [ ] 1-Euro Filter 유지, LandmarkSmoother 제거
+- [ ] usePoseTracker 스무딩 교체
+
+### S3-03: facingDetector 신규 작성
+
+- [ ] `lib/ar/pose/facing-detector.ts` 작성
+- [ ] 복합 판정 3신호: 어깨 순서 + 코 visibility + 귀 대칭
+- [ ] 연속 프레임 안정화 (후면 5프레임, 정면 3프레임)
+- [ ] 단위 테스트 작성
+
+### S3-04: usePoseApplication freeze 통합
+
+- [ ] facing 판정 → isFrontFacing 분기
+- [ ] 후면 시 frozenPose 유지
+- [ ] freeze ↔ unfreeze slerp 전환
+
+### S3-05: CameraFeed 컴포넌트
+
+- [ ] 웹캠 → video → R3F 배경 (또는 HTML 오버레이)
+- [ ] 미러링 적용
+- [ ] 카메라 권한 실패 폴백
+
+### S3-06: PoseDriver
+
+- [ ] `useFrame`에서 매 프레임 landmarks → bone rotation 적용
+- [ ] facingDetector 연동
+- [ ] DebugPosePlayer와 모드 전환
+
+### S3-07: TryOnScene 통합
+
+- [ ] CameraFeed + PoseDriver + 의류 통합
+- [ ] 디버그/라이브 모드 전환 UI
+- [ ] 아바타 투명도 조절
+
+### S3-08: E2E 브라우저 검증
+
+- [ ] 카메라 활성화 정상
+- [ ] 포즈 추적 시작
+- [ ] 의류 로드 + rebind
+- [ ] 팔 올림 → 소매 따라감
+- [ ] 팔 벌림 → 겨드랑이 정상
+- [ ] 몸통 비틀기 → 의류 따라감
+- [ ] **뒤돌기 → freeze (팔 반전 없음)**
+- [ ] **정면 복귀 → slerp 복원**
+- [ ] 30fps 이상
+- [ ] 디버그 ↔ 라이브 전환 정상
+
+---
+
+## Sprint 3 완료 게이트
+
+- [ ] `pnpm build` 통과
+- [ ] ar-prototype 포즈 코드 통합 완료
+- [ ] facing 감지 동작 (뒤돌기 freeze, 복귀 unfreeze)
+- [ ] 카메라 → 포즈 → 의류 실시간 변형
+- [ ] 30fps 유지
+- [ ] E2E 10개 항목 통과
