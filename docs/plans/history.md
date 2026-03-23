@@ -336,6 +336,38 @@
 
 ---
 
+### 2026-03-23: V-00 계약 확정 — 앵커/단위/비율/프로필
+
+**범위**: 입체화 파이프라인 전체의 입력/출력/검증 기준을 단일 config로 확정
+
+**산출물**:
+- `scripts/garment_volumize_config.py` — 350줄, 전체 계약 정의 + self-test + CLI
+  - **단위 정책**: Blender m / config cm / 리포트 cm, `cm_to_m()` / `m_to_cm()` 단일 진입점
+  - **앵커 스키마**: `ANC_*` 8개 (hps, shoulder_L/R, hem_center, cuff_L/R, armhole_L/R)
+  - **seam landmark**: `SL_*` 4개 (center_front/back, side_seam_L/R)
+  - **앵커 JSON export**: `export_anchor_json()` → `anchor_positions.json`
+  - **TEMPLATE_RATIO**: ring 6개 a:b 비율 (R0 1.8 ~ R5 1.2, 맨투맨 기준)
+  - **SILHOUETTE_PROFILES**: standard(8/10/6mm) / fitted(4/6/4mm) / relaxed(15/18/10mm)
+  - **GarmentSpec**: 고정값 5개 + ToleranceSpec (±0.5~1.0cm)
+  - **ellipse_perimeter_ramanujan()**: Ramanujan 2차 근사
+  - **cage topology**: torso 6×32=192 + sleeve 5×16=80×2 = 352 verts
+  - Blender 헬퍼: `create_anchors_in_blender()` (Empty 생성)
+
+**검증**: self-test 전항 PASS (앵커 수, ring 매칭, ratio 범위, 단위 왕복, Ramanujan 원 검증)
+
+---
+
+### 2026-03-23: dev 머지 — 백엔드 auth/SDK/garment-sizes + showcase UI
+
+**범위**: origin/dev 최신 커밋 머지 (충돌 0건)
+
+**dev 주요 변경사항**:
+- 백엔드: auth 리팩토링(이메일 인증, Google OAuth, 쿠키 기반 refresh token), SDK API, garment-sizes CRUD
+- 프론트엔드: showcase 페이지, 의류 목록 컴포넌트 API 연동
+- 인프라: Docker 설정
+
+---
+
 ## 미완료 블로커 (2026-03-23)
 
 | 항목 | 상태 | 블로커 |
@@ -343,8 +375,9 @@
 | 빌드 복구 | ✅ 완료 | pnpm build PASS, 548 tests PASS |
 | 런타임 연결부 | ✅ 완료 | RT-03~08 전체 구현 |
 | 브라우저 E2E | ✅ 완료 | RT-09 프리셋 9종 검증, 120fps |
-| 리깅된 의류 GLB | ✅ 완료 | garment_L.glb 8/8 PASS |
-| MediaPipe 연결 | ⬜ Sprint 3 | ar-prototype 머지 대기 → 통합 + facing 감지 |
+| 리깅된 의류 GLB | ✅ 완료 | garment_L.glb 8/8 PASS (평면 기반) |
+| **의류 입체화** | **⬜ 현재** | V-00 완료, V-01~12 진행 필요 |
+| MediaPipe 연결 | ⬜ 보류 | ar-prototype 머지 대기 (S3 백업 보존) |
 | A2B 최적화 | ⬜ Level 2 | measure_mesh + gradient descent |
 | Cloth Sim 자동화 | ⬜ Level 2 | Docker + Blender 헤드리스 |
 | ML 학습 데이터 | ⬜ Level 3 | Level 2 운영 시 축적 |

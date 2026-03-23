@@ -1,225 +1,217 @@
-# 의류 에셋 파이프라인 검증 체크리스트
+# 의류 입체화 검증 체크리스트
 
-기준일: 2026-03-22
-문서 정의: 현재 스프린트(의류 에셋) 및 이후 단계 검증 항목 관리
+기준일: 2026-03-23
+문서 정의: 의류 입체화 (Garment Volumization) 스프린트 검증 항목 관리
 관련 문서: `plan.md`(전체 계획), `task.md`(현재 태스크), `history.md`(완료 이력)
 
 ---
 
-## 현재 스프린트: 의류 에셋 파이프라인
+## 이전 스프린트 (완료)
 
-### GA-01: bone contract ✅ (3차 리뷰 PASS)
+### GA-01~08: 의류 에셋 파이프라인 ✅
 
-- [x] `scripts/extract_mhr_bones.py` 작성
-- [x] `rigged_avatar.glb` → `lib/ar/mhr-bones.ts` 자동 생성 확인
-- [x] garment type별 required bones 분리 (UPPER 16본 / LOWER 8본 / FULL 22본)
-- [x] Blender 스크립트 본 이름과 교차 확인 (auto_rig + batch_auto_rig 모두 PASS)
-- [x] 상의 GLB에 다리 본 없어도 valid 판정 (오탐 방지)
-- [x] TS 주석 동적 카운트 (하드코딩 15/19 → len() 동적)
-- [x] JSON 단일 소스 (`mhr_bones_dump.json`) — Blender 스크립트 동기화
-- [x] Python↔TS↔JSON↔Blender 4자 정합성 검증 에러 0건
+- [x] bone contract 확정 (mhr-bones.ts, 16/8/22본)
+- [x] validate_glb.py 동작 (8항목, PASS/REJECTED)
+- [x] garment_L.glb 생성 (541KB, 8K verts, 8/8 PASS)
+- [x] public/models/ 배치 완료
 
-### GA-02: GLB 검증 도구 ✅
+### RT-01~09: 빌드 복구 + 런타임 + E2E ✅
 
-- [x] `scripts/validate_glb.py` 작성
-- [x] SkinnedMesh 검증 동작
-- [x] JOINTS_0 / WEIGHTS_0 검증 동작
-- [x] node.skin 연결 검증 동작
-- [x] 정적 GLB(trellis2_output.glb) → REJECTED 정상 반환
-
-### GA-03~08: 의류 메시 확보 ~ 최종 검증 ✅
-
-- [x] 경로 C (아바타 추출) 선택, `blender_extract_garment.py` 실행
-- [x] 8,155 verts (5K~8K 범위)
-- [x] Shape Key 제거 (`shape_key_clear()`)
-- [x] Blender 5.1에서 포즈 추종 확인 (l_uparm 회전 → 소매 따라감)
-- [x] `blender_export_garment.py`로 SkinnedMesh export
-- [x] `validate_glb.py` → **8/8 PASS** (541KB)
-- [x] `ever/frontend/public/models/garment_L.glb` 배치 완료
+- [x] pnpm build PASS (Next.js 16.1.6, 548 tests)
+- [x] AvatarLoader, GarmentLoader, rebindGarment 구현
+- [x] DebugPosePlayer + TryOnScene 구현
+- [x] 프리셋 9종 검증 (120fps)
+- [x] bone-config.ts 축 매핑 확정
 
 ---
 
-## 스프린트 완료 게이트 ✅ (2026-03-22 완료)
+## 현재 스프린트: 의류 입체화 (Volumization)
 
-- [x] bone contract 확정 (mhr-bones.ts 존재)
-- [x] validate_glb.py 동작 (PASS/REJECTED 판정)
-- [x] 리깅된 의류 GLB 1벌 (SkinnedMesh, 126본 skin joints, 상의 16본 PASS)
-- [x] Blender 포즈 추종 확인
-- [x] validate_glb.py PASS (8/8)
-- [x] public/models/ 배치 (garment_L.glb, 541KB)
+### 병렬 실행 구조
 
----
+```
+Step 0: V-00 (단독) ✅ ────────────────────────────────────────
+Step 1: Session A [V-01~03 cage]  ∥  Session B [V-04~05 solver]
+Step 2: V-06 합류 (arc-length) ───────────────────────────────
+Step 3: Session A [V-07~08 transfer] ∥ Session B [V-09~10 verify]
+Step 4: V-11~12 (순차) ──────────────────────────────────────
+```
 
-## 현재 스프린트: 빌드 복구 + 런타임 연결부
+### V-00: 계약 확정 — 앵커/단위/비율/프로필 [Step 0, 단독] ✅
 
-### RT-01: 빌드 복구 ✅
+- [x] 단위 정책 확정: Blender 내부 m, config cm, 리포트 cm
+- [x] 변환 진입점 단일화 (cm → m 변환 1곳에서만)
+- [x] 앵커 스키마 정의 (ANC_* Named Empty 8개)
+- [x] seam landmark 정의 (SL_center_front/back, SL_side_seam_L/R)
+- [x] 앵커 JSON export 기능 (`anchor_positions.json`)
+- [x] TEMPLATE_RATIO 정의 (ring별 a:b 목표 비율, 맨투맨 기준)
+- [x] SILHOUETTE_PROFILES 정의 (standard/fitted/relaxed, mm 단위)
+- [x] 고정값 5개 정의 (shoulder, total_length, sleeve, chest_flat_eq, hem_flat_eq)
+- [x] `scripts/garment_volumize_config.py` 작성
 
-- [x] tsconfig.json `.next/dev/types/**/*.ts` — Next.js 16 자동 관리, 제거 불필요
-- [x] `.next/` 캐시 삭제 후 클린 빌드 통과
-- [x] 깨진 import 해소 — body-measurement 모듈 존재, import 정상
-- [x] 테스트 파일 정리 — 531 tests 전수 통과
-- [x] `pnpm build` 통과 (Next.js 16.1.6 Turbopack, 4.9s)
+### V-01: Torso 6-Ring + Canonical Cage [Step 1, Session A]
 
-### RT-02: vitest 환경 구축 ✅
+- [ ] ring 6개 Z 높이 탐색 (R0~R5)
+- [ ] garment vertex 추출 (ring별 측정용)
+- [ ] seam landmark 탐색 (center_front/back, side_seam_L/R)
+- [ ] canonical cage 생성: ring당 32 vertex 고정 topology
+- [ ] 4사분면 vertex 정렬 (front/right/back/left × 8)
+- [ ] ring 간 quad face 연결
+- [ ] body 단면에 대한 vertex 매핑 기록
 
-- [x] vitest devDependency 설치 (vitest ^3.2.1)
-- [x] `vitest.config.ts` 존재
-- [x] `pnpm test:unit` 동작 (22 files, 531 tests PASS)
+### V-02: Sleeve 5-Ring + Canonical Cage [Step 1, Session A]
 
-### RT-03: 런타임 asset validator ✅
+- [ ] arm axis 추출 (bind pose 기준 local axis)
+- [ ] ring 5개 위치 결정 (S0~S4, arm axis 거리 비율)
+- [ ] sleeve vertex 추출 (arm axis 직교 평면 기준)
+- [ ] canonical cage 생성: ring당 16 vertex (원형 균등)
+- [ ] S0 ↔ torso R1 seam 연속성 보장
+- [ ] 좌/우 소매 독립 생성
 
-- [x] `lib/ar/runtime-validator.ts` 작성 (4개 검증: SkinnedMesh, Skeleton, RequiredBones, Scale)
-- [x] SkinnedMesh 존재 확인
-- [x] 필수 본 존재 확인 (mhr-bones.ts 연동)
-- [x] 스케일 범위 검증 (0.01m ~ 10m)
-- [x] 11 unit tests PASS
+### V-03: Body 단면 계측 [Step 1, Session A]
 
-### RT-04: AvatarLoader ✅
+- [ ] ring별 body_half_width 계측
+- [ ] ring별 body_half_depth 계측
+- [ ] ring별 body_center_x, body_center_y 저장
+- [ ] a_min, b_min 계산 (body + silhouette_profile clearance)
+- [ ] 소매: arm body 반지름 계측
+- [ ] `scripts/blender_proxy_cage.py` 작성
 
-- [x] `lib/ar/avatar-loader.ts` 작성
-- [x] GLTFLoader로 rigged_avatar.glb 로드
-- [x] skeleton/bones/bindMatrix 추출
-- [x] boneMap (name→Bone) 구축
-- [x] disposeAvatar() 리소스 해제
+### V-04: Ellipse Section Solver [Step 1, Session B]
 
-### RT-05: GarmentLoader ✅
+- [ ] Ramanujan 근사 함수 구현
+- [ ] ratio 기반 유일 해 탐색 (a = ratio × b, bisection)
+- [ ] a_min / b_min 제약 적용 (한쪽 고정 → 나머지 역산)
+- [ ] 단위 변환 정확성 확인 (cm → m → 계산 → cm 리포트)
+- [ ] torso 6-ring 전체 solve 동작
 
-- [x] `lib/ar/garment-loader.ts` 작성
-- [x] GLTFLoader + DRACOLoader로 garment GLB 로드
-- [x] runtime-validator 연동 (실패 시 throw)
-- [x] disposeGarment() 리소스 해제
+### V-05: Impossibility 판정 + 권고 [Step 1, Session B]
 
-### RT-06: rebindGarment ✅
+- [ ] P_min > P_target 감지
+- [ ] gap_cm 계산
+- [ ] 한 치수 업 권고 메시지 생성
+- [ ] silhouette_profile 다운그레이드 시 재계산 리포트
+- [ ] 정상 사이즈에서 impossibility 미발생 확인
 
-- [x] `lib/ar/garment-binder.ts` 작성
-- [x] `garmentMesh.bind(avatar.skeleton, avatar.bindMatrix)` 동작
-- [x] 본 이름 매칭 검증 (garment ⊂ avatar)
-- [x] 본 수/순서 불일치 경고
-- [x] 6 unit tests PASS
+### V-06: Arc-Length 기반 Vertex 재배치 [Step 2, 합류]
 
-### RT-07: DebugPosePlayer ✅
+- [ ] seam landmark 4개 사전 정의 (SL_*)
+- [ ] 누적 arc-length 비율 s ∈ [0,1] 계산 (시작: center_front)
+- [ ] seam landmark의 s 값 고정
+- [ ] 목표 ellipse에서 동일 s 위치 매핑
+- [ ] vertex 이동 실행
+- [ ] **seam landmark 순서 역전 0건 확인**
+- [ ] side seam, center front/back 위치 보존 확인
+- [ ] `scripts/blender_sectional_solve.py` 작성
 
-- [x] `components/DebugPosePlayer.tsx` 작성
-- [x] 슬라이더로 본 회전 (c_spine2, l_uparm, r_uparm, l_lowarm, r_lowarm, l_upleg, r_upleg)
-- [x] 프리셋 포즈 버튼 (T-pose, 양팔 올림, 양팔 벌림, 비틀기, 다리 앞으로)
-- [x] Reset 버튼
+### V-07: Cage → Dense Mesh Transfer [Step 3, Session A]
 
-### RT-08: TryOnScene + 검증 페이지 ✅
+- [ ] Surface Deform modifier 적용 (1차)
+- [ ] torso와 sleeve 별도 transfer
+- [ ] bind 성공 확인
+- [ ] bind 실패 시 cage-driven Lattice 폴백 동작
+- [ ] transfer 후 garment mesh 외형 검사 (육안)
 
-- [x] `components/TryOnScene.tsx` 작성
-- [x] R3F Canvas: 아바타(반투명 0.3) + 의류 + OrbitControls + Grid
-- [x] `/fit-test` 페이지 교체 (기존 비전 페이지는 `/vision-harness`에 보존)
+### V-08: Smoothing + Seam 보정 [Step 3, Session A]
 
-### RT-09: 브라우저 E2E 검증 ✅
+- [ ] Corrective Smooth modifier 적용 (factor 0.3~0.5, iter 5~8)
+- [ ] neck opening vertex 연속성 확인 (soft)
+- [ ] armhole continuity 확인: torso↔sleeve 경계 vertex 거리 < 0.5cm (soft)
+- [ ] seam vertex group 기반 국소 smooth
+- [ ] 불일치 시 average snap 보정
+- [ ] `scripts/blender_cage_transfer.py` 작성
 
-- [x] garment_L.glb 로드 성공 (126 bones, 1 mesh, FPS 120)
-- [x] trellis2_output.glb → validator REJECTED → 에러 UI 표시 (드롭다운 전환)
-- [x] 디버그 포즈 검증 (프리셋 9종 + 관절별 3축 슬라이더):
-  - [x] 차렷 → 팔 밀착 직립 정상
-  - [x] T-Pose → 양팔 수평 정상 (uparm Y=45)
-  - [x] A-Pose → 약간 벌린 자연 포즈 정상
-  - [x] 양팔 앞으로 → 전방 수평 정상
-  - [x] 비틀기 → 상체 회전 정상
-  - [x] 다리 앞으로 → 왼다리 킥 + 무릎 굽힘 정상
-  - [x] 보통/정중/깊은 인사 → 허리 45°/60°/90° 숙임 정상
-- [x] 120fps 유지
-- [x] 축 매핑 확정: X=내외회전, Y=위아래, Z=앞뒤 (L/R 동일 부호)
-- [x] bone-config.ts: 축 라벨 + ROM 범위 (프리셋 실측+50% 마진, UI 토글 ON/OFF)
+### V-09: 5-Metric + 2-Soft 검증 [Step 3, Session B]
 
----
+- [ ] shoulder_width: ANC_shoulder_L↔R 거리, ±0.5cm
+- [ ] total_length: ANC_hps→ANC_hem_center path, ±0.5cm
+- [ ] sleeve_length: ANC_shoulder→ANC_cuff path, ±0.5cm
+- [ ] chest_flat_equiv: R2 perimeter/2, ±1.0cm
+- [ ] hem_flat_equiv: R5 perimeter/2, ±1.0cm
+- [ ] [soft] neck_opening 연속성
+- [ ] [soft] armhole_continuity L/R < 0.5cm
+- [ ] 검증 리포트 출력 (cm 단위)
+- [ ] **anchor 재현성: 동일 파일 재측정 편차 <= 0.2cm**
 
-## 스프린트 완료 게이트 ✅ (2026-03-23 완료)
+### V-10: Clearance Ray Test [Step 3, Session B]
 
-- [x] `pnpm build` 통과 (Next.js 16.1.6 Turbopack)
-- [x] `pnpm test` 동작 (24 files, 548 tests PASS)
-- [x] 브라우저에서 garment_L.glb 로드 → rebind 성공
-- [x] 디버그 포즈 9종 프리셋 검증 통과
-- [x] 정적 GLB 로드 시 에러 처리 동작 (trellis2_output.glb REJECTED)
+- [ ] solidify 후 inner surface 기준 계측
+- [ ] body → garment inner surface 최소 거리 계산
+- [ ] 관통 (음수 거리) = 0건
+- [ ] very tight (< 0.3cm) < 5% vertices
+- [ ] clearance 리포트 출력
+- [ ] `scripts/blender_verify_fit.py` 작성
 
----
+### V-11: Solidify → Weight Transfer → Export [Step 4, 순차]
 
-## 현재 스프린트: MediaPipe 실시간 포즈 (Sprint 3)
+- [ ] V-09 PASS 확인 후 진행
+- [ ] Solidify modifier 적용 (1~2mm, inward)
+- [ ] V-10 clearance PASS 확인 후 진행
+- [ ] Corrective Smooth 최종
+- [ ] auto_rig_weight_transfer.py 실행
+- [ ] blender_export_garment.py 실행
 
-### S3-00: dev pull + 부족분 추출
+### V-12: validate_glb.py 통과 [Step 4, 순차]
 
-- [ ] `git pull origin dev` 완료
-- [ ] 포즈 파일 7개 존재 여부 확인 (dev에 포함됐는지)
-- [ ] 없는 파일만 `git show origin/feat/ar-prototype:...`으로 추출
-- [ ] 7파일 → `ever/frontend/lib/ar/pose/` 배치
-- [ ] 가져오지 않을 파일 확인 (usePoseTracker, smoothing, landmarkerFactory, segmentation)
-
-### S3-01: import 경로 전면 재작성
-
-- [ ] `@/types/pose` → `@/lib/ar/pose/types` 변환
-- [ ] `@/lib/pose/*` → `@/lib/ar/pose/*` 변환
-- [ ] LANDMARK 상수 중복 해소 (현재 것 유지, re-export)
-- [ ] `pnpm build` 통과
-
-### S3-02: pose-lite-session ↔ solverz 연동
-
-- [ ] pose-lite-session 유지, usePoseTracker 미사용 결정 반영
-- [ ] FrameContract → landmarkPoseSolver 어댑터 작성
-- [ ] `resetToBindPose()` 유틸 추가 (모드 전환 시 Euler/Quaternion 리셋)
-
-### S3-03: facingDetector 신규 작성
-
-- [ ] `lib/ar/pose/facing-detector.ts` 작성
-- [ ] 복합 판정 3신호: 어깨 순서 + 코 visibility + 귀 대칭
-- [ ] **옆모습 = 정면 분류** (보수적 freeze)
-- [ ] **비대칭 히스테리시스**: 후면 5프레임 → freeze, 정면 8프레임 → unfreeze
-- [ ] 단위 테스트 작성
-
-### S3-04: usePoseApplication freeze 통합
-
-- [ ] facing 판정 → isFrontFacing 분기
-- [ ] 후면 시 frozenPose 유지
-- [ ] freeze ↔ unfreeze slerp 전환
-
-### S3-05: CameraFeed 컴포넌트
-
-- [ ] 카메라 공유 전략: useFitTestVision과 같은 video ref 공유
-- [ ] HTML video 위 R3F Canvas 투명 오버레이
-- [ ] 미러링 (CSS scaleX(-1))
-- [ ] 카메라 권한 실패 폴백
-
-### S3-06: PoseDriver
-
-- [ ] `useFrame`에서 매 프레임 landmarks → bone rotation 적용
-- [ ] facingDetector 연동
-- [ ] 모드 전환 시 `resetToBindPose()` 호출
-- [ ] **좌표계 디버그** (landmarkToVec3 ↔ bone-config 축 호환 확인)
-
-### S3-07: TryOnScene 모드 분기
-
-- [ ] `mode: 'debug' | 'live'` 상태 추가
-- [ ] debug → DebugPosePlayer (기존 변경 없음)
-- [ ] live → CameraFeed + PoseDriver (신규)
-- [ ] 전환 시 `resetToBindPose()` 호출
-- [ ] **기존 프리셋 9종 보존** (회귀 방지)
-
-### S3-08: E2E 브라우저 검증
-
-- [ ] 카메라 활성화 정상
-- [ ] 포즈 추적 시작
-- [ ] 의류 로드 + rebind
-- [ ] 팔 올림 → 소매 따라감
-- [ ] 팔 벌림 → 겨드랑이 정상
-- [ ] 몸통 비틀기 → 의류 따라감
-- [ ] **뒤돌기 → freeze (팔 반전 없음)**
-- [ ] **정면 복귀 → slerp 복원**
-- [ ] **옆모습 → freeze 안 걸림**
-- [ ] 30fps 이상
-- [ ] 디버그 ↔ 라이브 전환 정상 (crash 없음)
-- [ ] **회귀: 프리셋 9종 동작 확인**
+- [ ] Load PASS
+- [ ] SkinnedMesh PASS
+- [ ] JOINTS_0 PASS
+- [ ] WEIGHTS_0 PASS
+- [ ] node.skin PASS
+- [ ] Required Bones PASS (상의 16본)
+- [ ] NaN/Inf PASS
+- [ ] Scale PASS
+- [ ] **전체 8/8 PASS**
+- [ ] garment_L_vol.glb 배치 → `ever/frontend/public/models/`
 
 ---
 
-## Sprint 3 완료 게이트
+## 스프린트 완료 게이트
 
-- [ ] `pnpm build` 통과
-- [ ] ar-prototype 솔버 + 적용 로직 통합 완료
-- [ ] facing 감지 동작 (뒤돌기 freeze, 복귀 unfreeze, 옆모습 정면 분류)
-- [ ] 카메라 → 포즈 → 의류 실시간 변형
-- [ ] 30fps 유지
-- [ ] 디버그 모드 회귀 통과 (프리셋 9종)
-- [ ] E2E 12개 항목 통과
+### Hard Gate (전항 필수)
+
+- [ ] proxy cage 생성 (torso 6-ring 32v + sleeve 5-ring 16v)
+- [ ] ellipse solver 동작 (ratio 기반 유일 해)
+- [ ] impossibility 판정 정상 (권고 리포트 포함)
+- [ ] Surface Deform transfer 성공 (seam 무너짐 없음)
+- [ ] 5-metric 전항 오차 이내
+- [ ] body clearance >= 0.3cm (관통 0건)
+- [ ] validate_glb.py 8/8 PASS
+- [ ] bone order smoke check PASS (`rigged_avatar.glb`와 export 결과 joint 순서 일치, `rebindGarment()` 예외 없음)
+- [ ] Blender 5포즈 추종 확인 (T-pose, 양팔 올림/벌림, 비틀기, 다리)
+
+### Robustness Gate (전항 필수)
+
+- [ ] anchor 측정 재현성: 동일 파일 재측정 편차 <= 0.2cm
+- [ ] ring ordering 안정성: seam landmark 역전 0건
+- [ ] transfer binding 성공률: 샘플 3벌 이상에서 bind 실패 0건
+
+### Soft Gate (경고, 수동 검토)
+
+- [ ] neck opening 연속성
+- [ ] armhole continuity L/R < 0.5cm
+- [ ] 육안 검사: 자연스러운 의류 형태
+
+---
+
+## Phase 6: Grading (선택)
+
+### V-13: L → S~3XL Grading
+
+- [ ] 사이즈표 입력 (6사이즈 × 5 metric)
+- [ ] 중간 ring 보간 규칙 적용 (R3, R4)
+- [ ] ring-per-ring solve 동작
+- [ ] 6사이즈 GLB 생성
+
+### V-14: 배치 검증
+
+- [ ] 6사이즈 × 5-metric 전항 오차 이내
+- [ ] 6사이즈 × clearance PASS
+- [ ] 6사이즈 × validate_glb.py 8/8 PASS
+- [ ] 6사이즈 × Blender 포즈 추종 확인
+
+---
+
+## Sprint 3 (MediaPipe, 보류) — 백업: `docs/plans/s3-sprint-backup/`
+
+S3-00 ~ S3-08: dev pull 후 진행. 체크리스트는 백업 참조.
