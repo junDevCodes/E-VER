@@ -227,3 +227,8 @@ docs/plans/
 # agent
 .agent/
 .agents/
+
+# Large binary assets
+ever/backend/scripts/mhr/mhr_assets/
+ever/frontend/public/models/
+__MACOSX/
