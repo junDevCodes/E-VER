@@ -71,28 +71,26 @@
 
 ---
 
-## Phase 0: 포즈 코드 수동 추출 (선행 — dev pull 무관)
+## Phase 0: dev pull + 부족분 추출
 
-### S3-00: ar-prototype에서 포즈 파일 수동 추출
+### S3-00: dev pull 후 포즈 코드 확인 → 부족분만 추출
 
-**목표**: ar-prototype 브랜치에서 포즈 관련 7파일만 추출하여 현재 구조에 이식
+**목표**: dev 최신 pull 후, 포즈 관련 7파일의 존재 여부를 확인하고 없는 것만 ar-prototype에서 추출
 
-**실행 내용**:
+**실행 순서**:
 
-dev에 머지된 경우:
 ```bash
-git pull origin dev
-```
+# 1. dev 최신 pull
+git fetch origin dev && git pull origin dev
 
-dev에 미머지된 경우 (수동 추출):
-```bash
+# 2. 포즈 파일 존재 확인
+ls ever/frontend/lib/ar/pose/ 2>/dev/null || echo "pose 디렉토리 없음"
+ls frontend/src/lib/pose/ 2>/dev/null || echo "ar-prototype 경로 없음"
+
+# 3. 없는 파일만 ar-prototype에서 추출
+mkdir -p ever/frontend/lib/ar/pose/
+# 예시 (존재하지 않는 파일만 실행):
 git show origin/feat/ar-prototype:frontend/src/lib/pose/landmarkPoseSolver.ts > ever/frontend/lib/ar/pose/landmark-pose-solver.ts
-git show origin/feat/ar-prototype:frontend/src/lib/pose/boneMapping.ts > ever/frontend/lib/ar/pose/bone-mapping.ts
-git show origin/feat/ar-prototype:frontend/src/lib/pose/coordinateTransform.ts > ever/frontend/lib/ar/pose/coordinate-transform.ts
-git show origin/feat/ar-prototype:frontend/src/lib/pose/interpolation.ts > ever/frontend/lib/ar/pose/interpolation.ts
-git show origin/feat/ar-prototype:frontend/src/lib/pose/poseSolver.ts > ever/frontend/lib/ar/pose/pose-solver.ts
-git show origin/feat/ar-prototype:frontend/src/types/pose.ts > ever/frontend/lib/ar/pose/types.ts
-git show origin/feat/ar-prototype:frontend/src/components/scene/garment/usePoseApplication.ts > ever/frontend/lib/ar/pose/use-pose-application.ts
 ```
 
 **파일 이동 체크리스트**:

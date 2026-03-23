@@ -140,9 +140,11 @@
 
 ## 현재 스프린트: MediaPipe 실시간 포즈 (Sprint 3)
 
-### S3-00: ar-prototype 포즈 코드 수동 추출
+### S3-00: dev pull + 부족분 추출
 
-- [ ] dev 머지 여부 확인 → 머지됨: `git pull` / 미머지: `git show` 수동 추출
+- [ ] `git pull origin dev` 완료
+- [ ] 포즈 파일 7개 존재 여부 확인 (dev에 포함됐는지)
+- [ ] 없는 파일만 `git show origin/feat/ar-prototype:...`으로 추출
 - [ ] 7파일 → `ever/frontend/lib/ar/pose/` 배치
 - [ ] 가져오지 않을 파일 확인 (usePoseTracker, smoothing, landmarkerFactory, segmentation)
 
