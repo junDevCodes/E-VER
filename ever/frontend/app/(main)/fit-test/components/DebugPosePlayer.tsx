@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import * as THREE from 'three'
-import { BONE_CONFIGS, POSE_PRESETS, ROM_ENABLED, type BoneConfig } from '@/lib/ar/bone-config'
+import { BONE_CONFIGS, POSE_PRESETS, type BoneConfig } from '@/lib/ar/bone-config'
 
 // ─── Bone groups (display order) ─────────────────────────────────────
 
@@ -37,6 +37,7 @@ export default function DebugPosePlayer({ boneMap }: DebugPosePlayerProps) {
   const restQuats = useRef<Map<string, THREE.Quaternion>>(new Map())
   const [values, setValues] = useState<Record<string, number>>({})
   const [openGroups, setOpenGroups] = useState<Set<string>>(() => new Set(['L Arm', 'R Arm']))
+  const [romEnabled, setRomEnabled] = useState(false)
 
   // Capture bind-pose quaternions
   useEffect(() => {
@@ -148,6 +149,23 @@ export default function DebugPosePlayer({ boneMap }: DebugPosePlayerProps) {
         </button>
       </div>
 
+      {/* ROM Toggle */}
+      <label className="flex items-center gap-2 mb-2 cursor-pointer select-none">
+        <input
+          type="checkbox"
+          checked={romEnabled}
+          onChange={(e) => setRomEnabled(e.target.checked)}
+          className="accent-orange-500"
+        />
+        <span className="text-xs">
+          ROM Limits {romEnabled ? (
+            <span className="text-orange-400 font-semibold">ON</span>
+          ) : (
+            <span className="text-gray-500">OFF</span>
+          )}
+        </span>
+      </label>
+
       {/* Presets */}
       <div className="flex flex-wrap gap-1 mb-2">
         {POSE_PRESETS.map((p) => (
@@ -192,6 +210,7 @@ export default function DebugPosePlayer({ boneMap }: DebugPosePlayerProps) {
                       boneName={boneName}
                       config={cfg}
                       active={active}
+                      romEnabled={romEnabled}
                       values={values}
                       onSlider={handleSlider}
                       onReset={resetBone}
@@ -217,6 +236,7 @@ function BoneSliders({
   boneName,
   config,
   active,
+  romEnabled,
   values,
   onSlider,
   onReset,
@@ -224,6 +244,7 @@ function BoneSliders({
   boneName: string
   config: BoneConfig | undefined
   active: boolean
+  romEnabled: boolean
   values: Record<string, number>
   onSlider: (bone: string, axis: string, value: number) => void
   onReset: (bone: string) => void
@@ -247,8 +268,12 @@ function BoneSliders({
         const key = sk(boneName, axis)
         const val = values[key] ?? 0
         const axisCfg = config?.[axis]
-        const [min, max] = ROM_ENABLED ? (axisCfg?.range ?? [-180, 180]) : [-180, 180]
+        const romRange = axisCfg?.range ?? [-180, 180]
+        const [min, max] = romEnabled ? romRange : [-180, 180]
+        const clamped = Math.max(min, Math.min(max, val))
+        const atLimit = romEnabled && (clamped <= romRange[0] || clamped >= romRange[1])
         const label = axisCfg?.label ?? axis.toUpperCase()
+
         return (
           <div key={axis} className="flex items-center gap-1 h-5">
             <span
@@ -267,12 +292,16 @@ function BoneSliders({
               min={min}
               max={max}
               step={1}
-              value={val}
+              value={clamped}
               onChange={(e) => onSlider(boneName, axis, Number(e.target.value))}
-              className="flex-1 h-1 accent-blue-500"
+              className={`flex-1 h-1 ${atLimit ? 'accent-orange-500' : 'accent-blue-500'}`}
             />
-            <span className="w-10 text-right text-[10px] text-gray-400 tabular-nums">
-              {val}°
+            <span
+              className={`w-10 text-right text-[10px] tabular-nums ${
+                atLimit ? 'text-orange-400' : 'text-gray-400'
+              }`}
+            >
+              {clamped}°
             </span>
           </div>
         )

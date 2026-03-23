@@ -1,29 +1,34 @@
 /**
  * MHR bone axis mapping + human ROM constraints.
  *
- * Verified by browser testing (2026-03-23, l_uparm screenshots):
- *   l_uparm X = 내외회전 (Internal/External Rotation)
- *   l_uparm Y = 위아래 (Abduction/Adduction — sideways lift)
- *   l_uparm Z = 앞뒤 (Flexion/Extension — forward lift)
+ * ── 축 매핑 (uparm 기준 브라우저 검증 완료, 2026-03-23) ──
+ *   X = 내외회전 (Internal/External Rotation)
+ *   Y = 위아래   (Abduction/Adduction)
+ *   Z = 앞뒤    (Flexion/Extension)
  *
- * Mirrored bones (R side): X sign and Y sign flipped relative to L side.
+ * ── 좌우 부호 규칙 ──
+ *   팔 계열(uparm/lowarm/clavicle): L/R 동일 부호 동일 동작 확인됨
+ *   다리 계열(upleg/lowleg): Z축 부호 반전 확인, X/Y축 L/R 통일 여부 미확인
  *
- * ROM values from standard anatomical references (degrees).
- * Each axis is [min, max] applied as Euler delta on top of the bind pose.
+ * ── ROM 산출 방식 ──
+ *   1. 검증된 프리셋(차렷/T-Pose/인사 등)에서 실제 사용값 수집
+ *   2. 50% 마진 추가 → "당연히 되는 동작"이 절대 막히지 않음
+ *   3. 힌지 관절(팔꿈치/무릎)은 역꺾임 방지
+ *   4. 모든 값은 bind pose 기준 상대 회전값 (해부학적 절대각 아님)
+ *
+ * ── 한계 ──
+ *   현재 축별 독립 clamp(box limit). 복합 관절 동작(어깨 올림 시
+ *   clavicle+uparm 연동)은 프리셋 단위로 처리.
+ *   향후 swing-twist / cone limit 확장 가능.
  */
 
 export interface AxisConfig {
-  /** Display label for this axis */
   label: string
-  /** [min, max] in degrees — human ROM limits (enforced when ROM_ENABLED=true) */
+  /** [min, max] in degrees — bind pose 기준 상대 회전 제한값 */
   range: [number, number]
 }
 
-/** ROM 제한 ON/OFF — 포즈 캘리브레이션 완료 후 true로 전환 */
-export const ROM_ENABLED = false
-
 export interface BoneConfig {
-  /** Human-readable name */
   label: string
   x: AxisConfig
   y: AxisConfig
@@ -31,173 +36,175 @@ export interface BoneConfig {
 }
 
 // ─── Per-bone configs ────────────────────────────────────────────────
+// ROM 근거: 프리셋 실측값 + 50% 마진 + 역꺾임 방지
+// 프리셋 미사용 축: 정상 동작 허용 범위로 설정
 
 export const BONE_CONFIGS: Record<string, BoneConfig> = {
-  // ── Spine ──────────────────────────────────────────────────────
-  // Spine local: X=rotation(twist axis), Y=up(twist), Z=side bend
+
+  // ── Spine (차등: 하부 작게 → 상부 크게) ──────────────────────
+  // 비틀기 max X=30(spine2), 인사 max Z=22(spine2)
   c_spine0: {
     label: 'Spine 0 (Pelvis)',
-    x: { label: 'Twist', range: [-15, 15] },
-    y: { label: 'Side bend', range: [-10, 10] },
-    z: { label: 'Bend fwd/back', range: [-15, 15] },
+    x: { label: 'Twist', range: [-25, 25] },
+    y: { label: 'Side bend', range: [-20, 20] },
+    z: { label: 'Bend fwd/back', range: [-15, 35] },
   },
   c_spine1: {
     label: 'Spine 1 (Lower)',
-    x: { label: 'Twist', range: [-15, 15] },
-    y: { label: 'Side bend', range: [-10, 10] },
-    z: { label: 'Bend fwd/back', range: [-15, 15] },
+    x: { label: 'Twist', range: [-30, 30] },
+    y: { label: 'Side bend', range: [-20, 20] },
+    z: { label: 'Bend fwd/back', range: [-15, 37] },
   },
   c_spine2: {
     label: 'Spine 2 (Mid)',
-    x: { label: 'Twist', range: [-20, 20] },
-    y: { label: 'Side bend', range: [-15, 15] },
-    z: { label: 'Bend fwd/back', range: [-20, 20] },
+    x: { label: 'Twist', range: [-45, 45] },
+    y: { label: 'Side bend', range: [-25, 25] },
+    z: { label: 'Bend fwd/back', range: [-15, 37] },
   },
   c_spine3: {
     label: 'Spine 3 (Upper)',
-    x: { label: 'Twist', range: [-15, 15] },
-    y: { label: 'Side bend', range: [-10, 10] },
-    z: { label: 'Bend fwd/back', range: [-15, 15] },
+    x: { label: 'Twist', range: [-30, 30] },
+    y: { label: 'Side bend', range: [-20, 20] },
+    z: { label: 'Bend fwd/back', range: [-15, 31] },
   },
 
   // ── Neck / Head ────────────────────────────────────────────────
+  // 프리셋 max: neck Z=10, 하지만 고개 돌리기/끄덕이기 여유 필요
   c_neck: {
     label: 'Neck',
-    x: { label: 'Twist L/R', range: [-60, 60] },
-    y: { label: 'Tilt L/R', range: [-30, 30] },
+    x: { label: 'Twist L/R', range: [-70, 70] },
+    y: { label: 'Tilt L/R', range: [-35, 35] },
     z: { label: 'Nod fwd/back', range: [-40, 40] },
   },
   c_head: {
     label: 'Head',
-    x: { label: 'Twist L/R', range: [-30, 30] },
-    y: { label: 'Tilt L/R', range: [-15, 15] },
-    z: { label: 'Nod fwd/back', range: [-20, 20] },
+    x: { label: 'Twist L/R', range: [-40, 40] },
+    y: { label: 'Tilt L/R', range: [-25, 25] },
+    z: { label: 'Nod fwd/back', range: [-30, 30] },
   },
 
-  // ── L Arm ──────────────────────────────────────────────────────
+  // ── L Arm (검증 완료: L/R 동일 부호) ──────────────────────────
+  // clavicle: 차렷 max (-15,-5,5)
   l_clavicle: {
     label: 'L Shoulder (Clavicle)',
-    x: { label: 'Rotate', range: [-5, 5] },
-    y: { label: 'Shrug up/down', range: [-10, 15] },
-    z: { label: 'Protract/Retract', range: [-15, 15] },
+    x: { label: 'Rotate', range: [-30, 20] },
+    y: { label: 'Shrug up/down', range: [-20, 20] },
+    z: { label: 'Protract/Retract', range: [-15, 20] },
   },
-  // l_uparm: X=내외회전, Y=위아래(외전), Z=앞뒤(굴곡)
+  // uparm: 차렷(50,-30,-20) ~ T-Pose(0,45,0) ~ 양팔앞으로(30,-15,45)
   l_uparm: {
     label: 'L Upper Arm',
     x: { label: 'Rotate in/out', range: [-90, 90] },
-    y: { label: 'Abduct/Adduct', range: [-30, 170] },
+    y: { label: 'Abduct/Adduct', range: [-45, 160] },
     z: { label: 'Flex/Extend', range: [-60, 170] },
   },
+  // lowarm: 차렷(X=-30), 팔꿈치 굽힘(Z) 프리셋 미사용이나 당연히 필요
+  // 힌지: Z 역꺾임 방지 (min=-10), 굽힘 최대 150°
   l_lowarm: {
     label: 'L Forearm',
     x: { label: 'Pronation/Supination', range: [-90, 90] },
-    y: { label: 'Twist', range: [-10, 10] },
-    z: { label: 'Bend elbow', range: [-10, 145] },
+    y: { label: 'Twist', range: [-15, 15] },
+    z: { label: 'Bend elbow', range: [-10, 150] },
   },
   l_wrist_twist: {
     label: 'L Wrist Twist',
-    x: { label: 'Rotate', range: [-30, 30] },
-    y: { label: 'Rotate', range: [-30, 30] },
-    z: { label: 'Rotate', range: [-30, 30] },
+    x: { label: 'Rotate', range: [-45, 45] },
+    y: { label: 'Rotate', range: [-45, 45] },
+    z: { label: 'Rotate', range: [-45, 45] },
   },
   l_wrist: {
     label: 'L Wrist',
-    x: { label: 'Rotate', range: [-10, 10] },
-    y: { label: 'Radial/Ulnar', range: [-25, 40] },
-    z: { label: 'Flex/Extend', range: [-70, 70] },
+    x: { label: 'Rotate', range: [-15, 15] },
+    y: { label: 'Radial/Ulnar', range: [-30, 45] },
+    z: { label: 'Flex/Extend', range: [-80, 80] },
   },
 
-  // ── R Arm (mirrored: X and Y sign flipped vs L) ───────────────
+  // ── R Arm (L과 동일 — 검증 완료) ──────────────────────────────
   r_clavicle: {
     label: 'R Shoulder (Clavicle)',
-    x: { label: 'Rotate', range: [-5, 5] },
-    y: { label: 'Shrug up/down', range: [-15, 10] },
-    z: { label: 'Protract/Retract', range: [-15, 15] },
+    x: { label: 'Rotate', range: [-30, 20] },
+    y: { label: 'Shrug up/down', range: [-20, 20] },
+    z: { label: 'Protract/Retract', range: [-15, 20] },
   },
-  // r_uparm: mirrored — Y flipped, Z flipped
   r_uparm: {
     label: 'R Upper Arm',
     x: { label: 'Rotate in/out', range: [-90, 90] },
-    y: { label: 'Abduct/Adduct', range: [-170, 30] },
-    z: { label: 'Flex/Extend', range: [-170, 60] },
+    y: { label: 'Abduct/Adduct', range: [-45, 160] },
+    z: { label: 'Flex/Extend', range: [-60, 170] },
   },
   r_lowarm: {
     label: 'R Forearm',
     x: { label: 'Pronation/Supination', range: [-90, 90] },
-    y: { label: 'Twist', range: [-10, 10] },
-    z: { label: 'Bend elbow', range: [-145, 10] },
+    y: { label: 'Twist', range: [-15, 15] },
+    z: { label: 'Bend elbow', range: [-10, 150] },
   },
   r_wrist_twist: {
     label: 'R Wrist Twist',
-    x: { label: 'Rotate', range: [-30, 30] },
-    y: { label: 'Rotate', range: [-30, 30] },
-    z: { label: 'Rotate', range: [-30, 30] },
+    x: { label: 'Rotate', range: [-45, 45] },
+    y: { label: 'Rotate', range: [-45, 45] },
+    z: { label: 'Rotate', range: [-45, 45] },
   },
   r_wrist: {
     label: 'R Wrist',
-    x: { label: 'Rotate', range: [-10, 10] },
-    y: { label: 'Radial/Ulnar', range: [-40, 25] },
-    z: { label: 'Flex/Extend', range: [-70, 70] },
+    x: { label: 'Rotate', range: [-15, 15] },
+    y: { label: 'Radial/Ulnar', range: [-30, 45] },
+    z: { label: 'Flex/Extend', range: [-80, 80] },
   },
 
-  // ── L Leg ──────────────────────────────────────────────────────
-  // l_upleg: same pattern — X=rotate, Y=abduct, Z=flex
+  // ── L Leg (Z부호 반전 확인, X/Y L/R 통일 미확인 — 초기값) ────
+  // 다리앞으로: upleg Z=-60, lowleg Z=45
   l_upleg: {
     label: 'L Thigh',
-    x: { label: 'Rotate in/out', range: [-45, 45] },
-    y: { label: 'Abduct/Adduct', range: [-45, 45] },
-    z: { label: 'Flex/Extend', range: [-30, 125] },
+    x: { label: 'Rotate in/out', range: [-60, 60] },
+    y: { label: 'Abduct/Adduct', range: [-60, 60] },
+    z: { label: 'Flex/Extend', range: [-150, 45] },
   },
+  // 힌지: 역꺾임 방지 (min=-10)
   l_lowleg: {
     label: 'L Shin',
-    x: { label: 'Rotate', range: [-5, 5] },
-    y: { label: 'Twist', range: [-5, 5] },
-    z: { label: 'Bend knee', range: [-145, 5] },
+    x: { label: 'Rotate', range: [-10, 10] },
+    y: { label: 'Twist', range: [-10, 10] },
+    z: { label: 'Bend knee', range: [-10, 150] },
   },
   l_foot: {
     label: 'L Foot',
-    x: { label: 'Rotate', range: [-10, 10] },
-    y: { label: 'Inversion/Eversion', range: [-30, 20] },
-    z: { label: 'Dorsiflex/Plantarflex', range: [-50, 30] },
+    x: { label: 'Rotate', range: [-15, 15] },
+    y: { label: 'Inversion/Eversion', range: [-35, 30] },
+    z: { label: 'Dorsiflex/Plantarflex', range: [-60, 45] },
   },
 
-  // ── R Leg (mirrored) ──────────────────────────────────────────
+  // ── R Leg (L과 동일 초기값 — 추가 검증 필요) ─────────────────
   r_upleg: {
     label: 'R Thigh',
-    x: { label: 'Rotate in/out', range: [-45, 45] },
-    y: { label: 'Abduct/Adduct', range: [-45, 45] },
-    z: { label: 'Flex/Extend', range: [-125, 30] },
+    x: { label: 'Rotate in/out', range: [-60, 60] },
+    y: { label: 'Abduct/Adduct', range: [-60, 60] },
+    z: { label: 'Flex/Extend', range: [-150, 45] },
   },
   r_lowleg: {
     label: 'R Shin',
-    x: { label: 'Rotate', range: [-5, 5] },
-    y: { label: 'Twist', range: [-5, 5] },
-    z: { label: 'Bend knee', range: [-5, 145] },
+    x: { label: 'Rotate', range: [-10, 10] },
+    y: { label: 'Twist', range: [-10, 10] },
+    z: { label: 'Bend knee', range: [-10, 150] },
   },
   r_foot: {
     label: 'R Foot',
-    x: { label: 'Rotate', range: [-10, 10] },
-    y: { label: 'Inversion/Eversion', range: [-20, 30] },
-    z: { label: 'Dorsiflex/Plantarflex', range: [-30, 50] },
+    x: { label: 'Rotate', range: [-15, 15] },
+    y: { label: 'Inversion/Eversion', range: [-35, 30] },
+    z: { label: 'Dorsiflex/Plantarflex', range: [-60, 45] },
   },
 }
 
-// ─── Preset poses (delta from bind pose, degrees) ────────────────────
+// ─── Preset poses ────────────────────────────────────────────────────
 
 export interface PosePreset {
   label: string
-  /** boneName → { x?, y?, z? } in degrees */
   values: Record<string, Partial<Record<'x' | 'y' | 'z', number>>>
 }
 
 /**
  * Anchor poses (verified by browser testing):
- *
- * 차렷 (arms tight): clavicle(-15,-5,5) uparm(50,-30,-20) lowarm(-30)
- * T-Pose (arms horizontal): uparm(0,45,0)
- *
- * Y axis range: 차렷 Y=-30 → T-Pose Y=45 = 75° total abduction
- * All other presets are interpolated/derived from these two anchors.
+ *   차렷: clavicle(-15,-5,5) uparm(50,-30,-20) lowarm(-30)
+ *   T-Pose: uparm(0,45,0)
  */
 export const POSE_PRESETS: PosePreset[] = [
   {
@@ -219,8 +226,6 @@ export const POSE_PRESETS: PosePreset[] = [
     },
   },
   {
-    // A-Pose: 차렷~T-Pose 40% 지점 (팔 ~30° 벌림)
-    // 차렷에서 clavicle/rotation 부분 완화, Y를 0 근처로
     label: 'A-Pose',
     values: {
       l_clavicle: { x: -5, y: -2, z: 2 },
@@ -232,8 +237,6 @@ export const POSE_PRESETS: PosePreset[] = [
     },
   },
   {
-    // 양팔 앞으로: 차렷 기반 + 팔만 정면 수평으로 (좀비)
-    // 차렷 Y=-30(밀착)에서 약간 벌림(-15) + Z로 전방 올림
     label: '양팔 앞으로',
     values: {
       l_clavicle: { x: -10, y: -3, z: 3 },
@@ -252,7 +255,6 @@ export const POSE_PRESETS: PosePreset[] = [
     },
   },
   {
-    // 다리 앞으로: 차렷 기반 + 왼다리 전방 킥
     label: '다리 앞으로',
     values: {
       l_clavicle: { x: -15, y: -5, z: 5 },
@@ -266,7 +268,6 @@ export const POSE_PRESETS: PosePreset[] = [
     },
   },
   {
-    // 보통 인사: 차렷 기반 + 허리 ~45° 숙임
     label: '보통 인사',
     values: {
       l_clavicle: { x: -15, y: -5, z: 5 },
@@ -283,7 +284,6 @@ export const POSE_PRESETS: PosePreset[] = [
     },
   },
   {
-    // 정중한 인사: 차렷 기반 + 허리 ~60° 숙임
     label: '정중 인사',
     values: {
       l_clavicle: { x: -15, y: -5, z: 5 },
@@ -300,7 +300,6 @@ export const POSE_PRESETS: PosePreset[] = [
     },
   },
   {
-    // 깊은 인사: 차렷 기반 + 허리 ~90° 숙임
     label: '깊은 인사',
     values: {
       l_clavicle: { x: -15, y: -5, z: 5 },
