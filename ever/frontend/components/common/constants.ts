@@ -3,4 +3,4 @@ export const LINKS = [
   { label: "DOCS", href: "/docs/sdk" },
   { label: "TEAM", href: "/team" },
   { label: "PANEL", href: "/panel" },
-]
+];

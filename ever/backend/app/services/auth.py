@@ -205,15 +205,31 @@ async def register_user(
 ) -> User:
     """일반 사용자 이메일 회원가입을 처리한다.
 
-    이미 동일 이메일로 등록된 계정(이메일/OAuth 무관)이 있으면
-    ConflictError를 발생시킨다. 기존 계정에 자격증명을 자동으로
-    추가하지 않아 제3자에 의한 계정 탈취를 방지한다.
+    이미 동일 이메일로 등록된 계정이 있을 때:
+    - 이메일 인증 완료 계정 또는 OAuth 전용 계정 → ConflictError
+    - 이메일 미인증 계정 → 비밀번호·이름을 갱신하고 인증 메일을 재전송한다.
+      미인증 상태에서는 이메일 소유권이 증명되지 않았으므로
+      재가입을 허용해도 보안상 안전하다.
     """
     normalized_email = _normalize_email(email)
-    existing_user = await get_user_by_email(db, normalized_email)
+    existing_user = await get_user_by_email(db, normalized_email, with_auth=True)
 
     if existing_user is not None:
-        raise ConflictError("이미 사용 중인 이메일입니다.")
+        if existing_user.credential is None or existing_user.credential.email_verified:
+            raise ConflictError("이미 사용 중인 이메일입니다.")
+
+        # 미인증 이메일 계정 — 비밀번호·이름 갱신 후 인증 메일 재전송
+        existing_user.name = name.strip()
+        existing_user.updated_at = _now()
+        await _create_or_update_user_credential(
+            db,
+            user=existing_user,
+            password=password,
+            email_verified=False,
+        )
+        user = await _hydrate_user_auth_relations(db, existing_user)
+        await _send_verification_email(user)
+        return user
 
     user = User(
         email=normalized_email,

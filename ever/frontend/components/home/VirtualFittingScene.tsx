@@ -1,6 +1,11 @@
 "use client";
 
-import { EverCanvas, AvatarModel, GarmentModel, useEverStore } from "@ssafy-mhk/e-ver";
+import {
+  EverCanvas,
+  AvatarModel,
+  GarmentModel,
+  useEverStore,
+} from "@ssafy-mhk/e-ver";
 
 export default function VirtualFittingScene() {
   const { activeAvatarUrl, activeGarmentUrl } = useEverStore();
@@ -10,7 +15,7 @@ export default function VirtualFittingScene() {
       <EverCanvas>
         {/* 아바타 렌더링 */}
         <AvatarModel url={activeAvatarUrl} />
-        
+
         {/* 의류 렌더링 (리깅 바인딩 포함) */}
         <GarmentModel url={activeGarmentUrl} />
       </EverCanvas>
