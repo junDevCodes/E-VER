@@ -23,6 +23,7 @@ interface GarmentOption {
 }
 
 const GARMENT_OPTIONS: GarmentOption[] = [
+  { label: 'garment_L_vol.glb (두께+리깅)', url: '/models/garment_L_vol.glb', type: 'upper' },
   { label: 'garment_L.glb (리깅됨)', url: '/models/garment_L.glb', type: 'upper' },
   { label: 'trellis2_output.glb (정적 — REJECT 예상)', url: '/models/trellis2_output.glb', type: 'upper', expectFail: true },
 ]
@@ -140,6 +141,12 @@ function SceneContent({
         const msg = err instanceof Error ? err.message : String(err)
         onError(msg)
         onStatus('Load failed')
+        // Clean up partially-loaded garment to prevent GPU resource leak
+        if (garmentRef.current) {
+          scene.remove(garmentRef.current.scene)
+          disposeGarment(garmentRef.current)
+          garmentRef.current = null
+        }
       }
     }
 
