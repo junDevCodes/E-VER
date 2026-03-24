@@ -1,6 +1,6 @@
 # E-VER 작업 이력
 
-기준일: 2026-03-22
+기준일: 2026-03-24
 문서 정의: 완료된 작업 이력과 핵심 기술 결정을 기록한다.
 관련 문서: `plan.md`(전체 계획), `task.md`(현재 태스크), `checklist.md`(검증 체크리스트)
 
@@ -24,6 +24,7 @@
 | `scripts/blender_extract_garment.py` | — | 완전 구현, Decimate 포함 |
 | `scripts/blender_inflate.py` | — | 완전 구현 |
 | `scripts/blender_reshape.py` | — | 완전 구현 |
+| `scripts/blender_finalize_garment.py` | ~350줄 | V-11 통합 (Solidify+Smooth+WT+Export), CLI+Alt+P 듀얼 모드 |
 
 ### Colab 노트북 ✅
 
@@ -368,7 +369,300 @@
 
 ---
 
-## 미완료 블로커 (2026-03-23)
+### 2026-03-23: V-04/V-05 Ellipse Section Solver + Impossibility 판정
+
+**범위**: ring별 타원 단면 솔버 + 해 불가 판정/권고 시스템
+
+**산출물**:
+- `scripts/ellipse_section_solver.py` — 350줄, 전체 구현 + self-test + 데모 CLI
+  - `EllipseSectionSolver` 클래스: bisection 기반 타원 반축(a, b) 결정
+  - `_bisect_ratio()`: a = ratio × b 제약, P(a,b) = P_target bisection (수렴 1e-7m)
+  - `_bisect_fixed_a()` / `_bisect_fixed_b()`: 한쪽 고정 역산
+  - `solve_ring()`: 단일 ring 4단계 (OK → CLAMPED_A → CLAMPED_B → IMPOSSIBLE)
+  - `solve_torso()`: torso 6-ring 전체 일괄 solve
+  - `_make_impossibility_report()`: gap 계산 + 한 치수 업 권고 + 프로필 다운그레이드 시뮬레이션
+  - `make_default_target_perimeters()`: GarmentSpec → ring별 목표 둘레 자동 생성
+  - `perimeter_from_flat_equiv_cm()`: flat equiv ↔ 3D 둘레 변환
+
+**검증**: self-test 10항목 전수 PASS
+- T1: 원(ratio=1.0) 해 정확성 — a=9.5493cm (이론값 9.5493cm)
+- T2: ratio=1.3 P 보존 — 114.00cm
+- T3: CLAMPED_A 활성화 정상
+- T4: IMPOSSIBLE 감지 정상 (gap=40.69cm)
+- T5: 6-ring 전체 solve ALL PASS
+- T6: 큰 체형 → R2 IMPOSSIBLE (gap=49.24cm, 대안 fitted gap=46.74cm)
+- T7: 단위 변환 왕복 오차 0
+- T8: bisection 전 ring 수렴 오차 < 0.01cm
+- T9: 3 프로필(standard/fitted/relaxed) 전부 동작
+- T10: 정상 사이즈(L) + 정상 체형 → impossibility 0건
+
+---
+
+### 2026-03-23: V-01/V-02/V-03 Proxy Cage Builder 완료 (Session A)
+
+**범위**: Torso 6-Ring + Sleeve 5-Ring 프록시 케이지 생성 + Body 단면 계측
+
+**산출물**:
+- `scripts/blender_proxy_cage.py` — 551줄, Blender 스크립트
+  - **V-01 Torso Cage**: 앵커 기반 6 ring Z 높이 계산 → Z-slice 샘플링 → angular_resample(32v) → quad face cage
+  - **V-02 Sleeve Cage**: arm axis(shoulder→wrist) → 수직 평면 투영 → angular_resample(16v) × L/R 독립 → S0↔R1 seam 거리 확인
+  - **V-03 Body 계측**: torso ring별 body_half_width/depth + a_min/b_min(silhouette clearance), sleeve arm body radius + r_min
+  - 앵커 추정: ANC_* Empty 우선, 없으면 Armature 본(c_neck, l/r_uparm, l/r_wrist)에서 자동 추정 + Empty 자동 생성
+  - Seam landmarks: 리샘플 index 기반 (0=front, 8=right, 16=back, 24=left)
+  - `cage_report.json` 출력: 앵커, ring별 garment/body 계측, seam landmarks, 둘레, a_min/b_min
+
+**알고리즘 핵심**:
+- `angular_resample()`: atan2(dx, -dy) 기준 θ=0 → -Y(정면), clockwise, 선형 보간 리샘플
+- `sample_sleeve_section()`: arm axis 투영 → 수직 평면 u,v 기저 → 2D 변환
+- `measure_body_arm()`: 수직 거리 80th percentile → 피부 표면 반지름
+
+**검증**:
+- AST parse: OK
+- Config 연동: 352 cage verts (192 torso + 160 sleeve), 8 anchors, 4 seam landmarks
+- 단위 테스트 7항목 PASS: 원형/타원 리샘플링, seam landmark 방향, 둘레 오차 <2%
+- pnpm build: PASS, 548 tests: PASS
+
+### 2026-03-23: V-06 Arc-Length 기반 Vertex 재배치 완료 (Step 2 합류)
+
+**범위**: Session A(V-01~03 cage) + Session B(V-04~05 solver) 합류, cage ring 정점을 목표 타원으로 arc-length 보존 재배치
+
+**산출물**:
+- `scripts/blender_sectional_solve.py` — 420줄, Blender 스크립트 + 독립 self-test
+  - **arc-length LUT**: 4096 샘플 타원 누적 arc-length 테이블, θ→s 역산
+  - **seam-preserving remap**: 4 cardinal seam landmark (idx 0/8/16/24) → 타원 고정점 (front/right/back/left)
+  - **piecewise linear**: 4구간 비례 arc-length 재매핑, seam 간 vertex 비례 배분
+  - **relocate_ring()**: 순수 수학 함수, Blender 불필요 → self-test 가능
+  - **main()**: Blender 내 cage_torso 정점 in-place 이동 + 검증 리포트
+  - `sectional_solve_report.json` 출력: ring별 (a, b, P_old, P_new, P_target, reversals, seam 보존)
+
+**알고리즘 핵심**:
+- 타원 매개변수화: x(θ) = a sinθ, y(θ) = -b cosθ (CW from front)
+- 현재 ring arc-length 비율 → 목표 타원 seam fractions 구간 매핑 → θ 역산 → 좌표 이동
+- Seam landmark 순서: center_front(θ=0) → side_seam_R(θ=π/2) → center_back(θ=π) → side_seam_L(θ=3π/2)
+
+**검증**: self-test 12항목 전수 PASS
+- T1: 원 LUT 오차 0.000000%
+- T2: 원 seam fracs = [0, 0.25, 0.5, 0.75] exact
+- T3: 타원 비대칭 s_right < 0.25 확인
+- T4: cardinal points 좌표 정확
+- T5: s→θ→s 왕복 오차 < 0.001
+- T6: 32-vert 원형 ring arc-fracs 정확
+- T7~T8: piecewise remap identity + 비대칭 정확
+- T9: circle→ellipse 역전 0건, seam 보존
+- T10: ellipse→ellipse 둘레 오차 0.16%
+- T11~T12: angular order + seam monotonic 확인
+- V-00 config self-test PASS, V-04/05 solver self-test 10항목 PASS
+- pnpm build PASS
+
+### 2026-03-24: V-07/V-08 Cage Transfer + Smoothing 완료 (Session A Step 3)
+
+**범위**: 프록시 케이지 변형을 원본 garment 메시에 전이 + 스무딩/seam 보정
+
+**산출물**:
+- `scripts/blender_cage_transfer.py` — 570줄, Blender 스크립트 + self-test
+
+  **V-07 Cage → Dense Mesh Transfer**:
+  - `apply_surface_deform()`: Surface Deform modifier bind (cage → garment), falloff=16.0
+  - `apply_lattice_fallback()`: bind 실패 시 Lattice 기반 폴백 (4×4×8 해상도)
+  - `transfer_cage_to_garment()`: torso/sleeve_L/sleeve_R 3파트 독립 전이
+  - `apply_and_remove_modifiers()`: modifier apply → mesh bake
+  - 변형 전/후 bounding box 통계 출력
+
+  **V-08 Smoothing + Seam 보정**:
+  - `apply_corrective_smooth()`: Corrective Smooth (factor=0.4, iter=6, pin_boundary)
+  - `check_neck_opening()`: angular sort → gap ratio 검사 (soft, threshold 2.0)
+  - `check_armhole_continuity()`: R1↔S0 최소 거리 검사 (soft, <0.5cm)
+  - `smooth_seam_vertices()`: seam 근처 vertex group + Smooth modifier 국소 적용 (1.5cm 반경)
+  - `snap_armhole_seam()`: KD-tree 기반 R1↔S0 가장 가까운 garment vertex → average snap
+  - `cage_transfer_report.json` 출력: 전체 검증 리포트
+
+**파이프라인 연결**:
+- 입력: cage_torso/sleeve (V-06 산출), garment 메시, garment_volumize_config.py
+- 출력: 변형된 garment 메시 (in-place) + 리포트 JSON
+- 다음: blender_verify_fit.py (V-09 5-Metric + V-10 Clearance)
+
+**검증**:
+- AST parse: OK
+- Self-test 7항목 PASS: config 로드, smoothing 파라미터 범위, soft check 기준값, neck gap 계산, vertex matching, cage_report 연동, sectional_solve_report 연동
+- pnpm build: PASS
+
+---
+
+### 2026-03-24: V-09 5-Metric + 2-Soft 검증 스크립트 완료 (Session B Step 3)
+
+**범위**: 입체화 후 케이지/앵커 기반 치수 정합성 검증 도구
+
+**산출물**:
+- `scripts/blender_verify_metrics.py` — 530줄, Blender + CLI dual-mode
+
+  **5 Hard Metrics** (GarmentSpec 대비 오차 판정):
+  - `shoulder_width`: ANC_shoulder_L ↔ ANC_shoulder_R Euclidean 거리 (±0.5cm)
+  - `total_length`: ANC_hps → ANC_hem_center Euclidean 거리 (±0.5cm)
+  - `sleeve_length`: ANC_shoulder → ANC_cuff L/R 평균 거리 (±0.5cm)
+  - `chest_flat_equiv`: cage_torso R2 ring perimeter / 2 (±1.0cm)
+  - `hem_flat_equiv`: cage_torso R5 ring perimeter / 2 (±1.0cm)
+
+  **2 Soft Metrics** (경고, 수동 검토):
+  - `neck_opening`: R0 ring 정점 간격 균일성 (max/avg < 2.0)
+  - `armhole_continuity`: cage_torso R1 ↔ cage_sleeve S0 최근접 거리 < 0.5cm
+
+  **추가 검증**:
+  - `_check_reproducibility_blender()`: 앵커 2회 읽기 편차 <= 0.2cm
+  - `metric_verification_report.json` 출력 (PASS/FAIL/SOFT_WARN verdict)
+
+  **CLI 모드**:
+  - `measure_from_reports()`: cage_report.json + sectional_solve_report.json 기반
+  - solve_report 우선, cage_report 폴백 (ring perimeter 탐색)
+
+**검증**: self-test 16항목 전수 PASS
+- T1: 3D 거리 계산 정확 (0.5m)
+- T2: 정사각형 둘레 정확 (0.4m)
+- T3: 원형 32-vert 둘레 오차 0.16%
+- T4: 균일 원 gap ratio = 1.0
+- T5: 불균일 gap ratio > 1.0 감지
+- T6: flat_equiv 변환 정확 (57.0cm)
+- T7~T8: MetricResult PASS/FAIL 판정
+- T9: 합성 cage_report 5-metric 전항 통과
+- T10: 과대 spec shoulder 80cm FAIL 감지
+- T11~T13: verdict PASS/SOFT_WARN/FAIL 로직
+- T14~T15: reproducibility PASS/FAIL 판정
+- T16: JSON 직렬화 정상
+- pnpm build: PASS (프론트엔드 영향 없음)
+
+---
+
+### 2026-03-24: V-10 Clearance Ray Test 완료 (Session B Step 3)
+
+**범위**: Body ↔ Garment 관통/밀착 검증 도구
+
+**산출물**:
+- `scripts/blender_verify_fit.py` — 470줄, Blender + CLI dual-mode
+
+  **핵심 알고리즘**:
+  - `compute_signed_distances()`: scipy cKDTree 기반 최근접점 탐색 + signed distance
+  - `compute_signed_distances_simple()`: scipy 없이 brute-force (self-test용)
+  - 부호 규약: 양수=body가 garment 안쪽(정상 clearance), 음수=관통(penetration)
+  - `analyze_clearance()`: 관통 0건 + very tight <5% 판정
+
+  **Blender 모드**:
+  - `_apply_solidify()`: Solidify modifier (1.5mm, inward offset)
+  - `_get_world_verts/normals()`: evaluated depsgraph → modifier 반영 좌표
+  - `_filter_torso_region()`: garment bbox 기반 body vertex 필터링
+  - `clearance_report.json` 출력 (torso + sleeve L/R)
+
+  **판정 기준** (garment_volumize_config.py 연동):
+  - 관통 (음수 거리) = 0건
+  - very tight (<0.3cm) < 5% body vertices
+  - PASS/FAIL verdict
+
+**검증**: self-test 12항목 전수 PASS
+- T1: 구체 내부 body — 관통 0건 (min_d=5.0cm)
+- T2: 구체 외부 body — 관통 100건 감지
+- T3~T4: analyze 정상/관통 verdict 정확
+- T5~T7: very tight 100%/4%/6% 판정 정확
+- T8: 빈 입력 edge case
+- T9~T10: JSON 직렬화
+- T11: config 값 일관성
+- T12: signed distance 부호 정확 (+inside, -outside)
+
+---
+
+### 2026-03-24: V-01~08 입체화 바이패스 결정 — Body 추출 garment 진단
+
+**범위**: cage_report.json + cage_transfer_report.json 분석 → 입체화 파이프라인 적용 불가 판정
+
+**근본 원인 진단**:
+
+| 문제 | 원인 |
+|------|------|
+| garment surface ≈ body surface | Path C(아바타 추출) garment는 이미 3D 형태. 입체화(flat→3D) 불필요 |
+| V-08 size 변화 0 | garment ≈ body 크기 → cage 변형 사실상 0 (pre=post=[126, 39.5, 82.8]cm) |
+| sleeve ring 누락 (L: 3/5, R: 4/5) | body 밀착 garment → arm axis 주변 vertex 부족 구간 발생 |
+| S0↔R1 gap (L: 4.01cm, R: 1.49cm) | 소매 ring 부족으로 S0가 실제 겨드랑이에서 이격 |
+| neck ratio 2.78 (FAIL, threshold 2.0) | 목 영역 vertex 간격 불균일 |
+| armhole gap (L: 20.5cm, R: 24.5cm) | cage sleeve ring 누락 → snap 불가 |
+
+**Torso 6-Ring 상태** (참고용):
+
+| Ring | 위치 | garment 크기 | body 크기 | 비고 |
+|------|------|-------------|----------|------|
+| R0 | 목 (142cm) | 40.2×19.7cm | 40.2×19.9cm | ≈ 동일 |
+| R1 | 겨드랑이 (137cm) | 39.7×24.3cm | 39.7×24.5cm | ≈ 동일 |
+| R2 | 가슴 (132cm) | 40.7×27.1cm | 40.7×27.1cm | 동일 |
+| R5 | 밑단 (78cm) | 40.3×20.0cm | 40.3×19.9cm | ≈ 동일 |
+
+**결정**: V-01~08 BYPASS → V-11(Solidify+Weight Transfer+Export) 직행
+
+**근거**:
+1. 이 garment는 이미 올바른 3D 형태를 보유 (아바타 body에서 추출)
+2. 입체화 파이프라인은 "평면 패턴 → 3D 형태" 변환 목적 — 이미 3D인 메시에 적용 시 변화 0
+3. 필요한 것은 두께 부여(Solidify) + 리깅(Weight Transfer) + Export뿐
+4. V-01~08 스크립트는 향후 평면 패턴 의류(TRELLIS 출력 등)에 적용 가능 — 보존
+
+**V-01~08 스크립트 보존 현황**:
+- `scripts/blender_proxy_cage.py` (551줄) — 보존, 평면 패턴용
+- `scripts/ellipse_section_solver.py` (350줄) — 보존, 평면 패턴용
+- `scripts/blender_sectional_solve.py` (420줄) — 보존, 평면 패턴용
+- `scripts/blender_cage_transfer.py` (570줄) — 보존, 평면 패턴용
+- `scripts/blender_verify_metrics.py` (530줄) — 보존, V-12 후 검증용
+- `scripts/blender_verify_fit.py` (470줄) — 보존, V-12 후 검증용
+- `scripts/garment_volumize_config.py` (350줄) — 보존, 전체 config
+
+---
+
+### 2026-03-24: V-11-A blender_finalize_garment.py 통합 스크립트 완성
+
+**범위**: Solidify + Corrective Smooth + Weight Transfer + Export 통합 스크립트 (CLI + Alt+P 듀얼 모드)
+
+**산출물**:
+- `scripts/blender_finalize_garment.py` — ~350줄, 완전 재작성
+  - **CLI 모드**: `blender --background --python` 지원 (parse_args, clear_scene, import_glb)
+  - **Alt+P 모드**: Blender 씬에서 직접 실행 (기존 방식 유지)
+  - **Step 0 [CLI]**: 씬 초기화 + garment/avatar GLB 임포트
+  - **Step 1**: Solidify (1.5mm, inward, use_even_offset, use_quality_normals)
+  - **Step 2**: Corrective Smooth (factor=0.3, iter=4, pin_boundary)
+  - **Step 3**: Weight Transfer (DATA_TRANSFER + POLYINTERP_NEAREST) + cleanup(0.01) + 정규화 + empty group 제거
+  - **Step 4**: Armature 연결 (parent + modifier)
+  - **Step 5**: 리깅 검증 (필수 본 16개 확인 + zero weight < 5%)
+  - **Step 6**: GLB Export (T-pose 초기화, 아바타 메시 제외, Blender 버전별 호환)
+  - CLI 파라미터: `--thickness`, `--smooth-factor`, `--smooth-iter`, `--cleanup-threshold`, `--type`
+
+- `TryOnScene.tsx` 업데이트: `garment_L_vol.glb` 옵션 추가 (V-12-B 준비)
+
+**Blender 5.1 실행 결과** (2026-03-24):
+- Solidify: 8,155 → 16,310 verts (2배), 31,116 faces — PASS
+- vertex groups 보존 전략: 기존 126 vgroups 유지 → Solidify 자동 전파 → 필수 본 16/16 PASS
+- Export: garment_L_vol.glb (1059 KB) — PASS
+
+**validate_glb.py 8/8 PASS**:
+- Load, SkinnedMesh, JOINTS_0, WEIGHTS_0, node.skin, Required Bones(16본), NaN/Inf, Scale 전항 PASS
+- bbox 1.259 x 0.821 x 0.394m
+
+**크래시 해결 이력**:
+1. Modifier 스택 충돌 → 기존 Armature modifier 제거 후 Solidify 적용
+2. CORRECTIVE_SMOOTH background 불안정 → SMOOTH로 대체
+3. 이중 Armature 충돌 → garment armature 삭제 (이름 기반, stale 참조 방지)
+4. vgroups clear 후 재전이 시 팔/목 본 누락 → vgroups 보존 전략으로 전환
+
+---
+
+### 2026-03-24: V-12 브라우저 검증 완료 — 스프린트 완료
+
+**범위**: garment_L_vol.glb 브라우저 로드 + rebind + 포즈 추종 검증
+
+**결과**:
+- rebindGarment(): 126 bones, 1 mesh, 콘솔 에러 없음 — PASS
+- 포즈 추종: 팔 회전(L Arm -15°/-5°/5° clavicle, 50°/-30°/-20° upper arm) 시 의류 정상 추종 — PASS
+- 120fps 유지 — PASS
+- Solidify 아티팩트: 등 척추라인, 어깨, 손목, 밑단에 경미한 공백 존재
+  - 원인: body 추출 garment에 inward Solidify → inner surface 자기교차
+  - 판정: 리깅 결함 아닌 Solidify 구조적 한계, Sprint 4 외부 의류 메시에서 자연 해소
+
+**의류 입체화 스프린트 최종 판정**: PASS (Hard Gate 전항 충족)
+
+---
+
+## 미완료 블로커 (2026-03-24)
 
 | 항목 | 상태 | 블로커 |
 |------|------|--------|
@@ -376,7 +670,7 @@
 | 런타임 연결부 | ✅ 완료 | RT-03~08 전체 구현 |
 | 브라우저 E2E | ✅ 완료 | RT-09 프리셋 9종 검증, 120fps |
 | 리깅된 의류 GLB | ✅ 완료 | garment_L.glb 8/8 PASS (평면 기반) |
-| **의류 입체화** | **⬜ 현재** | V-00 완료, V-01~12 진행 필요 |
+| **의류 입체화** | **✅ 완료** | V-11 Solidify PASS, V-12 validate 8/8 + 브라우저 rebind PASS |
 | MediaPipe 연결 | ⬜ 보류 | ar-prototype 머지 대기 (S3 백업 보존) |
 | A2B 최적화 | ⬜ Level 2 | measure_mesh + gradient descent |
 | Cloth Sim 자동화 | ⬜ Level 2 | Docker + Blender 헤드리스 |

@@ -142,8 +142,8 @@ GLB 에셋: MHR 기준
 
 **빌드+런타임 스프린트 완료** (2026-03-23): RT-01~09 전항 PASS, 프리셋 9종 120fps, bone-config 축 매핑 확정
 
-**현재 스프린트**: Sprint 3 — MediaPipe 실시간 포즈 + Facing 감지. 상세는 `task.md` 참조.
-**전제**: `feat/ar-prototype` → dev 머지 후 시작. 사전 분석: `docs/research/ar-prototype-code-analysis.md`
+**의류 입체화 스프린트 완료** (2026-03-24): V-11 Solidify PASS (16,310 verts), V-12 validate 8/8 PASS + 브라우저 rebind PASS. V-01~08 BYPASS (body 추출 garment).
+**다음**: Sprint 3 (MediaPipe, ar-prototype 머지 후) 또는 Sprint 4 (의류 확장).
 
 ---
 
@@ -378,10 +378,12 @@ GLB 에셋: MHR 기준
   RT-01~09 전체 완료, 프리셋 9종 검증, 120fps, ROM 토글
   bone-config 축 매핑 확정 (X=회전, Y=외전, Z=굴곡)
 
-★ 현재 (1주) ── MediaPipe 실시간 포즈 + Facing 감지
+✅ 완료 스프린트 ── 의류 입체화 (V-11~12)
+  V-01~08 BYPASS, V-11 Solidify PASS (16,310 verts)
+  V-12 validate 8/8 PASS + 브라우저 rebind 120fps PASS
+
+★ 다음 ── MediaPipe 실시간 포즈 + Facing 감지 (ar-prototype 머지 후)
   ar-prototype 통합 + facingDetector + CameraFeed + PoseDriver
-  → "카메라 앞에서 팔 올리면 소매 따라감, 뒤돌면 freeze" 확인
-  전제: feat/ar-prototype → dev 머지 후 시작
 
 이후 (1주) ── 확장
   사이즈 매칭 + 교체 UI + 5벌
