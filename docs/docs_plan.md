@@ -411,7 +411,7 @@ SRS (요구사항 원천)
 - [ ] VER-70: body_measurements 측정 항목 11개 매칭 — 교차참조: `BodyMeasurer.ts` MeasurementResult
 - [ ] VER-71: enum 일치 (accuracy_grade: premium/standard/estimate, measurement_method: 4종) — 교차참조: `contracts.py`
 - [ ] VER-72: leg_length 컬럼 결정 기재 (추가 or inseam 대체)
-- [ ] VER-73: body_presets가 `preset_id` + taxonomy UNIQUE를 사용 — 교차참조: AP Section 6
+- [x] VER-73: body_presets가 `preset_id` + taxonomy UNIQUE를 사용 — 교차참조: AP Section 6
 
 ### 잔여 Gap
 

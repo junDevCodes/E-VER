@@ -166,7 +166,7 @@ Table garment_sizes {
   }
 
   Note: '''
-  설계 변경 (archive.md §12): fit_type(slim/regular/oversize) 기반 변형은 폐기.
+  fit_type(slim/regular/oversize) 기반 변형은 폐기.
   size_label(S~3XL)이 primary identifier이며 각 사이즈별 독립 GLB를 사용한다.
   fit_type 컬럼은 DEPRECATED — 다음 마이그레이션에서 DROP 예정. 신규 코드에서 참조 금지.
   의류 사이즈별 치수 (2NF 정규화 핵심). 모든 치수 컬럼 NULL 허용 — 카테고리별 필요 항목 상이.
@@ -236,19 +236,19 @@ Table favorites {
 }
 
 Table body_presets {
-  // 설계 변경 (archive.md §14): 정적 12종 프리셋 → SAM3DBody shape_params 사용자별 캐시.
-  // 용도: SAM3DBody 추론 결과(45차원 shape_params + 신체 치수)를 사용자별로 캐싱하여
-  // 개인화 바디 메쉬 재생성 시 GPU 재추론 없이 즉시 복원한다.
+  // 정적 taxonomy 기반 12종 preset.
+  // 개인화 아바타는 generated_avatars 테이블에서 별도 관리.
   id UUID [pk, default: `gen_random_uuid()`, note: '프리셋 고유 ID']
-  user_id UUID [not null, note: '사용자 ID (캐시 소유자)']
-  source VARCHAR(20) [not null, default: 'sam3d_body', note: 'sam3d_body | default']
+  preset_id VARCHAR(80) [unique, not null, note: '프리셋 식별자 (taxonomy 기반)']
   base_gender VARCHAR(10) [not null, note: 'male/female']
-  shape_params JSONB [not null, note: 'SAM3DBody 45-dimension shape parameters']
-  model_url VARCHAR(500) [not null, note: '3D 바디 모델 URL (.vrm)']
+  size_band VARCHAR(10) [not null, note: 'XS/S/M/L/XL/XXL']
+  upper_body_silhouette VARCHAR(20) [not null, note: 'narrow/balanced/broad']
+  torso_or_pelvis_profile VARCHAR(20) [not null, note: 'tapered/balanced/full']
+  model_url VARCHAR(500) [not null, note: '3D 바디 프리셋 URL (.glb)']
   height_cm NUMERIC [not null, note: '키 (cm)']
-  chest_circumference_cm NUMERIC [not null, note: '가슴둘레 (cm)']
-  waist_circumference_cm NUMERIC [not null, note: '허리둘레 (cm)']
-  hip_circumference_cm NUMERIC [not null, note: '엉덩이둘레 (cm)']
+  chest_cm NUMERIC [not null, note: '가슴둘레 (cm)']
+  waist_cm NUMERIC [not null, note: '허리둘레 (cm)']
+  hip_cm NUMERIC [not null, note: '엉덩이둘레 (cm)']
   shoulder_width_cm NUMERIC [not null, note: '어깨 너비 (cm)']
   arm_length_cm NUMERIC [not null, note: '팔길이 (cm)']
   inseam_cm NUMERIC [not null, note: '다리안쪽 길이 (cm)']
@@ -257,13 +257,18 @@ Table body_presets {
   created_at TIMESTAMPTZ [default: `NOW()`, note: '생성 일시']
   updated_at TIMESTAMPTZ [default: `NOW()`, note: '수정 일시']
 
+  indexes {
+    (base_gender, size_band, upper_body_silhouette, torso_or_pelvis_profile) [unique, name: 'uq_body_preset_taxonomy']
+  }
+
   Note: '''
-  설계 변경 (archive.md §14): 정적 12종 프리셋 → SAM3DBody shape_params 사용자별 캐시.
-  이전 taxonomy 기반 12종(gender x silhouette x profile)은 폐기하고,
-  SAM3DBody shape_params(45차원)를 사용자별로 캐싱한다.
-  용도: 개인화 바디 메쉬 재생성 시 GPU 재추론 없이 즉시 복원.
-  CHECK: source IN ('sam3d_body','default')
+  정적 taxonomy 기반 12종 preset.
+  (base_gender, size_band, upper_body_silhouette, torso_or_pelvis_profile) 조합으로 고유 식별.
+  개인화 아바타는 generated_avatars 테이블에서 별도 관리.
   CHECK: base_gender IN ('male','female')
+  CHECK: size_band IN ('XS','S','M','L','XL','XXL')
+  CHECK: upper_body_silhouette IN ('narrow','balanced','broad')
+  CHECK: torso_or_pelvis_profile IN ('tapered','balanced','full')
   '''
 }
 
@@ -326,24 +331,23 @@ Table sdk_configs {
 Table generated_avatars {
   id UUID [pk, default: `gen_random_uuid()`, note: '아바타 고유 ID']
   user_id UUID [unique, not null, note: '사용자 ID (유저당 1개)']
-  source_photo_url VARCHAR(500) [not null, note: '입력 전신 사진 경로']
-  avatar_url VARCHAR(500) [note: '생성된 GLB 파일 경로']
   status VARCHAR(20) [not null, default: 'pending', note: 'pending/processing/ready/failed']
-  method VARCHAR(20) [note: 'personalized/stock']
-  shape_params JSONB [note: 'SAM 3D Body 45차원 shape 파라미터 (재생성용)']
-  vertices INTEGER [note: '메쉬 정점 수']
-  joints INTEGER [note: '관절 수']
-  skinning_verified BOOLEAN [note: '스키닝 검증 통과 여부']
-  file_size_kb INTEGER [note: 'GLB 파일 크기 (KB)']
+  source_photo_path TEXT [note: '입력 전신 사진 경로 (private, public mount 금지)']
+  model_url VARCHAR(500) [note: '생성된 GLB 파일 public URL']
+  shape_params JSON [note: 'SAM 3D Body shape 파라미터']
+  metadata_json JSON [note: '생성 메타데이터 (vertices, joints, file_size_kb 등)']
   error_message TEXT [note: '실패 시 사유']
   created_at TIMESTAMPTZ [default: `NOW()`, note: '생성 일시']
   updated_at TIMESTAMPTZ [default: `NOW()`, note: '수정 일시']
 
+  indexes {
+    user_id [unique, name: 'uq_generated_avatars_user_id']
+  }
+
   Note: '''
   SAM 3D Body AI 개인화 아바타. 유저당 최대 1개 (user_id UNIQUE).
-  재생성 시 UPDATE. shape_params 보존으로 사진 없이 재생성 가능.
+  재생성 시 동일 row를 UPDATE한다.
   CHECK: status IN ('pending','processing','ready','failed')
-  CHECK: method IS NULL OR method IN ('personalized','stock')
   CHECK: status <> 'failed' OR error_message IS NOT NULL
   '''
 }
@@ -354,8 +358,8 @@ Table fitting_sessions {
   sdk_config_id UUID [note: 'SDK 설정 ID (SDK 경유 시)']
   garment_id UUID [note: '피팅한 의류 ID']
   variant_id UUID [note: '선택한 변형 ID']
-  body_preset_id UUID [note: '바디 프리셋 ID (SAM3DBody shape_params 캐시)']
-  generated_avatar_id UUID [note: 'AI 개인화 아바타 ID (SAM 3D Body)']
+  body_preset_id UUID [note: '바디 프리셋 ID (정적 taxonomy 기반 12종 preset)']
+  // generated_avatar_id UUID [note: 'AI 개인화 아바타 ID (SAM 3D Body)'] // 후속 MR 예정
   body_profile_id UUID [note: '사용자 신체 프로필 ID (로그인 사용자)']
   measurement_id UUID [note: '최종 신체 측정 ID (역정규화 — 성능 최적화)']
   depth_distance_m FLOAT [note: '카메라-사용자 거리 (m, 세션 레벨 스냅샷)']
@@ -371,7 +375,7 @@ Table fitting_sessions {
   CHECK: depth_distance_m IS NULL OR depth_distance_m > 0
   CHECK: duration_seconds IS NULL OR duration_seconds >= 0
   CHECK: variant_id IS NULL OR garment_id IS NOT NULL (변형 선택 시 의류 필수)
-  CHECK: NOT (body_preset_id IS NOT NULL AND generated_avatar_id IS NOT NULL) (정적 프리셋과 AI 아바타 동시 사용 불가)
+  // CHECK: NOT (body_preset_id IS NOT NULL AND generated_avatar_id IS NOT NULL) (정적 프리셋과 AI 아바타 동시 사용 불가) // 후속 MR 예정
   CHECK: body_profile_id IS NULL OR user_id IS NOT NULL (프로필 사용 시 로그인 필수)
   CHECK: body_data_consent = false OR user_id IS NOT NULL (동의 저장은 로그인 사용자만)
   CHECK: body_data_consented_at IS NULL OR body_data_consent = true
@@ -594,7 +598,7 @@ Ref fk_fitting_sessions_sdk_config: fitting_sessions.sdk_config_id > sdk_configs
 Ref fk_fitting_sessions_garment: fitting_sessions.garment_id > garments.id [delete: set null]
 Ref fk_fitting_sessions_variant: fitting_sessions.variant_id > garment_variants.id [delete: set null]
 Ref fk_fitting_sessions_body_preset: fitting_sessions.body_preset_id > body_presets.id [delete: set null]
-Ref fk_fitting_sessions_generated_avatar: fitting_sessions.generated_avatar_id > generated_avatars.id [delete: set null]
+// Ref fk_fitting_sessions_generated_avatar: fitting_sessions.generated_avatar_id > generated_avatars.id [delete: set null] // 후속 MR 예정
 Ref fk_fitting_sessions_body_profile: fitting_sessions.body_profile_id > user_body_profiles.id [delete: set null]
 Ref fk_fitting_sessions_measurement: fitting_sessions.measurement_id > body_measurements.id [delete: set null]
 

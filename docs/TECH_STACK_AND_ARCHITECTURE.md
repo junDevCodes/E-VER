@@ -272,7 +272,7 @@ TensorRT, CUDA-GL interop, Warp XPBD 등 네이티브 GPU 스택에 의존하여
 
 ### 2.6 아바타: MHR 126본 스켈레톤 (rigged_avatar.glb)
 
-**설계 변경 (archive.md §5, §12)**:
+**아바타 사양 (archive.md §5, §12)**:
 - **MHR(Meta Human Rig) 126본 직접 사용** — SAM3DBody GLB 네이밍, twist 본 44개 + face 본 14개 전체 유지
 - @pixiv/three-vrm 미사용 — VRM 13본은 MHR 126본으로 대체
 - rigged_avatar.glb: 35.6MB, 19,455 vertices, 126 joints, 1 skin

@@ -19,7 +19,7 @@ Ever v2의 3D 에셋 문서는 세 경로를 함께 다룬다.
     │ Launch 카탈로그는 이 파이프라인 결과 또는 사전 제작 GLB를 사용
     ↓
 업체 상품 등록 (관리 대시보드)
-    │ 상품 사진 업로드 (정면/후면 필수, 디테일 선택)
+    │ 상품 사진 업로드 (정면 필수 / 후면 선택, 디테일 선택)
     │ 사이즈별 실측 치수 입력
     │ 사이즈별(S~3XL) 독립 GLB 변형 생성 (Lattice Modifier)
     ↓
@@ -63,7 +63,7 @@ Blender 헤드리스 리깅 + GLB 익스포트 (Colab 내)
 ```
 
 **의류 에셋:**
-- **입력**: 업체가 업로드한 실제 상품 사진 (정면/후면 필수, 디테일 선택, 단일 의류 사진만 허용)
+- **입력**: 업체가 업로드한 실제 상품 사진 (정면 필수 / 후면 선택, 디테일 선택, 단일 의류 사진만 허용)
 - **출력**: Draco 압축된 GLB + KTX2 텍스처
 - **목표**: 모바일 기기에서 60fps 렌더링 가능한 경량 에셋
 
@@ -94,7 +94,8 @@ Blender 헤드리스 리깅 + GLB 익스포트 (Colab 내)
 
 | 구분 | 이미지 타입 | 설명 |
 |------|-----------|------|
-| 필수 | 정면(front) + 후면(back) | 각 1장 이상. 사람 착용샷 불가, 단일 의류 사진만 허용 |
+| 필수 | 정면(front) | 1장 이상. 사람 착용샷 불가, 단일 의류 사진만 허용 |
+| 선택 | 후면(back) | 후면 이미지. 있으면 T-Pose 및 텍스처 품질 향상 |
 | 선택 | 디테일(detail) | 로고, 버튼, 지퍼, 프린트, 스티치 등 특징 부위 클로즈업 |
 
 > 동일한 업로드 이미지는 다음 세 경로에서 공용 사용한다:
@@ -135,7 +136,7 @@ Blender 헤드리스 리깅 + GLB 익스포트 (Colab 내)
 | 목적 | 다양한 촬영 조건의 의류 사진 → 표준 T-Pose 이미지 정규화 |
 | 생성 모델 | FLUX.2 Klein 9B (Black Forest Labs, 증류 모델) |
 | VLM 분석 모델 | Qwen2.5-VL-3B-Instruct (의류 캡셔닝 + 방향 감지 + 로고 감지) |
-| 입력 | 단일 의류 사진 정면(front) + 후면(back). 상의는 소매를 최대한 펼친 T-pose 유사 배치 권장 |
+| 입력 | 단일 의류 사진 정면(front) 필수, 후면(back) 선택. 상의는 소매를 최대한 펼친 T-pose 유사 배치 권장 |
 | 출력 | T-Pose 정규화 이미지 2장 (정면 + 후면), 1536×1024 PNG, 흰색 배경 |
 | 처리 방식 | In-context conditioned generation (8 스텝, bfloat16) |
 | GPU 요구 | VRAM 35GB+ (FLUX.2 9B: ~29GB + Qwen2.5-VL: ~6GB) |
@@ -191,7 +192,7 @@ T-Pose 정규화 이미지 (정면 + 후면, 1536×1024 PNG)
 | 항목 | 설계 |
 |------|------|
 | 서빙 방식 | Google Colab Gradio endpoint 또는 내부 GPU gateway |
-| 입력 | 정면 이미지 1장 + 후면 이미지 1장 |
+| 입력 | 정면 이미지 1장 필수 + 후면 이미지 1장 선택 |
 | 반환 | 정면 T-Pose 이미지 + 후면 T-Pose 이미지 + 처리 로그 |
 | 호출 구조 | 운영자 트리거 또는 async job으로 실행 후 결과 파일 저장 |
 
@@ -264,7 +265,7 @@ Blender 3.6+ 기준으로 Image-to-3D 결과물에 대해 다음 작업을 순�
 
 > 본 설계에서는 데시메이션 안정성과 파이프라인 일관성을 기준으로 아래 방식을 채택한다.
 
-- 목표 삼각형 수: 모바일 3,000~8,000 / 데스크톱 8,000~15,000
+- 목표 삼각형 수: 기본값 5,000 (RIGGING_TARGET_FACE_COUNT 환경변수로 설정 가능). 모바일 5,000~8,000 / 데스크톱 8,000~15,000
 
 **후처리**: Open3D Laplacian smoothing (3 iterations, lambda=0.5) — 데시메이션 후 표면 정리
 
@@ -444,7 +445,7 @@ def validate_against_spec(measured, spec, tolerance_cm=2.0):
 
 **사이즈별 GLB 변형 생성:**
 
-> **설계 변경 (archive.md §12, §15-8)**: FitType 3-variant(slim/regular/oversize) 시스템은 폐기되었다.
+> FitType 3-variant(slim/regular/oversize) 시스템은 폐기되었다.
 > 사이즈별(S~3XL) 독립 GLB를 Lattice Modifier(6×4×4)로 비균일 변형하여 생성한다.
 > 본 스케일링은 근본적으로 부정확하므로 채택하지 않는다.
 
@@ -550,9 +551,9 @@ npx gltf-transform inspect output.glb
 
 | 대상 | 삼각형 수 | 텍스처 해상도 | 사이즈 변형 | 파일 크기 목표 |
 |------|-----------|---------------|------------|----------------|
-| 상의/아우터 (모바일) | 3,000~8,000 | 1024x1024 | S~3XL 독립 GLB | < 2MB |
+| 상의/아우터 (모바일) | 5,000~8,000 | 1024x1024 | S~3XL 독립 GLB | < 2MB |
 | 상의/아우터 (데스크톱) | 6,000~10,000 | 2048x2048 | S~3XL 독립 GLB | < 5MB |
-| 하의/원피스 (모바일) | 3,000~8,000 | 1024x1024 | S~3XL 독립 GLB | < 2MB |
+| 하의/원피스 (모바일) | 5,000~8,000 | 1024x1024 | S~3XL 독립 GLB | < 2MB |
 | 하의/원피스 (데스크톱) | 6,000~10,000 | 2048x2048 | S~3XL 독립 GLB | < 5MB |
 | MHR 아바타 (rigged_avatar.glb) | 19,455 vertices, 126 joints | — | 해당 없음 | ~35MB (IndexedDB 캐시) |
 | 액세서리 | 1,000~3,000 | 512x512 | 해당 없음 | < 1MB |
@@ -632,7 +633,7 @@ assets/optimized/garments/<garment_id>/<variant_id>.glb
 
 ---
 
-## 6. 바디 메쉬 (MHR 아바타 + SAM3DBody 프리셋 캐시)
+## 6. 바디 메쉬 (MHR 아바타 + 정적 바디 프리셋)
 
 ### 리깅 기준 아바타
 
@@ -640,16 +641,16 @@ assets/optimized/garments/<garment_id>/<variant_id>.glb
 - 경로: `assets/optimized/rigged_avatar.glb`
 - 사양: 19,455 vertices, 126 joints, ~35MB (IndexedDB 캐시)
 
-### 바디 프리셋 (SAM3DBody shape_params 캐시)
+### 바디 프리셋 (정적 taxonomy 기반 12종 preset)
 
-> **설계 변경 (archive.md §14)**: 정적 12종 바디 프리셋은 폐기.
-> SAM3DBody shape_params(45차원)를 사용자별로 캐싱하여 개인화 바디 메쉬를 생성한다.
-> DB 테이블: `body_presets` (user_id별 캐시) + `user_body_profiles` (신체 치수 저장)
+> **현재 구현 상태**: 정적 taxonomy 기반 12종 preset.
+> `(base_gender, size_band, upper_body_silhouette, torso_or_pelvis_profile)` 조합으로 12종 프리셋을 제공한다.
+> 사진을 올리지 않은 유저의 fallback 바디로 사용한다.
+> SAM3DBody 개인화 아바타는 별도 `generated_avatars` 테이블에서 관리한다 (아래 참조).
 
-- **소스**: SAM3DBody 45-dimension shape parameters
-- **캐시 저장**: `body_presets` 테이블 (사용자별, `source='sam3d_body'`)
-- **생성 흐름**: 사용자 전신 사진 → SAM3DBody 추론 → shape_params + 치수 추출 → DB 캐시 저장
-- **폴백**: `source='default'` — 측정 데이터만으로 근사 바디 생성
+- **소스**: 정적 taxonomy 기반 12종 preset
+- **저장**: `body_presets` 테이블 (public preset, taxonomy 기반)
+- **용도**: 사진 미업로드 유저의 fallback 바디 선택 (측정 데이터 기반 매칭)
 
 ### AI 개인화 바디 아바타 (SAM 3D Body, Post-Launch/internal)
 
@@ -667,9 +668,9 @@ assets/optimized/garments/<garment_id>/<variant_id>.glb
 > **상세 기술 설계**: `docs/AI_VTON_PROTOTYPE.md` Section 4 참조
 
 ### 바디 메쉬 사양
-- 폴리곤: 5,000~10,000 삼각형
+- 폴리곤: 기본값 5,000 (RIGGING_TARGET_FACE_COUNT 환경변수로 설정 가능), 최대 10,000 삼각형
 - 리깅: MHR 126본 아마추어 (rigged_avatar.glb 기준)
-- 체형 조절: SAM3DBody shape_params 기반 모핑
+- 체형 조절: 정적 프리셋 12종(fallback) + SAM3DBody 개인화 아바타(`generated_avatars`, MR#3)
 - T-포즈 기준 내보내기
 
 ---
@@ -761,8 +762,9 @@ fi
 
 Image-to-3D 입력 품질을 높이기 위한 상품 이미지 촬영 가이드라인이다.
 
-> 현재 공식 최소 입력 요구사항은 **정면(front) 1장 + 후면(back) 1장 필수**, `detail` 선택이다.
+> 현재 공식 최소 입력 요구사항은 **정면(front) 1장 필수 / 후면(back) 선택**, `detail` 선택이다.
 > 사람 착용샷은 제외하고, 단일 의류만 촬영한다.
+> `tpose_front`, `tpose_back`는 flux2-tpose가 자동 생성하는 내부 artifact이며, 업로드 API에서 직접 지정할 수 없다.
 > 상의는 소매를 좌우로 최대한 펼친 **T-pose 유사 배치**를 권장한다.
 
 | 항목 | 권장 사항 |
@@ -771,7 +773,7 @@ Image-to-3D 입력 품질을 높이기 위한 상품 이미지 촬영 가이드�
 | 배경 | 단색 (흰색/회색 권장) |
 | 조명 | 균일한 조명, 강한 그림자 피하기 |
 | 구도 | 상품이 화면의 70% 이상 차지 |
-| 필수 컷 | 정면 1장 + 후면 1장 |
+| 필수 컷 | 정면 1장 필수 / 후면 1장 선택 |
 | 선택 컷 | detail (로고, 버튼, 지퍼, 프린트, 스티치 등) |
 | 팔/소매 배치 | 상의는 소매를 좌우로 최대한 펼쳐 T-pose 유사 실루엣 확보 |
 | 파일 형식 | JPEG / PNG |
@@ -818,7 +820,7 @@ assets/
 ├── blender/                    # Blender 프로젝트/템플릿/스크립트
 ├── optimized/                  # 최종 런타임 에셋 (압축 GLB — Git 추적)
 │   ├── garments/               # 의류 GLB ({garment_id}/{variant_id}.glb)
-│   ├── body-presets/           # 바디 프리셋 GLB (SAM3DBody shape_params 캐시)
+│   ├── body-presets/           # 바디 프리셋 GLB (정적 taxonomy 기반 12종)
 │   ├── textures/               # 공유 텍스처 (KTX2)
 │   ├── wrinkle-maps/           # P0.5 관절 주름 노멀맵 프리셋 (KTX2)
 │   │   ├── {garment_type}/     #   e.g., tshirt/, jacket/, pants/

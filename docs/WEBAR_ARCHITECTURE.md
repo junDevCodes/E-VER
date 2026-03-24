@@ -20,7 +20,7 @@ E-VER는 기존 PySide6 네이티브 파이프라인을 **WebAR 기반 브라우
 | 렌더링 | OpenGL + CUDA interop | Three.js (WebGL 2.0) |
 | UI | PySide6 + QML | Next.js 15 + TypeScript |
 | 포즈 추정 | RTMPose (TensorRT) | MediaPipe Pose (WASM) |
-| 물리/의류 변형 | NVIDIA Warp (GPU XPBD) | SkinnedMesh LBS(P0) + 런타임 물리 LBS+Spring(P0) + Normal Map(P0.5) / VAT(P2, 선택). **[설계 변경]** 런타임 물리: P3→P0, Normal Map: P1→P0.5 |
+| 물리/의류 변형 | NVIDIA Warp (GPU XPBD) | SkinnedMesh LBS(P0) + 런타임 물리 LBS+Spring(P0) + Normal Map(P0.5) / VAT(P2, 선택) |
 | 에셋 포맷 | OBJ/FBX | glTF 2.0 / GLB (Draco + KTX2) |
 | 배포 | systemd (호스트 직접) | Nginx 정적 서빙 + CDN |
 
@@ -161,7 +161,7 @@ frontend/
 
 ### 3-3. AR 렌더링 파이프라인
 
-> **포즈→본 매핑 결정**: 기존 Kalidokit 검토안은 MediaPipe v2 API 비호환으로 폐기하고, 자체 쿼터니언 솔버(PoseMapper)를 표준 경로로 사용한다. **[설계 변경]** "Kalidokit" 네이밍 폐기 → "자체 쿼터니언 솔버 (PoseMapper)" 또는 실제 구현명으로 통일.
+> **포즈→본 매핑 결정**: 기존 Kalidokit 검토안은 MediaPipe v2 API 비호환으로 폐기하고, 자체 쿼터니언 솔버(PoseMapper)를 표준 경로로 사용한다.
 
 ```
 카메라 프레임
@@ -222,14 +222,14 @@ AmbientLight       │
 
 > **서비스 흐름 보정**:
 > - 신체 측정 단계: `MediaPipe Pose -> PersonTracker -> QualityGate -> BodyMeasurement`
-> - body 선택 단계: `SAM3DBody shape_params 동적 캐시 → BodyMorphController` **[설계 변경]** 정적 PresetSelector 12종 → SAM3DBody shape_params 동적 캐시
+> - body 선택 단계: `정적 taxonomy 기반 preset 12종 → BodyMorphController`
 > - 렌더링 단계: `GarmentAdjustment -> PoseMapper -> Three.js`
 > - 즉 `PoseMapper`는 측정기라기보다 포즈를 body/garment 본 회전에 반영하는 렌더링 직전 단계다.
 
 > **실제 영상 합성 메커니즘**:
 > - 카메라 영상은 배경 레이어로 유지한다.
 > - morphed body는 의류 배치의 기준 바디로 사용한다.
-> - 의류는 MHR 126-본 스켈레톤(`rigged_avatar.glb`, SAM3DBody 기반)에 바인딩된 SkinnedMesh로 렌더링한다. **[설계 변경]** VRM 13본 → MHR 126본. `@pixiv/three-vrm` 사용 안 함 — GLTFLoader 직접 사용. Weight Transfer: POLYINTERP_NEAREST. 렌더링은 AR 오버레이 전용(아바타 비표시).
+> - 의류는 MHR 126-본 스켈레톤(`rigged_avatar.glb`, SAM3DBody 기반)에 바인딩된 SkinnedMesh로 렌더링한다. GLTFLoader 직접 사용. Weight Transfer: POLYINTERP_NEAREST. 렌더링은 AR 오버레이 전용(아바타 비표시).
 > - 최종 화면은 `실사 배경 + body 기준 위 garment 3D 오버레이 + 핏 UI`의 합성 결과다.
 > - 따라서 현재 설계의 사실성은 `배경 위 3D 의류 정합도`에 의해 결정되며, 디지털 트윈 수준 body 복제를 전제로 하지 않는다.
 
@@ -293,9 +293,9 @@ MediaPipe Pose는 브라우저에서 WASM으로 실행되며, 33개 신체 랜�
 |------|---------|------|------|
 | Pose / Person Lock / QualityGate | 임베디드 비전 | 카메라 프레임 | 정제된 landmark, silhouette, 품질 상태 |
 | BodyMeasurement / BodyShapeProfile | 임베디드 비전 | landmark, silhouette, optional depth | `BodyMeasurement`, `BodyShapeProfile` |
-| ~~PresetSelector~~ SAM3DBody ShapeCache | 데이터 | 측정치, shape profile | SAM3DBody `shape_params` 동적 캐시. **[설계 변경]** 정적 preset DB 12종 → SAM3DBody shape_params 동적 생성/캐시 |
+| PresetSelector (정적 taxonomy 12종) | 데이터 | 측정치, shape profile | 정적 taxonomy 기반 12종 preset |
 | BodyMorphController | 데이터 | preset + 측정치 + shape profile | `BodyMorphResult` |
-| GarmentAdjustment | 백엔드+데이터 | garment metadata + morph result + size(S~3XL) | `GarmentAdjustmentInput` / adjustment params. **[설계 변경]** fit_type 파라미터 제거 → Per-size 독립 GLB 로드 |
+| GarmentAdjustment | 백엔드+데이터 | garment metadata + morph result + size(S~3XL) | `GarmentAdjustmentInput` / adjustment params. Per-size 독립 GLB 로드 |
 | 세션/API/메타데이터 서빙 | 백엔드 | fitting result, preset data, garment data | API 응답, 저장 데이터 |
 
 #### 3-5b. 고정 계약
@@ -304,15 +304,15 @@ MediaPipe Pose는 브라우저에서 WASM으로 실행되며, 33개 신체 랜�
 
 - `BodyMeasurement`: 11개 치수 + `accuracy_grade` + `confidence_score`
 - `BodyShapeProfile`: `shoulder_slope`, `torso_profile`, `pelvis_profile`, `posture_class`
-- ~~`PresetSelectorOutput`: `preset_id`, `preset_score`, `size_band`~~ **[설계 변경]** 정적 PresetSelector 제거 → SAM3DBody shape_params 동적 캐시. size_band는 Size Matching Algorithm에서 직접 결정
+- `PresetSelectorOutput`: `preset_id`, `preset_score`, `size_band`. size_band는 Size Matching Algorithm에서 직접 결정
 - `BodyMorphResult`: torso/chest/waist/hip/shoulder/posture 보정값
-- `GarmentAdjustmentInput`: `garment_id`, `size`(S~3XL, 독립 GLB), `BodyMorphResult`. **[설계 변경]** `fit_type` 파라미터 제거, `preset_id` 제거 (SAM3DBody shape_params 동적 캐시로 대체)
+- `GarmentAdjustmentInput`: `garment_id`, `size`(S~3XL, 독립 GLB), `BodyMorphResult`. `preset_id`는 정적 taxonomy 기반 12종
 
 > **실무 원칙**: 임베디드 비전은 `BodyMeasurement`와 `BodyShapeProfile` 계약이 안정적이면 계속 개선 가능하고, 백엔드/데이터는 mock 입력만으로도 preset/morph/garment adjustment 파이프라인을 병렬 개발할 수 있다.
 > **장기 원칙**: `preset_id`는 Level 2와 초기 Level 3에서 초기 body 선택을 위한 과도기 키로 사용한다. 이후 실측 기반 body morph가 충분히 정교해지면, preset taxonomy 의존도는 낮추고 `BodyMorphResult`와 연속 파라미터 계층이 중심이 된다.
 > **Level 2 taxonomy 원칙**: preset taxonomy는 `base_gender(2: female/male)`를 기본 분기축으로 두고, 여기에 최소 3축(`size_band`, `upper_body_silhouette`, `torso_or_pelvis_profile`)을 곱한 구조로 운영한다. posture와 extreme 체형은 taxonomy 확장보다 residual morph로 우선 처리한다.
 > **초기 제작 원칙**: preset asset은 `female/male` 각각의 대표 조합부터 우선 제작하고, 전체 조합은 데이터 축적과 morph 안정화 이후 단계적으로 확장한다.
-> ~~**초기 권장 수량**: `female 6 + male 6 = 총 12개`를 기준 시작점으로 사용한다.~~ **[설계 변경]** 정적 바디 프리셋 12종 → SAM3DBody shape_params 동적 캐시로 전환. 고정 anchor가 불필요해지며, shape_params로 연속적인 체형 표현 가능.
+> **초기 권장 수량**: `female 6 + male 6 = 총 12개`를 기준 시작점으로 사용한다.
 > **검증 우선순위**: 서비스 범위는 범용형으로 유지하되, 내부 테스트는 남성 캐주얼 의류를 우선하고 여성은 캐주얼 룩 중심으로 검증한다.
 
 ---
@@ -360,7 +360,7 @@ backend/
 │   │   ├── garment.py          # Garment ORM
 │   │   ├── garment_image.py    # GarmentImage ORM
 │   │   ├── garment_variant.py  # GarmentVariant ORM
-│   │   ├── body_preset.py      # BodyPreset ORM — [설계 변경] 정적 preset → SAM3DBody shape_params 동적 캐시로 대체 예정
+│   │   ├── body_preset.py      # BodyPreset ORM — 정적 taxonomy 기반 12종 preset
 │   │   ├── body_measurement.py # BodyMeasurement ORM
 │   │   ├── fitting_session.py  # FittingSession ORM
 │   │   ├── fit_evaluation.py   # DEPRECATED (P3) — FitEvaluation ORM
@@ -368,12 +368,12 @@ backend/
 │   ├── schemas/
 │   │   ├── auth.py             # 인증 요청/응답
 │   │   ├── garment.py          # 의류 요청/응답
-│   │   ├── body_preset.py      # 바디 프리셋 응답 — [설계 변경] SAM3DBody shape_params 캐시 스키마로 전환 예정
+│   │   ├── body_preset.py      # 바디 프리셋 응답 — 정적 taxonomy 기반 preset 스키마
 │   │   └── fitting_session.py  # 피팅 세션 요청/응답
 │   ├── api/v1/
 │   │   ├── auth.py             # 인증 라우터
 │   │   ├── garments.py         # 의류 라우터
-│   │   ├── body_presets.py     # 바디 프리셋 라우터 — [설계 변경] SAM3DBody shape_params 캐시 API로 전환 예정
+│   │   ├── body_presets.py     # 바디 프리셋 라우터 — 정적 taxonomy 기반 preset API
 │   │   ├── fitting_sessions.py # 피팅 세션 라우터
 │   │   ├── assets.py           # 에셋 업로드 라우터
 │   │   └── stats.py            # 통계 라우터
@@ -479,7 +479,7 @@ Launch에서는 이 경로를 노출하지 않고, 카탈로그 의류는 사전
    │  11개 신체 치수 산출 (어깨너비/가슴둘레/허리둘레/힙둘레/키/좌·우 팔길이/좌·우 인심/몸통길이/목-엉덩이)
 3. 신체 치수 + 의류 실측 치수 → Fit Evaluation Engine
    │  항목별 여유량 계산 → Size Matching Algorithm (최적 사이즈 추천)
-   │  accuracy_grade (premium·standard·estimate) 산출. **[설계 변경]** 핏 타입(slim/regular/oversize) 분류 → Size Matching Algorithm. 적합도(suitability_pct) → P3 연기
+   │  accuracy_grade (premium·standard·estimate) 산출. Size Matching Algorithm 기반. 적합도(suitability_pct)는 P3 연기
 4. 평가 결과 → evaluationStore (Zustand) → UI 오버레이 갱신
 5. 로그인 + 동의 세션일 때만 서버 저장 → POST /api/v1/body-measurements + POST /api/v1/fit-evaluations
 ```
@@ -573,7 +573,7 @@ Launch에서는 이 경로를 노출하지 않고, 카탈로그 의류는 사전
 
 ## 9. SDK Architecture (P0)
 
-> **[설계 변경]** SDK: P3 → P0. E-VER = SDK. 독립 웹앱이 아니라 외부 쇼핑몰에 임베드되는 SDK 형태가 기본 제품 형태이다.
+> E-VER = SDK (P0). 독립 웹앱이 아니라 외부 쇼핑몰에 임베드되는 SDK 형태가 기본 제품 형태이다.
 > 오프라인 지원은 여전히 Post-MVP(P3)이지만, SDK 모듈 구조 자체는 P0에서 설계한다.
 
 ### 9-1. 모듈 구조
@@ -626,7 +626,7 @@ sdk.startTryOn();
 sdk.on('sizeMatch', (result) => {
   console.log(result.recommendedSize);  // 'M'
   console.log(result.accuracyGrade);    // 'premium' | 'standard' | 'estimate'
-  // [설계 변경] fitType/suitabilityPct는 P3으로 연기 → Size Matching Algorithm으로 대체
+  // fitType/suitabilityPct는 P3으로 연기, Size Matching Algorithm으로 대체
 });
 
 > SDK 내부 타입은 camelCase를 사용하고, API 저장 시 snake_case로 매핑한다.

@@ -111,7 +111,7 @@ v1(매장 미러)은 NVIDIA GPU가 장착된 전용 디바이스를 전제로 �
 - 사용자 관리 (회원가입, 로그인, 역할 기반 권한)
 - 관리 대시보드 (카탈로그 CRUD, 통계, 모니터링)
 - 핏 기반 사이즈 추천 (신체 치수 vs 의류 치수 비교)
-- 실시간 사이즈 매칭 (추천 사이즈/accuracy_grade 오버레이). > **[설계 변경]** 적합도% P3 연기, Size Matching Algorithm으로 대체
+- 실시간 사이즈 매칭 (추천 사이즈/accuracy_grade 오버레이, Size Matching Algorithm 기반)
 
 ### 3.2 미포함 범위
 
@@ -177,13 +177,13 @@ v1(매장 미러)은 NVIDIA GPU가 장착된 전용 디바이스를 전제로 �
 | FR-002-02 | 사용자 포즈 변경 시 의류가 실시간으로 추종한다 | 포즈 변경 후 1프레임 이내 반영 |
 | FR-002-03 | 의류 변형은 SkinnedMesh 본 바인딩(P0) + Normal Map Animation(P0.5) + 런타임 물리 LBS+Spring(P0)으로 구현한다 | P0은 포즈 추종 기반 + LBS+Spring 보정, P0.5는 LBS 한계(Candy-Wrapper, 주름 부재) 보완 텍스처 디테일. P2(VAT)는 옵션. 저사양 폴백 시 P0 단독 허용 |
 | FR-002-04 | 카메라 피드 위에 3D 의류를 합성하여 표시한다 | 목표는 AR 공간 연출이 아니라 실시간 영상에서 실제 착용처럼 보이는 시각적 사실성 확보 |
-| FR-002-05 | Two-Phase Hybrid Fitting으로 의류를 조정한다 | Phase 1: 즉시 비전 측정 → 사이즈 매칭(S~3XL). Phase 2(선택): SAM3DBody 전신 사진 → 개인화 체형 보강. 정적 바디 프리셋 12종은 SAM3DBody로 대체한다. |
+| FR-002-05 | Two-Phase Hybrid Fitting으로 의류를 조정한다 | Phase 1: 즉시 비전 측정 → 사이즈 매칭(S~3XL). Phase 2(선택): SAM3DBody 전신 사진 → 개인화 체형 보강. 정적 바디 프리셋 12종 taxonomy 기반이다. |
 | FR-002-06 | 상의+하의 동시 시착을 지원한다 | Stage B/Stretch 범위. Launch 공식 보장은 1벌이며, 최대 2개 의류 동시 렌더링은 후속 최적화 목표로 둔다 |
 | FR-002-07 | 사이즈(S~3XL)를 실시간으로 전환하여 시착한다 | 사용자가 사이즈 선택 시 해당 사이즈 독립 GLB 로드 및 표시 |
-| FR-002-08 | 실시간 사이즈 매칭 결과(추천 사이즈, accuracy_grade)를 사이드바에 오버레이한다 | 사이즈 매칭 UI가 3D 씬 위에 오버레이, 1초 간격 갱신. > **[설계 변경]** suitability_pct(적합도%)와 fit_type(핏 타입)은 P3로 연기. Size Matching Algorithm으로 대체 |
+| FR-002-08 | 실시간 사이즈 매칭 결과(추천 사이즈, accuracy_grade)를 사이드바에 오버레이한다 | 사이즈 매칭 UI가 3D 씬 위에 오버레이, 1초 간격 갱신. Size Matching Algorithm 기반 |
 | FR-002-09 | 백그라운드에서 주기적으로 신체 재측정하여 품질을 점진적으로 향상시킨다 | 최초 측정 후 5초 간격(품질 좋음일 때만) 재측정, 내부 `confidence_score` 상한 0.99, UI 표시값 최대 99% |
 | FR-002-10 | 다중 인원 상태(감지 수, 잠금 여부)를 시착 화면에 표시한다 | 기준 사용자 외 감지 시 "다른 사람이 화면에 보입니다" 경고 |
-| FR-002-11 | 추정된 조명 방향에 맞춰 3D 의류 렌더링 조명을 매칭한다 | **P0**: 고정 AmbientLight + DirectionalLight + MediaPipe segmentationMask 기반 기초 가림(Depth/Occlusion). **P1**: LightEstimator Luma 분석 → AmbientLight 강도 조절 + 방향 추정 → DirectionalLight 매칭 + Depth 합성 가림. > **[설계 변경]** Depth/Occlusion/Lighting: P2→P0(기초)+P1(LightEstimator). Gate Beta = P1 구현 순서 |
+| FR-002-11 | 추정된 조명 방향에 맞춰 3D 의류 렌더링 조명을 매칭한다 | **P0**: 고정 AmbientLight + DirectionalLight + MediaPipe segmentationMask 기반 기초 가림(Depth/Occlusion). **P1**: LightEstimator Luma 분석 → AmbientLight 강도 조절 + 방향 추정 → DirectionalLight 매칭 + Depth 합성 가림. Gate Beta = P1 구현 순서 |
 
 ---
 
@@ -221,7 +221,7 @@ v1(매장 미러)은 NVIDIA GPU가 장착된 전용 디바이스를 전제로 �
 | ID | 요구사항 | 수용 기준 |
 |----|---------|----------|
 | FR-004-01 | 업체가 상품 기본 정보를 등록한다 | 이름, 카테고리, 소재, 핏, 브랜드 입력 |
-| FR-004-02 | 업체가 상품 이미지를 다중 업로드한다 | **정면(front)+후면(back) 필수**, 디테일(detail) 선택, 최대 20장. 사람 착용샷은 제외하고 단일 의류 사진만 허용 |
+| FR-004-02 | 업체가 상품 이미지를 다중 업로드한다 | **정면(front) 필수 / 후면(back) 선택**, 디테일(detail) 선택, 최대 20장. 사람 착용샷은 제외하고 단일 의류 사진만 허용 |
 | FR-004-03 | 업체가 사이즈별 실측 치수를 입력한다 | 어깨너비/가슴단면/총장/허리/힙/소매/인심/밑위, 카테고리별 필수 항목 구분 |
 | FR-004-04 | 업로드된 이미지 기반으로 3D 모델을 자동 생성한다 | Image-to-3D API 호출, 비동기 처리, 상태 추적 (`pending` → `processing` → `ready`/`failed`). `processing` 내부에서는 T-Pose 정규화, TRELLIS.2 생성, 리깅, 최적화가 순차 수행될 수 있다 |
 | FR-004-05 | 생성된 3D 모델을 후처리하여 최적화한다 | Blender 리토폴로지 + gltf-transform Draco 압축 |
@@ -282,7 +282,7 @@ v1(매장 미러)은 NVIDIA GPU가 장착된 전용 디바이스를 전제로 �
 |------|------|
 | **ID** | FR-007 |
 | **우선순위** | 중요 (P1) |
-| **설명** | 신체 측정(포즈 기반 + depth 가능 시 보강) 결과와 의류 실측 치수를 비교하여 최적 사이즈(S~3XL)를 추천한다. > **[설계 변경]** 핏 타입 제거, Size Matching Algorithm으로 대체 |
+| **설명** | 신체 측정(포즈 기반 + depth 가능 시 보강) 결과와 의류 실측 치수를 비교하여 Size Matching Algorithm으로 최적 사이즈(S~3XL)를 추천한다 |
 
 **세부 요구사항**:
 
@@ -290,9 +290,9 @@ v1(매장 미러)은 NVIDIA GPU가 장착된 전용 디바이스를 전제로 �
 |----|---------|----------|
 | FR-007-01 | 신체 측정 결과와 의류 실측 치수를 매칭하여 사이즈를 추천한다 | Launch 핵심 비교 항목은 어깨/가슴/허리/힙/키이며, 확장 항목(팔 길이, 상체 길이 등)은 세부 핏 보강용으로 사용한다 |
 | FR-007-02 | 4부위 가중 매칭으로 최적 사이즈(S~3XL)를 추천한다 | 어깨 0.35 + 가슴 0.35 + 소매 0.15 + 총장 0.15 가중 매칭 → 최적 사이즈 + confidence 표시 |
-| FR-007-03 | 추천 결과를 시착 화면에 실시간 표시한다 | "M 사이즈 추천 (confidence 87%)" 형태로 표시. > **[설계 변경]** 레귤러핏/적합도% 표현 제거, Size Matching Algorithm confidence로 대체 |
+| FR-007-03 | 추천 결과를 시착 화면에 실시간 표시한다 | "M 사이즈 추천 (confidence 87%)" 형태로 Size Matching Algorithm confidence를 표시 |
 | FR-007-04 | 사용자가 수동으로 사이즈를 변경할 수 있다 | 추천과 무관하게 S/M/L/XL/2XL/3XL 중 직접 선택 가능 → 해당 사이즈 독립 GLB 로드 |
-| FR-007-05 | 사이즈 변경 시 사이즈 매칭 결과가 실시간으로 갱신된다 | 사이즈 변경 후 1초 이내 confidence/accuracy_grade 재계산. > **[설계 변경]** 적합도% → confidence |
+| FR-007-05 | 사이즈 변경 시 사이즈 매칭 결과가 실시간으로 갱신된다 | 사이즈 변경 후 1초 이내 confidence/accuracy_grade 재계산 |
 
 ---
 
@@ -327,7 +327,7 @@ v1(매장 미러)은 NVIDIA GPU가 장착된 전용 디바이스를 전제로 �
 | **우선순위** | 후순위 (P3) — FitEvaluation 적합도% 시스템은 폐기, Size Matching Algorithm으로 대체 |
 | **설명** | 신체 치수(측정 방식: `silhouette_depth`/`silhouette_bmi`/`keypoint`/`user_input`)와 의류 실측 치수를 실시간으로 비교하여 핏 적합도를 평가한다 |
 
-> **설계 변경 (archive.md §13)**: FitType 3-variant(slim/regular/oversize) 기반 적합도% 평가 시스템은 폐기되었다. 대신 4부위 가중 사이즈 매칭 알고리즘(어깨 0.35, 가슴 0.35, 소매 0.15, 총장 0.15)으로 최적 사이즈(S~3XL)를 추천하고 confidence를 산출한다.
+> FitType 3-variant(slim/regular/oversize) 기반 적합도% 평가 시스템은 폐기되었다. 대신 4부위 가중 사이즈 매칭 알고리즘(어깨 0.35, 가슴 0.35, 소매 0.15, 총장 0.15)으로 최적 사이즈(S~3XL)를 추천하고 confidence를 산출한다.
 
 > **운영 전략**: FR-009는 신체 치수 입력을 4가지 방식으로 지원하므로 FR-008(Depth 기반 측정, P2)이 미구현이어도 독립적으로 동작한다:
 > 1. **user_input** (P0): 키(필수), 몸무게/체형 힌트(선택) 기반 structured baseline
@@ -342,8 +342,8 @@ v1(매장 미러)은 NVIDIA GPU가 장착된 전용 디바이스를 전제로 �
 | ID | 요구사항 | 수용 기준 |
 |----|---------|----------|
 | FR-009-01 | ~~폐기~~ — 4부위 가중 사이즈 매칭 알고리즘으로 대체. 신체 치수와 의류 사이즈별(S~3XL) 실측 치수를 비교하여 최적 사이즈를 추천하고 confidence를 산출한다 | 어깨 0.35 + 가슴 0.35 + 소매 0.15 + 총장 0.15 가중 매칭 → 최적 사이즈(S~3XL) + confidence 산출 |
-| FR-009-02 | ~~P3 연기~~ — 항목별(어깨/가슴/허리/힙) 적합도(%)를 산출한다 | ~~각 항목의 여유량이 해당 핏 타입 적정 범위 내 → 100%, 벗어난 정도에 비례하여 감소~~ **[설계 변경]** suitability_pct P3 연기. P0에서는 Size Matching Algorithm confidence로 대체 |
-| FR-009-03 | ~~P3 연기~~ — 종합 적합도(%)를 시착 화면에 실시간 표시한다 | ~~사이드바 오버레이, 1초 간격 갱신~~ **[설계 변경]** P0에서는 추천 사이즈 + accuracy_grade만 표시. 적합도% 게이지는 P3 |
+| FR-009-02 | ~~P3 연기~~ — 항목별(어깨/가슴/허리/힙) 적합도(%)를 산출한다 | suitability_pct는 P3 연기. P0에서는 Size Matching Algorithm confidence로 대체 |
+| FR-009-03 | ~~P3 연기~~ — 종합 적합도(%)를 시착 화면에 실시간 표시한다 | P0에서는 추천 사이즈 + accuracy_grade만 표시. 적합도% 게이지는 P3 |
 | FR-009-04 | ~~폐기~~ — 사이즈 매칭 상세 결과(항목별 차이cm, 사이즈별 비교)를 확장 패널로 제공한다 | 확장 패널 클릭 시 상세 표 표시 |
 | FR-009-05 | 핏 평가 결과를 서버에 저장하여 이력 조회를 지원한다 | 로그인 + 옵트인 세션에서만 피팅 세션에 핏 평가 결과 연동 저장 |
 
@@ -541,8 +541,8 @@ v1(매장 미러)은 NVIDIA GPU가 장착된 전용 디바이스를 전제로 �
 3. 카메라 권한을 허용한다 (최초 1회)
 4. 시착 화면에서 웹캠 피드 위에 3D 의류가 오버레이된다
 5. 사용자 움직임에 따라 의류가 실시간으로 추종한다
-6. 사이즈/색상을 변경하며 비교한다. > **[설계 변경]** 핏 타입 선택 제거, per-size 독립 GLB
-7. 사이즈 매칭 결과(추천 사이즈, accuracy_grade)를 확인한다. > **[설계 변경]** 적합도%/핏 타입 → Size Matching Algorithm
+6. 사이즈/색상을 변경하며 비교한다 (per-size 독립 GLB 로드)
+7. 사이즈 매칭 결과(추천 사이즈, accuracy_grade)를 확인한다 (Size Matching Algorithm 기반)
 8. 즐겨찾기에 추가하거나 쇼핑몰 상세 페이지로 이동한다
 ```
 
@@ -551,7 +551,7 @@ v1(매장 미러)은 NVIDIA GPU가 장착된 전용 디바이스를 전제로 �
 ```
 1. 업체 담당자가 관리 대시보드에 로그인한다
 2. 상품 기본 정보(이름, 카테고리, 소재, 핏)를 입력한다
-3. 상품 이미지를 업로드한다 (정면/후면 필수, 디테일 선택)
+3. 상품 이미지를 업로드한다 (정면 필수 / 후면 선택, 디테일 선택)
 4. 사이즈별 실측 치수를 입력한다
 5. 3D 모델 자동 생성을 요청한다 (T-Pose 정규화 → TRELLIS.2 Image-to-3D → 후처리)
 6. 생성 상태(`pending → processing → ready/failed`)를 모니터링한다
@@ -590,7 +590,7 @@ v1(매장 미러)은 NVIDIA GPU가 장착된 전용 디바이스를 전제로 �
    - Three.js에서 body/garment를 실시간 영상 위에 합성
 
 4. 핏 평가 + 세션 저장
-   - ~~fit_type / suitability~~ 추천 사이즈 + confidence + accuracy_grade 표시 [설계 변경: 적합도%/핏 타입 P3 연기]
+   - 추천 사이즈 + confidence + accuracy_grade 표시 (적합도%/핏 타입은 P3 연기)
    - fitting session 및 측정 결과 저장
 ```
 
@@ -674,7 +674,7 @@ Three.js = 최종 3D 의류를 카메라 배경 위에 합성
 
 #### Level 2 → Level 3 품질 강화 우선순위 (확정안)
 
-> **설계 변경**: Depth/Occlusion/Lighting은 P2 → P0으로 승격되었다. 기본 depth compositing, 세그멘테이션 기반 occlusion, 고정 조명은 MVP(P0)에 포함한다.
+> Depth/Occlusion/Lighting은 P0으로 승격되었다. 기본 depth compositing, 세그멘테이션 기반 occlusion, 고정 조명은 MVP(P0)에 포함한다.
 
 | 우선순위 | 항목 | P0 범위 | Level 3 확장 |
 |---------|------|---------|-------------|
@@ -974,11 +974,11 @@ PoseMapper는 MediaPipe Pose Landmarker v2의 33개 키포인트를 MHR 126본 �
 - visible=false로 GPU 비용 0, 126본 갱신 < 0.1ms/frame
 - IndexedDB 캐시로 재방문 시 즉시 사용
 - 의류 리깅: Weight Transfer(POLYINTERP_NEAREST) from rigged_avatar.glb
-- Two-Phase Hybrid: Phase 1 즉시 비전 측정 → 사이즈 매칭(S~3XL), Phase 2(선택) SAM3DBody 전신 사진 → 개인화 체형 보강. 정적 바디 프리셋 12종은 SAM3DBody shape_params로 대체한다.
+- Two-Phase Hybrid: Phase 1 즉시 비전 측정 → 사이즈 매칭(S~3XL), Phase 2(선택) SAM3DBody 전신 사진 → 개인화 체형 보강. 정적 바디 프리셋 12종 taxonomy 기반이다.
 
-#### 바디 프리셋 구성 (대표 anchor 12종 — SAM3DBody 전환 과도기)
+#### 바디 프리셋 구성 (대표 anchor 12종 — 정적 taxonomy 기반)
 
-> **원칙**: 12개는 `gender x size` 전체 격자가 아니라, Level 2를 빠르게 시작하기 위한 **taxonomy 기반 대표 anchor preset**이다. 장기적으로 SAM3DBody shape_params 기반 연속 파라미터로 대체된다.
+> **원칙**: 12개는 `gender x size` 전체 격자가 아니라, Level 2를 빠르게 시작하기 위한 **taxonomy 기반 대표 anchor preset**이다.
 
 | preset_id | base_gender | size_band | upper_body_silhouette | torso_or_pelvis_profile | 용도 |
 |-----------|-------------|-----------|------------------------|--------------------------|------|
@@ -1311,7 +1311,7 @@ interface GarmentAdjustmentInput {
 |------|--------|------|
 | 사이드바 배경 | 반투명 (rgba(0,0,0,0.7)) | 3D 씬 위 오버레이 |
 | 추천 사이즈 뱃지 | 최적 사이즈(S~3XL) + confidence% | Size Matching Algorithm 결과 |
-| ~~적합도 게이지~~ confidence 표시 | ~~0~100% 프로그레스 바~~ Size Matching confidence% 뱃지 | **[설계 변경]** 적합도% 게이지 P3 연기, confidence 수치로 대체 |
+| confidence 표시 | Size Matching confidence% 뱃지 | 적합도% 게이지는 P3 연기, confidence 수치로 대체 |
 | 등급 표시 | Premium(±1cm) / Standard(±2cm) / Estimate(±5cm) | accuracy_grade 뱃지 |
 | 치수 차이 | 양수=초록(여유), 음수=빨강(타이트) | 색상으로 구분 |
 
@@ -1367,7 +1367,7 @@ interface GarmentAdjustmentInput {
 
 #### 사이즈별 독립 GLB 파라미터
 
-> **설계 변경 (archive.md §13)**: FitType 3-variant(slim/regular/oversize) 기반 분류는 폐기되었다. 대신 사이즈별(S~3XL) 독립 GLB를 사용하며, 4부위 가중 사이즈 매칭 알고리즘으로 최적 사이즈를 추천한다.
+> FitType 3-variant(slim/regular/oversize) 기반 분류는 폐기되었다. 대신 사이즈별(S~3XL) 독립 GLB를 사용하며, 4부위 가중 사이즈 매칭 알고리즘으로 최적 사이즈를 추천한다.
 
 | 사이즈 | 독립 GLB | 충돌 마진 | 노멀맵 강도 | 비고 |
 |--------|----------|----------|-----------|------|
@@ -1440,7 +1440,7 @@ SkinnedMesh만              SkinnedMesh만
     │ 개인 사용자 의류 업로드 기반 `generate-3d`는 Post-Launch 실험 범위
     ↓
 업체 상품 등록 (관리 대시보드)
-    │ 상품 사진 업로드 (정면/후면 필수, 디테일 선택)
+    │ 상품 사진 업로드 (정면 필수 / 후면 선택, 디테일 선택)
     │ 사이즈별 실측 치수 입력
     │ 사이즈별 독립 GLB 정의 (S~3XL)
     ↓
@@ -1475,7 +1475,8 @@ gltf-transform (자동화)
 
 | 구분 | 이미지 타입 | 설명 |
 |------|-----------|------|
-| 필수 | 정면(front) + 후면(back) | 각 1장 이상. 사람 착용샷 불가, 단일 의류 사진만 허용 |
+| 필수 | 정면(front) | 1장 이상. 사람 착용샷 불가, 단일 의류 사진만 허용 |
+| 선택 | 후면(back) | 1장 선택. 미제공 시 T-Pose 변환에서 정면 기반으로 자동 생성 |
 | 선택 | 디테일(detail) | 로고, 버튼, 지퍼, 프린트, 스티치 등 특징 부위 |
 
 > 상의는 소매를 좌우로 최대한 펼친 **T-pose 유사 실루엣**으로 촬영하는 것을 권장한다.
@@ -1654,10 +1655,10 @@ assets/
 | garment_images | 상품 이미지 (다각도: front/back/side 등) |
 | garment_sizes | 의류 사이즈별 실측 치수 (어깨, 가슴, 허리, 힙 등) |
 | garment_variants | 의류 변형 (색상, 사이즈별 독립 GLB, garment_sizes 참조) |
-| body_presets | 바디 프리셋 (taxonomy 기반 representative anchor, SAM3DBody shape_params로 전환 예정) |
+| body_presets | 바디 프리셋 (정적 taxonomy 기반 12종 public preset). 개인화 아바타는 `generated_avatars` 참조 |
 | fitting_sessions | 피팅 세션 로그 |
 | body_measurements | 신체 측정 결과 (11개 치수, 측정 방식, accuracy_grade) |
-| fit_evaluations | 핏 평가 결과 (~~핏 타입, 적합도~~ 추천 사이즈, confidence, accuracy_grade, 항목별 차이). **[설계 변경]** 핏 타입/적합도% P3 연기 |
+| fit_evaluations | 핏 평가 결과 (추천 사이즈, confidence, accuracy_grade, 항목별 차이). 핏 타입/적합도%는 P3 연기 |
 | favorites | 의류 즐겨찾기 (users ↔ garments N:M) |
 | sdk_configs | SDK 설정 (API 키, 도메인 제한) |
 | refresh_tokens | Refresh Token 관리 (회전/폐기) |
@@ -1856,7 +1857,7 @@ brands ──< sdk_configs ──< fitting_sessions (선택)
 | PoseMapper | MediaPipe Pose Landmarker v2 키포인트 → MHR 126본 쿼터니언 직접 변환 모듈 (Kalidokit 대체, Tier B 솔버) |
 | Depth Anything V2 | 단안 카메라 영상으로부터 depth map을 추정하는 모델. Metric Depth는 절대 스케일(미터)을 목표로 함 |
 | Fit Type (핏 타입) | ~~폐기~~ — 기존 slim/regular/oversize 3-variant 분류는 폐기. 대신 4부위 가중 사이즈 매칭 알고리즘(S~3XL)으로 대체. 사이즈별 독립 GLB 사용 |
-| 적합도 (Suitability) | ~~신체 치수와 의류 치수 간 핏 적합 정도를 백분율(%)로 표현한 값~~ **[설계 변경]** P3 연기. P0에서는 Size Matching Algorithm의 confidence(%)로 대체 |
+| 적합도 (Suitability) | ~~폐기~~ — P3 연기. P0에서는 Size Matching Algorithm의 confidence(%)로 대체 |
 | accuracy_grade | 신체 측정 정확도 등급. premium(±1cm, 실루엣+depth), standard(±2cm, 실루엣 또는 구조화된 user_input), estimate(±5cm, 키포인트) |
 | PBR | Physically Based Rendering. 물리 기반 렌더링 (Albedo + Normal + Roughness + Metallic) |
 | TRELLIS.2 4B | Microsoft의 Image-to-3D 생성 모델 (MIT 라이선스). 풀 PBR GLB 직접 출력을 기본 경로로 사용하며, Google Colab Gradio endpoint로 서빙한다 |

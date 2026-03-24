@@ -61,6 +61,7 @@
 | 409 | `CONFLICT` | 리소스 충돌 (중복 등) |
 | 422 | `UNPROCESSABLE_ENTITY` | 요청 형식 오류 |
 | 500 | `INTERNAL_ERROR` | 서버 내부 오류 |
+| 503 | `SERVICE_UNAVAILABLE` | 3D 생성 서비스 일시 불가 (Colab 세션 비활성 등) |
 
 ### 인증 헤더
 
@@ -932,7 +933,7 @@ Google authorization code를 Ever 세션으로 교환한다. 성공 시 이메�
 
 상품 이미지 업로드. 멀티파트 파일 업로드로 다중 파일을 지원한다. vendor/manager/admin 권한 필요.
 
-> 3D 생성의 공식 최소 입력은 `front` 1장 + `back` 1장이다. `detail` 이미지는 선택이며, 사람 착용샷은 허용하지 않는다.
+> 3D 생성의 공식 최소 입력은 `front` 1장 필수 / `back` 선택이다. `detail` 이미지는 선택이며, 사람 착용샷은 허용하지 않는다.
 > 업로드된 `garment_images`는 3D 에셋 생성 입력이면서 동시에 2D 이미지 시착의 속성 인식/프롬프트 참조/보조 패널 미리보기 자산으로 공유된다.
 
 **경로 파라미터:**
@@ -946,7 +947,7 @@ Google authorization code를 Ever 세션으로 교환한다. 성공 시 이메�
 | 필드 | 타입 | 필수 | 설명 |
 |------|------|------|------|
 | files[] | file[] | O | 업로드할 이미지 파일들 (PNG, JPG, WEBP) |
-| image_type | string | O | 이미지 유형 (`front`, `back`, `detail`, `side_left`, `side_right`, `multi_angle`, `flat_lay`). 현재 3D 생성 최소 요구사항은 `front` + `back` |
+| image_type | string | O | 이미지 유형 (`front`, `back`, `detail`, `side_left`, `side_right`, `multi_angle`, `flat_lay`). 현재 3D 생성 최소 요구사항은 `front` 필수 / `back` 선택. `tpose_front`, `tpose_back`는 시스템이 자동 생성하는 내부 artifact이며, 공개 /images API에서는 source 타입만 허용된다 |
 
 **파일 크기 제한:** 파일당 최대 10MB
 
@@ -1062,7 +1063,7 @@ Google authorization code를 Ever 세션으로 교환한다. 성공 시 이메�
 - 정면/후면 상품 이미지는 모두 저장하지만, TRELLIS.2 shape 생성 입력은 **단일 RGBA 이미지 1장**으로 통일한다
 - 따라서 MVP에서는 T-Pose 정규화 결과 중 **정면 이미지 1장**을 TRELLIS.2 주 shape 입력으로 사용하고, 후면 이미지는 후처리/텍스처 QA용 참조로 유지한다
 
-**전제조건:** 해당 의류에 `garment_images`로 `front` 1장과 `back` 1장이 모두 존재해야 한다.
+**전제조건:** 해당 의류에 `garment_images`로 `front` 1장이 필수이며, `back`은 선택이다.
 
 **경로 파라미터:**
 
@@ -1074,22 +1075,24 @@ Google authorization code를 Ever 세션으로 교환한다. 성공 시 이메�
 ```json
 {
   "include_measurements": true,
-  "target_sizes": ["S", "M", "L", "XL", "2XL", "3XL"]
+  "target_fit_types": ["slim", "regular", "oversize"]
 }
 ```
 
 | 필드 | 타입 | 필수 | 설명 |
 |------|------|------|------|
 | include_measurements | boolean | X | true 시 의류 실측 치수를 Blender 후처리의 스케일 보정/검수 기준으로 사용 |
-| target_sizes | string[] | X | 생성할 사이즈 목록 (S~3XL). 미지정 시 사이즈 차트에 등록된 전체 사이즈 생성 |
+| target_fit_types | string[] | X | 생성할 핏 타입 목록 (`slim`, `regular`, `oversize`). 미지정 시 `["regular"]` |
 
-**응답 (200 OK):**
+**응답 (202 Accepted):**
 ```json
 {
   "garment_id": "550e8400-e29b-41d4-a716-446655440001",
-  "asset_status": "ready",
-  "model_url": "/assets/garments/550e8400-e29b-41d4-a716-446655440001/660e8400-e29b-41d4-a716-446655440010.glb",
-  "elapsed_seconds": 95.4
+  "asset_status": "processing",
+  "status_url": "/api/v1/pipeline/550e8400-e29b-41d4-a716-446655440001",
+  "message": "내부 generate-3d 요청이 접수되었습니다.",
+  "include_measurements": true,
+  "target_fit_types": ["slim", "regular", "oversize"]
 }
 ```
 
@@ -1098,6 +1101,7 @@ Google authorization code를 Ever 세션으로 교환한다. 성공 시 이메�
 - `400 VALIDATION_ERROR`: 업로드된 이미지가 없음
 - `409 CONFLICT`: 이미 처리 중인 상태 (`processing`)
 - `500 INTERNAL_ERROR`: Colab Gradio 호출 또는 후처리 실패
+- `503 SERVICE_UNAVAILABLE`: 3D 생성 서비스 일시 불가 (Colab 세션 비활성 등)
 
 ---
 
@@ -1133,10 +1137,13 @@ Launch에는 본 엔드포인트가 노출되지 않는다. Post-Launch 승격 �
 
 ```bash
 # .env (백엔드 서버)
-COLAB_TPOSE_URL=https://xxxxx.gradio.live          # flux2-tpose
-COLAB_TRELLIS_URL=https://yyyyy.gradio.live         # TRELLIS.2
-COLAB_SAM3D_URL=https://zzzzz.gradio.live           # SAM 3D Body
-COLAB_VTON_URL=https://bbbbb.gradio.live            # FLUX.2 VTON
+FLUX_TPOSE_API_URL=https://xxxxx.gradio.live        # flux2-tpose Gradio endpoint
+TRELLIS_PROVIDER=gradio                              # "" (disabled), "bearer" (job API), "gradio" (Colab)
+TRELLIS_GRADIO_URL=https://yyyyy.gradio.live         # TRELLIS.2 Gradio endpoint (provider=gradio 시)
+TRELLIS_API_URL=https://yyyyy.example.com            # TRELLIS.2 bearer job API (provider=bearer 시)
+TRELLIS_API_KEY=your-api-key                         # TRELLIS.2 bearer job API key (provider=bearer 시)
+SAM3D_API_URL=https://zzzzz.gradio.live              # SAM 3D Body Gradio endpoint
+# FLUX.2 VTON — 후속 계획, 현재 미구현
 ```
 
 **백엔드 proxy 패턴:**
@@ -1162,11 +1169,13 @@ def call_colab_endpoint(colab_url: str, api_name: str, **kwargs):
 
 사용자 전신 사진으로부터 개인화된 리깅 3D 아바타(GLB)를 생성한다. 백엔드가 Colab SAM 3D Body Gradio endpoint를 proxy 호출한다.
 
+> **Self-service 전용**: `user_id`는 JWT에서 추출하며 요청 바디에 포함하지 않는다. 본인 아바타만 생성/교체 가능.
+
 **요청 (multipart/form-data):**
 
 | 필드 | 타입 | 필수 | 설명 |
 |------|------|------|------|
-| photo | File (image/*) | O | 전신 사진 (정면, 서 있는 자세, PNG/JPG) |
+| photo | File (image/*) | O | 전신 사진 (정면, 서 있는 자세, WEBP/PNG/JPEG. 최대 10MB. magic byte 검증) |
 
 **응답 (200 OK):**
 
@@ -1186,8 +1195,12 @@ def call_colab_endpoint(colab_url: str, api_name: str, **kwargs):
 **에러:**
 
 - `400 VALIDATION_ERROR`: 이미지 누락 또는 형식 오류
+- `403 FORBIDDEN`: vendor 역할은 사용 불가
+- `409 CONFLICT`: 동일 사용자의 아바타 생성이 이미 진행 중 (same-user concurrent request)
 - `422 UNPROCESSABLE_ENTITY`: 인물 미검출 ("No person detected. Use a clear full-body photo.")
 - `500 INTERNAL_ERROR`: Colab Gradio 호출 실패 또는 MHR/Blender 오류
+- `413 PAYLOAD_TOO_LARGE`: 업로드 이미지 크기 초과 (최대 10MB)
+- `415 UNSUPPORTED_MEDIA_TYPE`: 지원하지 않는 이미지 형식 (허용: JPEG, PNG, WEBP)
 - `503 SERVICE_UNAVAILABLE`: Colab 세션 비활성 (Gradio URL 만료)
 
 **폴백 동작:**
@@ -1209,7 +1222,7 @@ def call_colab_endpoint(colab_url: str, api_name: str, **kwargs):
 |------|------|------|------|
 | photo | File (image/*) | O | 사용자 전신/상반신 사진 |
 | garment_image | File (image/png) | O | 의류 이미지 |
-| target_sizes | string (JSON array) | X | 목표 사이즈 목록 (기본: `["M"]`). 예: `["M","L","XL"]` |
+| target_fit_types | string (JSON array) | X | 목표 사이즈 목록 (기본: `["M"]`). 예: `["M","L","XL"]`. 이 endpoint의 target_fit_types는 목표 사이즈(M/L/XL)를 지정한다. generate-3d의 target_fit_types(slim/regular/oversize)와는 다른 도메인이다. |
 
 **응답 (200 OK):**
 
@@ -1560,7 +1573,7 @@ def call_colab_endpoint(colab_url: str, api_name: str, **kwargs):
     "size_band": "M",
     "upper_body_silhouette": "balanced",
     "torso_or_pelvis_profile": "balanced",
-    "model_url": "/assets/body-presets/body_male_m_balanced_balanced.vrm",
+    "model_url": "/assets/body-presets/body_male_m_balanced_balanced.glb",
     "shoulder_width_cm": 44.0,
     "chest_circumference_cm": 92.0,
     "waist_circumference_cm": 80.0,
@@ -1578,7 +1591,7 @@ def call_colab_endpoint(colab_url: str, api_name: str, **kwargs):
     "size_band": "S",
     "upper_body_silhouette": "narrow",
     "torso_or_pelvis_profile": "tapered",
-    "model_url": "/assets/body-presets/body_female_s_narrow_tapered.vrm",
+    "model_url": "/assets/body-presets/body_female_s_narrow_tapered.glb",
     "shoulder_width_cm": 36.0,
     "chest_circumference_cm": 82.0,
     "waist_circumference_cm": 64.0,
@@ -1593,7 +1606,7 @@ def call_colab_endpoint(colab_url: str, api_name: str, **kwargs):
 ```
 
 > 응답 필드명은 API 전반의 단위 표기 규칙에 맞춰 `_cm` 접미사를 사용한다.
-> `body_presets`는 SAM3DBody shape_params 사용자별 캐시를 반환한다 (archive.md §14).
+> `body_presets`는 정적 taxonomy 기반 12종 public preset을 반환한다. 개인화 아바타는 `generated_avatars` 테이블에서 관리한다.
 > `body_presets`는 좌우 대칭을 전제하므로 `arm_length_cm`, `inseam_cm` 단일 필드를 사용한다. 좌우 분리 측정값은 `body_measurements`에서 관리한다.
 
 ---
@@ -1850,7 +1863,7 @@ def call_colab_endpoint(colab_url: str, api_name: str, **kwargs):
 
 핏 평가 결과를 저장한다.
 
-> **설계 변경 (archive.md §13)**: 기존 suitability % 기반 핏 평가는 폐기. 4부위 가중 사이즈 매칭(어깨 0.35, 가슴 0.35, 소매 0.15, 총장 0.15)으로 대체. 응답에 recommended_size(S~3XL) + confidence를 포함한다.
+> 기존 suitability % 기반 핏 평가는 폐기. 4부위 가중 사이즈 매칭(어깨 0.35, 가슴 0.35, 소매 0.15, 총장 0.15)으로 대체. 응답에 recommended_size(S~3XL) + confidence를 포함한다.
 > `suitability_pct`, `fit_type` 필드는 deprecated이다.
 >
 > **Size Matching Algorithm 상세**: 4부위 가중 매칭 — shoulder 0.35, chest 0.35, sleeve 0.15, length 0.15. 비대칭 페널티 적용(빡빡한 핏이 헐렁한 핏보다 높은 페널티). 상세 명세는 archive.md §13 참조.
@@ -2325,7 +2338,7 @@ GARMENT_ID=$(curl -s -X POST /api/v1/garments \
   -d "{\"brand_id\":\"$BRAND_ID\",\"name\":\"기본 티셔츠\",\"category\":\"top\"}" \
   | jq -r '.id')
 
-# 4. 상품 이미지 업로드 (정면/후면 필수, 디테일 선택)
+# 4. 상품 이미지 업로드 (정면 필수 / 후면 선택, 디테일 선택)
 curl -s -X POST /api/v1/garments/$GARMENT_ID/images \
   -H "Authorization: Bearer $TOKEN" \
   -F "files[]=@front.jpg" \

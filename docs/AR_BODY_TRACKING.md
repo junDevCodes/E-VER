@@ -679,7 +679,7 @@ interface FaceRotation {
 type Quaternion = { x: number; y: number; z: number; w: number };
 
 interface PoseRigResult {
-  // ── MVP 13본 (구현 완료) ──
+  // ── MVP 13본 ──
   Hips: { position: Vector3; rotation: Quaternion; };
   Spine: { rotation: Quaternion; };
   Chest: { rotation: Quaternion; };
@@ -775,11 +775,11 @@ function mapPoseToBones(
 
 ### 4.2 Two-Phase Hybrid Fitting
 
-기존 body presets 12종 시스템을 폐기하고, SAM3DBody의 `shape_params`를 활용한 Two-Phase Hybrid Fitting으로 전환한다.
+정적 taxonomy 기반 body presets 12종 시스템으로 운영한다. SAM3DBody 개인화 아바타는 별도 generated_avatars 테이블에서 관리한다.
 
 #### Phase 1: Coarse Fitting (shape_params 캐시 기반)
 
-SAM3DBody에서 사전 생성한 body shape 변형을 캐시로 관리한다. 사용자의 `BodyMeasurement` 결과에서 가장 근접한 shape_params 세트를 선택하여 `rigged_avatar.glb`의 mesh에 적용한다.
+정적 taxonomy 기반 12종 preset 매칭(fallback)과, SAM3DBody 기반 개인화 아바타 생성(`generated_avatars` 테이블, MR#3)을 모두 지원한다.
 
 ```typescript
 interface ShapeParamsCache {
@@ -902,11 +902,11 @@ interface BodyShapeProfile {
 }
 
 > **바디 가상화 목표**:
-> - **Level 2 (1차 목표)**: `BodyMeasurement` + `BodyShapeProfile` 조합으로 SAM3DBody shape_params 캐시에서 coarse body를 선택하고, Phase 2 미세 보정 + 의류 weight transfer를 수행한다.
+> - **Level 2 (1차 목표)**: `BodyMeasurement` + `BodyShapeProfile` 조합으로 정적 preset 12종에서 coarse body를 선택하고, Phase 2 미세 보정 + 의류 weight transfer를 수행한다. SAM3DBody 개인화 아바타는 `generated_avatars` 테이블에서 관리한다 (MR#3 구현 완료).
 > - **Level 3 (후속 확장)**: `chest_depth`, `waist_depth`, `hip_depth` 같은 depth-derived 파라미터와 단면 형상 추정을 추가해 개인화된 3D 바디 보정을 강화하고, garment deformation도 함께 고도화한다.
 > - **피팅 원칙**: 목표는 가상 공간 연출이 아니라 실시간 영상 위에서 실제 착용처럼 보이는 시각적 사실성이다. 따라서 garment-only 변형보다 body-first fitting을 우선한다.
 > - **로드맵 원칙**: Level 2에서는 신체가 큰 실루엣을 담당하고 의류가 여유량/길이감을 담당한다. 이후 Level 3에서 신체 사실성과 의류 사실성을 동시에 높이는 방향으로 확장한다.
-> - **shape_params 원칙**: SAM3DBody shape_params 캐시는 Level 2/초기 Level 3에서 coarse body 선택용 근사 구조로 사용한다. 후속 고도화 단계에서는 캐시보다 depth-derived body parameter와 morph coefficient의 비중이 더 커진다.
+> - **shape_params 원칙**: SAM3DBody 개인화 아바타는 `generated_avatars` 테이블에서 관리한다 (MR#3 구현 완료). Level 2/초기 Level 3에서 coarse body 선택은 정적 preset 12종 기반이다. 고도화 단계에서는 depth-derived body parameter와 morph coefficient의 비중이 더 커진다.
 > - **Level 2 shape 원칙**: shape_params 캐시는 `base_gender(2: female/male)`를 기본 축으로 운영한다. posture와 extreme 체형은 Phase 2 residual adjustment로 우선 흡수한다.
 > - **초기 shape 제작 원칙**: 모든 조합을 한 번에 만들지 않고, `female/male` 각각 대표 shape부터 제작한다. 측정 안정화와 morph coefficient 검증이 진행되면 캐시 엔트리 수를 점진적으로 늘린다.
 > - **초기 검증 원칙**: 런타임 검증은 남성 캐주얼 의류를 우선하고, 여성도 캐주얼 룩 중심으로 시작한다. 단, shape_params 자체는 특정 카테고리에 종속되지 않도록 범용형으로 유지한다.
