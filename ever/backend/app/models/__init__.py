@@ -15,9 +15,12 @@ from app.models.garment_variant import GarmentVariant
 from app.models.image_fit_analysis import ImageFitAnalysis
 from app.models.image_fitting_session import ImageFittingSession
 from app.models.refresh_token import RefreshToken
+from app.models.sdk_config import SdkConfig
 from app.models.tag import Tag, garment_tags
 from app.models.user import User
 from app.models.user_body_profile import UserBodyProfile
+from app.models.user_credential import UserCredential
+from app.models.user_oauth_account import UserOAuthAccount
 
 __all__ = [
     "UserRole",
@@ -35,8 +38,11 @@ __all__ = [
     "ImageFitAnalysis",
     "ImageFittingSession",
     "RefreshToken",
+    "SdkConfig",
     "Tag",
     "garment_tags",
     "User",
     "UserBodyProfile",
+    "UserCredential",
+    "UserOAuthAccount",
 ]

@@ -17,6 +17,7 @@ WORKDIR /app
 # ── 의존성 설치 ──
 FROM base AS deps
 COPY frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml /app/frontend/
+COPY frontend/.npmrc /app/frontend/.npmrc
 COPY sdk /app/sdk
 WORKDIR /app/frontend
 RUN pnpm install --frozen-lockfile

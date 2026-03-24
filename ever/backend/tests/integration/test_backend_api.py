@@ -36,8 +36,8 @@ async def test_회원가입_요청_시_새_사용자를_생성한다(
         '/api/v1/auth/register',
         json={
             'email': 'user1@example.com',
-            'password': 'password1234',
-            'nickname': '테스터',
+            'password': 'Password123!',
+            'name': '테스터',
         },
     )
 
@@ -47,6 +47,8 @@ async def test_회원가입_요청_시_새_사용자를_생성한다(
     assert body['email'] == 'user1@example.com'
     assert body['nickname'] == '테스터'
     assert body['role'] == 'user'
+    assert body['email_verified'] is False
+    assert body['email_verification_required'] is True
 
 
 @pytest.mark.asyncio
@@ -56,8 +58,8 @@ async def test_중복_이메일_회원가입_시_409를_반환한다(
     """중복 이메일로 회원가입하면 409를 반환해야 한다."""
     payload = {
         'email': 'duplicate@example.com',
-        'password': 'password1234',
-        'nickname': '중복사용자',
+        'password': 'Password123!',
+        'name': '중복사용자',
     }
 
     first_response = await async_client.post('/api/v1/auth/register', json=payload)
@@ -76,7 +78,7 @@ async def test_관리자_계정_로그인_시_액세스_토큰을_반환한다(
     """관리자 계정 로그인 시 액세스 토큰을 반환해야 한다."""
     response = await async_client.post(
         '/api/v1/auth/login',
-        data={'username': 'admin@ever.com', 'password': 'admin1234'},
+        json={'email': 'admin@ever.com', 'password': 'admin1234!'},
     )
 
     body = response.json()
@@ -84,6 +86,7 @@ async def test_관리자_계정_로그인_시_액세스_토큰을_반환한다(
     assert response.status_code == 200
     assert body['access_token']
     assert body['token_type'] == 'bearer'
+    assert body['user']['email'] == 'admin@ever.com'
 
 
 @pytest.mark.asyncio

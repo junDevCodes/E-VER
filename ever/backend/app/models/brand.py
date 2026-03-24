@@ -38,3 +38,7 @@ class Brand(Base):
     # 관계
     garments: Mapped[list["Garment"]] = relationship(back_populates="brand")  # noqa: F821
     users: Mapped[list["User"]] = relationship(back_populates="brand")  # noqa: F821
+    sdk_configs: Mapped[list["SdkConfig"]] = relationship(  # noqa: F821
+        back_populates="brand",
+        cascade="all, delete-orphan",
+    )

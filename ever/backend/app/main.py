@@ -24,6 +24,8 @@ from app.api.favorite import favorite_router
 from app.api.fitting_session import fitting_session_router
 from app.api.generate_3d import router as generate_3d_router
 from app.api.image_fitting import router as image_fitting_router
+from app.api.sdk import router as sdk_router
+from app.api.sdk_public import router as sdk_public_router
 from app.api.user import user_router
 from app.core.config import (
     BODY_PRESET_ASSETS_DIR,
@@ -46,7 +48,7 @@ from app.database import Base, async_session_factory, engine
 from app.models import *  # noqa: F401, F403 — ORM 모델 등록
 from app.schemas.common import HealthResponse
 from app.seed import seed_body_presets
-from app.services.auth import ensure_auth_schema, seed_admin_user
+from app.services.auth import seed_admin_user
 from app.services.body_preset import update_preset_model_urls
 from app.services.garment import seed_sample_garment
 from app.services.pipeline import start_background_scanner, stop_background_scanner
@@ -72,7 +74,6 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
-        await conn.run_sync(ensure_auth_schema)
     logger.info("데이터베이스 테이블 생성 완료")
 
     async with async_session_factory() as db:
@@ -152,6 +153,8 @@ app.include_router(pipeline.router)
 app.include_router(body_preset_router)
 app.include_router(generate_3d_router)
 app.include_router(image_fitting_router)
+app.include_router(sdk_router)
+app.include_router(sdk_public_router)
 
 
 @app.middleware("http")
@@ -269,6 +272,7 @@ _HTTP_STATUS_TO_ERROR_CODE: dict[int, ErrorCode] = {
     413: ErrorCode.PAYLOAD_TOO_LARGE,
     415: ErrorCode.UNSUPPORTED_MEDIA_TYPE,
     422: ErrorCode.UNPROCESSABLE_ENTITY,
+    429: ErrorCode.RATE_LIMIT_EXCEEDED,
 }
 
 

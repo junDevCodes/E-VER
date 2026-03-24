@@ -47,6 +47,9 @@ from app.schemas.garment import (
     GarmentImageUpdate,
     GarmentListResponse,
     GarmentResponse,
+    GarmentSizeBulkCreate,
+    GarmentSizeResponse,
+    GarmentSizeUpdate,
     GarmentUpdate,
     GarmentUploadAcceptedResponse,
     GarmentVariantCreate,
@@ -234,14 +237,16 @@ async def get_garment(
     garment_id: uuid.UUID,
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> GarmentDetailResponse:
-    """의류 상세 정보를 brand, images, variants와 함께 반환한다."""
+    """의류 상세 정보를 brand, images, sizes, variants와 함께 반환한다."""
     garment = await garment_service.get_garment_detail(db, garment_id)
     if garment is None:
         raise NotFoundError("의류를 찾을 수 없습니다.")
 
     variants = [_build_variant_response(v) for v in garment.variants]
+    sizes = [GarmentSizeResponse.model_validate(s) for s in garment.sizes]
     response = GarmentDetailResponse.model_validate(garment)
     response.variants = variants
+    response.sizes = sizes
     return response
 
 
@@ -638,6 +643,8 @@ def _build_variant_response(variant: GarmentVariant) -> GarmentVariantResponse:
             else None,
             "inseam_cm": float(gs.inseam_cm) if gs.inseam_cm else None,
             "rise_cm": float(gs.rise_cm) if gs.rise_cm else None,
+            "thigh_cm": float(gs.thigh_cm) if gs.thigh_cm else None,
+            "hem_cm": float(gs.hem_cm) if gs.hem_cm else None,
         }
 
     return GarmentVariantResponse(
@@ -648,6 +655,143 @@ def _build_variant_response(variant: GarmentVariant) -> GarmentVariantResponse:
         model_url=variant.model_url,
         **size_data,
     )
+
+
+# ── 사이즈(sizes) API ──────────────────────────────────────────────
+
+
+@router.get(
+    "/{garment_id}/sizes",
+    response_model=list[GarmentSizeResponse],
+)
+async def list_garment_sizes(
+    garment_id: uuid.UUID,
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> list[GarmentSizeResponse]:
+    """특정 의류의 사이즈 차트(실측 정보)를 조회한다.
+
+    인증 없이 공개적으로 조회할 수 있다.
+    """
+    garment = await garment_service.get_garment(db, garment_id)
+    if garment is None:
+        raise NotFoundError("의류를 찾을 수 없습니다.")
+
+    sizes = await garment_service.list_garment_sizes(db, garment_id)
+    return [GarmentSizeResponse.model_validate(s) for s in sizes]
+
+
+@router.post(
+    "/{garment_id}/sizes",
+    response_model=list[GarmentSizeResponse],
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_garment_sizes(
+    garment_id: uuid.UUID,
+    body: GarmentSizeBulkCreate,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    current_user: Annotated[User, Depends(require_vendor_access)],
+) -> list[GarmentSizeResponse]:
+    """의류 사이즈 차트를 일괄 등록/갱신한다.
+
+    - (garment_id, size, fit_type) 기준으로 upsert한다.
+    - vendor: 자기 브랜드 상품에만 사이즈를 등록할 수 있다.
+    """
+    garment = await garment_service.get_garment(db, garment_id)
+    if garment is None:
+        raise NotFoundError("의류를 찾을 수 없습니다.")
+
+    if current_user.is_vendor:
+        verify_brand_access(current_user, garment.brand_id)
+
+    size_entries = [entry.model_dump() for entry in body.sizes]
+    sizes = await garment_service.bulk_upsert_garment_sizes(
+        db, garment_id, size_entries,
+    )
+    await db.commit()
+
+    return [GarmentSizeResponse.model_validate(s) for s in sizes]
+
+
+@router.put(
+    "/{garment_id}/sizes/{size_id}",
+    response_model=GarmentSizeResponse,
+)
+async def update_garment_size(
+    garment_id: uuid.UUID,
+    size_id: uuid.UUID,
+    body: GarmentSizeUpdate,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    current_user: Annotated[User, Depends(require_vendor_access)],
+) -> GarmentSizeResponse:
+    """사이즈 실측 치수를 수정한다.
+
+    - vendor: 자기 브랜드 상품만 수정 가능하다.
+    """
+    garment = await garment_service.get_garment(db, garment_id)
+    if garment is None:
+        raise NotFoundError("의류를 찾을 수 없습니다.")
+
+    if current_user.is_vendor:
+        verify_brand_access(current_user, garment.brand_id)
+
+    update_data = body.model_dump(exclude_unset=True)
+    if not update_data:
+        existing = await garment_service.get_garment_size(db, garment_id, size_id)
+        if existing is None:
+            raise NotFoundError("사이즈를 찾을 수 없습니다.")
+        return GarmentSizeResponse.model_validate(existing)
+
+    size_label = update_data.pop("size", None)
+    fit_type = update_data.pop("fit_type", None)
+
+    try:
+        updated = await garment_service.update_garment_size(
+            db, garment_id, size_id,
+            size=size_label, fit_type=fit_type,
+            measurements=update_data,
+        )
+        if updated is None:
+            raise NotFoundError("사이즈를 찾을 수 없습니다.")
+
+        await db.commit()
+    except NotFoundError:
+        raise
+    except Exception as exc:
+        await db.rollback()
+        if "uq_garment_size" in str(exc).lower() or "unique" in str(exc).lower():
+            raise ConflictError(
+                "동일한 사이즈/핏 타입 조합이 이미 존재합니다."
+            ) from exc
+        raise
+
+    return GarmentSizeResponse.model_validate(updated)
+
+
+@router.delete("/{garment_id}/sizes/{size_id}")
+async def delete_garment_size(
+    garment_id: uuid.UUID,
+    size_id: uuid.UUID,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    current_user: Annotated[User, Depends(require_vendor_access)],
+) -> Response:
+    """사이즈를 삭제한다.
+
+    - vendor: 자기 브랜드 상품만 삭제 가능하다.
+    - cascade로 연결된 variants도 함께 삭제된다.
+    """
+    garment = await garment_service.get_garment(db, garment_id)
+    if garment is None:
+        raise NotFoundError("의류를 찾을 수 없습니다.")
+
+    if current_user.is_vendor:
+        verify_brand_access(current_user, garment.brand_id)
+
+    deleted = await garment_service.delete_garment_size(db, garment_id, size_id)
+    if not deleted:
+        raise NotFoundError("사이즈를 찾을 수 없습니다.")
+
+    await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 # ── 변형(variant) API ──────────────────────────────────────────────
@@ -711,6 +855,8 @@ async def create_garment_variant(
         "sleeve_length_cm": body.sleeve_length_cm,
         "inseam_cm": body.inseam_cm,
         "rise_cm": body.rise_cm,
+        "thigh_cm": body.thigh_cm,
+        "hem_cm": body.hem_cm,
     }
 
     try:
@@ -791,6 +937,8 @@ async def update_garment_variant(
             "sleeve_length_cm",
             "inseam_cm",
             "rise_cm",
+            "thigh_cm",
+            "hem_cm",
         )
     }
 

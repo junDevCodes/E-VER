@@ -24,8 +24,8 @@ async def test_user(async_session: AsyncSession):
     return await register_user(
         async_session,
         email="bodytest@example.com",
-        password="password1234",
-        nickname="바디테스트",
+        password="password1234!",
+        name="바디테스트",
     )
 
 
@@ -35,8 +35,8 @@ async def other_user(async_session: AsyncSession):
     return await register_user(
         async_session,
         email="other@example.com",
-        password="password1234",
-        nickname="다른사용자",
+        password="password1234!",
+        name="다른사용자",
     )
 
 

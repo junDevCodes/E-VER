@@ -15,7 +15,7 @@ from app.core.security import create_access_token
 from app.models.brand import Brand
 from app.models.enums import UserRole
 from app.models.user import User
-from app.services.auth import register_user
+from app.services.auth import create_managed_user, register_user
 
 
 BASE_URL = "/api/v1/users"
@@ -32,15 +32,16 @@ def _make_token(user: User) -> str:
 @pytest_asyncio.fixture
 async def manager_user(async_session: AsyncSession) -> User:
     """manager 역할 사용자를 생성한다."""
-    user = User(
+    user = await create_managed_user(
+        async_session,
         email="manager@ever.com",
+        password="manager1234!",
         name="매니저",
-        password_hash="dummy_hash",
-        role=UserRole.MANAGER.value,
+        role=UserRole.MANAGER,
+        brand_id=None,
         is_active=True,
+        email_verified=True,
     )
-    async_session.add(user)
-    await async_session.flush()
     return user
 
 
@@ -130,8 +131,8 @@ class TestGetUsers:
         await register_user(
             async_session,
             email="searchtest@example.com",
-            password="password1234",
-            nickname="검색대상유저",
+            password="password1234!",
+            name="검색대상유저",
         )
 
         response = await async_client.get(
@@ -182,7 +183,7 @@ class TestCreateUser:
             headers={"Authorization": f"Bearer {admin_token}"},
             json={
                 "email": "newuser@example.com",
-                "password": "password1234",
+                "password": "password1234!",
                 "name": "새사용자",
                 "role": "user",
             },
@@ -194,6 +195,7 @@ class TestCreateUser:
         assert data["name"] == "새사용자"
         assert data["role"] == "user"
         assert data["is_active"] is True
+        assert data["email_verified"] is True
         assert "id" in data
 
     @pytest.mark.asyncio
@@ -205,7 +207,7 @@ class TestCreateUser:
             headers={"Authorization": f"Bearer {admin_token}"},
             json={
                 "email": "vendor@example.com",
-                "password": "password1234",
+                "password": "password1234!",
                 "name": "벤더사용자",
                 "role": "vendor",
             },
@@ -225,7 +227,7 @@ class TestCreateUser:
             headers={"Authorization": f"Bearer {admin_token}"},
             json={
                 "email": "vendor2@example.com",
-                "password": "password1234",
+                "password": "password1234!",
                 "name": "벤더사용자",
                 "role": "vendor",
                 "brand_id": str(test_brand.id),
@@ -246,7 +248,7 @@ class TestCreateUser:
             headers={"Authorization": f"Bearer {admin_token}"},
             json={
                 "email": "ghost-brand@example.com",
-                "password": "password1234",
+                "password": "password1234!",
                 "name": "유령브랜드사용자",
                 "role": "vendor",
                 "brand_id": str(uuid.uuid4()),
@@ -265,8 +267,8 @@ class TestCreateUser:
         await register_user(
             async_session,
             email="duplicate@example.com",
-            password="password1234",
-            nickname="기존사용자",
+            password="password1234!",
+            name="기존사용자",
         )
 
         response = await async_client.post(
@@ -274,7 +276,7 @@ class TestCreateUser:
             headers={"Authorization": f"Bearer {admin_token}"},
             json={
                 "email": "duplicate@example.com",
-                "password": "password1234",
+                "password": "password1234!",
                 "name": "중복사용자",
             },
         )
@@ -290,7 +292,7 @@ class TestCreateUser:
             headers={"Authorization": f"Bearer {manager_token}"},
             json={
                 "email": "bymanager@example.com",
-                "password": "password1234",
+                "password": "password1234!",
                 "name": "매니저생성시도",
             },
         )
@@ -306,7 +308,7 @@ class TestCreateUser:
             headers={"Authorization": f"Bearer {user_token}"},
             json={
                 "email": "byuser@example.com",
-                "password": "password1234",
+                "password": "password1234!",
                 "name": "일반사용자시도",
             },
         )
@@ -410,6 +412,25 @@ class TestUpdateUser:
         )
 
         assert response.status_code == 422
+
+    @pytest.mark.asyncio
+    async def test_빈_body_수정도_현재_사용자_상태를_반환한다(
+        self,
+        async_client: AsyncClient,
+        admin_token: str,
+        general_user: User,
+    ):
+        response = await async_client.put(
+            f"{BASE_URL}/{general_user.id}",
+            headers={"Authorization": f"Bearer {admin_token}"},
+            json={},
+        )
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["id"] == str(general_user.id)
+        assert data["name"] == general_user.name
+        assert data["email_verified"] is False
 
     @pytest.mark.asyncio
     async def test_null_이름_수정_시_422를_반환한다(

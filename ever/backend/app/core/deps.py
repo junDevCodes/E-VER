@@ -5,9 +5,11 @@ from __future__ import annotations
 import uuid
 from typing import Annotated
 
-from fastapi import Depends, Request
-from fastapi.security import OAuth2PasswordBearer
+from fastapi import Depends
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.core.exceptions import ForbiddenError, UnauthorizedError
 from app.core.security import verify_token
@@ -15,25 +17,31 @@ from app.database import get_db
 from app.models.enums import UserRole
 from app.models.user import User
 
-oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login")
-oauth2_scheme_optional = OAuth2PasswordBearer(
-    tokenUrl="/api/v1/auth/login",
-    auto_error=False,
-)
+bearer_scheme = HTTPBearer(auto_error=False)
 
 
 async def get_current_user(
     db: Annotated[AsyncSession, Depends(get_db)],
-    token: Annotated[str, Depends(oauth2_scheme)],
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
 ) -> User:
     """현재 인증된 사용자를 반환한다."""
+    if credentials is None or credentials.scheme.lower() != "bearer":
+        raise UnauthorizedError("인증 정보를 확인할 수 없습니다.")
+
+    token = credentials.credentials
     try:
         payload = verify_token(token)
         user_id = uuid.UUID(payload.sub)
     except (ValueError, TypeError) as error:
         raise UnauthorizedError("인증 정보를 확인할 수 없습니다.") from error
 
-    user = await db.get(User, user_id)
+    result = await db.execute(
+        select(User)
+        .options(selectinload(User.credential), selectinload(User.oauth_accounts))
+        .where(User.id == user_id)
+        .limit(1)
+    )
+    user = result.scalar_one_or_none()
     if user is None or not user.is_active:
         raise UnauthorizedError("인증 정보를 확인할 수 없습니다.")
 
@@ -72,23 +80,30 @@ async def require_vendor_access(
 
 async def get_optional_user(
     db: Annotated[AsyncSession, Depends(get_db)],
-    token: Annotated[str | None, Depends(oauth2_scheme_optional)],
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
 ) -> User | None:
     """인증 토큰이 있으면 사용자를 반환하고, 없으면 None을 반환한다.
 
     게스트 접근과 로그인 접근을 모두 허용하는 엔드포인트에서 사용한다.
     토큰이 유효하지 않으면 UnauthorizedError를 발생시킨다.
     """
-    if token is None:
+    if credentials is None:
         return None
 
+    token = credentials.credentials
     try:
         payload = verify_token(token)
         user_id = uuid.UUID(payload.sub)
     except (ValueError, TypeError) as error:
         raise UnauthorizedError("인증 정보를 확인할 수 없습니다.") from error
 
-    user = await db.get(User, user_id)
+    result = await db.execute(
+        select(User)
+        .options(selectinload(User.credential), selectinload(User.oauth_accounts))
+        .where(User.id == user_id)
+        .limit(1)
+    )
+    user = result.scalar_one_or_none()
     if user is None or not user.is_active:
         raise UnauthorizedError("인증 정보를 확인할 수 없습니다.")
 
