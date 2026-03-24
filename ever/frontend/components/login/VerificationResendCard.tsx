@@ -30,7 +30,7 @@ export default function VerificationResendCard() {
   };
 
   return (
-    <section className="rounded-[2rem] border border-secondary/60 bg-eggshell-white/90 p-6 shadow-[0_20px_50px_rgba(13,19,33,0.08)]">
+    <section className="rounded-2xl border border-gray-200 bg-white p-6 shadow-sm">
       <div className="space-y-2">
         <p className="text-xs font-semibold tracking-[0.28em] text-tertiary">
           EMAIL VERIFICATION

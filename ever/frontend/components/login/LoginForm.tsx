@@ -1,14 +1,18 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { FormEvent, useState } from "react";
+import { useAuth } from "@/components/auth/AuthProvider";
 import {
   AuthApiError,
+  persistPostLoginRedirect,
   getGoogleAuthorizationUrl,
   loginWithEmail,
   persistAuthSession,
+  resolveSafePostLoginRedirect,
 } from "@/lib/api/auth";
+import { getRoleLabel } from "@/lib/auth/rbac";
 
 function getGoogleRedirectUri() {
   if (typeof window === "undefined") {
@@ -20,11 +24,14 @@ function getGoogleRedirectUri() {
 
 export default function LoginForm() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const { isAuthenticated, isReady, logout, user } = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isGooglePending, setIsGooglePending] = useState(false);
+  const nextPath = resolveSafePostLoginRedirect(searchParams.get("next"));
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -34,7 +41,7 @@ export default function LoginForm() {
     try {
       const session = await loginWithEmail({ email, password });
       persistAuthSession(session);
-      router.push("/");
+      router.push(nextPath);
       router.refresh();
     } catch (caughtError) {
       if (caughtError instanceof AuthApiError) {
@@ -54,6 +61,7 @@ export default function LoginForm() {
     setIsGooglePending(true);
 
     try {
+      persistPostLoginRedirect(nextPath);
       const { authorization_url } = await getGoogleAuthorizationUrl(
         getGoogleRedirectUri(),
       );
@@ -70,8 +78,51 @@ export default function LoginForm() {
     }
   };
 
+  if (isReady && isAuthenticated && user) {
+    return (
+      <section className="rounded-2xl border border-gray-200 bg-white p-8 shadow-sm">
+        <p className="text-sm font-semibold tracking-[0.28em] text-tertiary">
+          SESSION ACTIVE
+        </p>
+        <h2 className="mt-4 text-3xl font-black text-ink-black">
+          이미 로그인되어 있습니다
+        </h2>
+        <p className="mt-4 text-base leading-7 text-ink-black/72">
+          현재 계정은 {user.nickname}({getRoleLabel(user.role)})이며, 로그인 버튼은
+          더 이상 노출되지 않습니다.
+        </p>
+        <div className="mt-6 rounded-2xl border border-secondary/60 bg-eggshell-white px-5 py-4 text-sm leading-6 text-ink-black/72">
+          <p>이메일: {user.email}</p>
+          <p>권한: {getRoleLabel(user.role)}</p>
+          <p>이메일 인증: {user.email_verified ? "완료" : "대기"}</p>
+        </div>
+        <div className="mt-6 flex flex-wrap gap-3">
+          <Link
+            href={nextPath}
+            className="inline-flex rounded-2xl bg-primary px-6 py-4 text-base font-bold text-ink-black transition-colors hover:bg-tertiary hover:text-white"
+          >
+            계속 이동하기
+          </Link>
+          <Link
+            href="/panel"
+            className="inline-flex rounded-2xl border border-ink-black/12 bg-white px-6 py-4 text-base font-semibold text-ink-black transition-colors hover:border-tertiary hover:bg-eggshell-white"
+          >
+            패널 열기
+          </Link>
+          <button
+            type="button"
+            onClick={() => void logout()}
+            className="inline-flex rounded-2xl border border-ink-black/12 bg-white px-6 py-4 text-base font-semibold text-ink-black transition-colors hover:border-tertiary hover:bg-eggshell-white"
+          >
+            로그아웃
+          </button>
+        </div>
+      </section>
+    );
+  }
+
   return (
-    <section className="rounded-4xl border border-white/60 bg-white p-8 shadow-[0_30px_80px_rgba(13,19,33,0.18)]">
+    <section className="rounded-2xl border border-gray-200 bg-white p-8 shadow-sm">
       <Link
         href="/"
         className="bg-[url('/images/film.png')] inline-block font-bold bg-cover bg-center py-3 text-white px-4"

@@ -152,7 +152,7 @@ export default function SignupForm() {
   };
 
   return (
-    <section className="rounded-4xl border border-white/60 bg-white p-8 shadow-[0_30px_80px_rgba(13,19,33,0.18)]">
+    <section className="rounded-2xl border border-gray-200 bg-white p-8 shadow-sm">
       <div className="space-y-3">
         <p className="text-sm font-semibold tracking-[0.28em] text-tertiary">
           SIGNUP

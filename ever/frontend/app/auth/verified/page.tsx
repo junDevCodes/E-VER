@@ -2,9 +2,9 @@ import Link from "next/link";
 
 export default function SignupCompletePage() {
   return (
-    <main className="min-h-screen bg-[radial-gradient(circle_at_top_left,rgba(161,195,73,0.35),transparent_26%),radial-gradient(circle_at_bottom_right,rgba(135,163,48,0.22),transparent_28%),linear-gradient(135deg,#0d1321_0%,#132033_26%,#f0ebd8_26%,#fcfbf8_100%)] px-6 py-10 md:px-10 lg:px-16 lg:py-14">
+    <main className="min-h-screen bg-white px-10 py-10 lg:py-14">
       <div className="mx-auto flex min-h-[80vh] w-full max-w-3xl items-center justify-center">
-        <section className="w-full rounded-[2rem] border border-white/60 bg-white/95 p-8 text-center shadow-[0_30px_80px_rgba(13,19,33,0.18)] md:p-12">
+        <section className="w-full rounded-2xl border border-gray-200 bg-white p-8 text-center shadow-sm md:p-12">
           <p className="text-sm font-semibold tracking-[0.28em] text-tertiary">
             SIGNUP COMPLETE
           </p>

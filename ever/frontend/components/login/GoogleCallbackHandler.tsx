@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import {
   AuthApiError,
+  consumePostLoginRedirect,
   exchangeGoogleCode,
   persistAuthSession,
 } from "@/lib/api/auth";
@@ -40,7 +41,7 @@ export default function GoogleCallbackHandler() {
 
         persistAuthSession(session);
         setMessage("로그인이 완료되었습니다. 홈 화면으로 이동합니다.");
-        router.replace("/");
+        router.replace(consumePostLoginRedirect("/"));
         router.refresh();
       } catch (caughtError) {
         if (caughtError instanceof AuthApiError) {
@@ -60,8 +61,8 @@ export default function GoogleCallbackHandler() {
         : error;
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-[radial-gradient(circle_at_top,rgba(202,213,147,0.45),transparent_45%),linear-gradient(135deg,#f0ebd8_0%,#fcfbf8_55%,#cad593_100%)] px-6 py-16">
-      <div className="w-full max-w-xl rounded-4xl border border-white/70 bg-white/90 p-10 text-center shadow-[0_30px_80px_rgba(13,19,33,0.18)]">
+    <div className="flex min-h-screen items-center justify-center bg-white px-10 py-16">
+      <div className="w-full max-w-xl rounded-2xl border border-gray-200 bg-white p-10 text-center shadow-sm">
         <p className="text-sm font-semibold tracking-[0.28em] text-tertiary">
           GOOGLE AUTH
         </p>

@@ -25,9 +25,8 @@ const HIGHLIGHTS = [
 
 export default function LoginHighlights() {
   return (
-    <section className="relative overflow-hidden rounded-[2rem] border border-secondary/60 bg-[linear-gradient(155deg,_rgba(240,235,216,0.98)_0%,_rgba(252,251,248,0.96)_54%,_rgba(202,213,147,0.42)_100%)] p-8 text-ink-black shadow-[0_24px_60px_rgba(13,19,33,0.12)]">
-      <div className="absolute right-0 top-0 h-40 w-40 translate-x-10 -translate-y-10 rounded-full bg-primary/25 blur-3xl" />
-      <div className="relative flex h-full flex-col justify-between gap-8">
+    <section className="relative overflow-hidden rounded-2xl border border-gray-200 bg-white p-8 text-ink-black shadow-sm">
+      <div className="flex h-full flex-col justify-between gap-8">
         <div className="space-y-6">
           <div className="inline-flex rounded-full border border-tertiary/40 bg-white px-4 py-2 text-sm font-semibold tracking-[0.24em] text-tertiary">
             ACCOUNT ACCESS
@@ -48,7 +47,7 @@ export default function LoginHighlights() {
           {HIGHLIGHTS.map((item) => (
             <div
               key={item.title}
-              className="rounded-2xl border border-secondary/70 bg-white/90 px-4 py-4"
+              className="rounded-2xl border border-gray-200 bg-gray-50 px-4 py-4"
             >
               <p className="text-sm font-bold text-ink-black">{item.title}</p>
               <p className="mt-2 text-sm leading-6 text-ink-black/72">

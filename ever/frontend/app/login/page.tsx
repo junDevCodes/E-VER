@@ -21,7 +21,7 @@ const SECURITY_NOTES = [
 
 export default function LoginPage() {
   return (
-    <main className="min-h-screen bg-[radial-gradient(circle_at_top_left,rgba(161,195,73,0.35),transparent_26%),radial-gradient(circle_at_bottom_right,rgba(135,163,48,0.22),transparent_28%),linear-gradient(135deg,#0d1321_0%,#132033_26%,#f0ebd8_26%,#fcfbf8_100%)] px-6 py-10 md:px-10 lg:px-16 lg:py-14">
+    <main className="min-h-screen bg-white px-10 py-10 lg:py-14">
       <div className="mx-auto flex items-center w-full max-w-2xl flex-col">
         <div className="w-full">
           <div className="grid gap-6">
@@ -34,7 +34,7 @@ export default function LoginPage() {
           {SECURITY_NOTES.map((item) => (
             <article
               key={item.title}
-              className="rounded-[1.75rem] border border-white/55 bg-white/92 p-5 shadow-[0_18px_45px_rgba(13,19,33,0.12)]"
+              className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm"
             >
               <p className="text-sm font-bold text-ink-black">{item.title}</p>
               <p className="mt-2 text-sm leading-6 text-ink-black/70">
