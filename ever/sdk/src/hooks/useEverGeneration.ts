@@ -1,88 +1,109 @@
-import { useState, useCallback, useMemo } from "react";
-import { EverClient } from "../api/EverClient";
-import type { GarmentData, GarmentStatus } from "../api/EverClient";
+import { useCallback, useMemo, useState } from "react";
+import {
+  EverClient,
+  type BodyPresetMatchRequest,
+  type GarmentData,
+} from "../api/EverClient";
 
 export type GenerationStatus = "idle" | "uploading" | "processing" | "ready" | "error";
 
+const DEFAULT_AVATAR_MATCH: BodyPresetMatchRequest = {
+  gender: "female",
+};
+
+function getErrorMessage(error: unknown, fallback: string): string {
+  if (error instanceof Error && error.message) {
+    return error.message;
+  }
+
+  return fallback;
+}
+
+/**
+ * Coordinates backend-backed model acquisition for the SDK demo flows.
+ *
+ * `generateAvatar` keeps the legacy call signature for compatibility, but the
+ * backend currently exposes body preset matching rather than photo-based avatar
+ * synthesis. Blob input therefore resolves to a default preset match.
+ */
 export function useEverGeneration(baseUrl?: string) {
-  const client = useMemo(() => new EverClient(baseUrl), [baseUrl]);
-  
+  const client = useMemo(() => new EverClient(baseUrl ?? "/api/v1"), [baseUrl]);
+
   const [status, setStatus] = useState<GenerationStatus>("idle");
   const [resultUrl, setResultUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  /**
-   * Full flow for generating an avatar from a photo blob.
-   */
-  const generateAvatar = useCallback(async (photo: Blob) => {
-    setStatus("processing");
-    setError(null);
-    try {
-      const response = await client.generateAvatar(photo);
-      setResultUrl(response.avatar_url);
-      setStatus("ready");
-      return response.avatar_url;
-    } catch (err: any) {
-      setError(err.message || "Failed to generate avatar");
-      setStatus("error");
-      throw err;
-    }
-  }, [client]);
-
-  /**
-   * Full flow for generating a garment GLB.
-   */
-  const createGarment = useCallback(async (
-    data: GarmentData, 
-    frontImage: Blob, 
-    backImage?: Blob,
-    dimensions?: any
-  ): Promise<string> => {
-    setStatus("uploading");
-    setError(null);
-    try {
-      // 1. Register
-      const { id } = await client.registerGarment(data);
-      
-      // 2. Upload Front (Required)
-      await client.uploadGarmentImage(id, frontImage, "front");
-      
-      // 3. Upload Back (Optional)
-      if (backImage) {
-        await client.uploadGarmentImage(id, backImage, "back");
-      }
-
-      // 4. Trigger Generation
+  const generateAvatar = useCallback(
+    async (input: Blob | BodyPresetMatchRequest = DEFAULT_AVATAR_MATCH) => {
       setStatus("processing");
-      await client.generateGarment3D(id, dimensions);
+      setError(null);
 
-      // 5. Poll for results (Promisified polling)
-      return new Promise<string>((resolve, reject) => {
-        const poll = async () => {
-          try {
-            const res: GarmentStatus = await client.getGarmentStatus(id);
-            if (res.asset_status === "ready" && res.model_url) {
-              setResultUrl(res.model_url);
-              setStatus("ready");
-              resolve(res.model_url);
-            } else if (res.asset_status === "failed") {
-              reject(new Error(res.error_message || "Generation failed on backend"));
-            } else {
-              // Poll every 2 seconds
-              setTimeout(poll, 2000);
-            }
-          } catch (err) {
-            reject(err);
-          }
-        };
-        poll();
-      });
-    } catch (err: any) {
-      setError(err.message || "Failed to generate garment");
-      setStatus("error");
-      throw err;
-    }
-  }, [client]);
+      try {
+        const matchRequest =
+          input instanceof Blob ? DEFAULT_AVATAR_MATCH : input;
+        const preset = await client.matchBodyPreset(matchRequest);
+
+        if (!preset.model_url) {
+          throw new Error("Matched body preset does not have a 3D model URL.");
+        }
+
+        setResultUrl(preset.model_url);
+        setStatus("ready");
+        return preset.model_url;
+      } catch (err) {
+        const message = getErrorMessage(err, "Failed to load avatar model");
+        setError(message);
+        setStatus("error");
+        throw err;
+      }
+    },
+    [client],
+  );
+
+  const createGarment = useCallback(
+    async (
+      data: GarmentData,
+      frontImage: Blob,
+      backImage?: Blob,
+      dimensions?: Record<string, unknown>,
+    ): Promise<string> => {
+      setStatus("uploading");
+      setError(null);
+
+      try {
+        const garment = await client.createGarment(data);
+
+        await client.uploadGarmentImage(garment.id, frontImage, "front");
+
+        if (backImage) {
+          await client.uploadGarmentImage(garment.id, backImage, "back");
+        }
+
+        setStatus("processing");
+        await client.generateGarment3D(garment.id, {
+          include_measurements: Boolean(dimensions),
+          target_fit_types: ["regular"],
+        });
+
+        const resolvedGarment = await client.waitForGarmentModel(garment.id);
+        const modelUrl = client.pickGarmentModelUrl(resolvedGarment);
+
+        if (!modelUrl) {
+          throw new Error("Backend did not return a garment 3D model URL.");
+        }
+
+        setResultUrl(modelUrl);
+        setStatus("ready");
+        return modelUrl;
+      } catch (err) {
+        const message = getErrorMessage(err, "Failed to generate garment");
+        setError(message);
+        setStatus("error");
+        throw err;
+      }
+    },
+    [client],
+  );
 
   return {
     status,
@@ -94,6 +115,6 @@ export function useEverGeneration(baseUrl?: string) {
       setStatus("idle");
       setResultUrl(null);
       setError(null);
-    }
+    },
   };
 }
