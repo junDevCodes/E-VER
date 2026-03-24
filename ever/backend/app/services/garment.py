@@ -19,7 +19,7 @@ from app.models.garment import Garment
 from app.models.garment_image import GarmentImage
 from app.models.garment_size import GarmentSize
 from app.models.garment_variant import GarmentVariant
-from app.schemas.garment import AssetStatus
+from app.schemas.garment import AssetStatus, INTERNAL_IMAGE_TYPES, SOURCE_IMAGE_TYPES
 
 ALLOWED_IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
 DEFAULT_BRAND_NAME = "Ever 샘플 브랜드"
@@ -481,8 +481,12 @@ async def create_garment_images(
     image_entries: [(image_url, original_filename), ...] 형태의 리스트이다.
     첫 번째 이미지이고 기존 이미지가 없으면 자동으로 is_primary=True로 설정한다.
     """
-    # 기존 이미지 수 확인 (sort_order와 is_primary 결정용)
-    count_stmt = select(func.count()).where(GarmentImage.garment_id == garment_id)
+    # 기존 source 이미지 수 확인 (sort_order와 is_primary 결정용)
+    # internal row(tpose_*)를 제외해야 정렬/대표 이미지 판단이 정확하다
+    count_stmt = select(func.count()).where(
+        GarmentImage.garment_id == garment_id,
+        GarmentImage.image_type.notin_(INTERNAL_IMAGE_TYPES),
+    )
     count_result = await db.execute(count_stmt)
     existing_count = count_result.scalar_one()
 
@@ -573,6 +577,148 @@ async def delete_garment_image(
     await db.delete(image)
     await db.flush()
     return True
+
+
+# ── 공개/내부 이미지 분리 헬퍼 ──────────────────────────────────
+
+
+async def count_public_garment_images(
+    db: AsyncSession,
+    garment_id: uuid.UUID,
+) -> int:
+    """공개(source) 이미지 수를 반환한다. internal 타입은 제외한다."""
+    stmt = select(func.count()).where(
+        GarmentImage.garment_id == garment_id,
+        GarmentImage.image_type.notin_(INTERNAL_IMAGE_TYPES),
+    )
+    result = await db.execute(stmt)
+    return result.scalar_one()
+
+
+async def list_public_garment_images(
+    db: AsyncSession,
+    garment_id: uuid.UUID,
+) -> list[GarmentImage]:
+    """공개(source) 이미지 목록을 대표 이미지 우선, sort_order 순으로 반환한다."""
+    stmt = (
+        select(GarmentImage)
+        .where(
+            GarmentImage.garment_id == garment_id,
+            GarmentImage.image_type.notin_(INTERNAL_IMAGE_TYPES),
+        )
+        .order_by(GarmentImage.is_primary.desc(), GarmentImage.sort_order)
+    )
+    result = await db.execute(stmt)
+    return list(result.scalars().all())
+
+
+async def get_public_garment_image(
+    db: AsyncSession,
+    garment_id: uuid.UUID,
+    image_id: uuid.UUID,
+) -> GarmentImage | None:
+    """source 타입인 이미지 단건을 반환한다. internal이면 None."""
+    stmt = select(GarmentImage).where(
+        GarmentImage.id == image_id,
+        GarmentImage.garment_id == garment_id,
+        GarmentImage.image_type.notin_(INTERNAL_IMAGE_TYPES),
+    )
+    result = await db.execute(stmt)
+    return result.scalar_one_or_none()
+
+
+async def get_front_image_path(
+    db: AsyncSession,
+    garment_id: uuid.UUID,
+) -> Path | None:
+    """의류의 front 타입 이미지 파일 경로를 반환한다."""
+    stmt = (
+        select(GarmentImage)
+        .where(
+            GarmentImage.garment_id == garment_id,
+            GarmentImage.image_type == "front",
+        )
+        .order_by(GarmentImage.is_primary.desc(), GarmentImage.sort_order)
+        .limit(1)
+    )
+    result = await db.execute(stmt)
+    image = result.scalar_one_or_none()
+    if image is None:
+        return None
+    return _resolve_garment_image_path(image.image_url)
+
+
+async def upsert_internal_tpose_images(
+    db: AsyncSession,
+    garment_id: uuid.UUID,
+    front_path: Path,
+    back_path: Path | None = None,
+) -> None:
+    """내부 tpose_front/tpose_back 이미지를 upsert한다.
+
+    front는 항상 overwrite. back이 None이면 기존 tpose_back row+file을 삭제한다.
+    """
+    import shutil
+
+    # ── front 처리 ──
+    dest_front = UPLOAD_DIR / f"{garment_id}_tpose_front.png"
+    dest_front.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(front_path, dest_front)
+    front_url = f"/static/uploads/{garment_id}_tpose_front.png"
+
+    stmt = select(GarmentImage).where(
+        GarmentImage.garment_id == garment_id,
+        GarmentImage.image_type == "tpose_front",
+    )
+    result = await db.execute(stmt)
+    existing_front = result.scalar_one_or_none()
+
+    if existing_front is not None:
+        existing_front.image_url = front_url
+        existing_front.updated_at = _now()
+    else:
+        db.add(GarmentImage(
+            garment_id=garment_id,
+            image_url=front_url,
+            image_type="tpose_front",
+            sort_order=9000,
+            is_primary=False,
+        ))
+
+    # ── back 처리 ──
+    stmt = select(GarmentImage).where(
+        GarmentImage.garment_id == garment_id,
+        GarmentImage.image_type == "tpose_back",
+    )
+    result = await db.execute(stmt)
+    existing_back = result.scalar_one_or_none()
+
+    if back_path is not None:
+        dest_back = UPLOAD_DIR / f"{garment_id}_tpose_back.png"
+        shutil.copy2(back_path, dest_back)
+        back_url = f"/static/uploads/{garment_id}_tpose_back.png"
+
+        if existing_back is not None:
+            existing_back.image_url = back_url
+            existing_back.updated_at = _now()
+        else:
+            db.add(GarmentImage(
+                garment_id=garment_id,
+                image_url=back_url,
+                image_type="tpose_back",
+                sort_order=9001,
+                is_primary=False,
+            ))
+    else:
+        # back_path=None → 기존 tpose_back stale cleanup
+        if existing_back is not None:
+            # file 삭제
+            old_path = _resolve_garment_image_path(existing_back.image_url)
+            if old_path is not None and old_path.exists():
+                old_path.unlink(missing_ok=True)
+            await db.delete(existing_back)
+
+    await db.flush()
 
 
 # ── Variant CRUD ──────────────────────────────────────────────
