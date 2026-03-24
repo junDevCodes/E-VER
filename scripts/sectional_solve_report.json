@@ -1,0 +1,310 @@
+{
+  "version": "V-06",
+  "solver_profile": "standard",
+  "total_reversals": 0,
+  "all_seams_preserved": true,
+  "rings": [
+    {
+      "ring_id": "R0",
+      "label": "neck_base",
+      "solver_status": "IMPOSSIBLE",
+      "a_cm": 20.91,
+      "b_cm": 10.93,
+      "old_perimeter_cm": 101.44,
+      "new_perimeter_cm": 102.03,
+      "target_perimeter_cm": 101.44,
+      "seam_preserved": true,
+      "reversals": 0,
+      "max_displacement_cm": 3.76
+    },
+    {
+      "ring_id": "R1",
+      "label": "armhole_bottom",
+      "solver_status": "OK",
+      "a_cm": 24.91,
+      "b_cm": 17.79,
+      "old_perimeter_cm": 135.07,
+      "new_perimeter_cm": 134.67,
+      "target_perimeter_cm": 135.07,
+      "seam_preserved": true,
+      "reversals": 0,
+      "max_displacement_cm": 13.58
+    },
+    {
+      "ring_id": "R2",
+      "label": "chest",
+      "solver_status": "IMPOSSIBLE",
+      "a_cm": 21.14,
+      "b_cm": 14.54,
+      "old_perimeter_cm": 110.92,
+      "new_perimeter_cm": 112.81,
+      "target_perimeter_cm": 110.92,
+      "seam_preserved": true,
+      "reversals": 0,
+      "max_displacement_cm": 2.15
+    },
+    {
+      "ring_id": "R3",
+      "label": "waist",
+      "solver_status": "IMPOSSIBLE",
+      "a_cm": 18.97,
+      "b_cm": 15.69,
+      "old_perimeter_cm": 103.79,
+      "new_perimeter_cm": 108.94,
+      "target_perimeter_cm": 103.79,
+      "seam_preserved": true,
+      "reversals": 0,
+      "max_displacement_cm": 3.06
+    },
+    {
+      "ring_id": "R4",
+      "label": "low_torso",
+      "solver_status": "CLAMPED_A",
+      "a_cm": 21.01,
+      "b_cm": 12.77,
+      "old_perimeter_cm": 107.71,
+      "new_perimeter_cm": 107.42,
+      "target_perimeter_cm": 107.71,
+      "seam_preserved": true,
+      "reversals": 0,
+      "max_displacement_cm": 4.4
+    },
+    {
+      "ring_id": "R5",
+      "label": "hem",
+      "solver_status": "OK",
+      "a_cm": 21.35,
+      "b_cm": 17.79,
+      "old_perimeter_cm": 123.21,
+      "new_perimeter_cm": 122.71,
+      "target_perimeter_cm": 123.21,
+      "seam_preserved": true,
+      "reversals": 0,
+      "max_displacement_cm": 14.97
+    }
+  ],
+  "seam_verification": {
+    "R0": {
+      "seam_checks": {
+        "SL_center_front": {
+          "actual_x_cm": 0.0,
+          "actual_y_cm": -11.08,
+          "expected_x_cm": 0.0,
+          "expected_y_cm": -11.08,
+          "error_cm": 0.0,
+          "pass": true
+        },
+        "SL_side_seam_R": {
+          "actual_x_cm": 20.91,
+          "actual_y_cm": -0.15,
+          "expected_x_cm": 20.91,
+          "expected_y_cm": -0.15,
+          "error_cm": 0.0,
+          "pass": true
+        },
+        "SL_center_back": {
+          "actual_x_cm": 0.0,
+          "actual_y_cm": 10.78,
+          "expected_x_cm": 0.0,
+          "expected_y_cm": 10.78,
+          "error_cm": 0.0,
+          "pass": true
+        },
+        "SL_side_seam_L": {
+          "actual_x_cm": -20.91,
+          "actual_y_cm": -0.15,
+          "expected_x_cm": -20.91,
+          "expected_y_cm": -0.15,
+          "error_cm": 0.0,
+          "pass": true
+        }
+      },
+      "all_pass": true
+    },
+    "R1": {
+      "seam_checks": {
+        "SL_center_front": {
+          "actual_x_cm": 0.0,
+          "actual_y_cm": -21.11,
+          "expected_x_cm": 0.0,
+          "expected_y_cm": -21.11,
+          "error_cm": 0.0,
+          "pass": true
+        },
+        "SL_side_seam_R": {
+          "actual_x_cm": 24.91,
+          "actual_y_cm": -3.32,
+          "expected_x_cm": 24.91,
+          "expected_y_cm": -3.32,
+          "error_cm": 0.0,
+          "pass": true
+        },
+        "SL_center_back": {
+          "actual_x_cm": 0.0,
+          "actual_y_cm": 14.47,
+          "expected_x_cm": 0.0,
+          "expected_y_cm": 14.47,
+          "error_cm": 0.0,
+          "pass": true
+        },
+        "SL_side_seam_L": {
+          "actual_x_cm": -24.91,
+          "actual_y_cm": -3.32,
+          "expected_x_cm": -24.91,
+          "expected_y_cm": -3.32,
+          "error_cm": 0.0,
+          "pass": true
+        }
+      },
+      "all_pass": true
+    },
+    "R2": {
+      "seam_checks": {
+        "SL_center_front": {
+          "actual_x_cm": 0.0,
+          "actual_y_cm": -15.71,
+          "expected_x_cm": 0.0,
+          "expected_y_cm": -15.71,
+          "error_cm": 0.0,
+          "pass": true
+        },
+        "SL_side_seam_R": {
+          "actual_x_cm": 21.14,
+          "actual_y_cm": -1.17,
+          "expected_x_cm": 21.14,
+          "expected_y_cm": -1.17,
+          "error_cm": 0.0,
+          "pass": true
+        },
+        "SL_center_back": {
+          "actual_x_cm": 0.0,
+          "actual_y_cm": 13.37,
+          "expected_x_cm": 0.0,
+          "expected_y_cm": 13.37,
+          "error_cm": 0.0,
+          "pass": true
+        },
+        "SL_side_seam_L": {
+          "actual_x_cm": -21.14,
+          "actual_y_cm": -1.17,
+          "expected_x_cm": -21.14,
+          "expected_y_cm": -1.17,
+          "error_cm": 0.0,
+          "pass": true
+        }
+      },
+      "all_pass": true
+    },
+    "R3": {
+      "seam_checks": {
+        "SL_center_front": {
+          "actual_x_cm": 0.0,
+          "actual_y_cm": -19.01,
+          "expected_x_cm": 0.0,
+          "expected_y_cm": -19.01,
+          "error_cm": 0.0,
+          "pass": true
+        },
+        "SL_side_seam_R": {
+          "actual_x_cm": 18.97,
+          "actual_y_cm": -3.32,
+          "expected_x_cm": 18.97,
+          "expected_y_cm": -3.32,
+          "error_cm": 0.0,
+          "pass": true
+        },
+        "SL_center_back": {
+          "actual_x_cm": 0.0,
+          "actual_y_cm": 12.37,
+          "expected_x_cm": 0.0,
+          "expected_y_cm": 12.37,
+          "error_cm": 0.0,
+          "pass": true
+        },
+        "SL_side_seam_L": {
+          "actual_x_cm": -18.97,
+          "actual_y_cm": -3.32,
+          "expected_x_cm": -18.97,
+          "expected_y_cm": -3.32,
+          "error_cm": 0.0,
+          "pass": true
+        }
+      },
+      "all_pass": true
+    },
+    "R4": {
+      "seam_checks": {
+        "SL_center_front": {
+          "actual_x_cm": 0.0,
+          "actual_y_cm": -14.68,
+          "expected_x_cm": 0.0,
+          "expected_y_cm": -14.68,
+          "error_cm": 0.0,
+          "pass": true
+        },
+        "SL_side_seam_R": {
+          "actual_x_cm": 21.01,
+          "actual_y_cm": -1.91,
+          "expected_x_cm": 21.01,
+          "expected_y_cm": -1.91,
+          "error_cm": 0.0,
+          "pass": true
+        },
+        "SL_center_back": {
+          "actual_x_cm": 0.0,
+          "actual_y_cm": 10.86,
+          "expected_x_cm": 0.0,
+          "expected_y_cm": 10.86,
+          "error_cm": 0.0,
+          "pass": true
+        },
+        "SL_side_seam_L": {
+          "actual_x_cm": -21.01,
+          "actual_y_cm": -1.91,
+          "expected_x_cm": -21.01,
+          "expected_y_cm": -1.91,
+          "error_cm": 0.0,
+          "pass": true
+        }
+      },
+      "all_pass": true
+    },
+    "R5": {
+      "seam_checks": {
+        "SL_center_front": {
+          "actual_x_cm": 0.0,
+          "actual_y_cm": -16.58,
+          "expected_x_cm": 0.0,
+          "expected_y_cm": -16.58,
+          "error_cm": 0.0,
+          "pass": true
+        },
+        "SL_side_seam_R": {
+          "actual_x_cm": 21.35,
+          "actual_y_cm": 1.21,
+          "expected_x_cm": 21.35,
+          "expected_y_cm": 1.21,
+          "error_cm": 0.0,
+          "pass": true
+        },
+        "SL_center_back": {
+          "actual_x_cm": 0.0,
+          "actual_y_cm": 19.0,
+          "expected_x_cm": 0.0,
+          "expected_y_cm": 19.0,
+          "error_cm": 0.0,
+          "pass": true
+        },
+        "SL_side_seam_L": {
+          "actual_x_cm": -21.35,
+          "actual_y_cm": 1.21,
+          "expected_x_cm": -21.35,
+          "expected_y_cm": 1.21,
+          "error_cm": 0.0,
+          "pass": true
+        }
+      },
+      "all_pass": true
+    }
+  }
+}
