@@ -10,7 +10,7 @@ from app.core.config import BASE_DIR, RIGGED_DIR, get_settings
 
 BLENDER_SCRIPT = BASE_DIR / "scripts" / "blender" / "optimize_and_rig_proximity.py"
 BLENDER_CANDIDATE_VERSIONS = ("4.4", "4.3", "4.2", "4.1", "4.0")
-DEFAULT_TARGET_FACES = 3000
+DEFAULT_TARGET_FACES = 5000
 
 
 def _expand_blender_candidate_paths(candidate: str) -> list[Path]:
@@ -169,7 +169,7 @@ async def rig_garment(
         "--output",
         str(resolved_output_path),
         "--target-faces",
-        str(DEFAULT_TARGET_FACES),
+        str(get_settings().rigging_target_face_count),
         "--category",
         category,
     ]
