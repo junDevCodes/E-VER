@@ -186,10 +186,10 @@ M .claude/CLAUDE.md
 
 Changed files:
 ```
-.claude/CLAUDE.md                         |  84 ++++++++++++-----
- .claude/_context_pack.md                  |  84 ++++++++++++-----
- outputs/notebooks/sam3d-body-avatar.ipynb | 146 +-----------------------------
- 3 files changed, 130 insertions(+), 184 deletions(-)
+.claude/CLAUDE.md                         | 8 ++++----
+ .claude/_context_pack.md                  | 8 ++++----
+ outputs/notebooks/sam3d-body-avatar.ipynb | 9 ++++++++-
+ 3 files changed, 16 insertions(+), 9 deletions(-)
 ```
 
 ## Resume State (from /fresh-start)
