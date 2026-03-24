@@ -229,6 +229,9 @@ docs/plans/
 .agent/
 .agents/
 
+# Jupyter Notebooks
+*.ipynb
+
 # Large binary assets
 ever/backend/scripts/mhr/mhr_assets/
 ever/frontend/public/models/
