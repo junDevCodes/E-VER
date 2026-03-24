@@ -1,9 +1,12 @@
 """애플리케이션 설정과 경로를 관리한다."""
 
+from __future__ import annotations
+
 import os
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
@@ -24,6 +27,8 @@ GARMENTS_ASSETS_DIR = ASSETS_DIR / "garments"
 BODY_PRESET_ASSETS_DIR = ASSETS_DIR / "body-presets"
 THUMBNAIL_ASSETS_DIR = ASSETS_DIR / "thumbnails"
 MEASUREMENT_DIR = PROJECT_ROOT / "measurement"
+AVATAR_ASSETS_DIR = ASSETS_DIR / "avatars"
+AVATAR_SOURCE_DIR = PROJECT_ROOT / "data" / "avatar-sources"
 
 
 def ensure_directories() -> None:
@@ -35,6 +40,8 @@ def ensure_directories() -> None:
         GARMENTS_ASSETS_DIR,
         BODY_PRESET_ASSETS_DIR,
         THUMBNAIL_ASSETS_DIR,
+        AVATAR_ASSETS_DIR,
+        AVATAR_SOURCE_DIR,
     ):
         directory.mkdir(parents=True, exist_ok=True)
 
@@ -89,11 +96,21 @@ class Settings(BaseSettings):
     trellis_poll_interval_seconds: int = 5
     internal_generate_3d_enabled: bool = False
 
+    # TRELLIS provider 설정 ("" = disabled, "bearer" = 기존 job API, "gradio" = Colab Gradio)
+    trellis_provider: str = ""
+    trellis_gradio_url: str = ""
+    trellis_gradio_timeout_seconds: int = 300
+
+    # flux2-tpose 설정 (Colab Gradio T-pose 정규화)
+    flux_tpose_api_url: str = ""
+    flux_tpose_timeout_seconds: int = 120
+
     # 리깅 파이프라인 설정
     blender_path: str = ""
     rigging_scan_interval_seconds: int = 60
     rigging_max_retries: int = 3
     rigging_retry_face_reduction: float = 0.7
+    rigging_target_face_count: int = 5000
 
     # TRELLIS 재시도 설정
     trellis_max_retries: int = 3
@@ -101,6 +118,31 @@ class Settings(BaseSettings):
 
     # 전체 파이프라인 최대 재시도 횟수 (백그라운드 스캐너 복구 시)
     pipeline_max_retries: int = 3
+
+    # body-avatar (MR#3)
+    body_avatar_enabled: bool = False
+    sam3d_api_url: str = ""
+    sam3d_timeout_seconds: int = 180
+
+    @field_validator("trellis_provider")
+    @classmethod
+    def validate_trellis_provider(cls, value: str) -> str:
+        """TRELLIS_PROVIDER는 빈 문자열, bearer, gradio만 허용한다."""
+        allowed = {"", "bearer", "gradio"}
+        if value not in allowed:
+            raise ValueError(
+                f"TRELLIS_PROVIDER는 {allowed} 중 하나여야 합니다. "
+                f"현재 값: '{value}'"
+            )
+        return value
+
+    @field_validator("rigging_target_face_count")
+    @classmethod
+    def validate_target_face_count(cls, value: int) -> int:
+        """RIGGING_TARGET_FACE_COUNT는 양수여야 한다."""
+        if value <= 0:
+            raise ValueError("RIGGING_TARGET_FACE_COUNT는 양수여야 합니다.")
+        return value
 
     @property
     def max_upload_size_bytes(self) -> int:
