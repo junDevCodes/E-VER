@@ -12,6 +12,7 @@ from pytest_bdd import given, scenario, then, when
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import app.api.garment as garment_api
+import app.services.generate_3d as generate_3d_service
 import app.services.pipeline as pipeline_service
 from app.core.config import UPLOAD_DIR
 from app.models.brand import Brand
@@ -34,9 +35,9 @@ def test_정면_후면_이미지가_모두_있으면_generate_3d_요청이_시�
     """이미지 전제 조건이 충족되면 요청이 수락되어야 한다."""
 
 
-@scenario(_FEATURE_FILE, "후면 이미지가 없으면 generate-3d 요청이 거부된다")
-def test_후면_이미지가_없으면_generate_3d_요청이_거부된다() -> None:
-    """필수 이미지가 부족하면 400을 반환해야 한다."""
+@scenario(_FEATURE_FILE, "정면 이미지만 있어도 generate-3d 요청이 시작된다")
+def test_정면_이미지만_있어도_generate_3d_요청이_시작된다() -> None:
+    """정면 이미지만 있어도 요청이 수락되어야 한다."""
 
 
 @scenario(
@@ -161,6 +162,11 @@ def generate_3d_feature_flag가_활성화되어_있다(
 ) -> None:
     """feature flag를 켠다."""
     monkeypatch.setattr(garment_api, "is_generate_3d_enabled", lambda: True)
+    monkeypatch.setattr(
+        generate_3d_service,
+        "ensure_generate_3d_runtime_ready",
+        lambda: None,
+    )
 
 
 @when("generate-3d API를 호출한다")
@@ -178,6 +184,8 @@ def generate_3d_api를_호출한다(
         input_glb_path: Path,
         category: str = "dress",
         image_path: Path | None = None,
+        front_path: Path | None = None,
+        back_path: Path | None = None,
     ) -> object:
         scheduled["garment_id"] = garment_id
         scheduled["input_glb_path"] = str(input_glb_path)

@@ -223,3 +223,115 @@ def test_파이프라인_단계_순서_검증() -> None:
     assert progresses == sorted(progresses)
     assert garment_service.PIPELINE_PROGRESS[PipelineStage.READY] == 100
     assert garment_service.PIPELINE_PROGRESS[PipelineStage.RIGGING_FAILED] == 100
+
+
+# ── tpose internal 이미지 테스트 ──────────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_upsert_internal_tpose_images_cleans_stale_back(
+    async_session: AsyncSession,
+    test_brand: Brand,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """back_path=None으로 재호출하면 기존 tpose_back row와 파일이 삭제되어야 한다."""
+    from app.models.garment_image import GarmentImage
+    from sqlalchemy import select
+
+    # UPLOAD_DIR을 tmp_path로 변경하여 실제 파일 시스템 충돌을 방지한다
+    monkeypatch.setattr("app.services.garment.UPLOAD_DIR", tmp_path)
+    # resolve_asset_path가 /static/uploads/ URL을 tmp_path로 해석하도록 한다
+    monkeypatch.setattr("app.core.paths.UPLOAD_DIR", tmp_path)
+
+    garment = await garment_service.create_garment(
+        async_session,
+        name="tpose 정리 테스트",
+        description="테스트용",
+        category="top",
+        brand_id=test_brand.id,
+    )
+
+    # front/back 임시 파일 생성
+    front_src = tmp_path / "front_src.png"
+    front_src.write_bytes(b"\x89PNG_FRONT")
+    back_src = tmp_path / "back_src.png"
+    back_src.write_bytes(b"\x89PNG_BACK")
+
+    # 1차 호출: front + back 등록
+    await garment_service.upsert_internal_tpose_images(
+        async_session, garment.id, front_src, back_path=back_src,
+    )
+    await async_session.flush()
+
+    # tpose_back row와 파일이 존재하는지 확인
+    stmt = select(GarmentImage).where(
+        GarmentImage.garment_id == garment.id,
+        GarmentImage.image_type == "tpose_back",
+    )
+    result = await async_session.execute(stmt)
+    back_row = result.scalar_one_or_none()
+    assert back_row is not None
+    back_file = tmp_path / f"{garment.id}_tpose_back.png"
+    assert back_file.exists()
+
+    # 2차 호출: back_path=None → stale cleanup
+    front_src2 = tmp_path / "front_src2.png"
+    front_src2.write_bytes(b"\x89PNG_FRONT2")
+    await garment_service.upsert_internal_tpose_images(
+        async_session, garment.id, front_src2, back_path=None,
+    )
+    await async_session.flush()
+
+    # tpose_back row가 삭제되었는지 확인
+    result2 = await async_session.execute(stmt)
+    assert result2.scalar_one_or_none() is None
+
+    # tpose_back 파일이 삭제되었는지 확인
+    assert not back_file.exists()
+
+
+@pytest.mark.asyncio
+async def test_create_garment_images_ignores_internal_for_sort_order(
+    async_session: AsyncSession,
+    test_brand: Brand,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """internal tpose 이미지가 있어도 source 이미지의 sort_order/is_primary에 영향 없어야 한다."""
+    from app.models.garment_image import GarmentImage
+
+    monkeypatch.setattr("app.services.garment.UPLOAD_DIR", tmp_path)
+
+    garment = await garment_service.create_garment(
+        async_session,
+        name="sort_order 테스트",
+        description="테스트용",
+        category="top",
+        brand_id=test_brand.id,
+    )
+
+    # internal tpose_front 행을 직접 추가
+    tpose_row = GarmentImage(
+        garment_id=garment.id,
+        image_url=f"/static/uploads/{garment.id}_tpose_front.png",
+        image_type="tpose_front",
+        sort_order=9000,
+        is_primary=False,
+    )
+    async_session.add(tpose_row)
+    await async_session.flush()
+
+    # source front 이미지 추가
+    images = await garment_service.create_garment_images(
+        async_session,
+        garment.id,
+        "front",
+        [("/static/uploads/front_test.png", "front_test.png")],
+    )
+    await async_session.flush()
+
+    # internal row가 있어도 첫 source 이미지의 sort_order=0, is_primary=True
+    assert len(images) == 1
+    assert images[0].sort_order == 0
+    assert images[0].is_primary is True

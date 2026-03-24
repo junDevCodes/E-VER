@@ -16,11 +16,24 @@ import pytest_asyncio
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from sqlalchemy import select
+
+from app.core.config import GLB_DIR
 from app.models.brand import Brand
+from app.models.garment_image import GarmentImage
 from app.models.user import User
 from app.services import pipeline as pipeline_service
 
 BASE = "/api/v1/garment"
+
+
+@pytest.fixture(autouse=True)
+def _ensure_sample_glb() -> None:
+    """upload 엔드포인트의 legacy stub 흐름에 필요한 sample GLB 파일을 생성한다."""
+    sample_glb_path = GLB_DIR / "sample_garment.glb"
+    if not sample_glb_path.exists():
+        sample_glb_path.parent.mkdir(parents=True, exist_ok=True)
+        sample_glb_path.write_bytes(b"glTF\x02\x00\x00\x00" + b"\x00" * 100)
 
 
 def _make_png_bytes(size: int = 100) -> bytes:
@@ -496,3 +509,75 @@ class Test_상품_운영_전체_흐름:
         data = detail.json()
         assert data["model_url"] is None
         assert data["asset_status"] == "uploaded"
+
+
+# ── upload 엔드포인트 이미지 행 생성 테스트 ──
+
+
+class Test_업로드_이미지_행_생성:
+    """upload 엔드포인트가 GarmentImage 행을 올바르게 생성하는지 검증한다."""
+
+    @pytest.mark.asyncio
+    async def test_upload_creates_front_image_row(
+        self,
+        async_client: AsyncClient,
+        admin_token: str,
+        test_brand: Brand,
+        async_session: AsyncSession,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """이미지와 함께 upload하면 image_type='front'인 GarmentImage 행이 생성된다."""
+        import app.services.pipeline as _ps
+
+        monkeypatch.setattr(_ps, "start_asset_pipeline", lambda *a, **kw: None)
+        monkeypatch.setattr(_ps, "start_full_pipeline", lambda *a, **kw: None)
+
+        response = await async_client.post(
+            f"{BASE}/upload",
+            data={
+                "name": "이미지 행 테스트",
+                "category": "top",
+                "brand_id": str(test_brand.id),
+            },
+            files=[("image", ("front.png", _make_png_bytes(), "image/png"))],
+            headers={"Authorization": f"Bearer {admin_token}"},
+        )
+        assert response.status_code == 202
+        garment_id = uuid.UUID(response.json()["id"])
+
+        stmt = select(GarmentImage).where(
+            GarmentImage.garment_id == garment_id,
+            GarmentImage.image_type == "front",
+        )
+        result = await async_session.execute(stmt)
+        images = list(result.scalars().all())
+        assert len(images) >= 1
+        assert images[0].image_type == "front"
+
+    @pytest.mark.asyncio
+    async def test_upload_without_trellis_keeps_uploaded_status(
+        self,
+        async_client: AsyncClient,
+        admin_token: str,
+        test_brand: Brand,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """TRELLIS 사용 불가 시 이미지가 있어도 asset_status='uploaded'를 유지한다."""
+        import app.services.pipeline as _ps
+        import app.services.trellis as _trellis
+
+        monkeypatch.setattr(_ps, "start_asset_pipeline", lambda *a, **kw: None)
+        monkeypatch.setattr(_trellis, "is_trellis_available", lambda: False)
+
+        response = await async_client.post(
+            f"{BASE}/upload",
+            data={
+                "name": "TRELLIS 미사용 테스트",
+                "category": "top",
+                "brand_id": str(test_brand.id),
+            },
+            files=[("image", ("front.png", _make_png_bytes(), "image/png"))],
+            headers={"Authorization": f"Bearer {admin_token}"},
+        )
+        assert response.status_code == 202
+        assert response.json()["asset_status"] == "uploaded"
