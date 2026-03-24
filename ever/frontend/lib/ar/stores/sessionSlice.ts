@@ -14,7 +14,7 @@ export interface SessionSlice {
   /** 세션 시작 시각 (Date.now() 밀리초). duration 계산에 사용. */
   sessionStartedAt: number | null;
   setSessionStartedAt: (timestamp: number | null) => void;
-  /** 게스트 모드 여부. 현재는 항상 true, 향후 인증 시스템 추가 시 false로 전환. */
+  /** 게스트 모드 여부. AuthProvider가 로그인 세션과 동기화한다. */
   isGuest: boolean;
   setIsGuest: (guest: boolean) => void;
   /** 사용자의 신체 데이터 저장 동의 여부. */

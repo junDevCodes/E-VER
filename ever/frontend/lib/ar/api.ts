@@ -1,4 +1,15 @@
 import { getStoredAccessToken } from '@/lib/ar/authStorage';
+import {
+  clearAuthSession,
+  loginWithEmail,
+  logoutAuthSession as logoutCurrentAuthSession,
+  persistAuthSession,
+  readCurrentUser,
+  refreshAuthSession as refreshCurrentAuthSession,
+  type AuthSession,
+  type AuthUser,
+  type UserRole,
+} from '@/lib/api/auth';
 
 const CONFIGURED_API_BASE = process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, '');
 const API_BASE =
@@ -26,15 +37,6 @@ const PIPELINE_STAGE_MAP: Record<string, PipelineStage> = {
   rigging_failed: 'RIGGING_FAILED',
   rigging_fallback: 'RIGGING_FALLBACK',
   ready: 'READY',
-  UPLOADED: 'UPLOADED',
-  TRELLIS_PENDING: 'TRELLIS_PENDING',
-  TRELLIS_COMPLETE: 'TRELLIS_COMPLETE',
-  RIGGING_PENDING: 'RIGGING_PENDING',
-  RIGGING_IN_PROGRESS: 'RIGGING_IN_PROGRESS',
-  RIGGING_COMPLETE: 'RIGGING_COMPLETE',
-  RIGGING_FAILED: 'RIGGING_FAILED',
-  RIGGING_FALLBACK: 'RIGGING_FALLBACK',
-  READY: 'READY',
 };
 
 export type BodyPresetGender = 'male' | 'female';
@@ -129,7 +131,7 @@ interface PollPipelineOptions {
   signal?: AbortSignal;
 }
 
-export type UserRole = 'user' | 'vendor' | 'manager' | 'admin';
+export type { UserRole };
 
 export interface LoginPayload {
   email: string;
@@ -138,27 +140,11 @@ export interface LoginPayload {
 
 export interface AuthTokens {
   accessToken: string;
-  refreshToken: string;
+  refreshToken: null;
   tokenType: string;
 }
 
-interface AuthTokensApiResponse {
-  access_token: string;
-  refresh_token: string;
-  token_type: string;
-}
-
-export interface CurrentUser {
-  id: string;
-  email: string;
-  name: string;
-  nickname: string;
-  role: UserRole;
-  is_active: boolean;
-  brand_id: string | null;
-  created_at: string;
-  last_login_at: string | null;
-}
+export type CurrentUser = AuthUser;
 
 interface FavoriteApiItem {
   garment_id: string;
@@ -204,7 +190,7 @@ function clampProgress(progress?: number | null): number {
 }
 
 export function normalizePipelineStage(stage?: string | null): PipelineStage {
-  return PIPELINE_STAGE_MAP[stage ?? ''] ?? 'RIGGING_PENDING';
+  return PIPELINE_STAGE_MAP[(stage ?? '').toLowerCase()] ?? 'RIGGING_PENDING';
 }
 
 function createHeaders(
@@ -276,11 +262,11 @@ function normalizeBodyPreset(data: BodyPresetApiItem): BodyPresetSummary {
   };
 }
 
-function normalizeAuthTokens(data: AuthTokensApiResponse): AuthTokens {
+function normalizeAuthTokens(session: AuthSession): AuthTokens {
   return {
-    accessToken: data.access_token,
-    refreshToken: data.refresh_token,
-    tokenType: data.token_type,
+    accessToken: session.access_token,
+    refreshToken: null,
+    tokenType: session.token_type,
   };
 }
 
@@ -493,65 +479,32 @@ export async function requestRigging(
 
 /** 사용자 로그인 토큰을 발급한다. */
 export async function loginUser(payload: LoginPayload): Promise<AuthTokens> {
-  const body = new URLSearchParams();
-  body.set('username', payload.email);
-  body.set('password', payload.password);
-
-  const response = await fetchApiResponse('/api/v1/auth/login', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/x-www-form-urlencoded',
-    },
-    body,
-  });
-
-  if (!response.ok) {
-    throw new Error(await readErrorMessage(response, '로그인에 실패했습니다.'));
-  }
-
-  return normalizeAuthTokens((await response.json()) as AuthTokensApiResponse);
+  const session = await loginWithEmail(payload);
+  persistAuthSession(session);
+  return normalizeAuthTokens(session);
 }
 
 /** refresh token으로 새 토큰 쌍을 발급받는다. */
-export async function refreshAccessToken(
-  refreshToken: string,
-): Promise<AuthTokens> {
-  const response = await fetchApiResponse('/api/v1/auth/refresh', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ refresh_token: refreshToken }),
-  });
-
-  if (!response.ok) {
-    throw new Error(await readErrorMessage(response, '로그인 상태를 갱신하지 못했습니다.'));
-  }
-
-  return normalizeAuthTokens((await response.json()) as AuthTokensApiResponse);
+export async function refreshAccessToken(): Promise<AuthTokens> {
+  const session = await refreshCurrentAuthSession();
+  persistAuthSession(session);
+  return normalizeAuthTokens(session);
 }
 
 /** 현재 로그인 사용자를 조회한다. */
-export async function fetchCurrentUser(accessToken: string): Promise<CurrentUser> {
-  const response = await fetchApiResponse('/api/v1/auth/me', {
-    headers: createHeaders(undefined, accessToken),
-  });
-
-  if (!response.ok) {
-    throw new Error(await readErrorMessage(response, '사용자 정보를 불러오지 못했습니다.'));
+export async function fetchCurrentUser(accessToken?: string): Promise<CurrentUser> {
+  const resolvedAccessToken = accessToken ?? getStoredAccessToken();
+  if (!resolvedAccessToken) {
+    throw new Error('인증 정보가 없습니다.');
   }
 
-  return (await response.json()) as CurrentUser;
+  return readCurrentUser(resolvedAccessToken);
 }
 
 /** 현재 사용자의 로그인 상태를 종료한다. */
-export async function logoutUser(accessToken: string): Promise<void> {
-  const response = await fetchApiResponse('/api/v1/auth/logout', {
-    method: 'POST',
-    headers: createHeaders(undefined, accessToken),
-  });
-
-  if (!response.ok && response.status !== 204) {
-    throw new Error(await readErrorMessage(response, '로그아웃에 실패했습니다.'));
-  }
+export async function logoutUser(): Promise<void> {
+  await logoutCurrentAuthSession();
+  clearAuthSession();
 }
 
 /** 현재 사용자의 즐겨찾기 목록을 조회한다. */
