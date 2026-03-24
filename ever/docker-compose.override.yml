@@ -26,9 +26,14 @@ services:
       target: dev
     volumes:
       - ./backend/app:/app/app        # 소스 핫 리로드
+    env_file:
+      - ./backend/.env                # .dockerignore로 제외된 .env를 런타임에 주입
     environment:
       - DEBUG=true
       - FRONTEND_ORIGIN=http://localhost
+      - EMAIL_VERIFICATION_URL=http://localhost/api/v1/auth/verify-email
+      - EMAIL_VERIFICATION_SUCCESS_REDIRECT_URL=http://localhost/auth/verified
+      - EMAIL_VERIFICATION_FAILURE_REDIRECT_URL=http://localhost/auth/verify-failed
 
   nginx:
     build:
