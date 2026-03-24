@@ -6,12 +6,15 @@ import logging
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import NotFoundError
 from app.database import get_db
+from app.models.image_fit_analysis import ImageFitAnalysis
 from app.models.image_fitting_session import ImageFittingSession
+from app.models.garment_size import GarmentSize
 from app.schemas.image_fitting import (
     AnalyzeResponse,
     GenerateTaskResponse,
@@ -117,15 +120,35 @@ async def generate_image(
     session_id: uuid.UUID,
     person_image: UploadFile = File(...),
     garment_image: UploadFile | None = File(None),
+    size: str | None = Form(None),
     db: Annotated[AsyncSession, Depends(get_db)] = None,
 ):
-    """세션의 추천 사이즈로 착장 이미지를 생성한다."""
+    """세션의 특정 사이즈(또는 추천 사이즈)로 착장 이미지를 생성한다."""
     session = await db.get(ImageFittingSession, session_id)
     if session is None:
         raise NotFoundError("세션을 찾을 수 없습니다.")
 
-    if not session.prompt:
-        raise HTTPException(422, "분석이 완료되지 않았거나 착용 가능한 사이즈가 없습니다.")
+    # size 지정 시 해당 사이즈의 analysis에서 prompt 조회
+    if size:
+        result = await db.execute(
+            select(ImageFitAnalysis)
+            .join(GarmentSize, ImageFitAnalysis.garment_size_id == GarmentSize.id)
+            .where(
+                ImageFitAnalysis.session_id == session_id,
+                ImageFitAnalysis.is_wearable.is_(True),
+                GarmentSize.size == size,
+            )
+        )
+        analysis = result.scalar_one_or_none()
+        if analysis is None:
+            raise HTTPException(422, f"사이즈 '{size}'는 착용 불가능하거나 존재하지 않습니다.")
+        prompt = analysis.prompt
+        if not prompt:
+            raise HTTPException(422, f"사이즈 '{size}'에 대한 프롬프트가 없습니다.")
+    else:
+        prompt = session.prompt
+        if not prompt:
+            raise HTTPException(422, "분석이 완료되지 않았거나 착용 가능한 사이즈가 없습니다.")
 
     image_bytes = await person_image.read()
     garment_bytes = (await garment_image.read()) if garment_image else None
@@ -133,7 +156,7 @@ async def generate_image(
     try:
         task_id = await call_generate(
             person_image=image_bytes,
-            prompt=session.prompt,
+            prompt=prompt,
             garment_image=garment_bytes,
         )
     except ColabGPUError as e:

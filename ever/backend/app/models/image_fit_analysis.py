@@ -53,6 +53,7 @@ class ImageFitAnalysis(Base):
     sleeve_length_label: Mapped[str | None] = mapped_column(String(30))
     garment_length_label: Mapped[str | None] = mapped_column(String(30))
     unwearable_reason: Mapped[str | None] = mapped_column(Text)
+    prompt: Mapped[str | None] = mapped_column(Text)
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

@@ -265,6 +265,8 @@ async def save_analysis_results(
     fit_results = colab_result.get("fit_results", {})
     size_map = {s.size: s for s in sizes}
 
+    prompts = colab_result.get("prompts", {})
+
     for size_label, result in fit_results.items():
         gs = size_map.get(size_label)
         if gs is None:
@@ -304,6 +306,7 @@ async def save_analysis_results(
             sleeve_length_label=_label(length_parts, "sleeve"),
             garment_length_label=_label(length_parts, "length"),
             unwearable_reason=", ".join(unwearable) if unwearable else None,
+            prompt=prompts.get(size_label),
         )
         db.add(analysis)
 
