@@ -125,10 +125,12 @@ Pin weight = 1.0 (완전 고정)
 2. Select Non-Manifold → 구멍 채우기 (Fill, F키) 또는 Grid Fill
 3. Recalculate Normals (Shift+N)
 4. Loose 버텍스/엣지 삭제
-5. (선택) 목/밑단/소매 구멍을 임시 Fill → 시뮬 후 재오픈
+5. **(필수)** 목/밑단/소매 구멍을 임시 Fill → 시뮬 후 재오픈
+   - V1 교훈: open mesh(경계 엣지 38.7%)에서 Cloth Sim 시 경계 떨림/뒤틀림 발생
+   - 임시 Fill 후 경계 엣지 = 0 상태로 시뮬, D-07 확정 후 재오픈
 
 **검증**:
-- Non-manifold edge = 경계 엣지만 (구멍 의도적 엣지)
+- 임시 Fill 후 경계 엣지 = 0 (완전 닫힌 메쉬)
 - 뒤집힌 노멀 0개
 - Loose 요소 0개
 
@@ -152,13 +154,15 @@ Pin weight = 1.0 (완전 고정)
 **목표**: 시뮬 중 어깨/칼라 고정
 
 **방법**:
-1. Edit Mode에서 어깨 꼭대기 + 칼라 주변 버텍스 선택
-2. Vertex Group "pin_group" 생성 → Assign (weight 1.0)
-3. 선택 영역: 전체 버텍스의 3~5% 정도 (너무 많으면 드레이핑 안 됨)
+1. 좌표 기반 자동 선택: Z > (어깨높이 - 5cm) 범위의 버텍스
+2. 경계 엣지 버텍스 제외 (임시 Fill된 구멍 가장자리에 Pin 걸면 팽팽히 당겨짐)
+3. Vertex Group "pin_group" 생성 → Assign (weight 1.0)
+4. 선택 영역: 전체 버텍스의 3~5% (너무 많으면 드레이핑 안 됨)
 
 **검증**:
 - pin_group에 50~200개 버텍스 할당
 - 어깨 양쪽 대칭 확인
+- 경계 엣지 버텍스가 pin_group에 포함되지 않음
 
 ---
 
@@ -187,14 +191,19 @@ Pin weight = 1.0 (완전 고정)
 
 **방법**:
 1. Timeline에서 Play 또는 `bpy.ops.ptcache.bake(bake=True)`
-2. 프레임 40~60 사이에서 안정화 확인
+2. 안정화 정량 판정:
+   - bbox 변화율 < 1%/frame (연속 5프레임)
+   - 관통 vertex = 0 (blender_verify_fit.py 재사용 또는 signed distance 검사)
 3. 최종 프레임에서 형태 확인:
-   - 어깨선이 바디 어깨 위에 있는가
-   - 소매가 팔을 감싸고 있는가
-   - 밑단이 자연스러운 높이인가
-   - 관통 없는가
+   - 어깨 폭이 원본 대비 ±20% 이내
+   - 전체 높이 40~80cm 범위
+   - 소매가 팔을 감싸고 있는가 (시각 확인)
+   - 밑단이 자연스러운 높이인가 (시각 확인)
 
 **실패 시 D4 폴백 참조**
+
+**실행 방식**: Blender GUI에서 Alt+P 우선. --background 모드는 Cloth Sim 안정화 확인 후 전환.
+(V-11 교훈: headless에서 CORRECTIVE_SMOOTH 크래시 발생)
 
 #### D-07: 시뮬 결과 확정
 
@@ -221,11 +230,14 @@ Pin weight = 1.0 (완전 고정)
 3. Vertex Data > Vertex Groups 활성화
 4. Mapping: Nearest Face Interpolated
 5. Generate Data Layers → Apply
-6. 또는 기존 `auto_rig_weight_transfer.py` 활용 (검증됨)
+6. 또는 기존 `auto_rig_weight_transfer.py` 활용 (검증됨, validate_result() 포함)
+7. cleanup threshold = **0.001** (0.01 아님 — V-11에서 0.01 시 팔 본 5개 누락 경험)
 
 **검증**:
-- 필수 본 Vertex Group 존재: root, c_spine0~3, l/r_clavicle, l/r_uparm, l/r_lowarm
+- `auto_rig_weight_transfer.py`의 `validate_result()` 재사용
+- 필수 본 16개 즉시 확인: root, c_spine0~3, c_neck, l/r_clavicle, l/r_uparm, l/r_lowarm, l/r_wrist
 - 미가중 버텍스 0개
+- 누락 본 발견 시 threshold 더 낮춤 (0.001 → 0.0001) 또는 수동 보정
 
 #### D-09: Armature 연결 + Weight 보정
 

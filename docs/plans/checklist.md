@@ -31,7 +31,8 @@
 - [ ] Non-manifold 처리 (구멍 채우기 또는 의도적 경계 확인)
 - [ ] 노멀 재계산 (Recalculate Outside)
 - [ ] Loose 요소 삭제
-- [ ] (선택) 목/밑단/소매 구멍 임시 Fill
+- [ ] **(필수)** 목/밑단/소매 구멍 임시 Fill (경계 엣지 = 0 확인)
+- [ ] 임시 Fill 후 경계 엣지 = 0 (완전 닫힌 메쉬)
 
 ### D-03: 바디 위 배치
 
@@ -44,8 +45,8 @@
 ### D-04: Pin 설정
 
 - [ ] pin_group Vertex Group 생성
-- [ ] 어깨 꼭대기 버텍스 할당
-- [ ] 칼라/목 주변 버텍스 할당
+- [ ] 좌표 기반 선택: Z > (어깨높이 - 5cm)
+- [ ] 경계 엣지 버텍스 제외
 - [ ] 좌우 대칭 확인
 - [ ] 할당 수 50~200개 범위
 
@@ -63,12 +64,13 @@
 
 ### D-06: 시뮬 실행
 
-- [ ] 시뮬 실행 (Bake)
-- [ ] 프레임 40~60에서 안정화 확인
-- [ ] 어깨선 위치 정상
-- [ ] 소매가 팔 감싸기
-- [ ] 밑단 높이 자연스러움
-- [ ] 관통 없음
+- [ ] 시뮬 실행 (Bake) — GUI Alt+P 우선
+- [ ] bbox 변화율 < 1%/frame (연속 5프레임) 안정화 확인
+- [ ] 관통 vertex = 0 (signed distance 검사)
+- [ ] 어깨 폭 원본 대비 ±20% 이내
+- [ ] 전체 높이 40~80cm 범위
+- [ ] 소매가 팔 감싸기 (시각 확인)
+- [ ] 밑단 높이 자연스러움 (시각 확인)
 - [ ] (실패 시) 폴백 조치 기록
 
 ### D-07: 결과 확정
@@ -84,10 +86,11 @@
 
 ### D-08: Data Transfer
 
-- [ ] Data Transfer modifier 설정 (Source: body_mesh)
+- [ ] Data Transfer modifier 또는 auto_rig_weight_transfer.py 사용
 - [ ] Nearest Face Interpolated 매핑
 - [ ] Apply
-- [ ] 필수 본 Vertex Group 존재 확인
+- [ ] cleanup threshold = 0.001 (0.01 아님)
+- [ ] validate_result() 재사용 — 필수 본 16개 즉시 확인
 - [ ] 미가중 버텍스 = 0
 
 ### D-09: Armature + Weight 보정
