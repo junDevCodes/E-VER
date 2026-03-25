@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { ShowcaseFitPage } from "@/components/showcase/ShowcaseFitPage";
 import { getShowcaseProduct } from "@/components/showcase/data";
 
@@ -9,5 +10,9 @@ export default async function ShowcaseFitRoute({
   const { id } = await params;
   const product = getShowcaseProduct(id);
 
-  return <ShowcaseFitPage product={product} />;
+  return (
+    <Suspense>
+      <ShowcaseFitPage product={product} />
+    </Suspense>
+  );
 }

@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import LoginForm from "@/components/login/LoginForm";
 import VerificationResendCard from "@/components/login/VerificationResendCard";
 
@@ -25,7 +26,7 @@ export default function LoginPage() {
       <div className="mx-auto flex items-center w-full max-w-2xl flex-col">
         <div className="w-full">
           <div className="grid gap-6">
-            <LoginForm />
+            <Suspense><LoginForm /></Suspense>
             <VerificationResendCard />
           </div>
         </div>
