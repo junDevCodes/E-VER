@@ -29,7 +29,7 @@ test-frontend:
     - corepack enable && corepack prepare pnpm@9.15.4 --activate
     - cd ever/frontend
     - rm -f pnpm-workspace.yaml
-    - pnpm install
+    - pnpm install --no-frozen-lockfile
   script:
     - pnpm test
   allow_failure: false
@@ -46,7 +46,7 @@ test-sdk:
     - corepack enable && corepack prepare pnpm@9.15.4 --activate
     - cd ever/sdk
     - rm -f pnpm-workspace.yaml
-    - pnpm install
+    - pnpm install --no-frozen-lockfile
   script:
     - pnpm test
   allow_failure: false
