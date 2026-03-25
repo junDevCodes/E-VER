@@ -7,6 +7,8 @@ from app.schemas.auth import (
     UserRegisterRequest,
     UserResponse,
     UserUpdateRequest,
+    VendorOnboardingRequest,
+    VendorOnboardingResponse,
 )
 from app.schemas.asset import AssetCategory, PublicAssetUploadResponse
 from app.schemas.brand import (
@@ -36,6 +38,7 @@ from app.schemas.generate_3d import (
 from app.schemas.garment import (
     AssetStatus,
     BrandSummary,
+    FabricPhysicsResponse,
     GarmentCreate,
     GarmentDetailResponse,
     GarmentImageResponse,
@@ -64,6 +67,7 @@ __all__ = [
     "BrandUpdate",
     "AssetStatus",
     "BrandSummary",
+    "FabricPhysicsResponse",
     "GarmentCreate",
     "GarmentDetailResponse",
     "GarmentImageResponse",
@@ -92,4 +96,6 @@ __all__ = [
     "UserRegisterRequest",
     "UserResponse",
     "UserUpdateRequest",
+    "VendorOnboardingRequest",
+    "VendorOnboardingResponse",
 ]

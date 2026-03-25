@@ -19,8 +19,15 @@ function NumberInput({
   const [display, setDisplay] = useState(String(value));
   const composingRef = useRef(false);
 
-  // eslint-disable-next-line react-hooks/set-state-in-effect -- syncing display with external prop value
-  useEffect(() => { setDisplay(String(value)) }, [value]);
+  useEffect(() => {
+    const timeoutId = window.setTimeout(() => {
+      setDisplay(String(value));
+    }, 0);
+
+    return () => {
+      window.clearTimeout(timeoutId);
+    };
+  }, [value]);
 
   return (
     <input
@@ -67,7 +74,7 @@ function PrimitiveEditor({
   if (typeof value === "string") {
     return (
       <span>
-        {'"'}
+        &quot;
         <input
           type="text"
           value={value}
@@ -75,7 +82,7 @@ function PrimitiveEditor({
           className="bg-tertiary text-eggshell-white px-3 py-1 rounded text-sm font-semibold leading-4 outline-none border border-transparent focus:border-primary transition-colors w-auto min-w-[60px]"
           style={{ width: `${Math.max(value.length + 1, 4)}ch` }}
         />
-        {'"'}
+        &quot;
       </span>
     );
   }

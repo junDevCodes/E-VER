@@ -20,7 +20,10 @@ from app.schemas.auth import (
     UserListResponse,
     UserResponse,
     UserUpdateRequest,
+    VendorOnboardingRequest,
+    VendorOnboardingResponse,
 )
+from app.schemas.brand import BrandResponse
 from app.schemas.body_profile import (
     UserBodyProfileCreate,
     UserBodyProfileResponse,
@@ -34,6 +37,7 @@ from app.services.body_profile import (
 from app.services.user import (
     create_user,
     list_users,
+    onboard_vendor_user,
     update_user,
 )
 
@@ -41,6 +45,28 @@ user_router = APIRouter(tags=["users"])
 
 
 # ── 관리자용 사용자 관리 ──────────────────────────────────
+
+
+@user_router.post(
+    "/me/vendor-onboarding",
+    response_model=VendorOnboardingResponse,
+    status_code=201,
+)
+async def onboard_current_user_as_vendor(
+    payload: VendorOnboardingRequest,
+    user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> VendorOnboardingResponse:
+    """현재 일반 사용자를 새 브랜드 운영자(vendor)로 전환한다."""
+    updated_user, brand = await onboard_vendor_user(
+        db,
+        user=user,
+        brand_name=payload.brand_name,
+    )
+    return VendorOnboardingResponse(
+        user=UserResponse.model_validate(updated_user),
+        brand=BrandResponse.model_validate(brand),
+    )
 
 
 @user_router.get(
