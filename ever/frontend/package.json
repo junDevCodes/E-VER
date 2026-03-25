@@ -42,6 +42,8 @@
     "dev": "next dev",
     "lint": "eslint",
     "start": "next start",
+    "test": "vitest run",
+    "test:watch": "vitest",
     "tsc": "tsc --noEmit"
   },
   "version": "0.1.0"
