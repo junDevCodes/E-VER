@@ -9,6 +9,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 
 from fastapi import FastAPI, HTTPException, Request, status
+from prometheus_fastapi_instrumentator import Instrumentator
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -101,6 +102,10 @@ app = FastAPI(
     openapi_url="/api/v1/openapi.json",
     lifespan=lifespan,
 )
+
+Instrumentator(
+    excluded_handlers=["/health", "/api/v1/docs", "/api/v1/redoc", "/api/v1/openapi.json"],
+).instrument(app).expose(app, endpoint="/api/v1/metrics")
 
 allowed_origins = sorted(
     {settings.frontend_origin, "http://localhost:3000", "http://localhost"}

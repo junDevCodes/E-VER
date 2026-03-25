@@ -113,6 +113,18 @@ pipeline {
             }
         }
 
+        // ── 외부 네트워크 사전 생성 ──
+        // monitoring, cicd 네트워크를 Compose 라이프사이클 외부에서 관리
+        // → docker compose down 시 네트워크 삭제 방지 (nginx cascading failure 방어)
+        stage('Ensure Networks') {
+            steps {
+                sh '''
+                    docker network create --driver bridge ever_monitoring 2>/dev/null || true
+                    docker network create --driver bridge ever_cicd 2>/dev/null || true
+                '''
+            }
+        }
+
         // ── 프론트엔드 이미지 빌드 ──
         stage('Build Frontend') {
             when {
@@ -170,8 +182,8 @@ pipeline {
         }
 
         // ── 앱 코어 배포 ──
-        // ⚠ down에 -v 플래그 절대 금지! -v는 named volume(pg_data, redis_data)을 삭제함
-        // down (without -v) → 컨테이너만 정리, 볼륨 데이터 100% 보존
+        // down 제거: down이 ever_monitoring 네트워크를 삭제하여 nginx cascading failure 유발
+        // up -d만 사용: 이미지/설정 변경된 서비스만 자동 재생성, 네트워크는 유지
         stage('Deploy App') {
             when {
                 expression { env.APP_REDEPLOY == 'true' }
@@ -187,14 +199,7 @@ pipeline {
                                 -p ${COMPOSE_PROJECT} \
                                 -f docker-compose.yml \
                                 -f docker-compose.prod.yml \
-                                down --remove-orphans --timeout 30 || true
-
-                            cd \$HOST_PROJECT_DIR && \
-                            docker compose \
-                                -p ${COMPOSE_PROJECT} \
-                                -f docker-compose.yml \
-                                -f docker-compose.prod.yml \
-                                up -d --remove-orphans
+                                up -d
                         """
                     }
                 }
@@ -203,6 +208,8 @@ pipeline {
 
         // ── 모니터링 스택 재배포 ──
         // Deploy App이 실패해도 이 stage는 독립 실행됨 (catchError 덕분)
+        // down 제거: down이 ever_monitoring 네트워크를 삭제하여 nginx 연결 끊김
+        // up -d만 사용: 이미지/설정 변경된 서비스만 자동 재생성
         stage('Deploy Monitoring') {
             when {
                 expression { env.MONITORING_CHANGED == 'true' }
@@ -217,13 +224,7 @@ pipeline {
                         docker compose \
                             -p ever-mon \
                             -f docker-compose.monitoring.yml \
-                            down --remove-orphans --timeout 30 || true
-
-                        cd \$HOST_PROJECT_DIR && \
-                        docker compose \
-                            -p ever-mon \
-                            -f docker-compose.monitoring.yml \
-                            up -d --remove-orphans
+                            up -d
                     """
                 }
             }
