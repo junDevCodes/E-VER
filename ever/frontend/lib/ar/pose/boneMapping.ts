@@ -53,7 +53,7 @@ export const BONE_MAPPING: Record<string, BoneMappingEntry> = {
     rotationScale: 1.0,
     rotationLimits: { x: LOWER_ARM_X_LIMIT },
   },
-  LeftHand: { rigKey: null },
+  LeftHand: { rigKey: 'leftLowerArm', rotationScale: 0.5 },
 
   // 오른팔
   RightShoulder: {
@@ -71,7 +71,7 @@ export const BONE_MAPPING: Record<string, BoneMappingEntry> = {
     rotationScale: 1.0,
     rotationLimits: { x: LOWER_ARM_X_LIMIT },
   },
-  RightHand: { rigKey: null },
+  RightHand: { rigKey: 'rightLowerArm', rotationScale: 0.5 },
 
   // 왼다리
   LeftUpperLeg: { rigKey: 'leftUpperLeg', rotationScale: 0.9 },

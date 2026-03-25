@@ -57,6 +57,7 @@ export interface TrackedModelTransformScratch {
   missingBodyHeightFrames: number;
   smoothedGlobalScale: number;
   hasSmoothedGlobalScale: boolean;
+  effectiveYaw: number;
 }
 
 export interface TrackedModelTransformOptions {
@@ -93,6 +94,7 @@ export function createTrackedModelTransformScratch(): TrackedModelTransformScrat
     missingBodyHeightFrames: 0,
     smoothedGlobalScale: 1,
     hasSmoothedGlobalScale: false,
+    effectiveYaw: 0,
   };
 }
 
@@ -172,6 +174,7 @@ export function updateTrackedModelTransform(
     options.bodyYaw,
     inferredBodyYaw,
   );
+  scratch.effectiveYaw = effectiveBodyYaw;
 
   const trackedProjectedShoulderWidth = distanceXY(
     scratch.leftShoulder,

@@ -1,0 +1,154 @@
+{
+  "version": "V-07~08",
+  "garment_name": "garment_top_L",
+  "pre_transfer_stats": {
+    "n_verts": 8172,
+    "n_faces": 14816,
+    "bb_min_cm": [
+      -63.01,
+      -25.63,
+      75.98
+    ],
+    "bb_max_cm": [
+      63.01,
+      13.91,
+      158.81
+    ],
+    "size_cm": [
+      126.01,
+      39.53,
+      82.83
+    ]
+  },
+  "post_transfer_stats": {
+    "n_verts": 8172,
+    "n_faces": 14816,
+    "bb_min_cm": [
+      -63.01,
+      -25.63,
+      75.98
+    ],
+    "bb_max_cm": [
+      63.01,
+      13.91,
+      158.81
+    ],
+    "size_cm": [
+      126.01,
+      39.53,
+      82.83
+    ]
+  },
+  "final_stats": {
+    "n_verts": 8172,
+    "n_faces": 14816,
+    "bb_min_cm": [
+      -63.01,
+      -25.45,
+      75.98
+    ],
+    "bb_max_cm": [
+      63.01,
+      13.72,
+      158.81
+    ],
+    "size_cm": [
+      126.01,
+      39.17,
+      82.83
+    ]
+  },
+  "v07_transfer": {
+    "cage_results": [
+      {
+        "mod_name": "SurfDeform_Torso",
+        "cage_name": "cage_torso",
+        "success": true,
+        "n_bound_verts": 0,
+        "error": null
+      },
+      {
+        "mod_name": "SurfDeform_Sleeve_L",
+        "cage_name": "cage_sleeve_L",
+        "success": true,
+        "n_bound_verts": 0,
+        "error": null
+      },
+      {
+        "mod_name": "SurfDeform_Sleeve_R",
+        "cage_name": "cage_sleeve_R",
+        "success": true,
+        "n_bound_verts": 0,
+        "error": null
+      }
+    ],
+    "apply_results": [
+      {
+        "mod_name": "SurfDeform_Torso",
+        "applied": true,
+        "error": null
+      },
+      {
+        "mod_name": "SurfDeform_Sleeve_L",
+        "applied": true,
+        "error": null
+      },
+      {
+        "mod_name": "SurfDeform_Sleeve_R",
+        "applied": true,
+        "error": null
+      }
+    ]
+  },
+  "v08_smoothing": {
+    "corrective_smooth": {
+      "success": true,
+      "factor": 0.4,
+      "iterations": 6
+    },
+    "neck_opening": {
+      "pass": "False",
+      "n_verts": 262,
+      "mean_gap_cm": 1.624,
+      "max_gap_cm": 4.523,
+      "ratio": 2.784,
+      "threshold": 2.0
+    },
+    "armhole_continuity": {
+      "L": {
+        "pass": false,
+        "max_gap_cm": 20.451,
+        "avg_gap_cm": 13.112,
+        "threshold_cm": 0.5,
+        "n_pairs": 16
+      },
+      "R": {
+        "pass": false,
+        "max_gap_cm": 24.519,
+        "avg_gap_cm": 14.504,
+        "threshold_cm": 0.5,
+        "n_pairs": 16
+      }
+    },
+    "seam_smooth": {
+      "L": {
+        "success": true,
+        "n_affected": 58
+      },
+      "R": {
+        "success": true,
+        "n_affected": 49
+      }
+    },
+    "armhole_snap": {
+      "L": {
+        "success": true,
+        "n_snapped": 0
+      },
+      "R": {
+        "success": true,
+        "n_snapped": 0
+      }
+    }
+  }
+}
