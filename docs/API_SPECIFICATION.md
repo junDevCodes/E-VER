@@ -1075,14 +1075,14 @@ Google authorization code를 Ever 세션으로 교환한다. 성공 시 이메�
 ```json
 {
   "include_measurements": true,
-  "target_fit_types": ["slim", "regular", "oversize"]
+  "target_fit_types": ["S", "M", "L", "XL", "2XL", "3XL"]
 }
 ```
 
 | 필드 | 타입 | 필수 | 설명 |
 |------|------|------|------|
-| include_measurements | boolean | X | true 시 의류 실측 치수를 Blender 후처리의 스케일 보정/검수 기준으로 사용 |
-| target_fit_types | string[] | X | 생성할 핏 타입 목록 (`slim`, `regular`, `oversize`). 미지정 시 `["regular"]` |
+| include_measurements | boolean | X | true 시 의류 실측 치수를 Blender 후처리의 스케일 보정/검수 기준으로 사용. 구조 준비용 필드이며 현재 파이프라인에 영향 없음 |
+| target_fit_types | string[] | X | 목표 사이즈 목록 (S~3XL). 미지정 시 `["regular"]`. 구조 준비용 필드이며 현재 파이프라인에 영향 없음 |
 
 **응답 (202 Accepted):**
 ```json
@@ -1092,7 +1092,7 @@ Google authorization code를 Ever 세션으로 교환한다. 성공 시 이메�
   "status_url": "/api/v1/pipeline/550e8400-e29b-41d4-a716-446655440001",
   "message": "내부 generate-3d 요청이 접수되었습니다.",
   "include_measurements": true,
-  "target_fit_types": ["slim", "regular", "oversize"]
+  "target_fit_types": ["S", "M", "L", "XL", "2XL", "3XL"]
 }
 ```
 
@@ -1222,7 +1222,7 @@ def call_colab_endpoint(colab_url: str, api_name: str, **kwargs):
 |------|------|------|------|
 | photo | File (image/*) | O | 사용자 전신/상반신 사진 |
 | garment_image | File (image/png) | O | 의류 이미지 |
-| target_fit_types | string (JSON array) | X | 목표 사이즈 목록 (기본: `["M"]`). 예: `["M","L","XL"]`. 이 endpoint의 target_fit_types는 목표 사이즈(M/L/XL)를 지정한다. generate-3d의 target_fit_types(slim/regular/oversize)와는 다른 도메인이다. |
+| target_fit_types | string (JSON array) | X | 목표 사이즈 목록 (기본: `["M"]`). 예: `["M","L","XL"]` |
 
 **응답 (200 OK):**
 
