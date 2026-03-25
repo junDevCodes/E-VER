@@ -75,5 +75,10 @@ RUN groupadd --gid "${APP_GID}" appgroup && \
     useradd --uid "${APP_UID}" --gid appgroup --create-home appuser && \
     chown -R appuser:appgroup /app
 
+# Prometheus 멀티프로세스 모드: 워커별 메트릭을 공유 디렉토리로 통합
+ENV PROMETHEUS_MULTIPROC_DIR=/tmp/prometheus_multiproc
+RUN mkdir -p /tmp/prometheus_multiproc && \
+    chown appuser:appgroup /tmp/prometheus_multiproc
+
 USER appuser
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "4"]

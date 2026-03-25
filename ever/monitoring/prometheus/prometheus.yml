@@ -9,9 +9,12 @@
 #
 # 메트릭 수집 대상:
 #   - Prometheus 자체 (localhost:9090)
-#   - FastAPI 백엔드 (host.docker.internal:8000)
-#     → monitoring 네트워크에서 app_frontend 네트워크에 직접 접근 불가
-#     → extra_hosts로 host.docker.internal 설정 후 호스트 경유 접근
+#   - FastAPI 백엔드 (ever-backend:8000)
+#     → backend가 ever_monitoring 네트워크에 참여하므로 컨테이너 이름으로 직접 접근
+#   - PostgreSQL Exporter (ever-postgres-exporter:9187)
+#   - Redis Exporter (ever-redis-exporter:9121)
+#   - Node Exporter (node-exporter:9100) — 같은 compose 프로젝트 내 서비스명
+#   - Process Exporter (process-exporter:9256) — 같은 compose 프로젝트 내 서비스명
 # ─────────────────────────────────────────────────────────────────
 
 global:

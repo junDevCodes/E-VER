@@ -92,13 +92,13 @@
       ]
     },
     {
-      "title": "Active Requests",
+      "title": "Request Rate (now)",
       "type": "stat",
       "gridPos": { "h": 4, "w": 6, "x": 6, "y": 9 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "fieldConfig": {
         "defaults": {
-          "unit": "short",
+          "unit": "reqps",
           "thresholds": {
             "steps": [
               { "color": "green", "value": null },
@@ -111,8 +111,8 @@
       },
       "targets": [
         {
-          "expr": "http_requests_in_progress{service=\"backend\"}",
-          "legendFormat": "in-progress",
+          "expr": "sum(rate(http_requests_total{service=\"backend\"}[1m]))",
+          "legendFormat": "req/s",
           "refId": "A"
         }
       ]
@@ -372,7 +372,7 @@
       "title": "PostgreSQL",
       "type": "row",
       "gridPos": { "h": 1, "w": 24, "x": 0, "y": 27 },
-      "collapsed": true,
+      "collapsed": false,
       "panels": [
         {
           "title": "Active Connections / Max",
@@ -492,7 +492,7 @@
       "title": "Redis",
       "type": "row",
       "gridPos": { "h": 1, "w": 24, "x": 0, "y": 28 },
-      "collapsed": true,
+      "collapsed": false,
       "panels": [
         {
           "title": "Memory Usage",

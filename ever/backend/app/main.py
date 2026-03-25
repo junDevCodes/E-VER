@@ -3,16 +3,25 @@
 from __future__ import annotations
 
 import logging
+import os
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
+from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request, status
+from prometheus_client import (
+    CONTENT_TYPE_LATEST,
+    CollectorRegistry,
+    generate_latest,
+    multiprocess,
+)
 from prometheus_fastapi_instrumentator import Instrumentator
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from starlette.responses import Response
 from fastapi.staticfiles import StaticFiles
 
 from app.api import garment, measurement, pipeline
@@ -103,9 +112,24 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+# ── Prometheus 메트릭 계측 ──
+# instrument()로 HTTP 요청 자동 계측, expose()는 사용하지 않고 아래 커스텀 엔드포인트 사용
+# → uvicorn --workers N 환경에서 PROMETHEUS_MULTIPROC_DIR를 통한 멀티프로세스 안전 수집
 Instrumentator(
     excluded_handlers=["/health", "/api/v1/docs", "/api/v1/redoc", "/api/v1/openapi.json"],
-).instrument(app).expose(app, endpoint="/api/v1/metrics")
+).instrument(app)
+
+
+@app.get("/api/v1/metrics", include_in_schema=False)
+async def metrics():
+    """Prometheus 메트릭 엔드포인트. 멀티워커 환경에서도 전체 워커의 메트릭을 통합 반환한다."""
+    if "PROMETHEUS_MULTIPROC_DIR" in os.environ:
+        registry = CollectorRegistry()
+        multiprocess.MultiProcessCollector(registry)
+        data = generate_latest(registry)
+    else:
+        data = generate_latest()
+    return Response(content=data, media_type=CONTENT_TYPE_LATEST)
 
 allowed_origins = sorted(
     {settings.frontend_origin, "http://localhost:3000", "http://localhost"}
