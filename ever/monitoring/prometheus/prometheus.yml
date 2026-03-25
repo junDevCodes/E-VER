@@ -34,13 +34,13 @@ scrape_configs:
           service: "prometheus"
 
   # FastAPI 백엔드 메트릭
-  # → prometheus-fastapi-instrumentator 또는 커스텀 /metrics 엔드포인트 필요
-  # → host.docker.internal 경유 (monitoring 네트워크 → 호스트 → app_frontend 네트워크)
+  # → prometheus-fastapi-instrumentator로 /api/v1/metrics 엔드포인트 제공
+  # → backend가 monitoring 네트워크에 참여하므로 컨테이너 이름으로 직접 접근
   - job_name: "fastapi"
     metrics_path: "/api/v1/metrics"
     scrape_interval: 10s
     static_configs:
-      - targets: ["host.docker.internal:8000"]
+      - targets: ["ever-backend:8000"]
         labels:
           service: "backend"
           framework: "fastapi"
@@ -65,21 +65,19 @@ scrape_configs:
           service: "process-exporter"
 
   # PostgreSQL Exporter — DB 메트릭
-  # → docker-compose.yml에서 app_backend 네트워크로 DB 접근
-  # → 호스트 127.0.0.1:9187 바인딩 → host.docker.internal 경유 scrape
+  # → exporter가 monitoring 네트워크에 참여하므로 컨테이너 이름으로 직접 접근
   - job_name: "postgres"
     scrape_interval: 15s
     static_configs:
-      - targets: ["host.docker.internal:9187"]
+      - targets: ["ever-postgres-exporter:9187"]
         labels:
           service: "postgresql"
 
   # Redis Exporter — 캐시/세션 메트릭
-  # → docker-compose.yml에서 app_backend 네트워크로 Redis 접근
-  # → 호스트 127.0.0.1:9121 바인딩 → host.docker.internal 경유 scrape
+  # → exporter가 monitoring 네트워크에 참여하므로 컨테이너 이름으로 직접 접근
   - job_name: "redis"
     scrape_interval: 15s
     static_configs:
-      - targets: ["host.docker.internal:9121"]
+      - targets: ["ever-redis-exporter:9121"]
         labels:
           service: "redis"

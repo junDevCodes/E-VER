@@ -53,6 +53,7 @@ services:
     networks:
       - app_frontend     # Nginx에서 프록시 수신
       - app_backend      # DB/Redis 접근
+      - monitoring       # Prometheus scrape 직접 접근
     depends_on:
       db:
         condition: service_healthy
@@ -91,17 +92,15 @@ services:
     restart: unless-stopped
 
   # ─── PostgreSQL Exporter: DB 메트릭 수집 ───
-  # Prometheus가 host.docker.internal:9187 로 scrape
-  # app_backend 네트워크에서 DB에 직접 접근
+  # Prometheus가 monitoring 네트워크에서 컨테이너 이름으로 직접 scrape
   postgres-exporter:
     image: prometheuscommunity/postgres-exporter:v0.16.0
     container_name: ever-postgres-exporter
     environment:
       - DATA_SOURCE_NAME=postgresql://ever:${DB_PASSWORD}@db:5432/ever_db?sslmode=disable
-    ports:
-      - "127.0.0.1:9187:9187"
     networks:
       - app_backend
+      - monitoring
     depends_on:
       db:
         condition: service_healthy
@@ -113,18 +112,16 @@ services:
     restart: unless-stopped
 
   # ─── Redis Exporter: 캐시/세션 메트릭 수집 ───
-  # Prometheus가 host.docker.internal:9121 로 scrape
-  # app_backend 네트워크에서 Redis에 직접 접근
+  # Prometheus가 monitoring 네트워크에서 컨테이너 이름으로 직접 scrape
   redis-exporter:
     image: oliver006/redis_exporter:v1.67.0
     container_name: ever-redis-exporter
     environment:
       - REDIS_ADDR=redis://redis:6379
       - REDIS_PASSWORD=${REDIS_PASSWORD}
-    ports:
-      - "127.0.0.1:9121:9121"
     networks:
       - app_backend
+      - monitoring
     depends_on:
       - redis
     healthcheck:
@@ -142,6 +139,9 @@ networks:
     name: ever_app_backend
     driver: bridge
     internal: true          # 외부 인터넷 접근 차단 (DB/Redis 보호)
+  monitoring:
+    external: true
+    name: ever_monitoring
 
 volumes:
   pg_data:
