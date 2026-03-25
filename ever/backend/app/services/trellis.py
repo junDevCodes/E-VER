@@ -1,4 +1,7 @@
-"""TRELLIS Image-to-3D API 클라이언트를 제공한다."""
+"""TRELLIS Image-to-3D API 클라이언트를 제공한다.
+
+Bearer job API와 Gradio provider를 동시에 지원한다.
+"""
 
 from __future__ import annotations
 
@@ -18,11 +21,44 @@ logger = logging.getLogger(__name__)
 # 샘플 GLB 폴백 경로
 _SAMPLE_GLB = GLB_DIR / "sample_garment.glb"
 
+# ── Runtime State ────────────────────────────────────────────────
+
+RUNTIME_READY = "ready"
+RUNTIME_DISABLED = "disabled"
+RUNTIME_MISCONFIGURED = "misconfigured"
+
+
+def get_trellis_runtime_state() -> str:
+    """TRELLIS provider 설정 상태를 반환한다.
+
+    Returns:
+        "ready" | "disabled" | "misconfigured"
+    """
+    settings = get_settings()
+    provider = settings.trellis_provider
+
+    if provider == "":
+        return RUNTIME_DISABLED
+
+    if provider == "bearer":
+        if settings.trellis_api_url and settings.trellis_api_key:
+            return RUNTIME_READY
+        return RUNTIME_MISCONFIGURED
+
+    if provider == "gradio":
+        if settings.trellis_gradio_url:
+            return RUNTIME_READY
+        return RUNTIME_MISCONFIGURED
+
+    return RUNTIME_MISCONFIGURED
+
 
 def is_trellis_available() -> bool:
-    """TRELLIS API가 설정되어 있는지 확인한다."""
-    settings = get_settings()
-    return bool(settings.trellis_api_url and settings.trellis_api_key)
+    """TRELLIS가 사용 가능한지 확인한다."""
+    return get_trellis_runtime_state() == RUNTIME_READY
+
+
+# ── Bearer provider (기존) ─────────────────────────────────────────
 
 
 async def _check_trellis_health() -> bool:
@@ -120,26 +156,83 @@ async def download_trellis_result(download_url: str, output_path: Path) -> None:
         logger.info("TRELLIS 결과 다운로드 완료: %s", output_path)
 
 
+async def _run_bearer_pipeline(
+    image_path: Path,
+    output_glb_path: Path,
+) -> bool:
+    """Bearer job API로 TRELLIS 전체 흐름을 실행한다."""
+    job_id = await submit_trellis_job(image_path)
+    result = await poll_trellis_job(job_id)
+
+    if result.status != "completed" or not result.download_url:
+        logger.error("TRELLIS Bearer 실패: %s", result.error_message)
+        return False
+
+    await download_trellis_result(result.download_url, output_glb_path)
+    return True
+
+
+# ── Gradio provider (신규) ──────────────────────────────────────────
+
+
+async def _run_gradio_pipeline(
+    image_path: Path,
+    output_glb_path: Path,
+) -> bool:
+    """Gradio Colab으로 TRELLIS 전체 흐름을 실행한다."""
+    from gradio_client import handle_file
+
+    from app.services.colab_gradio import materialize_gradio_file_result, predict_in_thread
+
+    settings = get_settings()
+
+    # trellis2.ipynb 계약: 9개 positional 인자
+    result = await predict_in_thread(
+        settings.trellis_gradio_url,
+        handle_file(str(image_path)),  # 0: input_image
+        0,                              # 1: seed
+        True,                           # 2: randomize_seed
+        12,                             # 3: steps
+        7.5,                            # 4: ss_guidance
+        7.5,                            # 5: slat_guidance
+        1.0,                            # 6: tex_guidance
+        300000,                         # 7: decimation_target
+        2048,                           # 8: texture_size
+        api_name="/generate",
+        timeout_seconds=settings.trellis_gradio_timeout_seconds,
+    )
+
+    # result = (glb_path, metadata_dict)
+    glb_path_str = result[0] if isinstance(result, (tuple, list)) else result
+    materialized = materialize_gradio_file_result(glb_path_str, output_glb_path)
+    if materialized is None:
+        logger.error("TRELLIS Gradio: GLB 결과 파일을 가져올 수 없습니다.")
+        return False
+
+    logger.info("TRELLIS Gradio 완료: %s", output_glb_path)
+    return True
+
+
+# ── 통합 런타임 함수 ───────────────────────────────────────────────
+
+
 async def run_trellis_pipeline(
     garment_id: uuid.UUID,
     image_path: Path,
     output_glb_path: Path,
 ) -> bool:
-    """TRELLIS 전체 흐름: 제출 -> 폴링 -> 다운로드. 성공 시 True를 반환한다."""
+    """TRELLIS 전체 흐름: provider에 따라 Bearer 또는 Gradio를 사용한다."""
+    settings = get_settings()
+    provider = settings.trellis_provider
+
     try:
-        job_id = await submit_trellis_job(image_path)
-        result = await poll_trellis_job(job_id)
+        if provider == "bearer":
+            return await _run_bearer_pipeline(image_path, output_glb_path)
+        if provider == "gradio":
+            return await _run_gradio_pipeline(image_path, output_glb_path)
 
-        if result.status != "completed" or not result.download_url:
-            logger.error(
-                "TRELLIS 파이프라인 실패: garment_id=%s, 사유=%s",
-                garment_id,
-                result.error_message,
-            )
-            return False
-
-        await download_trellis_result(result.download_url, output_glb_path)
-        return True
+        logger.error("TRELLIS provider '%s' 미지원", provider)
+        return False
     except Exception:
         logger.exception("TRELLIS 파이프라인 오류: garment_id=%s", garment_id)
         return False

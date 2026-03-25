@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -12,7 +12,12 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
-from app.core.exceptions import ConflictError, NotFoundError, ValidationError
+from app.core.exceptions import (
+    ConflictError,
+    NotFoundError,
+    ServiceUnavailableError,
+    ValidationError,
+)
 from app.core.paths import resolve_asset_path
 from app.models.garment import Garment
 from app.models.garment_image import GarmentImage
@@ -48,7 +53,7 @@ class Generate3DImageSources:
     """generate-3d 입력 이미지 경로 묶음이다."""
 
     front_path: Path
-    back_path: Path
+    back_path: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -57,9 +62,11 @@ class Generate3DPipelineCommand:
 
     garment_id: uuid.UUID
     image_path: Path
-    category: str
-    include_measurements: bool
-    target_fit_types: list[str]
+    front_path: Path
+    back_path: Path | None = None
+    category: str = "dress"
+    include_measurements: bool = False
+    target_fit_types: list[str] = field(default_factory=lambda: ["regular"])
 
 
 def _now() -> datetime:
@@ -77,6 +84,27 @@ def ensure_generate_3d_enabled() -> None:
     if not is_generate_3d_enabled():
         raise NotFoundError(
             "현재 환경에서는 내부 generate-3d 기능이 비활성화되어 있습니다."
+        )
+
+
+def ensure_generate_3d_runtime_ready() -> None:
+    """generate-3d 런타임이 준비되지 않으면 503을 발생시킨다.
+
+    이 함수는 prepare_generate_3d_request()의 첫 줄에서 호출한다.
+    feature disabled 상태는 기존 404 흐름을 유지하고,
+    feature enabled인데 runtime not ready이면 503을 발생시킨다.
+    """
+    if not is_generate_3d_enabled():
+        raise NotFoundError(
+            "현재 환경에서는 내부 generate-3d 기능이 비활성화되어 있습니다."
+        )
+
+    from app.services.trellis import RUNTIME_READY, get_trellis_runtime_state
+
+    state = get_trellis_runtime_state()
+    if state != RUNTIME_READY:
+        raise ServiceUnavailableError(
+            f"3D 생성 서비스가 현재 사용 불가능합니다. (TRELLIS runtime: {state})"
         )
 
 
@@ -158,13 +186,12 @@ async def get_generate_3d_image_sources(
     db: AsyncSession,
     garment_id: uuid.UUID,
 ) -> Generate3DImageSources:
-    """generate-3d에 사용할 정면/후면 이미지 경로를 반환한다."""
+    """generate-3d에 사용할 정면 이미지 경로를 반환한다. 후면은 선택이다."""
     front_candidates = await _get_image_candidates(db, garment_id, image_type="front")
-    back_candidates = await _get_image_candidates(db, garment_id, image_type="back")
 
-    if not front_candidates or not back_candidates:
+    if not front_candidates:
         raise ValidationError(
-            "generate-3d 요청에는 정면(front) 이미지 1장과 후면(back) 이미지 1장이 모두 필요합니다."
+            "generate-3d 요청에는 정면(front) 이미지가 최소 1장 필요합니다."
         )
 
     front_path = next(
@@ -175,18 +202,23 @@ async def get_generate_3d_image_sources(
         ),
         None,
     )
-    back_path = next(
-        (
-            path
-            for image in back_candidates
-            if (path := _resolve_existing_image_path(image)) is not None
-        ),
-        None,
-    )
 
-    if front_path is None or back_path is None:
+    if front_path is None:
         raise ConflictError(
-            "generate-3d에 사용할 이미지 파일을 찾을 수 없습니다. 업로드 상태를 확인해 주세요."
+            "정면(front) 이미지 파일을 찾을 수 없습니다. 업로드 상태를 확인해 주세요."
+        )
+
+    # back은 선택
+    back_candidates = await _get_image_candidates(db, garment_id, image_type="back")
+    back_path: Path | None = None
+    if back_candidates:
+        back_path = next(
+            (
+                path
+                for image in back_candidates
+                if (path := _resolve_existing_image_path(image)) is not None
+            ),
+            None,
         )
 
     return Generate3DImageSources(front_path=front_path, back_path=back_path)
@@ -203,7 +235,13 @@ async def prepare_generate_3d_request(
     garment: Garment,
     request: Generate3DRequest,
 ) -> tuple[Generate3DPipelineCommand, Generate3DStatusResponse]:
-    """generate-3d 요청을 검증하고 상태를 processing으로 전환한다."""
+    """generate-3d 요청을 검증하고 상태를 processing으로 전환한다.
+
+    하드룰 #1: 상태 mutation 전에 runtime ready를 강제한다.
+    """
+    # ── 하드룰 #1: runtime ready 강제 ──
+    ensure_generate_3d_runtime_ready()
+
     _ensure_requestable(garment)
 
     lock = await pipeline_service.get_garment_lock(garment.id)
@@ -220,6 +258,8 @@ async def prepare_generate_3d_request(
     command = Generate3DPipelineCommand(
         garment_id=garment.id,
         image_path=sources.front_path,
+        front_path=sources.front_path,
+        back_path=sources.back_path,
         category=garment.category or "dress",
         include_measurements=request.include_measurements,
         target_fit_types=list(request.target_fit_types),
@@ -231,11 +271,14 @@ def start_generate_3d_pipeline(
     garment_id: uuid.UUID,
     *,
     image_path: Path,
+    front_path: Path | None = None,
+    back_path: Path | None = None,
     category: str,
     include_measurements: bool,
     target_fit_types: list[str],
 ) -> None:
     """내부 generate-3d 백그라운드 파이프라인을 시작한다."""
+    resolved_front = front_path or image_path
     logger.info(
         "내부 generate-3d 요청 수락: garment_id=%s, include_measurements=%s, target_fit_types=%s",
         garment_id,
@@ -246,7 +289,9 @@ def start_generate_3d_pipeline(
         str(garment_id),
         pipeline_service.build_input_glb_path(str(garment_id)),
         category=category,
-        image_path=image_path,
+        image_path=resolved_front,
+        front_path=resolved_front,
+        back_path=back_path,
     )
 
 

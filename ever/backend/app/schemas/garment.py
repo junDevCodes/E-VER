@@ -185,10 +185,19 @@ class BrandSummary(BaseModel):
     website_url: str | None = None
 
 
-ALLOWED_IMAGE_TYPES = frozenset({
+SOURCE_IMAGE_TYPES = frozenset({
     "front", "back", "detail", "side_left", "side_right",
-    "multi_angle", "flat_lay", "tpose_front", "tpose_back",
+    "multi_angle", "flat_lay",
 })
+"""공개 API에서 업로드/수정/삭제 가능한 사용자 소스 이미지 타입."""
+
+INTERNAL_IMAGE_TYPES = frozenset({
+    "tpose_front", "tpose_back",
+})
+"""시스템이 자동 생성하는 내부 이미지 타입. 공개 API 입력에서 거부한다."""
+
+ALLOWED_IMAGE_TYPES = SOURCE_IMAGE_TYPES | INTERNAL_IMAGE_TYPES
+"""DB 허용값 전체 (source + internal). 도메인 모델 검증용."""
 
 
 class GarmentImageUpdate(BaseModel):

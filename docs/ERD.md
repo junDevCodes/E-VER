@@ -125,6 +125,8 @@ users ──< user_credentials (이메일/비밀번호 인증)
   │         │
   │         └──> garments
   │
+  ├──< generated_avatars (1:0..1)                             ★ v3.5 신규
+  │
   └──< refresh_tokens
 
 brands ──< sdk_configs ──< fitting_sessions (선택)
@@ -150,6 +152,7 @@ brands ──< sdk_configs ──< fitting_sessions (선택)
 - `users` → `image_fitting_sessions` (1:N) — 2D 이미지 시착 세션 (**Post-MVP**)
 - `image_fitting_sessions` → `image_fit_analyses` (1:N) — Ease 기반 핏 분석 결과 (**Post-MVP**)
 - `image_fit_analyses` → `garment_sizes` — 분석 대상 사이즈 참조 (기존 테이블 공유)
+- `users` → `generated_avatars` (1:0..1) — SAM 3D Body 개인화 아바타 (v3.5 신규, user_id UNIQUE)
 
 > **공유 에셋 원칙**: `garment_images`는 3D `asset_status` 파이프라인과 2D `image_fit_status` 파이프라인이 함께 사용하는 canonical source asset이다.
 > 같은 업로드 이미지를 3D 에셋 생성/검수, 2D 속성 인식, 프론트엔드 2D 보조 화면에서 공용 사용하고, 두 경로의 가용 상태만 별도로 관리한다.
@@ -439,7 +442,7 @@ CREATE TABLE garment_images (
 
 ### garment_sizes — 의류 사이즈별 치수 (정규화 핵심)
 
-> **설계 변경**: fit_type(slim/regular/oversize) 기반 변형은 폐기, size_label(S~3XL) 독립 GLB로 대체 (archive.md §12)
+> fit_type(slim/regular/oversize) 기반 변형은 폐기, size_label(S~3XL) 독립 GLB로 대체 (archive.md §12)
 
 > **2NF 정규화**: 치수(어깨너비, 가슴단면 등)는 `(garment_id, size_label)` 에 함수적 종속이다.
 > 이전 설계에서는 `garment_variants`에 치수 컬럼이 포함되어 같은 사이즈·핏의 다른 색상 변형마다
@@ -601,7 +604,7 @@ CREATE TABLE favorites (
 
 ### body_presets — 바디 프리셋 (SAM3DBody shape_params 캐시)
 
-> **설계 변경 (archive.md §14)**: 정적 12종 프리셋 → SAM3DBody shape_params 사용자별 캐시.
+> 정적 12종 프리셋 → SAM3DBody shape_params 사용자별 캐시.
 > 이전 taxonomy 기반 12종(gender x silhouette x profile)은 폐기하고,
 > SAM3DBody shape_params(45차원)를 사용자별로 캐싱한다.
 > 용도: 개인화 바디 메쉬 재생성 시 GPU 재추론 없이 즉시 복원.
@@ -613,7 +616,7 @@ CREATE TABLE favorites (
 | source | VARCHAR(20) | NOT NULL, DEFAULT 'sam3d_body', CHECK | 소스 (sam3d_body/default) |
 | base_gender | VARCHAR(10) | NOT NULL, CHECK | 기본 성별 (male/female) |
 | shape_params | JSONB | NOT NULL | SAM3DBody 45-dimension shape parameters |
-| model_url | VARCHAR(500) | NOT NULL | 3D 바디 모델 URL (.vrm) |
+| model_url | VARCHAR(500) | NOT NULL | 3D 바디 모델 URL (.glb) |
 | height_cm | NUMERIC(5,1) | NOT NULL | 키 (cm) |
 | chest_circumference_cm | NUMERIC(5,1) | NOT NULL | 가슴둘레 (cm) |
 | waist_circumference_cm | NUMERIC(5,1) | NOT NULL | 허리 둘레 (cm) |
@@ -733,6 +736,7 @@ CREATE UNIQUE INDEX uq_user_body_profiles_default ON user_body_profiles(user_id)
 | joints | INTEGER | - | 관절 수 |
 | skinning_verified | BOOLEAN | - | 스키닝 검증 통과 여부 |
 | file_size_kb | INTEGER | - | GLB 파일 크기 (KB) |
+| elapsed_seconds | FLOAT | - | 생성 소요 시간 (초) |
 | error_message | TEXT | - | 실패 시 사유 |
 | created_at | TIMESTAMPTZ | DEFAULT NOW() | 생성 일시 |
 | updated_at | TIMESTAMPTZ | DEFAULT NOW() | 수정 일시 |
@@ -754,6 +758,7 @@ CREATE TABLE generated_avatars (
     joints INTEGER,
     skinning_verified BOOLEAN,
     file_size_kb INTEGER,
+    elapsed_seconds FLOAT,
     error_message TEXT,
     created_at TIMESTAMPTZ DEFAULT NOW(),
     updated_at TIMESTAMPTZ DEFAULT NOW(),
@@ -936,7 +941,7 @@ ALTER TABLE fitting_sessions
 
 ### fit_evaluations — 핏 평가
 
-> **설계 변경 (archive.md §13)**: 기존 suitability % 기반 핏 평가는 폐기. 4부위 가중 사이즈 매칭(어깨 0.35, 가슴 0.35, 소매 0.15, 총장 0.15)으로 대체. 응답에 recommended_size(S~3XL) + confidence를 포함한다.
+> 기존 suitability % 기반 핏 평가는 폐기. 4부위 가중 사이즈 매칭(어깨 0.35, 가슴 0.35, 소매 0.15, 총장 0.15)으로 대체. 응답에 recommended_size(S~3XL) + confidence를 포함한다.
 
 > **변경**: `variant_id` → `garment_size_id`. 핏 평가는 신체 치수와 의류 치수의 비교이므로
 > 색상·패턴(variant)과 무관하다. 치수 정보를 가진 `garment_sizes`를 직접 참조한다.
@@ -1456,18 +1461,18 @@ INSERT INTO body_presets (
     torso_length_cm,
     neck_to_hip_cm
 ) VALUES
-    ('male_xs_narrow_balanced',    'male',   'XS',  'narrow',   'balanced', '/assets/body-presets/body_male_xs_narrow_balanced.vrm',    165.0,  86.0, 72.0,  90.0, 40.0, 57.0, 75.0, 44.0, 52.0),
-    ('male_s_narrow_tapered',      'male',   'S',   'narrow',   'tapered',  '/assets/body-presets/body_male_s_narrow_tapered.vrm',      170.0,  88.0, 74.0,  92.0, 41.5, 58.0, 76.0, 44.5, 53.0),
-    ('male_m_balanced_balanced',   'male',   'M',   'balanced', 'balanced', '/assets/body-presets/body_male_m_balanced_balanced.vrm',   175.0,  92.0, 80.0,  96.0, 44.0, 60.0, 78.0, 46.5, 55.0),
-    ('male_m_broad_balanced',      'male',   'M',   'broad',    'balanced', '/assets/body-presets/body_male_m_broad_balanced.vrm',      176.0,  95.0, 81.0,  97.0, 46.0, 60.5, 78.0, 46.5, 55.0),
-    ('male_l_broad_full',          'male',   'L',   'broad',    'full',     '/assets/body-presets/body_male_l_broad_full.vrm',          179.0, 100.0, 88.0, 102.0, 47.5, 62.0, 80.0, 47.5, 56.0),
-    ('male_2xl_balanced_full',     'male',   '2XL', 'balanced', 'full',     '/assets/body-presets/body_male_2xl_balanced_full.vrm',     183.0, 110.0, 98.0, 108.0, 49.0, 64.0, 82.0, 49.0, 58.0),
-    ('female_xs_narrow_balanced',  'female', 'XS',  'narrow',   'balanced', '/assets/body-presets/body_female_xs_narrow_balanced.vrm',  155.0,  78.0, 60.0,  84.0, 36.0, 54.0, 72.0, 40.0, 48.0),
-    ('female_s_narrow_tapered',    'female', 'S',   'narrow',   'tapered',  '/assets/body-presets/body_female_s_narrow_tapered.vrm',    158.0,  82.0, 64.0,  88.0, 38.0, 55.0, 73.0, 41.0, 49.0),
-    ('female_m_balanced_balanced', 'female', 'M',   'balanced', 'balanced', '/assets/body-presets/body_female_m_balanced_balanced.vrm', 163.0,  86.0, 68.0,  92.0, 40.0, 57.0, 75.0, 42.5, 50.5),
-    ('female_m_broad_balanced',    'female', 'M',   'broad',    'balanced', '/assets/body-presets/body_female_m_broad_balanced.vrm',    164.0,  88.0, 69.0,  93.0, 42.0, 57.5, 75.0, 42.5, 50.5),
-    ('female_l_broad_full',        'female', 'L',   'broad',    'full',     '/assets/body-presets/body_female_l_broad_full.vrm',        167.0,  94.0, 76.0,  98.0, 43.0, 58.5, 76.0, 43.0, 51.0),
-    ('female_2xl_balanced_full',   'female', '2XL', 'balanced', 'full',     '/assets/body-presets/body_female_2xl_balanced_full.vrm',   170.0, 104.0, 86.0, 104.0, 44.5, 60.0, 78.0, 44.5, 53.0);
+    ('male_xs_narrow_balanced',    'male',   'XS',  'narrow',   'balanced', '/assets/body-presets/body_male_xs_narrow_balanced.glb',    165.0,  86.0, 72.0,  90.0, 40.0, 57.0, 75.0, 44.0, 52.0),
+    ('male_s_narrow_tapered',      'male',   'S',   'narrow',   'tapered',  '/assets/body-presets/body_male_s_narrow_tapered.glb',      170.0,  88.0, 74.0,  92.0, 41.5, 58.0, 76.0, 44.5, 53.0),
+    ('male_m_balanced_balanced',   'male',   'M',   'balanced', 'balanced', '/assets/body-presets/body_male_m_balanced_balanced.glb',   175.0,  92.0, 80.0,  96.0, 44.0, 60.0, 78.0, 46.5, 55.0),
+    ('male_m_broad_balanced',      'male',   'M',   'broad',    'balanced', '/assets/body-presets/body_male_m_broad_balanced.glb',      176.0,  95.0, 81.0,  97.0, 46.0, 60.5, 78.0, 46.5, 55.0),
+    ('male_l_broad_full',          'male',   'L',   'broad',    'full',     '/assets/body-presets/body_male_l_broad_full.glb',          179.0, 100.0, 88.0, 102.0, 47.5, 62.0, 80.0, 47.5, 56.0),
+    ('male_2xl_balanced_full',     'male',   '2XL', 'balanced', 'full',     '/assets/body-presets/body_male_2xl_balanced_full.glb',     183.0, 110.0, 98.0, 108.0, 49.0, 64.0, 82.0, 49.0, 58.0),
+    ('female_xs_narrow_balanced',  'female', 'XS',  'narrow',   'balanced', '/assets/body-presets/body_female_xs_narrow_balanced.glb',  155.0,  78.0, 60.0,  84.0, 36.0, 54.0, 72.0, 40.0, 48.0),
+    ('female_s_narrow_tapered',    'female', 'S',   'narrow',   'tapered',  '/assets/body-presets/body_female_s_narrow_tapered.glb',    158.0,  82.0, 64.0,  88.0, 38.0, 55.0, 73.0, 41.0, 49.0),
+    ('female_m_balanced_balanced', 'female', 'M',   'balanced', 'balanced', '/assets/body-presets/body_female_m_balanced_balanced.glb', 163.0,  86.0, 68.0,  92.0, 40.0, 57.0, 75.0, 42.5, 50.5),
+    ('female_m_broad_balanced',    'female', 'M',   'broad',    'balanced', '/assets/body-presets/body_female_m_broad_balanced.glb',    164.0,  88.0, 69.0,  93.0, 42.0, 57.5, 75.0, 42.5, 50.5),
+    ('female_l_broad_full',        'female', 'L',   'broad',    'full',     '/assets/body-presets/body_female_l_broad_full.glb',        167.0,  94.0, 76.0,  98.0, 43.0, 58.5, 76.0, 43.0, 51.0),
+    ('female_2xl_balanced_full',   'female', '2XL', 'balanced', 'full',     '/assets/body-presets/body_female_2xl_balanced_full.glb',   170.0, 104.0, 86.0, 104.0, 44.5, 60.0, 78.0, 44.5, 53.0);
 
 -- ============================================================
 -- 관리자 계정
@@ -1826,6 +1831,25 @@ erDiagram
     users ||--o{ user_oauth_accounts : "OAuth 연동"
     users ||--o{ user_body_profiles : "신체 프로필"
 
+    generated_avatars {
+        UUID id PK
+        UUID user_id FK "NOT NULL UNIQUE"
+        VARCHAR source_photo_url "NOT NULL"
+        VARCHAR avatar_url
+        VARCHAR status "NOT NULL DEFAULT pending"
+        VARCHAR method
+        JSONB shape_params
+        INTEGER vertices
+        INTEGER joints
+        BOOLEAN skinning_verified
+        INTEGER file_size_kb
+        FLOAT elapsed_seconds
+        TEXT error_message
+        TIMESTAMPTZ created_at
+        TIMESTAMPTZ updated_at
+    }
+
+    users ||--o| generated_avatars : "AI 아바타 (1:0..1)"
     users ||--o{ favorites : "즐겨찾기"
     garments ||--o{ favorites : "즐겨찾기 대상"
 

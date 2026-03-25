@@ -19,7 +19,7 @@ from app.schemas.garment import PipelineStage
 from app.services import garment as garment_service
 from app.services.rigging import find_blender
 
-TARGET_FACE_COUNT = 3000
+TARGET_FACE_COUNT = 5000  # 기본값 — config.rigging_target_face_count로 덮어쓴다
 PIPELINE_TIMEOUT_SECONDS = 120
 BLENDER_SCRIPT = BASE_DIR / "scripts" / "blender" / "optimize_and_rig_proximity.py"
 
@@ -265,7 +265,7 @@ async def run_asset_pipeline(
     # 재시도 루프: 실패 시 target-faces를 줄여가며 최대 max_retries회 시도
     max_retries = settings.rigging_max_retries
     face_reduction = settings.rigging_retry_face_reduction
-    current_faces = TARGET_FACE_COUNT
+    current_faces = settings.rigging_target_face_count
     last_error_message = ""
 
     for attempt in range(max_retries):
@@ -340,28 +340,80 @@ async def run_full_pipeline(
     input_glb_path: Path,
     category: str = "dress",
     image_path: Path | None = None,
+    *,
+    front_path: Path | None = None,
+    back_path: Path | None = None,
 ) -> Path:
     """TRELLIS + 리깅 통합 파이프라인을 실행한다.
 
-    TRELLIS가 설정되어 있으면 이미지 → 3D 변환 후 리깅을 수행한다.
-    TRELLIS 실패 시 최대 trellis_max_retries회까지 지수 백오프로 재시도한다.
-    미설정이면 샘플 GLB를 복사한 뒤 리깅만 실행한다.
+    front_path/back_path가 있으면 image-based path로 진입한다.
+    이때 runtime_state가 ready가 아니면 image-based start를 거부한다.
+    flux가 설정되어 있으면 T-pose 변환 후 TRELLIS에 입력한다.
     """
     from app.services import trellis as trellis_service
 
     settings = get_settings()
     garment_uuid = uuid.UUID(garment_id)
     lock = await get_garment_lock(garment_uuid)
+    resolved_front = front_path or image_path
 
     async with lock:
-        if trellis_service.is_trellis_available() and image_path is not None:
-            # TRELLIS 경로: 이미지 → 3D GLB 생성 (재시도 포함)
+        if resolved_front is not None:
+            # ── image-based path ──
+            # runtime check — not ready이면 실패 (sample fallback 금지)
+            if not trellis_service.is_trellis_available():
+                message = "TRELLIS 런타임이 준비되지 않아 image-based 파이프라인을 시작할 수 없습니다."
+                await _update_pipeline_state(
+                    garment_uuid,
+                    PipelineStage.RIGGING_FAILED,
+                    asset_error_message=message,
+                )
+                raise RuntimeError(message)
+
             await _update_pipeline_state(
                 garment_uuid,
                 PipelineStage.TRELLIS_PENDING,
                 asset_error_message=None,
             )
 
+            # ── flux2-tpose 단계 (선택) ──
+            trellis_input_image = resolved_front
+            try:
+                from app.services.flux_tpose import convert_to_tpose, is_flux_tpose_configured
+
+                if is_flux_tpose_configured():
+                    logger.info("flux2-tpose 변환 시작: garment_id=%s", garment_id)
+                    tpose_front, tpose_back, info = await convert_to_tpose(
+                        resolved_front, back_path
+                    )
+                    trellis_input_image = tpose_front
+                    logger.info("flux2-tpose 완료: %s", info)
+
+                    # internal tpose 이미지 저장
+                    async with database.async_session_factory() as tpose_db:
+                        await garment_service.upsert_internal_tpose_images(
+                            tpose_db,
+                            garment_uuid,
+                            tpose_front,
+                            tpose_back,
+                        )
+                        await tpose_db.commit()
+            except Exception as exc:
+                # flux configured인데 실패 → 즉시 실패 (원본 폴백 금지)
+                from app.services.flux_tpose import is_flux_tpose_configured
+
+                if is_flux_tpose_configured():
+                    message = f"flux2-tpose 변환 실패: {exc}"
+                    logger.error(message)
+                    await _update_pipeline_state(
+                        garment_uuid,
+                        PipelineStage.RIGGING_FAILED,
+                        asset_error_message=message,
+                    )
+                    raise RuntimeError(message) from exc
+                # flux 미설정이면 원본 그대로 진행
+
+            # ── TRELLIS 단계 ──
             trellis_max = settings.trellis_max_retries
             backoff_base = settings.trellis_retry_backoff_base_seconds
             trellis_success = False
@@ -369,7 +421,7 @@ async def run_full_pipeline(
             for attempt in range(trellis_max):
                 success = await trellis_service.run_trellis_pipeline(
                     garment_uuid,
-                    image_path,
+                    trellis_input_image,
                     input_glb_path,
                 )
 
@@ -385,7 +437,6 @@ async def run_full_pipeline(
                 )
 
                 if attempt < trellis_max - 1:
-                    # 지수 백오프: 5초, 15초, 45초
                     backoff = backoff_base * (3**attempt)
                     await asyncio.sleep(backoff)
 
@@ -396,7 +447,6 @@ async def run_full_pipeline(
                     PipelineStage.RIGGING_FAILED,
                     asset_error_message=message,
                 )
-                # 파이프라인 재시도 횟수 증가
                 await _increment_pipeline_retry_count(garment_uuid)
                 raise RuntimeError(message)
 
@@ -404,8 +454,9 @@ async def run_full_pipeline(
                 garment_uuid,
                 PipelineStage.TRELLIS_COMPLETE,
             )
+
         elif not input_glb_path.exists():
-            # TRELLIS 미설정 — 샘플 GLB 복사
+            # non-image stub 경로에서만 sample fallback 허용
             success = await trellis_service.copy_sample_glb(input_glb_path)
             if not success:
                 message = "샘플 GLB 복사에 실패했습니다."
@@ -614,6 +665,9 @@ def start_full_pipeline(
     input_glb_path: Path,
     category: str = "dress",
     image_path: Path | None = None,
+    *,
+    front_path: Path | None = None,
+    back_path: Path | None = None,
 ) -> asyncio.Task[Path]:
     """TRELLIS + 리깅 통합 파이프라인을 백그라운드 태스크로 시작한다."""
 
@@ -624,6 +678,8 @@ def start_full_pipeline(
                 input_glb_path,
                 category=category,
                 image_path=image_path,
+                front_path=front_path,
+                back_path=back_path,
             )
         except Exception:
             logger.exception(
@@ -669,11 +725,20 @@ async def maybe_trigger_pipeline(garment_id: uuid.UUID) -> bool:
         input_glb_path = build_input_glb_path(garment_id_str)
         category = garment.category or "dress"
 
-        # 대표 이미지 찾기
-        image_path = await garment_service.get_primary_image_path(db, garment_id)
+        # front 이미지 찾기 (auto-trigger는 front 기준으로만)
+        from app.services.trellis import is_trellis_available as _trellis_avail
 
-        if image_path is not None and image_path.exists():
-            # 이미지가 있으면 전체 파이프라인 (TRELLIS → 리깅)
+        front_image_path = await garment_service.get_front_image_path(db, garment_id)
+
+        if front_image_path is not None and front_image_path.exists():
+            # runtime not ready이면 no-op
+            if not _trellis_avail():
+                logger.debug(
+                    "TRELLIS runtime not ready, auto-trigger 건너뜀: garment_id=%s",
+                    garment_id_str,
+                )
+                return False
+
             logger.info(
                 "이미지 기반 전체 파이프라인 자동 시작: garment_id=%s",
                 garment_id_str,
@@ -682,7 +747,8 @@ async def maybe_trigger_pipeline(garment_id: uuid.UUID) -> bool:
                 garment_id_str,
                 input_glb_path,
                 category=category,
-                image_path=image_path,
+                image_path=front_image_path,
+                front_path=front_image_path,
             )
             return True
 

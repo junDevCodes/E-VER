@@ -89,6 +89,11 @@ class User(Base):
         back_populates="user",
         cascade="all, delete-orphan",
     )
+    generated_avatar: Mapped["GeneratedAvatar | None"] = relationship(  # noqa: F821
+        back_populates="user",
+        uselist=False,
+        cascade="all, delete-orphan",
+    )
 
     @property
     def nickname(self) -> str:

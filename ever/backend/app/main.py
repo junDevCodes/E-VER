@@ -22,11 +22,13 @@ from app.api.body_preset import router as body_preset_router
 from app.api.brand import brand_router
 from app.api.favorite import favorite_router
 from app.api.fitting_session import fitting_session_router
+from app.api.body_avatar import router as body_avatar_router
 from app.api.generate_3d import router as generate_3d_router
 from app.api.sdk import router as sdk_router
 from app.api.sdk_public import router as sdk_public_router
 from app.api.user import user_router
 from app.core.config import (
+    AVATAR_ASSETS_DIR,
     BODY_PRESET_ASSETS_DIR,
     GARMENTS_ASSETS_DIR,
     GLB_DIR,
@@ -138,6 +140,11 @@ app.mount(
     StaticFiles(directory=str(GARMENTS_ASSETS_DIR)),
     name="public-garments",
 )
+app.mount(
+    "/assets/avatars",
+    StaticFiles(directory=str(AVATAR_ASSETS_DIR)),
+    name="public-avatars",
+)
 
 app.include_router(auth_router, prefix="/api/v1/auth")
 app.include_router(user_router, prefix="/api/v1/users")
@@ -151,6 +158,7 @@ app.include_router(measurement.router)
 app.include_router(pipeline.router)
 app.include_router(body_preset_router)
 app.include_router(generate_3d_router)
+app.include_router(body_avatar_router)
 app.include_router(sdk_router)
 app.include_router(sdk_public_router)
 
@@ -271,6 +279,7 @@ _HTTP_STATUS_TO_ERROR_CODE: dict[int, ErrorCode] = {
     415: ErrorCode.UNSUPPORTED_MEDIA_TYPE,
     422: ErrorCode.UNPROCESSABLE_ENTITY,
     429: ErrorCode.RATE_LIMIT_EXCEEDED,
+    503: ErrorCode.SERVICE_UNAVAILABLE,
 }
 
 

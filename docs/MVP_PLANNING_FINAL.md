@@ -50,7 +50,7 @@
 
 ### 3.2 2단계: SAM3DBody shape_params 기반 동적 바디 생성
 
-> **[설계 변경]** 정적 바디 프리셋 12종 → SAM3DBody shape_params 동적 캐시로 전환.
+> 정적 바디 프리셋 12종 → SAM3DBody shape_params 동적 캐시로 전환.
 
 - 측정치 기반으로 SAM3DBody shape_params를 계산하고 동적으로 바디 메시를 생성/캐시한다.
 - `BodyShapeProfile`과 morph coefficient를 적용해 신체 메시를 생성한다.
@@ -73,7 +73,7 @@
 
 ### 3.5 5단계: 핏 평가 + 세션 저장
 
-- 실시간으로 Size Matching Algorithm 기반 추천 사이즈와 accuracy grade를 계산한다. **[설계 변경]** fit type/suitability_pct → P3 연기, Size Matching Algorithm으로 대체.
+- 실시간으로 Size Matching Algorithm 기반 추천 사이즈와 accuracy grade를 계산한다. fit type/suitability_pct → P3 연기, Size Matching Algorithm으로 대체.
 - fitting session과 측정 결과를 저장한다.
 
 ---
@@ -105,7 +105,7 @@
 
 ### 5.1 Level 2
 
-> **[설계 변경]** body preset 12종 → SAM3DBody shape_params 동적 캐시. FitType → Per-size 독립 GLB(S~3XL).
+> body preset 12종 → SAM3DBody shape_params 동적 캐시. FitType → Per-size 독립 GLB(S~3XL).
 
 - 1차 목표
 - 11개 신체 치수 + `BodyShapeProfile` 기반
@@ -135,15 +135,15 @@
 
 ### 6.1 SAM3DBody shape_params 기반 동적 바디 생성
 
-> **[설계 변경]** 정적 바디 프리셋 12종 taxonomy → SAM3DBody shape_params 동적 캐시로 전환.
+> 정적 바디 프리셋 12종 taxonomy → SAM3DBody shape_params 동적 캐시로 전환.
 > 고정 anchor가 불필요해지며, shape_params로 연속적인 체형 표현이 가능하다.
 
 - 기본 구조: 측정치 + BodyShapeProfile → SAM3DBody shape_params 계산 → 동적 바디 메시 생성/캐시
 - posture와 extreme 체형도 shape_params 연속 공간에서 표현 가능
 
-### 6.2 ~~초기 preset 세트~~ (설계 변경으로 폐기)
+### 6.2 ~~초기 preset 세트~~ (폐기)
 
-> **[설계 변경]** 정적 preset 12종 제작 계획은 SAM3DBody shape_params 동적 캐시로 대체되어 폐기됨.
+> 정적 preset 12종 제작 계획은 SAM3DBody shape_params 동적 캐시로 대체되어 폐기됨.
 > shape_params는 측정치에서 실시간 계산되므로 사전 제작 anchor가 불필요하다.
 
 ### 6.3 shape_params의 장기 역할
@@ -201,7 +201,7 @@
 
 ### 8.2 데이터
 
-- 책임 범위: SAM3DBody shape_params 설계, BodyMorphResult, morph coefficient 설계. **[설계 변경]** preset taxonomy/PresetSelector → SAM3DBody shape_params 동적 캐시
+- 책임 범위: SAM3DBody shape_params 설계, BodyMorphResult, morph coefficient 설계. preset taxonomy/PresetSelector → SAM3DBody shape_params 동적 캐시
 
 ### 8.3 백엔드
 
@@ -211,7 +211,7 @@
 
 - `BodyMeasurement`
 - `BodyShapeProfile`
-- ~~`PresetSelectorOutput`~~ **[설계 변경]** 제거 — SAM3DBody shape_params 동적 캐시로 대체
+- ~~`PresetSelectorOutput`~~ 제거 — SAM3DBody shape_params 동적 캐시로 대체
 - `BodyMorphResult`
 - `GarmentAdjustmentInput`
 
