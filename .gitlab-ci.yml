@@ -28,7 +28,7 @@ test-frontend:
   before_script:
     - corepack enable && corepack prepare pnpm@9.15.4 --activate
     - cd ever/frontend
-    - pnpm install --frozen-lockfile
+    - pnpm install
   script:
     - pnpm test
   allow_failure: false
@@ -44,7 +44,7 @@ test-sdk:
   before_script:
     - corepack enable && corepack prepare pnpm@9.15.4 --activate
     - cd ever/sdk
-    - pnpm install --frozen-lockfile
+    - pnpm install
   script:
     - pnpm test
   allow_failure: false

@@ -1,13 +1,22 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { renderHook, act } from "@testing-library/react";
 
-// EverClient 모킹
-const mockMatchBodyPreset = vi.fn();
-const mockCreateGarment = vi.fn();
-const mockUploadGarmentImage = vi.fn();
-const mockGenerateGarment3D = vi.fn();
-const mockWaitForGarmentModel = vi.fn();
-const mockPickGarmentModelUrl = vi.fn();
+// EverClient 모킹 — vi.hoisted()로 호이스팅 보장
+const {
+  mockMatchBodyPreset,
+  mockCreateGarment,
+  mockUploadGarmentImage,
+  mockGenerateGarment3D,
+  mockWaitForGarmentModel,
+  mockPickGarmentModelUrl,
+} = vi.hoisted(() => ({
+  mockMatchBodyPreset: vi.fn(),
+  mockCreateGarment: vi.fn(),
+  mockUploadGarmentImage: vi.fn(),
+  mockGenerateGarment3D: vi.fn(),
+  mockWaitForGarmentModel: vi.fn(),
+  mockPickGarmentModelUrl: vi.fn(),
+}));
 
 vi.mock("../api/EverClient", () => ({
   EverClient: vi.fn().mockImplementation(() => ({

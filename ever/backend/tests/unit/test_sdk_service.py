@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from types import SimpleNamespace
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -57,29 +58,29 @@ class TestPureFunctions:
         assert key.startswith(prefix)
 
     def test_check_origin_allowed_와일드카드는_모두_허용한다(self) -> None:
-        config = SdkConfig.__new__(SdkConfig)
+        config = SimpleNamespace()
         config.allowed_origins = '["*"]'
         assert check_origin_allowed(config, "https://example.com") is True
 
     def test_check_origin_allowed_None_origin은_와일드카드_없으면_거부한다(self) -> None:
-        config = SdkConfig.__new__(SdkConfig)
+        config = SimpleNamespace()
         config.allowed_origins = '["https://example.com"]'
         assert check_origin_allowed(config, None) is False
 
     def test_check_origin_allowed_목록에_있는_origin은_허용한다(self) -> None:
-        config = SdkConfig.__new__(SdkConfig)
+        config = SimpleNamespace()
         config.allowed_origins = '["https://a.com", "https://b.com"]'
         assert check_origin_allowed(config, "https://a.com") is True
         assert check_origin_allowed(config, "https://c.com") is False
 
     def test_get_permissions_JSON_문자열을_리스트로_반환한다(self) -> None:
-        config = SdkConfig.__new__(SdkConfig)
+        config = SimpleNamespace()
         config.permissions = '["fit_evaluation", "body_measurement"]'
         result = get_permissions(config)
         assert result == ["fit_evaluation", "body_measurement"]
 
     def test_get_allowed_origins_이미_리스트이면_그대로_반환한다(self) -> None:
-        config = SdkConfig.__new__(SdkConfig)
+        config = SimpleNamespace()
         config.allowed_origins = ["*"]
         result = get_allowed_origins(config)
         assert result == ["*"]
