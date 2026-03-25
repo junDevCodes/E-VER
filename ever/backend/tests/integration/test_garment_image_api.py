@@ -16,7 +16,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.brand import Brand
 from app.models.garment import Garment
 from app.models.garment_image import GarmentImage
-from app.models.user import User
 from app.schemas.garment import AssetStatus
 
 BASE = "/api/v1/garment"
@@ -731,7 +730,6 @@ class TestPipelineAutoTrigger:
         import app.services.pipeline as pipeline_service
 
         trigger_called = False
-        original_maybe_trigger = pipeline_service.maybe_trigger_pipeline
 
         async def mock_maybe_trigger(garment_id):
             nonlocal trigger_called

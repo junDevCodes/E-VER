@@ -10,10 +10,10 @@ from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Index, St
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.orm.attributes import NO_VALUE
 
-logger = logging.getLogger(__name__)
-
 from app.database import Base
 from app.models.enums import UserRole
+
+logger = logging.getLogger(__name__)
 
 
 class User(Base):
