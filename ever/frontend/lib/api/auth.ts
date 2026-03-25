@@ -12,18 +12,21 @@ const API_BASE =
   process.env.NEXT_PUBLIC_API_BASE_URL?.replace(/\/+$/, "") ?? "";
 const AUTH_PREFIX = `${API_BASE}/api/v1/auth`;
 
-const SESSION_STORAGE_KEY = "ever_auth_session";
+export const AUTH_SESSION_STORAGE_KEY = "ever_auth_session";
+export const AUTH_SESSION_CHANGED_EVENT = "ever:auth-session-changed";
 
 const REQUEST_TIMEOUT_MS = 15_000;
 
 // ─── Types ───
+
+export type UserRole = "user" | "vendor" | "manager" | "admin";
 
 export interface AuthUser {
   id: string;
   email: string;
   name: string;
   nickname: string;
-  role: string;
+  role: UserRole;
   is_active: boolean;
   email_verified: boolean;
   brand_id: string | null;
@@ -191,33 +194,114 @@ export async function exchangeGoogleCode(payload: {
   });
 }
 
+export async function refreshAuthSession(): Promise<AuthSession> {
+  return authFetch<AuthSession>(`${AUTH_PREFIX}/refresh`, {
+    method: "POST",
+  });
+}
+
+export async function logoutAuthSession(): Promise<void> {
+  return authFetch<void>(`${AUTH_PREFIX}/logout`, {
+    method: "POST",
+  });
+}
+
 // ─── Session persistence ───
 
-export function persistAuthSession(session: AuthSession): void {
-  if (typeof window === "undefined") {
+function isBrowser(): boolean {
+  return typeof window !== "undefined";
+}
+
+function emitAuthSessionChanged(): void {
+  if (!isBrowser()) {
     return;
   }
-  sessionStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(session));
+
+  window.dispatchEvent(new Event(AUTH_SESSION_CHANGED_EVENT));
+}
+
+function isUserRole(value: unknown): value is UserRole {
+  return (
+    value === "user" ||
+    value === "vendor" ||
+    value === "manager" ||
+    value === "admin"
+  );
+}
+
+function isAuthUser(value: unknown): value is AuthUser {
+  if (typeof value !== "object" || value === null) {
+    return false;
+  }
+
+  const candidate = value as Partial<AuthUser>;
+  return (
+    typeof candidate.id === "string" &&
+    typeof candidate.email === "string" &&
+    typeof candidate.name === "string" &&
+    typeof candidate.nickname === "string" &&
+    isUserRole(candidate.role) &&
+    typeof candidate.is_active === "boolean" &&
+    typeof candidate.email_verified === "boolean" &&
+    (typeof candidate.brand_id === "string" || candidate.brand_id === null) &&
+    typeof candidate.created_at === "string" &&
+    (typeof candidate.last_login_at === "string" ||
+      candidate.last_login_at === null)
+  );
+}
+
+function isAuthSession(value: unknown): value is AuthSession {
+  if (typeof value !== "object" || value === null) {
+    return false;
+  }
+
+  const candidate = value as Partial<AuthSession>;
+  return (
+    typeof candidate.access_token === "string" &&
+    typeof candidate.token_type === "string" &&
+    typeof candidate.expires_in === "number" &&
+    isAuthUser(candidate.user)
+  );
+}
+
+export function persistAuthSession(session: AuthSession): void {
+  if (!isBrowser()) {
+    return;
+  }
+
+  sessionStorage.setItem(AUTH_SESSION_STORAGE_KEY, JSON.stringify(session));
+  emitAuthSessionChanged();
 }
 
 export function loadAuthSession(): AuthSession | null {
-  if (typeof window === "undefined") {
+  if (!isBrowser()) {
     return null;
   }
-  const raw = sessionStorage.getItem(SESSION_STORAGE_KEY);
+
+  const raw = sessionStorage.getItem(AUTH_SESSION_STORAGE_KEY);
   if (!raw) {
     return null;
   }
+
   try {
-    return JSON.parse(raw) as AuthSession;
+    const parsed = JSON.parse(raw) as unknown;
+    if (!isAuthSession(parsed)) {
+      sessionStorage.removeItem(AUTH_SESSION_STORAGE_KEY);
+      return null;
+    }
+
+    return parsed;
   } catch {
+    sessionStorage.removeItem(AUTH_SESSION_STORAGE_KEY);
     return null;
   }
 }
 
 export function clearAuthSession(): void {
-  if (typeof window === "undefined") {
+  if (!isBrowser()) {
     return;
   }
-  sessionStorage.removeItem(SESSION_STORAGE_KEY);
+
+  sessionStorage.removeItem(AUTH_SESSION_STORAGE_KEY);
+  emitAuthSessionChanged();
 }

@@ -1,9 +1,8 @@
 "use client";
 
 import { Center, OrbitControls, Stage } from "@react-three/drei";
-import { useFrame } from "@react-three/fiber";
-import { GarmentModel } from "@/sdk/src/components/GarmentModel";
-import { useEverStore } from "@/sdk/src/store/useEverStore";
+import { GarmentModel } from "@/components/ar/scene/GarmentModel";
+import { useAppStore } from "@/lib/ar/store";
 import { Lights } from "./components/environment/Lights";
 
 function PreviewStand() {
@@ -22,9 +21,7 @@ function PreviewStand() {
 }
 
 export default function World() {
-  const activeGarmentUrl = useEverStore((state) => state.activeGarmentUrl);
-
-  useFrame(() => {});
+  const activeGarmentUrl = useAppStore((state) => state.garmentUrl);
 
   return (
     <>

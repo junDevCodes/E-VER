@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useRef } from "react";
+import React, { useRef, useState } from "react";
 import type { JsonValue } from "@/hooks/useApiTester";
 
 const isPrimitive = (v: JsonValue): v is string | number | boolean =>
@@ -16,10 +16,9 @@ function NumberInput({
   value: number;
   onChange: (v: JsonValue) => void;
 }) {
-  const [display, setDisplay] = useState(String(value));
+  const [draft, setDraft] = useState<string | null>(null);
   const composingRef = useRef(false);
-
-  useEffect(() => setDisplay(String(value)), [value]);
+  const display = draft ?? String(value);
 
   return (
     <input
@@ -31,24 +30,33 @@ function NumberInput({
           e.preventDefault();
       }}
       onCompositionStart={() => (composingRef.current = true)}
-      onCompositionEnd={() => {
+      onCompositionEnd={(e) => {
         composingRef.current = false;
-        setDisplay(String(value));
+
+        const cleaned = e.currentTarget.value.replace(/[^0-9-]/g, "");
+        setDraft(cleaned || null);
+
+        if (cleaned && cleaned !== "-") {
+          const num = parseInt(cleaned, 10);
+          if (!isNaN(num)) {
+            onChange(num);
+          }
+        }
       }}
       onChange={(e) => {
         const raw = e.target.value;
         if (composingRef.current) {
-          setDisplay(raw);
+          setDraft(raw);
           return;
         }
         const cleaned = raw.replace(/[^0-9-]/g, "");
-        setDisplay(cleaned);
+        setDraft(cleaned || null);
         if (cleaned && cleaned !== "-") {
-          const num = parseInt(cleaned);
+          const num = parseInt(cleaned, 10);
           if (!isNaN(num)) onChange(num);
         }
       }}
-      onBlur={() => setDisplay(String(value))}
+      onBlur={() => setDraft(null)}
       className="bg-primary text-eggshell-white px-3 py-1 rounded text-sm font-semibold leading-4 outline-none border border-transparent focus:border-primary transition-colors w-auto min-w-[60px]"
       style={{ width: `${Math.max(String(value).length + 1, 4)}ch` }}
     />
@@ -66,7 +74,7 @@ function PrimitiveEditor({
   if (typeof value === "string") {
     return (
       <span>
-        "
+        &quot;
         <input
           type="text"
           value={value}
@@ -74,7 +82,7 @@ function PrimitiveEditor({
           className="bg-tertiary text-eggshell-white px-3 py-1 rounded text-sm font-semibold leading-4 outline-none border border-transparent focus:border-primary transition-colors w-auto min-w-[60px]"
           style={{ width: `${Math.max(value.length + 1, 4)}ch` }}
         />
-        "
+        &quot;
       </span>
     );
   }

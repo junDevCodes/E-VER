@@ -27,7 +27,11 @@ import {
   computeRoiLuma,
   extractLuma,
 } from './luma-utils'
-import type { Landmark, BacklightCheckResult } from './contracts'
+import type {
+  BacklightCheckResult,
+  Landmark,
+  SegmentationMaskLike,
+} from './contracts'
 
 const LUMA_EXTRACTION_WIDTH = 160
 const LUMA_EXTRACTION_HEIGHT = 120
@@ -35,12 +39,12 @@ const LUMA_EXTRACTION_HEIGHT = 120
 export interface CheckBacklightOptions {
   videoElement?: HTMLVideoElement | object | null
   filteredLandmarks?: Landmark[] | null
-  segmentationMask?: any | null
+  segmentationMask?: SegmentationMaskLike | null
   maskTimestampMs?: number | null
   frameTimestampMs?: number
   videoWidth?: number
   videoHeight?: number
-  gradeCap?: QualityGateGrade | string
+  gradeCap?: QualityGateGrade | string | null
 }
 
 export function checkBacklight({

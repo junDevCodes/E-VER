@@ -43,6 +43,18 @@ export interface Landmark {
   presence?: number
 }
 
+export interface SegmentationMaskDataLike {
+  data?: Uint8Array | Float32Array | number[] | null
+  width?: number
+  height?: number
+}
+
+export type SegmentationMaskLike =
+  | SegmentationMaskDataLike
+  | Uint8Array
+  | Float32Array
+  | number[]
+
 // ─── Check result interfaces ────────────────────────────────────────
 
 export interface ResolutionCheckResult {
@@ -114,7 +126,7 @@ export interface QualityGateChecks {
 export interface QualityGateInput {
   rawLandmarks: Landmark[] | null
   filteredLandmarks: Landmark[] | null
-  segmentationMask: any | null
+  segmentationMask: SegmentationMaskLike | null
   maskTimestampMs: number | null
   segmentationMaskWidth: number | null
   segmentationMaskHeight: number | null
@@ -124,6 +136,11 @@ export interface QualityGateInput {
   gradeCap: QualityGateGrade
   frameTimestampMs: number
   frameAgeMs: number | null
+}
+
+export interface QualityGateInputInit
+  extends Partial<Omit<QualityGateInput, 'gradeCap'>> {
+  gradeCap?: QualityGateGrade | string | null
 }
 
 export interface QualityGateVerdict {
@@ -151,6 +168,26 @@ export interface QualityGateStateData {
   lastVerdictMs: number | null
   lastTickMs: number | null
   lastVerdict: QualityGateVerdict | null
+}
+
+export type PartialQualityGateChecks = {
+  [K in keyof QualityGateChecks]?: Partial<QualityGateChecks[K]> | null
+}
+
+export interface QualityGateVerdictInput
+  extends Partial<Omit<QualityGateVerdict, 'checks'>> {
+  checks?: PartialQualityGateChecks | null
+}
+
+export interface QualityGateStateInput
+  extends Partial<Omit<QualityGateStateData, 'lastVerdict'>> {
+  lastVerdict?: QualityGateVerdictInput | null
+}
+
+export interface QualityGateReducerActionInput {
+  type?: QualityGateReducerAction['type']
+  verdict?: QualityGateVerdictInput | null
+  timestampMs?: number | null
 }
 
 export type QualityGateReducerAction =
@@ -415,7 +452,7 @@ export const QUALITY_GATE_BOUNDARY_FIXTURE_MATRIX = {
 
 // ─── Factory functions ──────────────────────────────────────────────
 
-export function createQualityGateInput(input: Partial<Record<string, any>> = {}): QualityGateInput {
+export function createQualityGateInput(input: QualityGateInputInit = {}): QualityGateInput {
   return {
     rawLandmarks: input.rawLandmarks ?? null,
     filteredLandmarks: input.filteredLandmarks ?? null,
@@ -480,10 +517,7 @@ export function createDefaultQualityGateChecks(
   }
 }
 
-function mergeQualityGateChecks(
-  defaultChecks: QualityGateChecks,
-  partialChecks: Partial<Record<string, any>> | null | undefined,
-): QualityGateChecks {
+function mergeQualityGateChecks(defaultChecks: QualityGateChecks, partialChecks?: PartialQualityGateChecks | null): QualityGateChecks {
   if (!partialChecks) {
     return defaultChecks
   }
@@ -512,7 +546,7 @@ function mergeQualityGateChecks(
   }
 }
 
-export function createQualityGateVerdict(partial: Partial<Record<string, any>> = {}): QualityGateVerdict {
+export function createQualityGateVerdict(partial: QualityGateVerdictInput = {}): QualityGateVerdict {
   const gradeCap = normalizeQualityGateGrade(partial.gradeCap)
   const rejectReasons = normalizeStringArray(partial.rejectReasons)
   const warnings = normalizeStringArray(partial.warnings)
@@ -556,7 +590,7 @@ export function createQualityGateVerdict(partial: Partial<Record<string, any>> =
   }
 }
 
-export function createQualityGateState(partial: Partial<Record<string, any>> = {}): QualityGateStateData {
+export function createQualityGateState(partial: QualityGateStateInput = {}): QualityGateStateData {
   const stablePassCount = normalizeNonNegativeInteger(partial.stablePassCount, 0)
   const consecutiveRejectCount = normalizeNonNegativeInteger(partial.consecutiveRejectCount, 0)
   const userInputRecommended =
@@ -582,7 +616,7 @@ export function createQualityGateState(partial: Partial<Record<string, any>> = {
 }
 
 export function createQualityGateReducerAction(
-  action: Partial<Record<string, any>> = {},
+  action: QualityGateReducerActionInput = {},
 ): QualityGateReducerAction {
   const type = action?.type
 

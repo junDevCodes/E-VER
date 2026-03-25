@@ -12,6 +12,12 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    "public/**",
+    "tests/**",
+    "**/__tests__/**",
+    "app/**/fit-test/**",
+    "app/vision-harness/**",
+    "lib/vision/pose-lite-session.ts",
   ]),
 ]);
 

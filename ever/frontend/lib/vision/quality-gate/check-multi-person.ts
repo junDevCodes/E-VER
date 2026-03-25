@@ -27,14 +27,15 @@ import {
   extractConnectedComponents,
   filterComponentsByArea,
 } from './connected-component'
+import type { SegmentationMaskDataLike, SegmentationMaskLike } from './contracts'
 
 export interface CheckMultiPersonOptions {
-  segmentationMask?: any | null
+  segmentationMask?: SegmentationMaskLike | null
   maskTimestampMs?: number | null
   frameTimestampMs?: number
   segmentationMaskWidth?: number
   segmentationMaskHeight?: number
-  gradeCap?: QualityGateGrade | string
+  gradeCap?: QualityGateGrade | string | null
 }
 
 export interface MultiPersonResult {
@@ -46,6 +47,16 @@ export interface MultiPersonResult {
   recommendedGrade: QualityGateGrade
   reason: string | null
   recommendedAction: QualityGateRecommendedAction
+}
+
+function isMaskData(
+  value: SegmentationMaskLike | null | undefined,
+): value is Uint8Array | Float32Array | number[] {
+  return (
+    Array.isArray(value) ||
+    value instanceof Uint8Array ||
+    value instanceof Float32Array
+  )
 }
 
 export function checkMultiPerson({
@@ -91,9 +102,18 @@ export function checkMultiPerson({
   }
 
   // Extract mask data
-  const maskData = segmentationMask.data || segmentationMask
-  const maskWidth = segmentationMaskWidth || segmentationMask.width || 0
-  const maskHeight = segmentationMaskHeight || segmentationMask.height || 0
+  const maskObject =
+    typeof segmentationMask === 'object' &&
+    segmentationMask !== null &&
+    !Array.isArray(segmentationMask)
+      ? (segmentationMask as SegmentationMaskDataLike)
+      : null
+
+  const maskData =
+    (maskObject?.data ?? null) ||
+    (isMaskData(segmentationMask) ? segmentationMask : null)
+  const maskWidth = segmentationMaskWidth || maskObject?.width || 0
+  const maskHeight = segmentationMaskHeight || maskObject?.height || 0
 
   if (!maskData || maskWidth <= 0 || maskHeight <= 0) {
     return {

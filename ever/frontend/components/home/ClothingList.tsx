@@ -2,7 +2,7 @@
 /* eslint-disable @next/next/no-img-element */
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useEverStore } from "@/sdk/src/store/useEverStore";
+import { useAppStore } from "@/lib/ar/store";
 
 type GarmentItem = {
   id: string;
@@ -78,10 +78,10 @@ export default function ClothingList() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [previewMessage, setPreviewMessage] = useState<string | null>(null);
   const [checkingId, setCheckingId] = useState<string | null>(null);
+  const [activeGarmentUrl, setActiveGarmentUrl] = useState<string | null>(null);
   const requestIdRef = useRef(0);
 
-  const activeGarmentUrl = useEverStore((state) => state.activeGarmentUrl);
-  const setActiveGarmentUrl = useEverStore((state) => state.setActiveGarmentUrl);
+  const setGarmentUrl = useAppStore((state) => state.setGarmentUrl);
 
   const selectedItem = items.find((item) => item.id === selectedId) ?? null;
 
@@ -120,6 +120,7 @@ export default function ClothingList() {
         }
 
         setActiveGarmentUrl(normalizedModelUrl);
+        setGarmentUrl(normalizedModelUrl);
 
         if (!options?.silent && item.asset_status !== "ready") {
           setPreviewMessage(
@@ -141,7 +142,7 @@ export default function ClothingList() {
         }
       }
     },
-    [setActiveGarmentUrl],
+    [setGarmentUrl],
   );
 
   const loadGarments = useCallback(async () => {

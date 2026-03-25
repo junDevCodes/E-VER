@@ -9,7 +9,7 @@ importers:
   .:
     dependencies:
       '@mediapipe/tasks-vision':
-        specifier: ^0.10.32
+        specifier: 0.10.32
         version: 0.10.32
       '@pixiv/three-vrm':
         specifier: ^3.5.1

@@ -1,5 +1,10 @@
+import { Suspense } from "react";
 import GoogleCallbackHandler from "@/components/login/GoogleCallbackHandler";
 
 export default function GoogleCallbackPage() {
-  return <GoogleCallbackHandler />;
+  return (
+    <Suspense fallback={null}>
+      <GoogleCallbackHandler />
+    </Suspense>
+  );
 }

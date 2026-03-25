@@ -4,7 +4,7 @@ import * as THREE from 'three';
 describe('garmentInstance runtime skinning', () => {
   it('일반 메시에 런타임 스키닝을 적용해야 한다', async () => {
     vi.resetModules();
-    vi.doMock('@/lib/rigging/simpleSkinning', () => ({
+    vi.doMock('@/lib/ar/rigging/simpleSkinning', () => ({
       createSimpleSkinning: (mesh: THREE.Mesh) => {
         const skinned = new THREE.SkinnedMesh(mesh.geometry, mesh.material);
         const bone = new THREE.Bone();
@@ -26,7 +26,7 @@ describe('garmentInstance runtime skinning', () => {
     expect(instance.skinnedMeshes).toHaveLength(1);
     expect(instance.bones.get('RightUpperArm')).toHaveLength(1);
 
-    vi.doUnmock('@/lib/rigging/simpleSkinning');
+    vi.doUnmock('@/lib/ar/rigging/simpleSkinning');
     vi.resetModules();
   });
 
@@ -41,7 +41,7 @@ describe('garmentInstance runtime skinning', () => {
       return skinned;
     });
 
-    vi.doMock('@/lib/rigging/simpleSkinning', () => ({
+    vi.doMock('@/lib/ar/rigging/simpleSkinning', () => ({
       createSimpleSkinning,
     }));
 
@@ -62,7 +62,7 @@ describe('garmentInstance runtime skinning', () => {
     expect(instance.skinnedMeshes).toHaveLength(1);
     expect(instance.bones.get('Chest')).toHaveLength(1);
 
-    vi.doUnmock('@/lib/rigging/simpleSkinning');
+    vi.doUnmock('@/lib/ar/rigging/simpleSkinning');
     vi.resetModules();
   });
 });

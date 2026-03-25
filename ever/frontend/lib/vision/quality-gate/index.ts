@@ -27,10 +27,12 @@ import {
   pickLowerQualityGrade,
 } from './contracts'
 import type {
+  QualityGateInputInit,
   QualityGateInput,
+  QualityGateReducerActionInput,
   QualityGateVerdict,
   QualityGateStateData,
-  QualityGateReducerAction,
+  QualityGateStateInput,
   QualityGateChecks,
   ResolutionCheckResult,
   OcclusionCheckResult,
@@ -60,7 +62,7 @@ export { checkMultiPerson } from './check-multi-person'
  * Final grade = min(gradeCap, individual check recommendedGrade).
  * confidence = 1.0 - warning penalty sum, hard reject -> 0.
  */
-export function evaluateFrame(input: Partial<Record<string, any>> = {}): QualityGateVerdict {
+export function evaluateFrame(input: QualityGateInputInit = {}): QualityGateVerdict {
   const normalizedInput = createQualityGateInput(input)
   const { gradeCap } = normalizedInput
 
@@ -209,8 +211,8 @@ export function evaluateFrame(input: Partial<Record<string, any>> = {}): Quality
  *   RESUME  -- paused -> pending, counter 0
  */
 export function reduceQualityGateState(
-  previousState: Partial<Record<string, any>> = {},
-  action: Partial<Record<string, any>> = {},
+  previousState: QualityGateStateInput = {},
+  action: QualityGateReducerActionInput = {},
 ): QualityGateStateData {
   const state = createQualityGateState(previousState)
   const normalizedAction = createQualityGateReducerAction(action)
@@ -271,7 +273,7 @@ export function reduceQualityGateState(
       }
 
       // Determine next gate state
-      let nextGateState: string
+      let nextGateState: QualityGateStateData['gateState']
       if (!verdict.passed) {
         nextGateState = QUALITY_GATE_STATES.reject
       } else if (prevGateState === QUALITY_GATE_STATES.reject) {
