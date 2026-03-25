@@ -270,3 +270,79 @@ async def test_존재하지_않는_의류_상세_조회_시_404(
 
     assert response.status_code == 404
     assert response.json()['detail'] == '의류를 찾을 수 없습니다.'
+
+
+@pytest.mark.asyncio
+async def test_의류_목록_조회_페이지네이션(
+    async_client: AsyncClient,
+    async_session: AsyncSession,
+    test_brand: Brand,
+) -> None:
+    """의류 목록에 page, size 파라미터가 동작해야 한다."""
+    for i in range(3):
+        g = Garment(
+            name=f"페이지네이션 의류 {i}",
+            brand_id=test_brand.id,
+            category="top",
+            asset_status=PipelineStage.READY,
+        )
+        async_session.add(g)
+    await async_session.flush()
+
+    response = await async_client.get("/api/v1/garment/?page=1&size=2")
+    body = response.json()
+
+    assert response.status_code == 200
+    assert len(body["items"]) <= 2
+    assert body["total"] >= 3
+
+
+@pytest.mark.asyncio
+async def test_의류_목록_카테고리_필터링(
+    async_client: AsyncClient,
+    async_session: AsyncSession,
+    test_brand: Brand,
+) -> None:
+    """카테고리 필터링이 동작해야 한다."""
+    unique_id = uuid.uuid4().hex[:6]
+    g = Garment(
+        name=f"바텀 의류 {unique_id}",
+        brand_id=test_brand.id,
+        category="bottom",
+        asset_status=PipelineStage.READY,
+    )
+    async_session.add(g)
+    await async_session.flush()
+
+    response = await async_client.get("/api/v1/garment/?category=bottom")
+    body = response.json()
+
+    assert response.status_code == 200
+    assert all(
+        item.get("category") == "bottom"
+        for item in body["items"]
+    )
+
+
+@pytest.mark.asyncio
+async def test_의류_검색어_필터링(
+    async_client: AsyncClient,
+    async_session: AsyncSession,
+    test_brand: Brand,
+) -> None:
+    """검색어 필터링이 동작해야 한다."""
+    unique_name = f"유니크검색의류{uuid.uuid4().hex[:6]}"
+    g = Garment(
+        name=unique_name,
+        brand_id=test_brand.id,
+        category="top",
+        asset_status=PipelineStage.READY,
+    )
+    async_session.add(g)
+    await async_session.flush()
+
+    response = await async_client.get(f"/api/v1/garment/?search={unique_name[:10]}")
+    body = response.json()
+
+    assert response.status_code == 200
+    assert body["total"] >= 1

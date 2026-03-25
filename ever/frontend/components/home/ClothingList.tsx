@@ -1,13 +1,12 @@
 "use client";
-/* eslint-disable @next/next/no-img-element */
 
 import { useEffect, useMemo, useState } from "react";
 import {
   EverClient,
   type GarmentDetail,
   type GarmentSummary,
+  useEverStore,
 } from "@/sdk/src";
-import { useEverStore } from "@/sdk/src/store/useEverStore";
 
 type PanelState = "loading" | "ready" | "error";
 
@@ -230,6 +229,7 @@ export default function ClothingList() {
                   </div>
 
                   <div className="h-20 w-20 overflow-hidden rounded-2xl border border-white/10 bg-white/90 shadow-inner shadow-black/10">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
                       src={thumbnailSrc}
                       alt={item.name}

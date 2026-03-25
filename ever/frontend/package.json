@@ -1,10 +1,9 @@
 {
   "dependencies": {
-    "@mediapipe/tasks-vision": "0.10.33",
+    "@mediapipe/tasks-vision": "0.10.32",
     "@pixiv/three-vrm": "^3.5.1",
     "@react-three/drei": "^10.7.7",
     "@react-three/fiber": "^9.5.0",
-    "@ssafy-mhk/e-ver": "link:../sdk",
     "github-slugger": "^2.0.0",
     "leva": "^0.10.1",
     "lucide-react": "^0.577.0",
@@ -19,18 +18,18 @@
   },
   "devDependencies": {
     "@playwright/test": "^1.58.2",
-    "@tailwindcss/postcss": "^4",
+    "@tailwindcss/postcss": "^4.2.2",
     "@tailwindcss/typography": "^0.5.19",
-    "@types/node": "^20",
-    "@types/react": "^19",
-    "@types/react-dom": "^19",
+    "@types/node": "^20.19.37",
+    "@types/react": "^19.2.14",
+    "@types/react-dom": "^19.2.3",
     "@types/three": "^0.183.1",
-    "eslint": "^9",
+    "eslint": "^9.39.4",
     "eslint-config-next": "16.1.6",
     "jsdom": "^26.1.0",
     "raw-loader": "^4.0.2",
-    "tailwindcss": "^4",
-    "typescript": "^5",
+    "tailwindcss": "^4.2.2",
+    "typescript": "^5.9.3",
     "vitest": "^3.2.1"
   },
   "name": "frontend",
@@ -40,7 +39,10 @@
     "dev": "next dev",
     "lint": "eslint",
     "start": "next start",
-    "test:unit": "vitest run"
+    "test": "vitest run",
+    "test:unit": "vitest run",
+    "test:watch": "vitest",
+    "tsc": "tsc --noEmit"
   },
   "version": "0.1.0"
 }

@@ -1,8 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { EverClient, type BodyPreset } from "@/sdk/src";
-import { useEverStore } from "@/sdk/src/store/useEverStore";
+import { EverClient, type BodyPreset, useEverStore } from "@/sdk/src";
 
 type PresetGender = "female" | "male";
 type PanelState = "loading" | "ready" | "error";
