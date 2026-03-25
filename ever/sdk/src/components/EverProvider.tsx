@@ -1,22 +1,6 @@
-import React, { createContext, useContext, useRef, useState, useCallback } from "react";
+import React, { useRef, useState, useCallback } from "react";
 import * as THREE from "three";
-
-export interface EverContextType {
-  videoRef: React.RefObject<HTMLVideoElement | null>;
-  avatarBones: Record<string, THREE.Bone> | null;
-  setAvatarBones: (bones: Record<string, THREE.Bone> | null) => void;
-  isProviderReady: boolean;
-}
-
-const EverContext = createContext<EverContextType | undefined>(undefined);
-
-export const useEver = () => {
-  const context = useContext(EverContext);
-  if (!context) {
-    throw new Error("useEver must be used within an EverProvider");
-  }
-  return context;
-};
+import { EverContext, type EverContextType } from "./ever-context";
 
 export interface EverProviderProps {
   children: React.ReactNode;
