@@ -32,14 +32,12 @@ from app.core.exceptions import (
     InternalError,
     NotFoundError,
     PayloadTooLargeError,
-    UnsupportedMediaTypeError,
     ValidationError as AppValidationError,
 )
 from app.models.user import User
 from app.core.paths import resolve_mesh_path
 from app.database import get_db
 from app.schemas.garment import (
-    ALLOWED_IMAGE_TYPES,
     SOURCE_IMAGE_TYPES,
     AssetUploadResponse,
     GarmentCreate,
@@ -72,12 +70,9 @@ from app.services import pipeline as pipeline_service
 from app.services.rigging import rig_garment
 
 from app.core.image_validation import (
-    ALLOWED_CONTENT_TYPES as ALLOWED_IMAGE_CONTENT_TYPES,
     ALLOWED_EXTENSIONS as ALLOWED_IMAGE_EXTENSIONS,
-    IMAGE_MAX_SIZE,
     UPLOAD_CHUNK_SIZE,
     read_and_validate_image as _read_image_file_validated,
-    verify_magic_bytes as _verify_magic_bytes,
 )
 
 router = APIRouter(prefix="/api/v1/garment", tags=["garment"])

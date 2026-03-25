@@ -19,7 +19,7 @@ from app.models.garment import Garment
 from app.models.garment_image import GarmentImage
 from app.models.garment_size import GarmentSize
 from app.models.garment_variant import GarmentVariant
-from app.schemas.garment import AssetStatus, INTERNAL_IMAGE_TYPES, SOURCE_IMAGE_TYPES
+from app.schemas.garment import AssetStatus, INTERNAL_IMAGE_TYPES
 
 ALLOWED_IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
 DEFAULT_BRAND_NAME = "Ever 샘플 브랜드"
