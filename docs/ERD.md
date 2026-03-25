@@ -125,7 +125,7 @@ users ──< user_credentials (이메일/비밀번호 인증)
   │         │
   │         └──> garments
   │
-  ├──< generated_avatars (1:0..1)                             ★ MR#3 신규
+  ├──< generated_avatars (1:0..1)                             ★ v3.5 신규
   │
   └──< refresh_tokens
 
@@ -152,7 +152,7 @@ brands ──< sdk_configs ──< fitting_sessions (선택)
 - `users` → `image_fitting_sessions` (1:N) — 2D 이미지 시착 세션 (**Post-MVP**)
 - `image_fitting_sessions` → `image_fit_analyses` (1:N) — Ease 기반 핏 분석 결과 (**Post-MVP**)
 - `image_fit_analyses` → `garment_sizes` — 분석 대상 사이즈 참조 (기존 테이블 공유)
-- `users` → `generated_avatars` (1:0..1) — SAM 3D Body 개인화 아바타 (MR#3 신규, user_id UNIQUE)
+- `users` → `generated_avatars` (1:0..1) — SAM 3D Body 개인화 아바타 (v3.5 신규, user_id UNIQUE)
 
 > **공유 에셋 원칙**: `garment_images`는 3D `asset_status` 파이프라인과 2D `image_fit_status` 파이프라인이 함께 사용하는 canonical source asset이다.
 > 같은 업로드 이미지를 3D 에셋 생성/검수, 2D 속성 인식, 프론트엔드 2D 보조 화면에서 공용 사용하고, 두 경로의 가용 상태만 별도로 관리한다.

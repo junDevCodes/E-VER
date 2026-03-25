@@ -119,7 +119,7 @@ class Settings(BaseSettings):
     # 전체 파이프라인 최대 재시도 횟수 (백그라운드 스캐너 복구 시)
     pipeline_max_retries: int = 3
 
-    # body-avatar (MR#3)
+    # body-avatar
     body_avatar_enabled: bool = False
     sam3d_api_url: str = ""
     sam3d_timeout_seconds: int = 180
