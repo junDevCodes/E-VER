@@ -1,5 +1,6 @@
 "use client";
 
+import AvatarPresetPanel from "@/components/home/AvatarPresetPanel";
 import { Suspense } from "react";
 import { Leva } from "leva";
 import WebcamBackground from "@/components/home/WebcamBackground";
@@ -12,14 +13,13 @@ export default function Home() {
   const toggleDebug = useAppStore((s) => s.toggleDebug);
 
   return (
-    <>
-      {/* 웹캠 + AR 씬: fixed로 전체 뷰포트를 채움 (Sidebar 뒤까지) */}
-      <div className="fixed inset-0 z-0">
-        <WebcamBackground />
-        <Suspense fallback={null}>
-          <VirtualFittingScene />
-        </Suspense>
-      </div>
+    <div className="relative h-screen w-full overflow-hidden bg-[#06090d]">
+      <WebcamBackground />
+      <Suspense>
+        <VirtualFittingScene />
+      </Suspense>
+      <div className="pointer-events-none absolute inset-0 z-20 bg-[radial-gradient(circle_at_top,rgba(163,230,53,0.18),transparent_35%),radial-gradient(circle_at_bottom_right,rgba(34,197,94,0.16),transparent_28%)]" />
+      <AvatarPresetPanel />
 
       {/* UI 오버레이: main 영역(Sidebar 오른쪽) 안에서 표시 */}
       <div className="relative z-10 h-full w-full pointer-events-none">
@@ -50,6 +50,6 @@ export default function Home() {
           />
         </div>
       </div>
-    </>
+    </div>
   );
 }

@@ -9,6 +9,8 @@ export default defineConfig({
     react(),
     dts({
       insertTypesEntry: true,
+      entryRoot: "src",
+      include: ["src/**/*.ts", "src/**/*.tsx"],
     }),
   ],
   build: {
@@ -18,7 +20,16 @@ export default defineConfig({
       fileName: (format) => `index.${format}.js`,
     },
     rollupOptions: {
-      external: ["react", "react-dom"],
+      // Keep React and its JSX runtimes external so consumers like Next.js
+      // resolve them from the app, instead of shipping an incompatible copy.
+      external: [
+        "react",
+        "react-dom",
+        "react/jsx-runtime",
+        "react/jsx-dev-runtime",
+        "zustand",
+        /^zustand\/.*$/,
+      ],
       output: {
         globals: {
           react: "React",
@@ -29,7 +40,7 @@ export default defineConfig({
   },
   test: {
     globals: true,
-    environment: 'jsdom',
-    setupFiles: './src/test/setup.ts',
-  }
+    environment: "jsdom",
+    setupFiles: "./src/test/setup.ts",
+  },
 });

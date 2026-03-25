@@ -215,3 +215,41 @@ async def test_vendor가_다른_브랜드_generate_3d를_요청하면_403(
     )
 
     assert response.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_존재하지_않는_의류에_generate_3d_요청하면_404(
+    async_client: AsyncClient,
+    admin_token: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """존재하지 않는 의류 ID로 요청하면 404를 반환해야 한다."""
+    monkeypatch.setattr(garment_api, "is_generate_3d_enabled", lambda: True)
+
+    fake_id = uuid.uuid4()
+    response = await async_client.post(
+        f"{BASE_URL}/{fake_id}/generate-3d",
+        json={},
+        headers={"Authorization": f"Bearer {admin_token}"},
+    )
+
+    assert response.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_인증_없이_generate_3d_요청하면_401(
+    async_client: AsyncClient,
+    async_session: AsyncSession,
+    test_brand: Brand,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """인증 없이 generate-3d 요청 시 401을 반환해야 한다."""
+    garment = await _create_garment_with_images(async_session, test_brand)
+    monkeypatch.setattr(garment_api, "is_generate_3d_enabled", lambda: True)
+
+    response = await async_client.post(
+        f"{BASE_URL}/{garment.id}/generate-3d",
+        json={},
+    )
+
+    assert response.status_code == 401

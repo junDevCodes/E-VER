@@ -8,7 +8,7 @@ import {
 } from "@mediapipe/tasks-vision";
 
 /** MediaPipe Vision WASM 파일 CDN URL. */
-export const MEDIAPIPE_TASKS_VISION_VERSION = '0.10.33';
+export const MEDIAPIPE_TASKS_VISION_VERSION = '0.10.32';
 export const WASM_FILES_URL =
   `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MEDIAPIPE_TASKS_VISION_VERSION}/wasm`;
 

@@ -4,6 +4,8 @@ export interface EverState {
   isWebcamActive: boolean;
   activeAvatarUrl: string | null;
   activeGarmentUrl: string | null;
+  landmarks: any | null; // MediaPipe Pose landmarks
+  worldLandmarks: any | null; // MediaPipe Pose world landmarks
   fitResult: {
     type: "slim" | "regular" | "oversize" | null;
     suitability: number; // 0 ~ 100
@@ -12,6 +14,7 @@ export interface EverState {
   setWebcamActive: (active: boolean) => void;
   setActiveAvatarUrl: (url: string | null) => void;
   setActiveGarmentUrl: (url: string | null) => void;
+  setLandmarks: (landmarks: any, worldLandmarks: any) => void;
   setFitResult: (result: EverState["fitResult"]) => void;
 }
 
@@ -19,11 +22,13 @@ export const useEverStore = create<EverState>((set) => ({
   isWebcamActive: false,
   activeAvatarUrl: null,
   activeGarmentUrl: null,
+  landmarks: null,
+  worldLandmarks: null,
   fitResult: null,
 
   setWebcamActive: (active) => set({ isWebcamActive: active }),
-
   setActiveAvatarUrl: (url) => set({ activeAvatarUrl: url }),
   setActiveGarmentUrl: (url) => set({ activeGarmentUrl: url }),
+  setLandmarks: (landmarks, worldLandmarks) => set({ landmarks, worldLandmarks }),
   setFitResult: (result) => set({ fitResult: result }),
 }));
