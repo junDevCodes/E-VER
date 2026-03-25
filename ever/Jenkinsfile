@@ -126,20 +126,31 @@ pipeline {
         }
 
         // ── 프론트엔드 이미지 빌드 ──
+        // Jenkins Secret file credential에서 프론트엔드 .env를 주입
+        // → COPY frontend /app/frontend 시 .env 포함 → pnpm build가 자동 로드
+        // → multi-stage이므로 prod 스테이지에 .env 미포함 (빌드 스테이지에서만 사용)
         stage('Build Frontend') {
             when {
                 expression { env.FRONTEND_CHANGED == 'true' }
             }
             steps {
-                dir('ever') {
-                    sh """
-                        docker build \
-                            --target prod \
-                            --file frontend/Dockerfile \
-                            --tag ${IMAGE_FRONTEND}:latest \
-                            --tag ${IMAGE_FRONTEND}:build-${BUILD_NUMBER} \
-                            .
-                    """
+                withCredentials([
+                    file(credentialsId: 'frontend-env', variable: 'FRONTEND_ENV_FILE')
+                ]) {
+                    dir('ever') {
+                        sh '''
+                            cp "$FRONTEND_ENV_FILE" frontend/.env
+
+                            docker build \
+                                --target prod \
+                                --file frontend/Dockerfile \
+                                --tag ever-frontend:latest \
+                                --tag ever-frontend:build-${BUILD_NUMBER} \
+                                .
+
+                            rm -f frontend/.env
+                        '''
+                    }
                 }
             }
         }
