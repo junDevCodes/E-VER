@@ -1,0 +1,363 @@
+# V2 Sprint: Trellis 의류 Cloth Draping 파이프라인
+
+기준일: 2026-03-25
+브랜치: feat/garment-draping
+관련 문서: `plan.md`, `checklist.md`, `history.md`
+
+---
+
+## 목표
+
+**Trellis가 생성한 정적 맨투맨 메쉬를 Blender Cloth Simulation으로 아바타에 드레이핑하여, 런타임에서 동작하는 리깅된 의류 GLB를 생성한다.**
+
+---
+
+## 배경
+
+### 이전 V 스프린트 결과
+
+- V-01~08 (cage 기반 입체화): Surface Deform bind 실패 → BYPASS
+- V-11 (body 추출 + Solidify): garment_L_vol.glb 생성 → 기능적 동작 ✅
+- V-12 (브라우저 검증): rebind 120fps PASS ✅
+- **문제**: garment_L_vol.glb는 바디 셸일 뿐, 옷 실루엣/여유감/디자인이 없음
+
+### 이번 세션에서 시도한 것들 (전부 실패)
+
+| 시도 | 실패 원인 |
+|------|-----------|
+| Shrinkwrap | 앞뒤 연결부 찢어짐 |
+| 레이캐스트 inflation | Trellis 토폴로지 파괴 |
+| 단면 리셰이핑 (납작→타원) | 형태는 나왔으나 구멍/왜곡 |
+| 바디 추출 셸 | 옷처럼 안 보임 |
+
+### 근본 원인
+
+Trellis 메쉬는 이미지→3D 복원물로, 의류 토폴로지가 아니다.
+**메쉬를 직접 변형하는 모든 시도는 토폴로지 파괴로 실패한다.**
+
+### 해결 방향
+
+메쉬를 직접 변형하지 않고, **Cloth Simulation으로 물리적 드레이핑**한다.
+이전 Cloth Sim 실패는 전처리 부재(272K 정점, 관통 시작, pin 없음)가 원인이었으므로,
+전처리를 체계적으로 수행한 후 시뮬한다.
+
+---
+
+## 기술 결정
+
+### D1: Cloth Sim 전처리 순서
+
+1. Decimate 선행 (272K → 5~8K) — 시뮬 안정성 + 성능
+2. 토폴로지 정리 (non-manifold, 중복 버텍스, 노멀)
+3. 바디 위에 배치 (관통 없이, Z축 +20~30cm 위)
+4. Pin 설정 (어깨/칼라 고정)
+
+### D2: Cloth 물성
+
+| 파라미터 | 값 | 근거 |
+|----------|-----|------|
+| Quality Steps | 15 | 8K mesh에 적합, 기본값(5)보다 안정적 |
+| Mass | 0.3 kg/m² | 맨투맨 원단 (면 기모) |
+| Stiffness (Structural) | 15 | 중간 강성 (너무 낮으면 늘어짐) |
+| Stiffness (Bending) | 5 | 적당한 주름 허용 |
+| Damping | 5 | 진동 억제 |
+| Collision Distance | 0.005m | 5mm (바디 관통 방지) |
+| Self Collision | OFF | 단일 레이어 셸이므로 불필요, 성능 절약 |
+
+### D3: Pin 전략
+
+```
+Pin 대상 (Vertex Group "pin_group"):
+  - 양쪽 어깨 꼭대기 (hps 앵커 근처)
+  - 칼라/목 주변 edge loop
+
+효과: 옷걸이에 건 상태 → 중력으로 자연 드레이핑
+Pin weight = 1.0 (완전 고정)
+```
+
+### D4: 시뮬 실패 시 폴백
+
+| 상황 | 판단 기준 | 대응 |
+|------|-----------|------|
+| 시뮬 폭발 | 프레임 10 내 bounding box 10배 초과 | Decimate 비율 더 낮춤, Quality Steps 올림 |
+| 관통 발생 | 시뮬 후 바디와 교차하는 면 존재 | Collision Distance 올림 (5mm → 8mm) |
+| 과도한 늘어짐 | 밑단이 무릎 아래로 처짐 | Stiffness(Structural) 올림 (15 → 25) |
+| 떨어짐 | 옷이 바디에서 이탈 | Pin 영역 확장, Mass 줄임 |
+
+---
+
+## 작업 단계
+
+### Phase 0: 입력물 준비
+
+#### D-00: 입력물 확인 + 작업 환경
+
+- `trellis2_output.glb` 원본 상태 확인 (272K verts, open mesh)
+- `rigged_avatar.glb` 아바타 상태 확인 (19K verts, 126 bones)
+- Blender 버전 확인 (5.x 호환성)
+- 기존 스크립트 자산 확인 (`validate_glb.py`, `auto_rig_weight_transfer.py`)
+
+---
+
+### Phase 1: Trellis 메쉬 전처리
+
+#### D-01: Decimate
+
+**목표**: 272K → 5~8K 정점으로 축소
+
+**방법**:
+1. Decimate modifier (Collapse)
+2. ratio 계산: target / current = 8000 / 272000 ≈ 0.03
+3. UV 보존: Decimate > Use Face Area (텍스처 UV 최대 보존)
+4. Apply
+
+**검증**:
+- 정점 수 5K~8K 범위
+- 실루엣이 맨투맨으로 인식 가능
+- UV 좌표 존재 확인
+
+#### D-02: 토폴로지 정리
+
+**목표**: Cloth Sim이 안정적으로 동작할 수 있는 메쉬
+
+**방법**:
+1. Merge by Distance (threshold 0.0001m)
+2. Select Non-Manifold → 구멍 채우기 (Fill, F키) 또는 Grid Fill
+3. Recalculate Normals (Shift+N)
+4. Loose 버텍스/엣지 삭제
+5. (선택) 목/밑단/소매 구멍을 임시 Fill → 시뮬 후 재오픈
+
+**검증**:
+- Non-manifold edge = 경계 엣지만 (구멍 의도적 엣지)
+- 뒤집힌 노멀 0개
+- Loose 요소 0개
+
+#### D-03: 바디 위 배치 + 스케일 정렬
+
+**목표**: 의류가 바디를 관통하지 않는 시작 위치
+
+**방법**:
+1. 아바타 어깨 높이 측정 (Z ≈ 1.40m)
+2. 의류를 어깨 높이 + 25cm (Z ≈ 1.65m) 에 배치
+3. 의류 스케일을 아바타 어깨 폭에 대략 맞춤
+4. Apply All Transforms (Ctrl+A)
+5. 정면/측면에서 관통 없음 확인
+
+**검증**:
+- 의류와 바디 메쉬 사이 최소 거리 > 0 (관통 없음)
+- 의류가 바디 위에 "떠 있는" 상태
+
+#### D-04: Pin Vertex Group 설정
+
+**목표**: 시뮬 중 어깨/칼라 고정
+
+**방법**:
+1. Edit Mode에서 어깨 꼭대기 + 칼라 주변 버텍스 선택
+2. Vertex Group "pin_group" 생성 → Assign (weight 1.0)
+3. 선택 영역: 전체 버텍스의 3~5% 정도 (너무 많으면 드레이핑 안 됨)
+
+**검증**:
+- pin_group에 50~200개 버텍스 할당
+- 어깨 양쪽 대칭 확인
+
+---
+
+### Phase 2: Cloth Simulation
+
+#### D-05: Cloth + Collision 설정
+
+**목표**: 시뮬 실행 준비
+
+**방법**:
+1. 아바타 body_mesh에 Collision modifier 추가
+   - Thickness Outer: 0.005m (5mm)
+   - Damping: 0.5
+2. 의류 메쉬에 Cloth modifier 추가
+   - D2 물성표 적용
+   - Pin Group: "pin_group"
+   - Gravity: -9.81 m/s² (기본값)
+3. 시뮬 프레임 설정
+   - Start: 1
+   - End: 80 (약 3초, 안정화 충분)
+   - Cache: 메모리
+
+#### D-06: 시뮬 실행 + 안정화
+
+**목표**: 의류가 바디 위에 자연스럽게 드레이핑
+
+**방법**:
+1. Timeline에서 Play 또는 `bpy.ops.ptcache.bake(bake=True)`
+2. 프레임 40~60 사이에서 안정화 확인
+3. 최종 프레임에서 형태 확인:
+   - 어깨선이 바디 어깨 위에 있는가
+   - 소매가 팔을 감싸고 있는가
+   - 밑단이 자연스러운 높이인가
+   - 관통 없는가
+
+**실패 시 D4 폴백 참조**
+
+#### D-07: 시뮬 결과 확정
+
+**목표**: 드레이핑 형태를 정적 메쉬로 확정
+
+**방법**:
+1. 최적 프레임으로 이동 (안정화 완료 시점)
+2. Cloth modifier Apply
+3. 형태가 확정된 정적 메쉬 획득
+4. (선택) Smooth Vertices 1~2회 (미세 울퉁불퉁 정리)
+5. (선택) 시뮬 전 임시 Fill한 구멍 재오픈
+
+---
+
+### Phase 3: 리깅 + Export
+
+#### D-08: Data Transfer (가중치 전사)
+
+**목표**: 아바타 가중치를 의류에 전사
+
+**방법**:
+1. 의류 메쉬 선택 → Data Transfer modifier 추가
+2. Source: body_mesh (아바타)
+3. Vertex Data > Vertex Groups 활성화
+4. Mapping: Nearest Face Interpolated
+5. Generate Data Layers → Apply
+6. 또는 기존 `auto_rig_weight_transfer.py` 활용 (검증됨)
+
+**검증**:
+- 필수 본 Vertex Group 존재: root, c_spine0~3, l/r_clavicle, l/r_uparm, l/r_lowarm
+- 미가중 버텍스 0개
+
+#### D-09: Armature 연결 + Weight 보정
+
+**목표**: MHR 스켈레톤에 연결하고 가중치 품질 확보
+
+**방법**:
+1. 의류 선택 → Shift+아바타 Armature → Ctrl+P → Armature Deform (Keep existing)
+2. 가중치 정리:
+   - threshold 0.01 미만 제거
+   - 정규화 (합 = 1.0)
+3. 수동 보정 우선순위:
+   - 겨드랑이 (clavicle/uparm 경계)
+   - 목 (c_neck/c_spine3 경계)
+   - 소매 끝 (lowarm/wrist 경계)
+   - 밑단 (spine0 고정, 하체 번짐 방지)
+
+#### D-10: 5포즈 QA
+
+**목표**: 기본 포즈에서 관통/찢어짐 없음 확인
+
+**포즈**:
+1. T-pose — 어깨선, 겨드랑이
+2. A-pose — 어깨 seam, 가슴 볼륨
+3. 팔꿈치 90° — 소매 접힘/뒤집힘
+4. 팔 올림 90° — 겨드랑이 찢어짐, 밑단 상승
+5. 상체 twist 20° — 목/어깨/밑단 안정성
+
+**합격**: 심한 관통/찢어짐 없음 (경미한 클리핑은 허용)
+**불합격 시**: D-09 Weight 보정 반복
+
+#### D-11: GLB Export + 검증
+
+**목표**: 런타임 호환 GLB 생성
+
+**방법**:
+1. Armature + 의류 메쉬만 선택
+2. Export glTF:
+   - Format: .glb
+   - Selected Objects: ON
+   - Apply Modifiers: ON
+   - Export Skins: ON
+   - Include All Bone Influences: ON
+   - Animations: OFF
+3. `validate_glb.py --type upper` 실행
+4. `ever/frontend/public/models/` 에 배치
+
+**검증**:
+- validate_glb.py 8/8 PASS
+- SkinnedMesh 존재
+- JOINTS_0 + WEIGHTS_0 존재
+- 필수 본 전부 존재
+- 파일 크기 < 2MB
+
+---
+
+### Phase 4: 런타임 검증
+
+#### D-12: 브라우저 rebind 검증
+
+**목표**: 기존 TryOnScene에서 로드 + 포즈 추종 확인
+
+**방법**:
+1. `garment_L_drape.glb`를 public/models/에 배치
+2. TryOnScene 드롭다운에서 선택
+3. 프리셋 9종 포즈 테스트
+4. fps 측정
+
+**합격**: 9종 포즈 추종 + 30fps 이상 + 관통 없음
+
+---
+
+## 실행 순서
+
+```
+Phase 0 — 입력물 준비 (10분)
+  D-00: 환경/에셋 확인
+
+Phase 1 — 전처리 (Blender 스크립트, 30분)
+  D-01: Decimate (272K → 8K)
+  D-02: 토폴로지 정리
+  D-03: 바디 위 배치
+  D-04: Pin 설정
+
+Phase 2 — Cloth Simulation (30분~1시간)
+  D-05: Cloth + Collision 설정
+  D-06: 시뮬 실행 + 안정화
+  D-07: 결과 확정
+
+Phase 3 — 리깅 + Export (1시간)
+  D-08: Data Transfer
+  D-09: Armature 연결 + Weight 보정
+  D-10: 5포즈 QA (실패 시 D-09 반복)
+  D-11: GLB Export + validate
+
+Phase 4 — 런타임 검증 (20분)
+  D-12: 브라우저 rebind + 프리셋 포즈 + fps
+```
+
+---
+
+## 완료 기준
+
+1. Trellis 디자인 기반 드레이핑된 의류 GLB 1벌 생성
+2. validate_glb.py 8/8 PASS
+3. 5포즈 QA 통과 (심한 관통/찢어짐 없음)
+4. 브라우저 rebind + 포즈 추종 + 30fps
+5. Trellis 원본의 시각적 특성(줄무늬 패턴 등) 유지
+
+## No-Go 조건
+
+1. Decimate 후 메쉬가 맨투맨으로 인식 불가 → Decimate 비율 조정
+2. Cloth Sim 3회 시도 후에도 폭발 → 방법 B(직접 모델링)로 전환
+3. 5포즈 QA 3회 반복 후에도 불합격 → Weight 전사 방식 변경
+4. 런타임 30fps 미달 → Decimate 추가 (8K → 5K)
+
+---
+
+## 산출물
+
+| 파일 | 설명 |
+|------|------|
+| `scripts/blender_drape_garment.py` | 전처리 + Cloth Sim + 확정 자동화 |
+| `ever/frontend/public/models/garment_L_drape.glb` | 최종 리깅된 의류 |
+
+---
+
+## 참조
+
+| 파일 | 용도 |
+|------|------|
+| `ever/frontend/public/models/trellis2_output.glb` | 입력 메쉬 (272K verts) |
+| `ever/frontend/public/models/rigged_avatar.glb` | 아바타 (19K verts, 126 bones) |
+| `scripts/validate_glb.py` | GLB 검증 |
+| `scripts/blender/auto_rig_weight_transfer.py` | Weight Transfer 참조 |
+| `scripts/blender_extract_garment.py` | body 추출 참조 |
