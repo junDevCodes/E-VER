@@ -50,6 +50,12 @@ services:
       - UPLOAD_DIR=/data/uploads
       - ASSETS_DIR=/data/assets
       - BLENDER_PATH=/usr/local/bin/blender
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
     networks:
       - app_frontend     # Nginx에서 프록시 수신
       - app_backend      # DB/Redis 접근

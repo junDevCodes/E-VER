@@ -87,15 +87,20 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     logger.info("데이터베이스 테이블 생성 완료")
 
     async with async_session_factory() as db:
-        await seed_admin_user(db)
-        await seed_sample_garment(db)
-        await seed_body_presets(db)
-        await update_preset_model_urls(db)
+        if settings.startup_seed_admin_enabled:
+            await seed_admin_user(db)
+        if settings.startup_seed_demo_data_enabled:
+            await seed_sample_garment(db)
+            await seed_body_presets(db)
+            await update_preset_model_urls(db)
         await db.commit()
 
     # 백그라운드 스캐너 시작 — 미처리 의류를 주기적으로 탐지하여 파이프라인을 실행한다.
-    start_background_scanner()
-    logger.info("백그라운드 에셋 파이프라인 스캐너를 시작했습니다.")
+    if settings.background_scanner_enabled:
+        start_background_scanner()
+        logger.info("백그라운드 에셋 파이프라인 스캐너를 시작했습니다.")
+    else:
+        logger.info("백그라운드 스캐너 비활성화 (BACKGROUND_SCANNER_ENABLED=false)")
 
     yield
 

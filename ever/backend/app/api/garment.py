@@ -412,10 +412,14 @@ async def upload_garment_images(
     await db.commit()
 
     # front 이미지 업로드 시에만 파이프라인 자동 트리거
-    if image_type == "front" and garment.asset_status in {
-        PipelineStage.UPLOADED,
-        PipelineStage.RIGGING_FAILED,
-    }:
+    if (
+        settings.auto_pipeline_on_front_upload
+        and image_type == "front"
+        and garment.asset_status in {
+            PipelineStage.UPLOADED,
+            PipelineStage.RIGGING_FAILED,
+        }
+    ):
         asyncio.ensure_future(pipeline_service.maybe_trigger_pipeline(garment_id))
 
     return [GarmentImageResponse.model_validate(img) for img in images]

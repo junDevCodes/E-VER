@@ -124,6 +124,17 @@ class Settings(BaseSettings):
     sam3d_api_url: str = ""
     sam3d_timeout_seconds: int = 180
 
+    # --- E2E 제어 플래그 ---
+    # front 업로드 시 파이프라인 자동 트리거 (기본: 활성)
+    auto_pipeline_on_front_upload: bool = True
+    # 백그라운드 스캐너 (기본: 활성)
+    background_scanner_enabled: bool = True
+    # 시드 분리: admin만 / 데모 데이터 포함 (기본: 둘 다 활성)
+    startup_seed_admin_enabled: bool = True
+    startup_seed_demo_data_enabled: bool = True
+    # E2E 전용: register 응답에 이메일 인증 토큰 노출 (기본: 비활성)
+    e2e_expose_verify_token: bool = False
+
     @field_validator("trellis_provider")
     @classmethod
     def validate_trellis_provider(cls, value: str) -> str:

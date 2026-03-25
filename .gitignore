@@ -238,3 +238,8 @@ __MACOSX/
 scripts/test_output/
 scripts/garment.jpg
 scripts/person.jpg
+
+# E2E 테스트 결과
+e2e_results/
+ever/e2e_results/
+ever/backend/e2e_results/
