@@ -9,8 +9,8 @@
 // ─── Constants ───
 
 const API_BASE =
-  process.env.NEXT_PUBLIC_API_BASE_URL?.replace(/\/+$/, "") ?? "";
-const AUTH_PREFIX = `${API_BASE}/api/v1/auth`;
+  process.env.NEXT_PUBLIC_EVER_API_BASE_URL?.replace(/\/+$/, "") ?? "";
+const AUTH_PREFIX = `${API_BASE}/auth`;
 
 const SESSION_STORAGE_KEY = "ever_auth_session";
 

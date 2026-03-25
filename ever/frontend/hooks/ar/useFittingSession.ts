@@ -14,8 +14,8 @@ import { useAppStore } from '@/lib/ar/store';
 
 /** API 기본 URL을 구성한다 (sendBeacon 용). */
 function resolveApiBase(): string {
-  const configured = process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, '');
-  return configured ?? (process.env.NODE_ENV === 'development' ? 'http://localhost:8000' : '');
+  const configured = process.env.NEXT_PUBLIC_EVER_API_BASE_URL?.replace(/\/$/, '');
+  return configured ?? '/api/v1';
 }
 
 export function useFittingSession(
@@ -165,7 +165,7 @@ export function useFittingSession(
 
       // sendBeacon으로 비동기 종료 요청을 보낸다
       const apiBase = resolveApiBase();
-      const url = `${apiBase}/api/v1/fitting-sessions/${session.sessionId}`;
+      const url = `${apiBase}/fitting-sessions/${session.sessionId}`;
 
       navigator.sendBeacon(
         url,
