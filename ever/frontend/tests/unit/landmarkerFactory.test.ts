@@ -26,8 +26,7 @@ describe('landmarkerFactory 상수', () => {
       dependencies: Record<string, string>;
     };
 
-    const depVersion = packageJson.dependencies['@mediapipe/tasks-vision'].replace(/^[\^~>=<]+/, '');
-    expect(depVersion).toBe(
+    expect(packageJson.dependencies['@mediapipe/tasks-vision']).toBe(
       MEDIAPIPE_TASKS_VISION_VERSION,
     );
   });
