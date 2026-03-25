@@ -1,6 +1,6 @@
 import { createAbortError } from './errors'
 
-const MEDIAPIPE_TASKS_VISION_VERSION = '0.10.32'
+const MEDIAPIPE_TASKS_VISION_VERSION = '0.10.34'
 
 export const POSE_LITE_WASM_ROOT =
   `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MEDIAPIPE_TASKS_VISION_VERSION}/wasm`
