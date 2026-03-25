@@ -1,8 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { EverClient, type BodyPreset } from "@/sdk/src";
-import { useEverStore } from "@/sdk/src/store/useEverStore";
+import { EverClient, type BodyPreset, useEverStore } from "@/sdk/src";
 
 type PresetGender = "female" | "male";
 type PanelState = "loading" | "ready" | "error";
@@ -31,7 +30,8 @@ function sortPresets(items: BodyPreset[]): BodyPreset[] {
 
 export default function AvatarPresetPanel() {
   const client = useMemo(
-    () => new EverClient(process.env.NEXT_PUBLIC_EVER_API_BASE_URL ?? "/api/v1"),
+    () =>
+      new EverClient(process.env.NEXT_PUBLIC_EVER_API_BASE_URL ?? "/api/v1"),
     [],
   );
   const { activeAvatarUrl, setActiveAvatarUrl } = useEverStore();
@@ -73,7 +73,9 @@ export default function AvatarPresetPanel() {
           return;
         }
 
-        setError(getErrorMessage(error, "아바타 프리셋을 불러오지 못했습니다."));
+        setError(
+          getErrorMessage(error, "아바타 프리셋을 불러오지 못했습니다."),
+        );
         setStatus("error");
       }
     }
@@ -170,7 +172,8 @@ export default function AvatarPresetPanel() {
                 </div>
 
                 <p className="mt-3 text-sm text-white/65">
-                  {preset.upper_body_silhouette} · {preset.torso_or_pelvis_profile}
+                  {preset.upper_body_silhouette} ·{" "}
+                  {preset.torso_or_pelvis_profile}
                 </p>
 
                 <div className="mt-3 flex flex-wrap gap-2 text-xs text-white/55">

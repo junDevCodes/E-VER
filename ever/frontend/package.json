@@ -4,7 +4,6 @@
     "@pixiv/three-vrm": "^3.5.1",
     "@react-three/drei": "^10.7.7",
     "@react-three/fiber": "^9.5.0",
-    "@ssafy-mhk/e-ver": "link:../sdk",
     "github-slugger": "^2.0.0",
     "leva": "^0.10.1",
     "lucide-react": "^0.577.0",
@@ -40,7 +39,8 @@
     "dev": "next dev",
     "lint": "eslint",
     "start": "next start",
-    "test:unit": "vitest run"
+    "test:unit": "vitest run",
+    "tsc": "tsc --noEmit"
   },
   "version": "0.1.0"
 }

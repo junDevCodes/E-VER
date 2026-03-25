@@ -20,7 +20,7 @@ import type { Landmark } from '../contracts'
 function makeLandmarks({ visibility = 0.9, yHead = 0.1, yAnkle = 0.85, xCenter = 0.5 } = {}): Landmark[] {
   const landmarks: Landmark[] = []
   for (let i = 0; i < 33; i++) {
-    let x = xCenter
+    const x = xCenter
     let y = 0.5
     if (i === 0) y = yHead
     if (i === 27 || i === 28) y = yAnkle

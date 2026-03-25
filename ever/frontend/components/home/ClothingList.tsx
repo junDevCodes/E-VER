@@ -1,13 +1,12 @@
 "use client";
-/* eslint-disable @next/next/no-img-element */
 
 import { useEffect, useMemo, useState } from "react";
 import {
   EverClient,
   type GarmentDetail,
   type GarmentSummary,
+  useEverStore,
 } from "@/sdk/src";
-import { useEverStore } from "@/sdk/src/store/useEverStore";
 
 type PanelState = "loading" | "ready" | "error";
 
@@ -64,7 +63,8 @@ function pickPreviewUrl(
 
 export default function ClothingList() {
   const client = useMemo(
-    () => new EverClient(process.env.NEXT_PUBLIC_EVER_API_BASE_URL ?? "/api/v1"),
+    () =>
+      new EverClient(process.env.NEXT_PUBLIC_EVER_API_BASE_URL ?? "/api/v1"),
     [],
   );
   const { activeGarmentUrl, setActiveGarmentUrl } = useEverStore();
@@ -165,7 +165,8 @@ export default function ClothingList() {
           백엔드 의류 3D 모델
         </h2>
         <p className="mt-2 text-sm leading-6 text-white/65">
-          공개 상품 목록 API에서 모델 정보를 받아오고, 준비된 GLB를 즉시 씬에 반영합니다.
+          공개 상품 목록 API에서 모델 정보를 받아오고, 준비된 GLB를 즉시 씬에
+          반영합니다.
         </p>
       </div>
 
@@ -230,6 +231,7 @@ export default function ClothingList() {
                   </div>
 
                   <div className="h-20 w-20 overflow-hidden rounded-2xl border border-white/10 bg-white/90 shadow-inner shadow-black/10">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
                       src={thumbnailSrc}
                       alt={item.name}

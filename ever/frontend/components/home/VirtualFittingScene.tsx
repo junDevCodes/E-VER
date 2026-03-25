@@ -3,7 +3,7 @@
 import dynamic from "next/dynamic";
 import { Suspense } from "react";
 import { useStoreBridge } from "@/lib/ar/storeBridge";
-import { useEverStore } from "@/sdk/src/store/useEverStore";
+import { useEverStore } from "@/sdk/src";
 
 const ARScene = dynamic(
   () =>
