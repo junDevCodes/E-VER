@@ -13,7 +13,6 @@
     "noEmit": true,
     "paths": {
       "@/*": ["./*"],
-      "@/sdk/*": ["./sdk/*"],
       "@general/*": ["./tests/general/*"]
     },
     "plugins": [

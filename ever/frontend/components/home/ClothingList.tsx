@@ -6,7 +6,7 @@ import {
   type GarmentDetail,
   type GarmentSummary,
   useEverStore,
-} from "@/sdk/src";
+} from "@ssafy-mhk/e-ver";
 
 type PanelState = "loading" | "ready" | "error";
 
