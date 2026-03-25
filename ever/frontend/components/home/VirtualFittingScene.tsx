@@ -1,5 +1,6 @@
 "use client";
 
+import { ErrorBoundary } from "react-error-boundary";
 import {
   EverCanvas,
   AvatarModel,
@@ -14,10 +15,14 @@ export default function VirtualFittingScene() {
     <div className="absolute inset-0 pointer-events-none z-10 transition-opacity duration-700">
       <EverCanvas>
         {/* 아바타 렌더링 */}
-        <AvatarModel url={activeAvatarUrl} />
+        <ErrorBoundary fallback={null} resetKeys={[activeAvatarUrl]}>
+          <AvatarModel url={activeAvatarUrl} />
+        </ErrorBoundary>
 
         {/* 의류 렌더링 (리깅 바인딩 포함) */}
-        <GarmentModel url={activeGarmentUrl} />
+        <ErrorBoundary fallback={null} resetKeys={[activeGarmentUrl]}>
+          <GarmentModel url={activeGarmentUrl} />
+        </ErrorBoundary>
       </EverCanvas>
     </div>
   );

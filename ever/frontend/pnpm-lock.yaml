@@ -21,8 +21,8 @@ importers:
         specifier: ^9.5.0
         version: 9.5.0(@types/react@19.2.14)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(three@0.183.2)
       '@ssafy-mhk/e-ver':
-        specifier: ^1.0.2
-        version: 1.0.2(@types/react@19.2.14)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(use-sync-external-store@1.6.0(react@19.2.3))
+        specifier: file:/home/ssafy/Desktop/S14P21M104/ever/sdk/.tarballs/ssafy-mhk-e-ver-1.0.2.tgz
+        version: file:../sdk/.tarballs/ssafy-mhk-e-ver-1.0.2.tgz(@types/react@19.2.14)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(use-sync-external-store@1.6.0(react@19.2.3))
       github-slugger:
         specifier: ^2.0.0
         version: 2.0.0
@@ -41,6 +41,9 @@ importers:
       react-dom:
         specifier: 19.2.3
         version: 19.2.3(react@19.2.3)
+      react-error-boundary:
+        specifier: ^6.1.1
+        version: 6.1.1(react@19.2.3)
       react-markdown:
         specifier: ^10.1.0
         version: 10.1.0(@types/react@19.2.14)(react@19.2.3)
@@ -1190,8 +1193,9 @@ packages:
   '@rtsao/scc@1.1.0':
     resolution: {integrity: sha512-zt6OdqaDoOnJ1ZYsCYGt9YmWzDXl4vQdKTyJev62gFhRGKdx7mcT54V9KIjg+d2wi9EXsPvAPKe7i7WjfVWB8g==}
 
-  '@ssafy-mhk/e-ver@1.0.2':
-    resolution: {integrity: sha512-3vpXX99eZsqFNW3SveJJJoTZjXpZtUl3BWStsBiqCU12pcoBw5OdHPH27q52qMQZ5QEkQqpt2nyQ6Ba4rnOQcw==}
+  '@ssafy-mhk/e-ver@file:../sdk/.tarballs/ssafy-mhk-e-ver-1.0.2.tgz':
+    resolution: {integrity: sha512-4Okc5DMAxLpE2/dTNOCbh9Ze5JEhdJXVEz6MiOoToEps6SvZ2FytxCIQajgxwsTn851VKzu/YfJXS2/SEnCL7Q==, tarball: file:../sdk/.tarballs/ssafy-mhk-e-ver-1.0.2.tgz}
+    version: 1.0.2
     peerDependencies:
       react: '>=16.8.0'
       react-dom: '>=16.8.0'
@@ -3258,6 +3262,11 @@ packages:
     peerDependencies:
       react: '>= 16.8'
 
+  react-error-boundary@6.1.1:
+    resolution: {integrity: sha512-BrYwPOdXi5mqkk5lw+Uvt0ThHx32rCt3BkukS4X23A2AIWDPSGX6iaWTc0y9TU/mHDA/6qOSGel+B2ERkOvD1w==}
+    peerDependencies:
+      react: ^18.0.0 || ^19.0.0
+
   react-is@16.13.1:
     resolution: {integrity: sha512-24e6ynE2H+OKt4kqsOvNd8kBpV65zoxbA4BVsEOB3ARVWQki/DHzaUoC5KuON/BiccDaCCTZBuOcfZs70kR8bQ==}
 
@@ -4859,7 +4868,7 @@ snapshots:
 
   '@rtsao/scc@1.1.0': {}
 
-  '@ssafy-mhk/e-ver@1.0.2(@types/react@19.2.14)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(use-sync-external-store@1.6.0(react@19.2.3))':
+  '@ssafy-mhk/e-ver@file:../sdk/.tarballs/ssafy-mhk-e-ver-1.0.2.tgz(@types/react@19.2.14)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(use-sync-external-store@1.6.0(react@19.2.3))':
     dependencies:
       '@mediapipe/tasks-vision': 0.10.32
       '@pixiv/three-vrm': 3.5.1(three@0.183.2)
@@ -7325,6 +7334,10 @@ snapshots:
       attr-accept: 2.2.5
       file-selector: 0.5.0
       prop-types: 15.8.1
+      react: 19.2.3
+
+  react-error-boundary@6.1.1(react@19.2.3):
+    dependencies:
       react: 19.2.3
 
   react-is@16.13.1: {}
