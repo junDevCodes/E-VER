@@ -189,6 +189,19 @@ class TestCreateBrand:
 
         assert response.status_code == 422
 
+    @pytest.mark.asyncio
+    async def test_중복_브랜드명_생성_시_409를_반환한다(
+        self, async_client: AsyncClient, admin_token: str, sample_brand: Brand
+    ):
+        response = await async_client.post(
+            BASE_URL,
+            headers={"Authorization": f"Bearer {admin_token}"},
+            json={"name": sample_brand.name.lower()},
+        )
+
+        assert response.status_code == 409
+        assert response.json()["detail"] == "이미 사용 중인 업체명입니다."
+
 
 class TestUpdateBrand:
     """PUT /api/v1/brands/{id} 엔드포인트를 검증한다."""
@@ -281,6 +294,27 @@ class TestUpdateBrand:
         )
 
         assert response.status_code == 422
+
+    @pytest.mark.asyncio
+    async def test_다른_활성_브랜드명과_중복되게_수정하면_409를_반환한다(
+        self,
+        async_client: AsyncClient,
+        admin_token: str,
+        async_session: AsyncSession,
+        sample_brand: Brand,
+    ):
+        other_brand = Brand(name="다른브랜드")
+        async_session.add(other_brand)
+        await async_session.flush()
+
+        response = await async_client.put(
+            f"{BASE_URL}/{sample_brand.id}",
+            headers={"Authorization": f"Bearer {admin_token}"},
+            json={"name": other_brand.name.upper()},
+        )
+
+        assert response.status_code == 409
+        assert response.json()["detail"] == "이미 사용 중인 업체명입니다."
 
 
 class TestDeleteBrand:

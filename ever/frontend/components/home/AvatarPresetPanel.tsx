@@ -73,9 +73,7 @@ export default function AvatarPresetPanel() {
           return;
         }
 
-        setError(
-          getErrorMessage(error, "아바타 프리셋을 불러오지 못했습니다."),
-        );
+        setError(getErrorMessage(error, "아바타 프리셋을 불러오지 못했습니다."));
         setStatus("error");
       }
     }

@@ -15,14 +15,10 @@ describe("garmentInstance runtime skinning", () => {
       },
     }));
 
-    const { createGarmentInstance } =
-      await import("@/lib/ar/garment/garmentInstance");
+    const { createGarmentInstance } = await import("@/lib/ar/garment/garmentInstance");
     const scene = new THREE.Group();
     scene.add(
-      new THREE.Mesh(
-        new THREE.BoxGeometry(1, 1, 1),
-        new THREE.MeshBasicMaterial(),
-      ),
+      new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial()),
     );
 
     const instance = createGarmentInstance(scene, {
@@ -38,19 +34,20 @@ describe("garmentInstance runtime skinning", () => {
 
   it("정점 수가 많아도 런타임 스키닝 경로를 유지해야 한다", async () => {
     vi.resetModules();
-    vi.doMock("@/lib/rigging/simpleSkinning", () => ({
-      createSimpleSkinning: (mesh: THREE.Mesh) => {
-        const skinned = new THREE.SkinnedMesh(mesh.geometry, mesh.material);
-        const bone = new THREE.Bone();
-        bone.name = "Chest";
-        skinned.add(bone);
-        skinned.bind(new THREE.Skeleton([bone]));
-        return skinned;
-      },
+    const createSimpleSkinning = vi.fn((mesh: THREE.Mesh) => {
+      const skinned = new THREE.SkinnedMesh(mesh.geometry, mesh.material);
+      const bone = new THREE.Bone();
+      bone.name = "Chest";
+      skinned.add(bone);
+      skinned.bind(new THREE.Skeleton([bone]));
+      return skinned;
+    });
+
+    vi.doMock("@/lib/ar/rigging/simpleSkinning", () => ({
+      createSimpleSkinning,
     }));
 
-    const { createGarmentInstance } =
-      await import("@/lib/ar/garment/garmentInstance");
+    const { createGarmentInstance } = await import("@/lib/ar/garment/garmentInstance");
     const scene = new THREE.Group();
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute(
@@ -63,7 +60,9 @@ describe("garmentInstance runtime skinning", () => {
       enableRuntimeBoneFallback: true,
     });
 
-    expect(instance.skinnedMeshes.length).toBeGreaterThanOrEqual(1);
+    expect(createSimpleSkinning).toHaveBeenCalledTimes(1);
+    expect(instance.skinnedMeshes).toHaveLength(1);
+    expect(instance.bones.get("Chest")).toHaveLength(1);
 
     vi.doUnmock("@/lib/ar/rigging/simpleSkinning");
     vi.resetModules();
