@@ -1,33 +1,24 @@
 "use client";
 
-import { Suspense } from "react";
-import dynamic from "next/dynamic";
-import { useAppStore } from "@/lib/ar/store";
-import { useStoreBridge } from "@/lib/ar/storeBridge";
-import { useEverStore } from "@/sdk/src/store/useEverStore";
-
-const ARScene = dynamic(
-  () =>
-    import("@/components/ar/scene/ARScene").then((mod) => ({
-      default: mod.ARScene,
-    })),
-  { ssr: false },
-);
+import {
+  EverCanvas,
+  AvatarModel,
+  GarmentModel,
+  useEverStore,
+} from "@ssafy-mhk/e-ver";
 
 export default function VirtualFittingScene() {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const activeGarmentUrl = useEverStore((state: any) => state.activeGarmentUrl) as string | null;
-
-  // ClothingList에서 선택한 garment URL → AR store로 동기화
-  useStoreBridge(activeGarmentUrl);
+  const { activeAvatarUrl, activeGarmentUrl } = useEverStore();
 
   return (
-    <div className="absolute inset-0 w-full h-full z-10 pointer-events-none">
-      <div className="pointer-events-auto w-full h-full">
-        <Suspense fallback={null}>
-          <ARScene />
-        </Suspense>
-      </div>
+    <div className="absolute inset-0 pointer-events-none z-10 transition-opacity duration-700">
+      <EverCanvas>
+        {/* 아바타 렌더링 */}
+        <AvatarModel url={activeAvatarUrl} />
+
+        {/* 의류 렌더링 (리깅 바인딩 포함) */}
+        <GarmentModel url={activeGarmentUrl} />
+      </EverCanvas>
     </div>
   );
 }

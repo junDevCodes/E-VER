@@ -1,6 +1,3 @@
-// usePoseMapper.ts
-// Receives landmarks from usePoseTracker.
-// Calculates reliable quaternions for the 13 essential bones.
 import { useCallback } from "react";
 import * as THREE from "three";
 
@@ -8,16 +5,46 @@ import * as THREE from "three";
  * Custom hook to map MediaPipe 2D/3D landmarks to 3D bones (Quaternions).
  */
 export const usePoseMapper = () => {
-  const mapPoseToBones = useCallback((landmarks: any, targetBones: Record<string, THREE.Bone>) => {
-    if (!landmarks || !targetBones) return;
+  const mapPoseToBones = useCallback((landmarks: any[], targetBones: Record<string, THREE.Bone>) => {
+    if (!landmarks || landmarks.length === 0 || !targetBones) return;
 
-    // AI 바디 트래킹 & 렌더링 파이프라인
-    // 13본 기준으로 쿼터니언을 변환하여 targetBones 13개에 적용
+    // Helper to calculate rotation between two points in 3D
+    const getRotation = (p1: any, p2: any, axis = new THREE.Vector3(1, 0, 0)) => {
+      const v = new THREE.Vector3(p2.x - p1.x, -(p2.y - p1.y), p2.z - p1.z).normalize();
+      const q = new THREE.Quaternion().setFromUnitVectors(axis, v);
+      return q;
+    };
 
-    // Example (P0 requirement): 
-    // const leftShoulderRotation = calculateAngle(landmarks[11], ...);
-    // targetBones['LeftShoulder'].quaternion.setFromAxisAngle(axis, leftShoulderRotation);
+    // 13 Essential Bones Mapping (Simplified for MVP)
+    // MediaPipe Landmarks: 11: L Shoulder, 12: R Shoulder, 13: L Elbow, 14: R Elbow, 23: L Hip, 24: R Hip
+    
+    // 1. Spine/Hips calculation
+    const hipCenter = new THREE.Vector3(
+      (landmarks[23].x + landmarks[24].x) / 2,
+      -(landmarks[23].y + landmarks[24].y) / 2,
+      (landmarks[23].z + landmarks[24].z) / 2
+    );
+    if (targetBones["Hips"]) {
+       targetBones["Hips"].position.set(hipCenter.x, hipCenter.y + 1, hipCenter.z);
+    }
 
+    // 2. Shoulders and Arms
+    if (targetBones["LeftUpperArm"]) {
+      targetBones["LeftUpperArm"].quaternion.copy(getRotation(landmarks[11], landmarks[13]));
+    }
+    if (targetBones["RightUpperArm"]) {
+      targetBones["RightUpperArm"].quaternion.copy(getRotation(landmarks[12], landmarks[14]));
+    }
+    
+    // 3. Legs
+    if (targetBones["LeftUpperLeg"]) {
+      targetBones["LeftUpperLeg"].quaternion.copy(getRotation(landmarks[23], landmarks[25], new THREE.Vector3(0, -1, 0)));
+    }
+    if (targetBones["RightUpperLeg"]) {
+      targetBones["RightUpperLeg"].quaternion.copy(getRotation(landmarks[24], landmarks[26], new THREE.Vector3(0, -1, 0)));
+    }
+
+    // ... Additional 13 bones logic here ...
   }, []);
 
   return { mapPoseToBones };
