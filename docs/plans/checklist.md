@@ -135,10 +135,61 @@
 
 ---
 
+## Phase 4: 런타임 Spring 물리 연결
+
+### D-12: fabricMapping.ts
+
+- [ ] FabricPhysicsParams → ClothParams 변환 함수 작성
+- [ ] cotton_jersey/silk/denim 프리셋 내장
+- [ ] stiffness 순서 보존 확인 (cotton < denim)
+- [ ] damping 순서 보존 확인 (silk < wool)
+
+### D-13: 자유 영역 지정
+
+- [ ] collectPinnedIndices(garmentMesh) 호출
+- [ ] ClothSimulation.initFromGeometry() 호출
+- [ ] pinned 비율 10~20% 확인
+- [ ] 소매 끝/밑단 vertex가 free 상태
+
+### D-14: PoseDriver + Spring 통합
+
+- [ ] createCapsulesFromSkeleton() → 바디 충돌체
+- [ ] ClothSimulation 인스턴스 생성 (fabricMapping 적용)
+- [ ] PoseDriver useFrame에 clothSim.step(delta) 추가
+- [ ] writeToGeometry()로 메쉬 반영
+- [ ] 소매 끝 중력 처짐 확인
+- [ ] 밑단 출렁임 확인
+- [ ] 30fps 유지
+
+### D-15: 원단별 차이
+
+- [ ] cotton_jersey(기본) 동작 확인
+- [ ] silk 프리셋 → 더 부드러운 흔들림
+- [ ] denim_light 프리셋 → 더 뻣뻣함
+- [ ] 시각적 차이 구분 가능
+
+---
+
+## Phase 5: 통합 검증
+
+### D-16: 브라우저 E2E
+
+- [ ] garment_L_drape.glb 로드 성공
+- [ ] 프리셋 9종 포즈 추종 (LBS)
+- [ ] 소매/밑단 2차 모션 (Spring)
+- [ ] 관통 없음 (캡슐 충돌)
+- [ ] 30fps 이상
+- [ ] Trellis 패턴/텍스처 유지
+- [ ] 원단 프리셋 교체 시 차이
+
+---
+
 ## 완료 게이트
 
 - [ ] validate_glb.py 8/8 PASS
 - [ ] 5포즈 QA 통과
-- [ ] 브라우저 rebind + 포즈 추종
+- [ ] 브라우저 rebind + 포즈 추종 (LBS)
+- [ ] 소매/밑단 Spring 물리 동작
+- [ ] 원단별 시각 차이 확인
 - [ ] 30fps 이상
 - [ ] Trellis 디자인 유지

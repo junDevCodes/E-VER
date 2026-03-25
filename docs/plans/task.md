@@ -293,47 +293,148 @@ Pin weight = 1.0 (완전 고정)
 
 ---
 
-### Phase 4: 런타임 검증
+### Phase 4: 런타임 Spring 물리 연결
 
-#### D-12: 브라우저 rebind 검증
+> fabric_physics.py(백엔드, feat/backend-fabric-physics)의 21종 프리셋 +
+> clothSimulation.ts(프론트엔드, 이미 존재)를 연결하여
+> 뼈 구동(LBS) 위에 2차 모션(소매 흔들림, 밑단 출렁임)을 추가한다.
 
-**목표**: 기존 TryOnScene에서 로드 + 포즈 추종 확인
+#### D-12: fabric_physics 프리셋 → ClothParams 매핑
+
+**목표**: 백엔드 원단 프리셋을 프론트엔드 시뮬 파라미터로 변환
+
+**기존 코드**:
+- `fabric_physics.py` — 21종 FabricPhysicsParams (density, stiffness, damping, compliance)
+- `types/physics.ts` — ClothParams (gravity, damping, stiffness, bendStiffness, iterations, timestep)
+- `DEFAULT_CLOTH_PARAMS` — 기본값 하드코딩 상태
 
 **방법**:
-1. `garment_L_drape.glb`를 public/models/에 배치
-2. TryOnScene 드롭다운에서 선택
-3. 프리셋 9종 포즈 테스트
-4. fps 측정
+1. `lib/ar/physics/fabricMapping.ts` 작성 (~30줄)
+2. FabricPhysicsResponse → ClothParams 변환 함수:
+   ```
+   stiffness     = fabric.stretch_stiffness     (0~1 → 0~1, 직접 대입)
+   bendStiffness = fabric.bend_stiffness        (0~1 → 0~1, 직접 대입)
+   damping       = 0.95 + fabric.damping * 0.049 (0.95~0.999 범위로 매핑)
+   ```
+3. 원단 종류별 ClothParams 프리셋 상수 내장 (API 미연결 시 오프라인 동작)
+   - `cotton_jersey` (맨투맨), `fleece` (후드티), `denim_light` (청바지) 등
 
-**합격**: 9종 포즈 추종 + 30fps 이상 + 관통 없음
+**검증**:
+- cotton_jersey stiffness(0.55) < denim_light(0.85) 순서 보존
+- silk damping(0.15) < wool_coat(0.85) 순서 보존
+
+#### D-13: ClothSimulation 자유 영역 지정
+
+**목표**: LBS로 움직이는 "고정 영역"과 스프링으로 흔들리는 "자유 영역" 분리
+
+**기존 코드**:
+- `clothLifecycle.ts` — `collectPinnedIndices()` 이미 구현 (상위 14% + Shoulder/Spine/Chest 본 기반)
+- `clothSimulation.ts` — `initFromGeometry(geometry, pinnedIndices)` 이미 구현
+
+**방법**:
+1. 의류 로드 후 `collectPinnedIndices(garmentMesh)` 호출
+2. `ClothSimulation.initFromGeometry(garmentGeometry, pinnedSet)` 호출
+3. 고정: 어깨/등/가슴 영역 → LBS만 적용 (안정)
+4. 자유: 소매 끝/밑단/옆선 → LBS + Spring 물리 (흔들림)
+
+**검증**:
+- pinned vertex 비율 10~20% 범위
+- 소매 끝/밑단 vertex가 free 상태
+
+#### D-14: PoseDriver에 Spring 시뮬 통합
+
+**목표**: 매 프레임 LBS 적용 후 Spring 시뮬을 실행
+
+**기존 코드**:
+- `clothSimulation.ts` — `step(dt)` 메서드 (Verlet 적분 + 제약 + 충돌)
+- `bodyColliders.ts` — `createCapsulesFromSkeleton()` (본에서 캡슐 충돌체 생성)
+- `meshProxy.ts` — `createProxyMesh()` (저해상도 프록시로 성능 최적화)
+
+**방법**:
+1. TryOnScene 의류 로드 시:
+   - `createCapsulesFromSkeleton(avatarSkeleton)` → 바디 충돌체
+   - `ClothSimulation` 인스턴스 생성 (D-12의 ClothParams 적용)
+   - `initFromGeometry()` (D-13의 pinnedIndices 적용)
+2. PoseDriver useFrame 루프에 추가:
+   ```
+   // 기존: LBS 적용 (applyLandmarkPoseToGarment)
+   // 추가: Spring 시뮬
+   clothSim.updateColliders(capsules);  // 바디 충돌체 갱신
+   clothSim.step(delta);               // Verlet 적분
+   clothSim.writeToGeometry();         // 결과를 메쉬에 반영
+   ```
+3. 성능: meshProxy로 저해상도 프록시 사용 (8K → ~2K 프록시)
+
+**검증**:
+- 팔 올리면 소매 끝이 중력으로 살짝 처짐
+- 몸 비틀면 밑단이 출렁이고 안정화됨
+- 30fps 유지
+
+#### D-15: 원단별 시각 차이 확인
+
+**목표**: cotton_jersey와 다른 원단 프리셋으로 시각적 차이가 나는지 확인
+
+**방법**:
+1. cotton_jersey(맨투맨) 프리셋으로 기본 동작 확인
+2. silk 프리셋으로 교체 → 더 부드럽게 흔들리는지 확인
+3. denim_light 프리셋으로 교체 → 더 뻣뻣한지 확인
+
+**합격**: 원단별 흔들림 차이가 시각적으로 구분 가능
+
+---
+
+### Phase 5: 통합 검증
+
+#### D-16: 브라우저 E2E 검증
+
+**목표**: 전체 파이프라인 동작 확인
+
+**항목**:
+1. garment_L_drape.glb 로드 성공
+2. 프리셋 9종 포즈 추종 (LBS)
+3. 소매/밑단 2차 모션 동작 (Spring)
+4. 관통 없음 (캡슐 충돌)
+5. 30fps 이상
+6. Trellis 패턴/텍스처 유지
+7. 원단 프리셋 교체 시 흔들림 차이
 
 ---
 
 ## 실행 순서
 
 ```
-Phase 0 — 입력물 준비 (10분)
-  D-00: 환경/에셋 확인
+Phase A — Blender 오프라인 (형태 잡기, 2~3시간)
 
-Phase 1 — 전처리 (Blender 스크립트, 30분)
-  D-01: Decimate (272K → 8K)
-  D-02: 토폴로지 정리
-  D-03: 바디 위 배치
-  D-04: Pin 설정
+  Phase 0 — 입력물 준비 (10분)
+    D-00: 환경/에셋 확인
 
-Phase 2 — Cloth Simulation (30분~1시간)
-  D-05: Cloth + Collision 설정
-  D-06: 시뮬 실행 + 안정화
-  D-07: 결과 확정
+  Phase 1 — 전처리 (30분)
+    D-01: Decimate (272K → 8K)
+    D-02: 토폴로지 정리 + 구멍 임시 Fill
+    D-03: 바디 위 배치
+    D-04: Pin 설정 (좌표 기반 + 경계 제외)
 
-Phase 3 — 리깅 + Export (1시간)
-  D-08: Data Transfer
-  D-09: Armature 연결 + Weight 보정
-  D-10: 5포즈 QA (실패 시 D-09 반복)
-  D-11: GLB Export + validate
+  Phase 2 — Cloth Simulation (30분~1시간)
+    D-05: Cloth + Collision 설정 (fabric_physics 프리셋 적용)
+    D-06: 시뮬 실행 + 안정화
+    D-07: 결과 확정 + 구멍 재오픈
 
-Phase 4 — 런타임 검증 (20분)
-  D-12: 브라우저 rebind + 프리셋 포즈 + fps
+  Phase 3 — 리깅 + Export (1시간)
+    D-08: Data Transfer (threshold 0.001)
+    D-09: Armature 연결 + Weight 보정
+    D-10: 5포즈 QA (실패 시 D-09 반복)
+    D-11: GLB Export + validate
+
+Phase B — 런타임 연결 (Spring 물리, 2~3시간)
+
+  Phase 4 — Spring 물리 연결 (2시간)
+    D-12: fabricMapping.ts (프리셋 → ClothParams)
+    D-13: 자유 영역 지정 (collectPinnedIndices 활용)
+    D-14: PoseDriver + ClothSimulation 통합
+    D-15: 원단별 시각 차이 확인
+
+  Phase 5 — 통합 검증 (30분)
+    D-16: 브라우저 E2E 7항목
 ```
 
 ---
@@ -343,15 +444,18 @@ Phase 4 — 런타임 검증 (20분)
 1. Trellis 디자인 기반 드레이핑된 의류 GLB 1벌 생성
 2. validate_glb.py 8/8 PASS
 3. 5포즈 QA 통과 (심한 관통/찢어짐 없음)
-4. 브라우저 rebind + 포즈 추종 + 30fps
-5. Trellis 원본의 시각적 특성(줄무늬 패턴 등) 유지
+4. 브라우저 rebind + 포즈 추종 (LBS) + 30fps
+5. 소매/밑단 2차 모션 동작 (Spring 물리)
+6. 원단 프리셋 교체 시 흔들림 차이 시각 확인
+7. Trellis 원본의 시각적 특성(줄무늬 패턴 등) 유지
 
 ## No-Go 조건
 
 1. Decimate 후 메쉬가 맨투맨으로 인식 불가 → Decimate 비율 조정
 2. Cloth Sim 3회 시도 후에도 폭발 → 방법 B(직접 모델링)로 전환
 3. 5포즈 QA 3회 반복 후에도 불합격 → Weight 전사 방식 변경
-4. 런타임 30fps 미달 → Decimate 추가 (8K → 5K)
+4. 런타임 30fps 미달 → Spring 시뮬 비활성화 또는 프록시 해상도 조정
+5. Spring 연결 후 시각적 차이 없음 → 파라미터 범위 조정
 
 ---
 
@@ -360,7 +464,8 @@ Phase 4 — 런타임 검증 (20분)
 | 파일 | 설명 |
 |------|------|
 | `scripts/blender_drape_garment.py` | 전처리 + Cloth Sim + 확정 자동화 |
-| `ever/frontend/public/models/garment_L_drape.glb` | 최종 리깅된 의류 |
+| `ever/frontend/public/models/garment_L_drape.glb` | 드레이핑된 리깅 의류 |
+| `ever/frontend/lib/ar/physics/fabricMapping.ts` | 프리셋 → ClothParams 매핑 |
 
 ---
 
@@ -372,4 +477,9 @@ Phase 4 — 런타임 검증 (20분)
 | `ever/frontend/public/models/rigged_avatar.glb` | 아바타 (19K verts, 126 bones) |
 | `scripts/validate_glb.py` | GLB 검증 |
 | `scripts/blender/auto_rig_weight_transfer.py` | Weight Transfer 참조 |
-| `scripts/blender_extract_garment.py` | body 추출 참조 |
+| `ever/backend/app/services/fabric_physics.py` | 21종 원단 프리셋 (feat/backend-fabric-physics) |
+| `ever/frontend/lib/ar/physics/clothSimulation.ts` | Verlet + XPBD 시뮬 엔진 (435줄) |
+| `ever/frontend/lib/ar/physics/clothLifecycle.ts` | 초기화 + Pin 수집 (197줄) |
+| `ever/frontend/lib/ar/physics/bodyColliders.ts` | 캡슐 충돌체 생성 (177줄) |
+| `ever/frontend/lib/ar/physics/meshProxy.ts` | 저해상도 프록시 (301줄) |
+| `ever/frontend/types/physics.ts` | Particle, ClothParams 타입 정의 |
