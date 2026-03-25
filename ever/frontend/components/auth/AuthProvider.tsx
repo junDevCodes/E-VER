@@ -69,6 +69,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         applySession(null);
         return null;
       }
+
       throw error;
     }
   }, [applySession]);

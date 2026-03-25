@@ -388,7 +388,7 @@ async def test_타임아웃_재시도_시_target_faces가_감소한다(
         pipeline_service, "_run_blender_pipeline", fake_타임아웃_후_성공
     )
 
-    result = await pipeline_service.run_asset_pipeline(
+    await pipeline_service.run_asset_pipeline(
         str(garment.id), input_path, category="top"
     )
 
@@ -438,7 +438,7 @@ async def test_OSError_재시도_시_target_faces가_감소한다(
 
     monkeypatch.setattr(pipeline_service, "_run_blender_pipeline", fake_OSError_후_성공)
 
-    result = await pipeline_service.run_asset_pipeline(
+    await pipeline_service.run_asset_pipeline(
         str(garment.id), input_path, category="top"
     )
 
@@ -532,7 +532,7 @@ async def test_혼합_오류_유형_재시도_시_target_faces가_계속_감소�
 
     monkeypatch.setattr(pipeline_service, "_run_blender_pipeline", fake_혼합_오류)
 
-    result = await pipeline_service.run_asset_pipeline(
+    await pipeline_service.run_asset_pipeline(
         str(garment.id), input_path, category="top"
     )
 
@@ -681,7 +681,7 @@ async def test_TRELLIS_사용_가능_시_전체_파이프라인이_실행된다(
     # 리깅은 Blender 미설치 fallback으로 처리한다
     monkeypatch.setattr(pipeline_service, "find_blender", lambda: None)
 
-    result_path = await pipeline_service.run_full_pipeline(
+    await pipeline_service.run_full_pipeline(
         str(garment.id),
         input_path,
         category="top",

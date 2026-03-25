@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import localFont from "next/font/local";
-import { AuthProvider } from "@/components/auth/AuthProvider";
+import { AppProviders } from "@/components/auth/AppProviders";
 import "./globals.css";
 
 const pretendard = localFont({
@@ -31,7 +31,7 @@ export default function RootLayout({
       <body
         className="font-pretendard antialiased"
       >
-        <AuthProvider>{children}</AuthProvider>
+        <AppProviders>{children}</AppProviders>
       </body>
     </html>
   );

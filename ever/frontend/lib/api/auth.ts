@@ -6,8 +6,6 @@
  * refresh_token은 서버가 HttpOnly 쿠키로 관리하므로 JS에서 직접 다루지 않는다.
  */
 
-// ─── Constants ───
-
 const API_BASE =
   process.env.NEXT_PUBLIC_API_BASE_URL?.replace(/\/+$/, "") ?? "";
 const AUTH_PREFIX = `${API_BASE}/api/v1/auth`;
@@ -18,8 +16,6 @@ export const AUTH_SESSION_CHANGED_EVENT = "ever:auth-session-changed";
 export const POST_LOGIN_REDIRECT_STORAGE_KEY = "ever_post_login_redirect";
 
 const REQUEST_TIMEOUT_MS = 15_000;
-
-// ─── Types ───
 
 export type UserRole = "user" | "vendor" | "manager" | "admin";
 
@@ -73,8 +69,6 @@ export interface VendorOnboardingResult {
   brand: AuthBrand;
 }
 
-// ─── Error ───
-
 export class AuthApiError extends Error {
   readonly status: number;
   readonly detail: unknown;
@@ -87,12 +81,7 @@ export class AuthApiError extends Error {
   }
 }
 
-// ─── Internal fetch helper ───
-
-async function authFetch<T>(
-  url: string,
-  init: RequestInit = {},
-): Promise<T> {
+async function authFetch<T>(url: string, init: RequestInit = {}): Promise<T> {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
@@ -129,7 +118,7 @@ async function authFetch<T>(
     }
 
     if (response.status === 204) {
-      return undefined as unknown as T;
+      return undefined as T;
     }
 
     return (await response.json()) as T;
@@ -150,8 +139,6 @@ async function authFetch<T>(
     );
   }
 }
-
-// ─── Auth API functions ───
 
 export async function registerWithEmail(payload: {
   name: string;
@@ -238,16 +225,17 @@ export async function onboardVendorAccount(
   },
   accessToken: string,
 ): Promise<VendorOnboardingResult> {
-  return authFetch<VendorOnboardingResult>(`${USERS_PREFIX}/me/vendor-onboarding`, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${accessToken}`,
+  return authFetch<VendorOnboardingResult>(
+    `${USERS_PREFIX}/me/vendor-onboarding`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+      },
+      body: JSON.stringify(payload),
     },
-    body: JSON.stringify(payload),
-  });
+  );
 }
-
-// ─── Session persistence ───
 
 function isBrowser(): boolean {
   return typeof window !== "undefined";
@@ -354,6 +342,7 @@ export function loadAuthSession(): AuthSession | null {
   if (!isBrowser()) {
     return null;
   }
+
   const raw = sessionStorage.getItem(AUTH_SESSION_STORAGE_KEY);
   if (!raw) {
     return null;
@@ -365,6 +354,7 @@ export function loadAuthSession(): AuthSession | null {
       sessionStorage.removeItem(AUTH_SESSION_STORAGE_KEY);
       return null;
     }
+
     return parsed;
   } catch {
     sessionStorage.removeItem(AUTH_SESSION_STORAGE_KEY);

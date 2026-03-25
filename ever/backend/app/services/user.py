@@ -10,12 +10,14 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.core.exceptions import NotFoundError, ValidationError
+from app.core.exceptions import ConflictError, NotFoundError, ValidationError
 from app.models.brand import Brand
 from app.models.enums import UserRole
 from app.models.user import User
 from app.schemas.auth import UserCreateRequest, UserUpdateRequest
+from app.schemas.brand import BrandCreate
 from app.services.auth import create_managed_user
+from app.services.brand import create_brand
 
 logger = logging.getLogger(__name__)
 
@@ -156,3 +158,32 @@ async def update_user(
     user.updated_at = datetime.now(timezone.utc)
     await db.flush()
     return await _load_user_with_auth_relations(db, user.id) or user
+
+
+async def onboard_vendor_user(
+    db: AsyncSession,
+    *,
+    user: User,
+    brand_name: str,
+) -> tuple[User, Brand]:
+    """일반 사용자를 새 브랜드 운영자(vendor)로 전환한다."""
+    if user.role_enum != UserRole.USER:
+        raise ConflictError("일반 사용자 계정만 업체 등록을 진행할 수 있습니다.")
+    if user.brand_id is not None:
+        raise ConflictError("이미 브랜드가 연결된 계정입니다.")
+
+    brand = await create_brand(
+        db,
+        BrandCreate(
+            name=brand_name,
+            contact_email=user.email,
+        ),
+    )
+
+    user.role = UserRole.VENDOR.value
+    user.brand_id = brand.id
+    user.updated_at = datetime.now(timezone.utc)
+    await db.flush()
+
+    hydrated_user = await _load_user_with_auth_relations(db, user.id) or user
+    return hydrated_user, brand

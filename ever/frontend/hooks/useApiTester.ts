@@ -85,10 +85,12 @@ export function useApiTester(
           body = JSON.stringify(jsonBody);
         }
 
+        const baseUrl = process.env.NEXT_PUBLIC_TEST_API_HOST || (typeof window !== "undefined" ? window.location.origin : "");
         const url = new URL(
           `/api${path}`,
-          process.env.NEXT_PUBLIC_TEST_API_HOST,
+          baseUrl,
         );
+
 
         const res = await fetch(url.toString(), {
           method,
