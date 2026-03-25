@@ -7,7 +7,6 @@ import pytest
 from app.services.fabric_physics import (
     DEFAULT_PRESET,
     FABRIC_PRESETS,
-    FabricPhysicsParams,
     _parse_components,
     _blend_params,
     resolve_fabric_physics,
