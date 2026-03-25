@@ -219,6 +219,7 @@ async def register_user(
             raise ConflictError("이미 사용 중인 이메일입니다.")
 
         # 미인증 이메일 계정 — 비밀번호·이름 갱신 후 인증 메일 재전송
+        # TODO: 재가입 시 rate limiting 검토 (abuse 방지, Pre-Account Takeover 대응)
         existing_user.name = name.strip()
         existing_user.updated_at = _now()
         await _create_or_update_user_credential(

@@ -1,5 +1,9 @@
 # ═══════════════════════════════════════════════════════════════════
-# docker-compose.monitoring.yml — 모니터링 서비스 (독립 네트워크)
+# docker-compose.monitoring.yml — 모니터링 서비스
+#
+# 사전 조건: ever_monitoring 네트워크가 존재해야 합니다
+#   docker network create --driver bridge ever_monitoring
+# Jenkins 파이프라인: Ensure Networks 단계가 자동 생성합니다
 #
 # 실행: docker compose -f docker-compose.monitoring.yml up -d
 # 중지: docker compose -f docker-compose.monitoring.yml down
@@ -130,7 +134,7 @@ services:
     restart: unless-stopped
 
   grafana:
-    image: grafana/grafana:10.2.0
+    image: grafana/grafana:10.2.1
     container_name: ever-grafana
 
     ports:
@@ -168,8 +172,8 @@ services:
 
 networks:
   monitoring:
+    external: true
     name: ever_monitoring
-    driver: bridge
 
 volumes:
   prometheus_data:
