@@ -10,6 +10,7 @@ import {
   POSE_OVERLAY_SEGMENTS,
 } from '@/app/vision-harness/constants'
 import type { OverlayStats, TrackingProfile } from '@/app/vision-harness/constants'
+import type { FrameContract, LoopSnapshot } from '@/lib/vision/pose-lite-session'
 
 // ─── Types ───
 
@@ -40,20 +41,6 @@ interface CanvasState {
   height: number
 }
 
-interface FrameContract {
-  rawLandmarks?: { normalized?: Landmark[] }
-  filteredLandmarks?: { normalized?: Landmark[] }
-  normalizedLandmarks?: Landmark[]
-  frameIndex: number
-  [key: string]: any
-}
-
-interface LoopSnapshot {
-  isPaused?: boolean
-  isRunning?: boolean
-  [key: string]: any
-}
-
 interface QualityHint {
   passed: boolean
   warnings?: string[]
@@ -67,12 +54,11 @@ interface SilhouettePart {
   widthPx: number
 }
 
-interface OverlayEvent {
+type OverlayEvent = {
   type: string
   event: string
   ts: string
-  [key: string]: any
-}
+} & Record<string, unknown>
 
 interface OverlayStateChangePayload {
   overlayEnabled: boolean
@@ -178,8 +164,6 @@ const SILHOUETTE_LABEL_MAP: Readonly<Record<string, string>> = Object.freeze({
 export default function VisionOverlay({
   containerRef,
   videoRef,
-  loopSnapshot,
-  trackingProfile,
   onEvent,
   onStateChange,
   onRegisterController,

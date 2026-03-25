@@ -2,7 +2,7 @@ import React, { useEffect, useRef } from "react";
 import { useGLTF } from "@react-three/drei";
 import { Group, SkinnedMesh, Skeleton } from "three";
 import * as THREE from "three";
-import { useEver } from "./EverProvider";
+import { useEver } from "./ever-context";
 
 export interface GarmentModelProps {
   url: string | null;

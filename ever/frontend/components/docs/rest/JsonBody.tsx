@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useRef } from "react";
 import type { JsonValue } from "@/hooks/useApiTester";
 
 const isPrimitive = (v: JsonValue): v is string | number | boolean =>
@@ -16,24 +16,15 @@ function NumberInput({
   value: number;
   onChange: (v: JsonValue) => void;
 }) {
-  const [display, setDisplay] = useState(String(value));
+  const [display, setDisplay] = useState<string | null>(null);
   const composingRef = useRef(false);
-
-  useEffect(() => {
-    const timeoutId = window.setTimeout(() => {
-      setDisplay(String(value));
-    }, 0);
-
-    return () => {
-      window.clearTimeout(timeoutId);
-    };
-  }, [value]);
+  const inputValue = display ?? String(value);
 
   return (
     <input
       type="text"
       inputMode="numeric"
-      value={display}
+      value={inputValue}
       onBeforeInput={(e) => {
         if (!composingRef.current && e.data && !/^[0-9-]$/.test(e.data))
           e.preventDefault();
@@ -41,7 +32,7 @@ function NumberInput({
       onCompositionStart={() => (composingRef.current = true)}
       onCompositionEnd={() => {
         composingRef.current = false;
-        setDisplay(String(value));
+        setDisplay(null);
       }}
       onChange={(e) => {
         const raw = e.target.value;
@@ -56,9 +47,9 @@ function NumberInput({
           if (!isNaN(num)) onChange(num);
         }
       }}
-      onBlur={() => setDisplay(String(value))}
+      onBlur={() => setDisplay(null)}
       className="bg-primary text-eggshell-white px-3 py-1 rounded text-sm font-semibold leading-4 outline-none border border-transparent focus:border-primary transition-colors w-auto min-w-[60px]"
-      style={{ width: `${Math.max(String(value).length + 1, 4)}ch` }}
+      style={{ width: `${Math.max(inputValue.length + 1, 4)}ch` }}
     />
   );
 }

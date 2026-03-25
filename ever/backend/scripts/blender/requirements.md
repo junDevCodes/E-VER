@@ -9,13 +9,13 @@
 ## 단일 파일 실행
 
 ```bash
-blender --background --python optimize_and_rig.py -- --input input.glb --output output.glb --target-faces 3000
+blender --background --python optimize_and_rig.py -- --input input.glb --output output.glb --target-faces 5000
 ```
 
 예시:
 
 ```bash
-blender --background --python optimize_and_rig.py -- --input ../../../assets/glb/sample_garment.glb --output ../../../assets/rigged/sample_garment.glb --target-faces 3000
+blender --background --python optimize_and_rig.py -- --input ../../../assets/glb/sample_garment.glb --output ../../../assets/rigged/sample_garment.glb --target-faces 5000
 ```
 
 ## 배치 실행

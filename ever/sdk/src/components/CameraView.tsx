@@ -1,5 +1,5 @@
 import React, { useEffect } from "react";
-import { useEver } from "./EverProvider";
+import { useEver } from "./ever-context";
 import { useEverStore } from "../store/useEverStore";
 
 export interface CameraViewProps {

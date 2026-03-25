@@ -50,6 +50,8 @@ async def request_generate_3d(
     generate_3d_service.start_generate_3d_pipeline(
         command.garment_id,
         image_path=command.image_path,
+        front_path=command.front_path,
+        back_path=command.back_path,
         category=command.category,
         include_measurements=command.include_measurements,
         target_fit_types=command.target_fit_types,

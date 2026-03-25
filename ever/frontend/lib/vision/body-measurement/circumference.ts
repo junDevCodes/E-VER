@@ -5,7 +5,7 @@ import {
   DEPTH_RATIOS,
   MEASUREMENT_METHODS,
 } from './constants'
-import type { BodyPart, MeasurementMethod, BmiBreakpoint } from './constants'
+import type { MeasurementMethod, BmiBreakpoint } from './constants'
 
 // ─── Ramanujan II 타원 둘레 근사 ───
 

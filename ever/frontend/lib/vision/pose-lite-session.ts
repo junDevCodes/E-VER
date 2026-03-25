@@ -1,4 +1,5 @@
 import { createAbortError } from './errors'
+import type { PoseLandmarker, PoseLandmarkerResult } from '@mediapipe/tasks-vision'
 
 const MEDIAPIPE_TASKS_VISION_VERSION = '0.10.32'
 
@@ -139,20 +140,32 @@ export interface Landmark {
   y: number
   z: number
   visibility?: number
-  [key: string]: number | undefined
 }
 
 // --- Segmentation mask (MediaPipe opaque) ---
 
-export type SegmentationMask = any
+export interface SegmentationMaskBufferLike {
+  length?: number
+  width?: unknown
+  height?: unknown
+  cols?: unknown
+  rows?: unknown
+  imageWidth?: unknown
+  imageHeight?: unknown
+  maskWidth?: unknown
+  maskHeight?: unknown
+  data?: Uint8Array | Float32Array | ArrayLike<number> | null
+  getAsFloat32Array?: () => Float32Array
+  getAsUint8Array?: () => Uint8Array
+  [index: number]: number | undefined
+}
+
+export type SegmentationMask = Uint8Array | Float32Array | SegmentationMaskBufferLike
 
 // --- MediaPipe result (external boundary) ---
 
-interface MediaPipePoseResult {
-  landmarks?: Landmark[][]
-  worldLandmarks?: Landmark[][]
-  segmentationMasks?: SegmentationMask[]
-}
+type MediaPipePoseResult = Pick<PoseLandmarkerResult, 'landmarks' | 'worldLandmarks' | 'segmentationMasks'>
+type MediaPipeVisionModule = typeof import('@mediapipe/tasks-vision')
 
 // --- Frame contract ---
 
@@ -312,7 +325,7 @@ export interface PoseLiteSession {
   getLoopSnapshot: () => LoopSnapshot
   dispose: () => void
   getPhase: () => PoseLitePhase
-  getLandmarker: () => any
+  getLandmarker: () => PoseLandmarker | null
 }
 
 export interface WarmUpOptions {
@@ -918,9 +931,9 @@ function waitForNextVideoFrame(
 
       if (
         videoFrameCallbackId !== null &&
-        typeof (videoElement as any).cancelVideoFrameCallback === 'function'
+        typeof videoElement.cancelVideoFrameCallback === 'function'
       ) {
-        ;(videoElement as any).cancelVideoFrameCallback(videoFrameCallbackId)
+        videoElement.cancelVideoFrameCallback(videoFrameCallbackId)
       }
 
       signal?.removeEventListener('abort', handleAbort)
@@ -938,8 +951,8 @@ function waitForNextVideoFrame(
 
     signal?.addEventListener('abort', handleAbort, { once: true })
 
-    if (typeof (videoElement as any).requestVideoFrameCallback === 'function') {
-      videoFrameCallbackId = (videoElement as any).requestVideoFrameCallback(() => {
+    if (typeof videoElement.requestVideoFrameCallback === 'function') {
+      videoFrameCallbackId = videoElement.requestVideoFrameCallback(() => {
         finish()
       })
       return
@@ -978,7 +991,7 @@ function resolveMaskDimensionValue(value: unknown): number | null {
   return Math.max(1, Math.round(value as number))
 }
 
-function extractSegmentationMaskDimensions(segmentationMask: any): MaskDimensions {
+function extractSegmentationMaskDimensions(segmentationMask: SegmentationMask | null): MaskDimensions {
   if (!segmentationMask || typeof segmentationMask !== 'object') {
     return {
       width: null,
@@ -986,17 +999,31 @@ function extractSegmentationMaskDimensions(segmentationMask: any): MaskDimension
     }
   }
 
+  const maskMeta = segmentationMask as SegmentationMaskBufferLike
+
   const width = resolveMaskDimensionValue(
-    segmentationMask.width ?? segmentationMask.cols ?? segmentationMask.imageWidth ?? segmentationMask.maskWidth,
+    maskMeta.width ?? maskMeta.cols ?? maskMeta.imageWidth ?? maskMeta.maskWidth,
   )
   const height = resolveMaskDimensionValue(
-    segmentationMask.height ?? segmentationMask.rows ?? segmentationMask.imageHeight ?? segmentationMask.maskHeight,
+    maskMeta.height ?? maskMeta.rows ?? maskMeta.imageHeight ?? maskMeta.maskHeight,
   )
 
   return {
     width,
     height,
   }
+}
+
+function getErrorCode(error: unknown, fallback: string): string {
+  if (error && typeof error === 'object' && 'code' in error && typeof error.code === 'string') {
+    return error.code
+  }
+
+  if (error instanceof Error && error.name) {
+    return error.name
+  }
+
+  return fallback
 }
 
 function resolveActiveElapsedMs(loopRuntime: LoopRuntime, referenceMs: number = nowMs()): number {
@@ -1212,7 +1239,7 @@ export function createPoseLiteSession({
   timeoutMs = POSE_LITE_INIT_DEFAULTS.timeoutMs,
 }: CreatePoseLiteSessionOptions = {}): PoseLiteSession {
   let phase: PoseLitePhase = POSE_LITE_PHASES.idle
-  let poseLandmarker: any = null
+  let poseLandmarker: PoseLandmarker | null = null
   let warningTimeoutId: ReturnType<typeof setTimeout> | null = null
   let disposed = false
   let loopRuntime: LoopRuntime = createLoopRuntime()
@@ -1244,9 +1271,9 @@ export function createPoseLiteSession({
 
     if (
       loopRuntime.videoFrameCallbackId !== null &&
-      typeof (loopRuntime.videoElement as any)?.cancelVideoFrameCallback === 'function'
+      typeof loopRuntime.videoElement?.cancelVideoFrameCallback === 'function'
     ) {
-      ;(loopRuntime.videoElement as any).cancelVideoFrameCallback(loopRuntime.videoFrameCallbackId)
+      loopRuntime.videoElement.cancelVideoFrameCallback(loopRuntime.videoFrameCallbackId)
       loopRuntime.videoFrameCallbackId = null
     }
   }
@@ -1296,8 +1323,8 @@ export function createPoseLiteSession({
     }
 
     if (loopRuntime.useVideoFrameCallback) {
-      loopRuntime.videoFrameCallbackId = (loopRuntime.videoElement as any).requestVideoFrameCallback(
-        (timestampMs: number, metadata: any) => {
+      loopRuntime.videoFrameCallbackId = loopRuntime.videoElement.requestVideoFrameCallback(
+        (timestampMs: number, metadata: VideoFrameCallbackMetadata) => {
           loopRuntime.videoFrameCallbackId = null
 
           processFrame({
@@ -1438,7 +1465,7 @@ export function createPoseLiteSession({
       const result: MediaPipePoseResult = poseLandmarker.detectForVideo(loopRuntime.videoElement, inferenceTimestampMs)
       const rawNormalizedLandmarks: Landmark[] = Array.isArray(result?.landmarks?.[0]) ? result.landmarks![0] : []
       const rawWorldLandmarks: Landmark[] = Array.isArray(result?.worldLandmarks?.[0]) ? result.worldLandmarks![0] : []
-      const segmentationMask: SegmentationMask | null = result?.segmentationMasks?.[0] || null
+      const segmentationMask: SegmentationMask | null = (result?.segmentationMasks?.[0] as unknown as SegmentationMask) || null
 
       if (segmentationMask) {
         loopRuntime.latestMaskTimestampMs = inferenceTimestampMs
@@ -1524,7 +1551,7 @@ export function createPoseLiteSession({
 
       emitEvent(POSE_LITE_EVENTS.frameFailed, {
         message: (error as Error).message,
-        code: (error as any).code || (error as Error).name || 'POSE_FRAME_FAILED',
+        code: getErrorCode(error, 'POSE_FRAME_FAILED'),
         loopSnapshot: buildLoopSnapshot(loopRuntime),
       })
     }
@@ -1569,7 +1596,7 @@ export function createPoseLiteSession({
       pauseWhenHidden,
       emitFrameEvents,
       videoElement,
-      useVideoFrameCallback: typeof (videoElement as any).requestVideoFrameCallback === 'function',
+      useVideoFrameCallback: typeof videoElement.requestVideoFrameCallback === 'function',
       onFrame: onFrame || null,
       onDuplicateFrame: onDuplicateFrame || null,
       signal: signal || null,
@@ -1689,7 +1716,7 @@ export function createPoseLiteSession({
     }
 
     try {
-      const { FilesetResolver, PoseLandmarker } = await import('@mediapipe/tasks-vision') as any
+      const { FilesetResolver, PoseLandmarker }: MediaPipeVisionModule = await import('@mediapipe/tasks-vision')
 
       ensureNotAborted(signal)
 
@@ -1750,7 +1777,7 @@ export function createPoseLiteSession({
             failedDelegate: delegate,
             nextDelegate: delegateSequence[index + 1],
             reason: (error as Error).message,
-            code: (error as any).code || (error as Error).name || 'POSE_INIT_ERROR',
+            code: getErrorCode(error, 'POSE_INIT_ERROR'),
           })
         }
       }
@@ -1793,7 +1820,7 @@ export function createPoseLiteSession({
       emitEvent(POSE_LITE_EVENTS.initFailed, {
         model: 'pose_landmarker_lite',
         message: (error as Error).message,
-        code: (error as any).code || (error as Error).name || 'POSE_INIT_ERROR',
+        code: getErrorCode(error, 'POSE_INIT_ERROR'),
       })
       throw error
     }
@@ -1915,7 +1942,7 @@ export function createPoseLiteSession({
       emitPhaseChange(POSE_LITE_PHASES.failed, (error as Error).message)
       emitEvent(POSE_LITE_EVENTS.warmupFailed, {
         message: (error as Error).message,
-        code: (error as any).code || (error as Error).name || 'POSE_WARMUP_ERROR',
+        code: getErrorCode(error, 'POSE_WARMUP_ERROR'),
         processedFrames,
         successfulFrames: successfulFrameCount,
         outputs,
@@ -1936,6 +1963,6 @@ export function createPoseLiteSession({
     getLoopSnapshot,
     dispose,
     getPhase: (): PoseLitePhase => phase,
-    getLandmarker: (): any => poseLandmarker,
+    getLandmarker: (): PoseLandmarker | null => poseLandmarker,
   }
 }

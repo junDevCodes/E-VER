@@ -221,3 +221,48 @@ class TestGarmentDetail:
         assert data["model_url"] == "/static/glb/test.glb"
         assert "id" in data
         assert "created_at" in data
+
+    @pytest.mark.asyncio
+    async def test_detail_hides_internal_tpose_images(
+        self,
+        async_client: AsyncClient,
+        async_session: AsyncSession,
+        brand_for_detail: Brand,
+    ):
+        """상세 응답에서 내부 tpose 이미지는 숨겨져야 한다."""
+        garment = Garment(
+            name="tpose 필터 테스트",
+            category="top",
+            brand_id=brand_for_detail.id,
+            asset_status=AssetStatus.UPLOADED,
+        )
+        async_session.add(garment)
+        await async_session.flush()
+
+        # source front 이미지
+        source_img = GarmentImage(
+            garment_id=garment.id,
+            image_url="/images/source_front.jpg",
+            image_type="front",
+            sort_order=0,
+            is_primary=True,
+        )
+        # internal tpose_front 이미지 (숨겨져야 한다)
+        tpose_img = GarmentImage(
+            garment_id=garment.id,
+            image_url="/images/tpose_front.jpg",
+            image_type="tpose_front",
+            sort_order=1,
+            is_primary=False,
+        )
+        async_session.add_all([source_img, tpose_img])
+        await async_session.flush()
+
+        response = await async_client.get(f"{BASE_URL}/{garment.id}")
+
+        assert response.status_code == 200
+        data = response.json()
+        assert len(data["images"]) == 1
+        assert data["images"][0]["image_type"] == "front"
+        image_types = [img["image_type"] for img in data["images"]]
+        assert "tpose_front" not in image_types
