@@ -170,27 +170,39 @@ pipeline {
         }
 
         // ── 앱 코어 배포 ──
+        // ⚠ down에 -v 플래그 절대 금지! -v는 named volume(pg_data, redis_data)을 삭제함
+        // down (without -v) → 컨테이너만 정리, 볼륨 데이터 100% 보존
         stage('Deploy App') {
             when {
                 expression { env.APP_REDEPLOY == 'true' }
             }
             steps {
-                dir('ever') {
-                    sh """
-                        cp -f docker-compose.yml docker-compose.prod.yml \$HOST_PROJECT_DIR/
+                catchError(buildResult: 'FAILURE', stageResult: 'FAILURE') {
+                    dir('ever') {
+                        sh """
+                            cp -f docker-compose.yml docker-compose.prod.yml \$HOST_PROJECT_DIR/
 
-                        cd \$HOST_PROJECT_DIR && \
-                        docker compose \
-                            -p ${COMPOSE_PROJECT} \
-                            -f docker-compose.yml \
-                            -f docker-compose.prod.yml \
-                            up -d
-                    """
+                            cd \$HOST_PROJECT_DIR && \
+                            docker compose \
+                                -p ${COMPOSE_PROJECT} \
+                                -f docker-compose.yml \
+                                -f docker-compose.prod.yml \
+                                down --remove-orphans --timeout 30 || true
+
+                            cd \$HOST_PROJECT_DIR && \
+                            docker compose \
+                                -p ${COMPOSE_PROJECT} \
+                                -f docker-compose.yml \
+                                -f docker-compose.prod.yml \
+                                up -d --remove-orphans
+                        """
+                    }
                 }
             }
         }
 
         // ── 모니터링 스택 재배포 ──
+        // Deploy App이 실패해도 이 stage는 독립 실행됨 (catchError 덕분)
         stage('Deploy Monitoring') {
             when {
                 expression { env.MONITORING_CHANGED == 'true' }
@@ -205,7 +217,13 @@ pipeline {
                         docker compose \
                             -p ever-mon \
                             -f docker-compose.monitoring.yml \
-                            up -d
+                            down --remove-orphans --timeout 30 || true
+
+                        cd \$HOST_PROJECT_DIR && \
+                        docker compose \
+                            -p ever-mon \
+                            -f docker-compose.monitoring.yml \
+                            up -d --remove-orphans
                     """
                 }
             }
