@@ -126,6 +126,7 @@ function BackViewPIP({ garmentRoot }: BackViewPIPProps) {
 
     // ── ① 메인 렌더 (live transform 그대로) ──
     const prevAutoClear = gl.autoClear
+    // eslint-disable-next-line react-hooks/immutability -- Three.js WebGLRenderer requires mutable autoClear
     gl.autoClear = true
     gl.render(scene, mainCamera)
 
@@ -147,6 +148,7 @@ function BackViewPIP({ garmentRoot }: BackViewPIPProps) {
     cam.aspect = pipW / pipH
     cam.updateProjectionMatrix()
 
+    // eslint-disable-next-line react-hooks/immutability -- Three.js WebGLRenderer requires mutable autoClear
     gl.autoClear = false
     const prevScissorTest = gl.getScissorTest()
     gl.setViewport(pipX, pipY, pipW, pipH)
@@ -164,6 +166,7 @@ function BackViewPIP({ garmentRoot }: BackViewPIPProps) {
     gl.setViewport(0, 0, w, h)
     gl.setScissor(0, 0, w, h)
     gl.setScissorTest(prevScissorTest)
+    // eslint-disable-next-line react-hooks/immutability -- restoring original value
     gl.autoClear = prevAutoClear
   }, 1)
 
@@ -174,7 +177,7 @@ function BackViewPIP({ garmentRoot }: BackViewPIPProps) {
 
 function FpsCounter({ onFps }: { onFps: (fps: number) => void }) {
   const frames = useRef(0)
-  const lastTime = useRef(performance.now())
+  const lastTime = useRef(0)
 
   useFrame(() => {
     frames.current++
