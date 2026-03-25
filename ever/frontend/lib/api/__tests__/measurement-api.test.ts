@@ -9,7 +9,7 @@ import {
 } from '../measurement-api'
 import type { MeasurementApiPayload } from '../measurement-api'
 import { buildBodyModelInput } from '../body-model-input'
-import { CONFIDENCE_MAX, MEASUREMENT_METHODS, EXTENDED_MEASUREMENT_FIELDS } from '../../vision/body-measurement/constants'
+import { CONFIDENCE_MAX } from '../../vision/body-measurement/constants'
 import type { MeasurementResult } from '../../vision/body-measurement/contracts'
 
 // ─── Helpers ───

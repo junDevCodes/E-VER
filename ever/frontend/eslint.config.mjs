@@ -32,6 +32,10 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Static assets and vendored scripts should not be lint targets.
+    "public/**",
+    // E2E specs are excluded from the app tsconfig and use separate tooling.
+    "tests/e2e/**",
   ]),
 ]);
 

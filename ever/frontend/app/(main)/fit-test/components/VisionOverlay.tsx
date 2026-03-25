@@ -164,8 +164,6 @@ const SILHOUETTE_LABEL_MAP: Readonly<Record<string, string>> = Object.freeze({
 export default function VisionOverlay({
   containerRef,
   videoRef,
-  loopSnapshot,
-  trackingProfile,
   onEvent,
   onStateChange,
   onRegisterController,

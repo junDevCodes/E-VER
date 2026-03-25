@@ -214,7 +214,6 @@ export default function OverlayRenderer({
   cameraState,
   posePhase,
   loopSnapshot,
-  trackingProfile,
   resolution,
   errorMessage,
   onEvent,
@@ -239,7 +238,6 @@ export default function OverlayRenderer({
   const [overlayEnabled, setOverlayEnabled] = useState<boolean>(false)
   const [silhouetteEnabled, setSilhouetteEnabled] = useState<boolean>(false)
   const [maskOverlayEnabled, setMaskOverlayEnabled] = useState<boolean>(false)
-  const [overlayStats, setOverlayStats] = useState<OverlayStats>({ ...OVERLAY_STATS_INITIAL })
 
   const notifyStateChange = useCallback(
     (nextOverlayEnabled: boolean = overlayEnabledRef.current, nextOverlayStats: OverlayStats = overlayStatsRef.current) => {
@@ -503,7 +501,6 @@ export default function OverlayRenderer({
           renderDurationMs,
         }
         overlayStatsRef.current = nextOverlayStats
-        setOverlayStats(nextOverlayStats)
         notifyStateChange(overlayEnabledRef.current, nextOverlayStats)
       }
 
@@ -576,7 +573,6 @@ export default function OverlayRenderer({
 
     const resetOverlayStats: OverlayStats = { ...OVERLAY_STATS_INITIAL }
     overlayStatsRef.current = resetOverlayStats
-    setOverlayStats(resetOverlayStats)
     notifyStateChange(nextOverlayEnabled, resetOverlayStats)
   }, [clearOverlay, loopSnapshot, notifyStateChange, onEvent, syncOverlayCanvas])
 
@@ -603,7 +599,6 @@ export default function OverlayRenderer({
 
     const resetOverlayStats: OverlayStats = { ...OVERLAY_STATS_INITIAL }
     overlayStatsRef.current = resetOverlayStats
-    setOverlayStats(resetOverlayStats)
     notifyStateChange(overlayEnabledRef.current, resetOverlayStats)
   }, [notifyStateChange])
 

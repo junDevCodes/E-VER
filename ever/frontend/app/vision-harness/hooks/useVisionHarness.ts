@@ -37,7 +37,6 @@ import {
   reduceQualityGateState,
   createQualityGateState,
   QUALITY_GATE_ACTION_TYPES,
-  QUALITY_GATE_STATES,
   GATE_LOG_INTERVAL_MS,
   GATE_TICK_INTERVAL_MS,
 } from '../../../lib/vision/quality-gate'
@@ -453,10 +452,10 @@ function resolveMaskPixels(mask: SegmentationMask | null | undefined): Float32Ar
   if (mask instanceof Uint8Array || mask instanceof Float32Array) return mask
 
   if (typeof mask.getAsFloat32Array === 'function') {
-    try { return mask.getAsFloat32Array() } catch (_) { /* fall through */ }
+    try { return mask.getAsFloat32Array() } catch { /* fall through */ }
   }
   if (typeof mask.getAsUint8Array === 'function') {
-    try { return mask.getAsUint8Array() } catch (_) { /* fall through */ }
+    try { return mask.getAsUint8Array() } catch { /* fall through */ }
   }
 
   if (typeof mask.length === 'number' && typeof mask[0] === 'number') {

@@ -8,45 +8,6 @@ import {
   BACKLIGHT_STALE_THRESHOLD_MS,
 } from '../constants'
 
-// --- Helper: create a mask with N separated blobs ---
-
-function createMaskWithBlobs(
-  width: number,
-  height: number,
-  blobAreaFractions: number[],
-): { data: Uint8Array; width: number; height: number; totalExpected: number } {
-  const data = new Uint8Array(width * height)
-
-  const blobCount = blobAreaFractions.length
-  if (blobCount === 0) return { data, width, height, totalExpected: 0 }
-
-  const gapRows = blobCount + 1
-  const availableRows = height - gapRows
-  if (availableRows <= 0) return { data, width, height, totalExpected: 0 }
-
-  const totalFraction = blobAreaFractions.reduce((sum, f) => sum + f, 0)
-
-  let currentY = 1
-  let totalForeground = 0
-
-  for (let i = 0; i < blobCount; i++) {
-    const fraction = blobAreaFractions[i] / totalFraction
-    const blobRows = Math.max(1, Math.floor(availableRows * fraction))
-    const blobWidth = width
-
-    for (let y = currentY; y < currentY + blobRows && y < height - 1; y++) {
-      for (let x = 0; x < blobWidth; x++) {
-        data[y * width + x] = 1
-        totalForeground++
-      }
-    }
-
-    currentY += blobRows + 1
-  }
-
-  return { data, width, height, totalExpected: totalForeground }
-}
-
 function createSingleBlobMask(
   width: number,
   height: number,

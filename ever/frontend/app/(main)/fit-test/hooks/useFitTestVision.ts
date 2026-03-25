@@ -9,12 +9,10 @@ import {
   requestCameraStream,
   stopCameraStream,
 } from '@/lib/vision/camera'
-import type { CameraFailureCode, CameraSessionState, OnAttemptPayload } from '@/lib/vision/camera'
+import type { CameraFailureCode, OnAttemptPayload } from '@/lib/vision/camera'
 import {
   POSE_LITE_EVENTS,
-  POSE_LITE_FRAME_CONTRACT_VERSION,
   POSE_LITE_PHASES,
-  POSE_LITE_SEGMENTATION_MASK_POLICY,
   createPoseLiteSession,
 } from '@/lib/vision/pose-lite-session'
 import type {
@@ -47,7 +45,6 @@ import {
   OVERLAY_STATS_INITIAL,
   PERFORMANCE_TARGETS,
   QUALITY_GATE_EVENTS,
-  SESSION_RECOVERY_EVENTS,
   TRACKING_PROFILE_IDS,
   resolveDefaultTaskLogId,
   resolveTrackingProfile,
@@ -907,6 +904,7 @@ export function useFitTestVision(): UseFitTestVisionReturn {
       startQualityGateTick,
       stopQualityGateTick,
       stopStream,
+      sideCapture,
       trackingProfileId,
     ],
   )

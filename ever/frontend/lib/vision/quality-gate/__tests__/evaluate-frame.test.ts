@@ -3,16 +3,11 @@ import { describe, expect, it } from 'vitest'
 import {
   evaluateFrame,
   QUALITY_GATE_GRADES,
-  QUALITY_GATE_STATES,
-  QUALITY_GATE_RECOMMENDED_ACTIONS,
   RESOLUTION_REJECT,
   SEVERE_OCCLUSION,
   PARTIAL_OCCLUSION,
-  STRONG_BACKLIGHT,
-  WEAK_BACKLIGHT,
   OUT_OF_FRAME,
   FRAMING_SUBOPTIMAL,
-  MULTI_PERSON_DETECTED,
 } from '../index'
 import type { Landmark } from '../contracts'
 

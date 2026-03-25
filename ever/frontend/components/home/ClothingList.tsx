@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useEffect, useMemo, useState } from "react";
 import {
   EverClient,
@@ -217,11 +218,14 @@ export default function ClothingList() {
                   </div>
 
                   <div className="h-20 w-20 overflow-hidden rounded-2xl border border-white/10 bg-white/90 shadow-inner shadow-black/10">
-                    <img
+                    <Image
                       src={thumbnailSrc}
                       alt={item.name}
+                      width={80}
+                      height={80}
                       className="h-full w-full object-cover"
                       loading="lazy"
+                      unoptimized
                     />
                   </div>
                 </button>

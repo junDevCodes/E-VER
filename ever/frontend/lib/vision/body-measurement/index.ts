@@ -20,7 +20,7 @@ import {
   DEFAULT_BMI,
   ANTHROPOMETRIC_RATIOS,
 } from './constants'
-import type { MeasurementMethod, MeasurementProvenance, AccuracyGrade, Landmark } from './constants'
+import type { MeasurementMethod, MeasurementProvenance, Landmark } from './constants'
 import { createMeasurementInput, createMeasurementResult, pickLowerAccuracyGrade, validateCoreFields, resolveProvenance } from './contracts'
 import type { MeasurementInput, MeasurementResult, MeasurementInputRaw, QualityGateVerdict, SideMeasurementData } from './contracts'
 import { computePixelScale } from './scale-utils'

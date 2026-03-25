@@ -59,6 +59,9 @@ export function checkFraming(
   videoWidth: number,
   videoHeight: number,
 ): FramingResult {
+  void videoWidth
+  void videoHeight
+
   if (!Array.isArray(filteredLandmarks) || filteredLandmarks.length === 0) {
     return {
       evaluated: true,

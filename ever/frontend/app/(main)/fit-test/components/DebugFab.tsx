@@ -6,15 +6,12 @@ import { CAMERA_SESSION_STATE } from '@/lib/vision/camera'
 import {
   CAMERA_LABELS,
   POSE_LABELS,
-  POSE_OVERLAY_EVENTS,
   QUALITY_GATE_EVENTS,
   SESSION_RECOVERY_EVENTS,
   BODY_MEASUREMENT_EVENTS,
   TRACKING_PROFILE_OPTIONS,
   USER_INPUT_VALIDATION,
-  POSE_SESSION_RESTART_POLICY,
 } from '@/app/vision-harness/constants'
-import { POSE_LITE_EVENTS, POSE_LITE_FRAME_CONTRACT_VERSION } from '@/lib/vision/pose-lite-session'
 import TaskLogExporter from '@/app/vision-harness/components/TaskLogExporter'
 import type { RuntimeEvent } from '@/app/vision-harness/hooks/useVisionHarness'
 import type { UseFitTestVisionReturn } from '../hooks/useFitTestVision'
@@ -96,9 +93,9 @@ export default function DebugFab(props: DebugFabProps) {
   const [activeTab, setActiveTab] = useState<TabId>('status')
 
   const {
-    cameraState, posePhase, isRunning, metrics, loopSnapshot,
+    cameraState, isRunning, loopSnapshot,
     qualityGateSnapshot, measurementResult, measurementStable,
-    events, startHarness, stopHarness, trackingProfileId, changeTrackingProfile,
+    events, startHarness, stopHarness,
   } = props
 
   const fps = loopSnapshot?.activeAverageFps ?? loopSnapshot?.averageFps
@@ -211,7 +208,7 @@ function M({ label, value }: { label: string; value: string | number }) {
 // ─── Status Tab ───
 
 function StatusTab(props: DebugFabProps) {
-  const { cameraState, posePhase, poseMessage, metrics, loopSnapshot, performanceDiagnostics, trackingProfileId, trackingProfile, changeTrackingProfile, isRunning, retryCount, overlayEnabled, overlayStats, readinessItems, sideCaptureState } = props
+  const { cameraState, posePhase, metrics, loopSnapshot, performanceDiagnostics, trackingProfileId, trackingProfile, changeTrackingProfile, isRunning, retryCount, overlayEnabled, overlayStats, readinessItems, sideCaptureState } = props
   return (
     <div className="space-y-3">
       {/* Tracking mode selector */}

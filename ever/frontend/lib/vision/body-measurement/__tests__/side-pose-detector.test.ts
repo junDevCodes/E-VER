@@ -1,6 +1,5 @@
 import { describe, it, expect } from 'vitest'
 import { detectSidePose } from '../side-pose-detector'
-import type { SidePoseDetectorInput } from '../side-pose-detector'
 import { LANDMARK } from '../constants'
 import type { Landmark } from '../constants'
 

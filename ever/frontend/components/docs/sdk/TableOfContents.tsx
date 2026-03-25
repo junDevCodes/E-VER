@@ -1,7 +1,7 @@
 "use client";
 
 import { useScrollSpy } from "@/hooks/useScrollSpy";
-import { useEffect, useState, useMemo, useRef } from "react";
+import { useMemo } from "react";
 import GithubSlugger from "github-slugger";
 
 type TOCItem = {
@@ -15,11 +15,10 @@ interface TableOfContentsProps {
 }
 
 export default function TableOfContents({ content }: TableOfContentsProps) {
-  const slugger = useMemo(() => new GithubSlugger(), []);
-
   const headings = useMemo(() => {
     const headingRegex = /^(#{1,3})\s+(.+)$/gm;
     const items: TOCItem[] = [];
+    const slugger = new GithubSlugger();
 
     let match;
     while ((match = headingRegex.exec(content)) !== null) {

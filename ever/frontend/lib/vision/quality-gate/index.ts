@@ -15,8 +15,6 @@ import {
   SEVERE_OCCLUSION,
   STABLE_PASS_THRESHOLD,
   STALE_VERDICT_THRESHOLD_MS,
-  STRONG_BACKLIGHT,
-  WEAK_BACKLIGHT,
 } from './constants'
 import type { QualityGateGrade, QualityGateRecommendedAction, QualityGateState } from './constants'
 import {
@@ -27,16 +25,8 @@ import {
   pickLowerQualityGrade,
 } from './contracts'
 import type {
-  QualityGateInput,
   QualityGateVerdict,
   QualityGateStateData,
-  QualityGateReducerAction,
-  QualityGateChecks,
-  ResolutionCheckResult,
-  OcclusionCheckResult,
-  BacklightCheckResult,
-  FramingCheckResult,
-  MultiPersonCheckResult,
   PartialQualityGateInput,
   PartialQualityGateReducerAction,
   PartialQualityGateState,
