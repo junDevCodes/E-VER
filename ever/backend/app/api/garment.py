@@ -40,6 +40,7 @@ from app.database import get_db
 from app.schemas.garment import (
     SOURCE_IMAGE_TYPES,
     AssetUploadResponse,
+    FabricPhysicsResponse,
     GarmentCreate,
     GarmentDetailResponse,
     GarmentImageResponse,
@@ -67,6 +68,7 @@ from app.models.garment_variant import GarmentVariant
 from app.services import garment as garment_service
 from app.services import generate_3d as generate_3d_service
 from app.services import pipeline as pipeline_service
+from app.services.fabric_physics import resolve_fabric_physics, to_dict
 from app.services.rigging import rig_garment
 
 from app.core.image_validation import (
@@ -238,9 +240,11 @@ async def get_garment(
 
     variants = [_build_variant_response(v) for v in garment.variants]
     sizes = [GarmentSizeResponse.model_validate(s) for s in garment.sizes]
+    physics = resolve_fabric_physics(garment.material, garment.category)
     response = GarmentDetailResponse.model_validate(garment)
     response.variants = variants
     response.sizes = sizes
+    response.fabric_physics = FabricPhysicsResponse(**to_dict(physics))
 
     # internal 이미지(tpose_*) 숨김 — source-only 목록으로 명시적 덮어쓰기
     public_images = await garment_service.list_public_garment_images(db, garment_id)

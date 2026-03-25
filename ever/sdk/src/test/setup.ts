@@ -2,7 +2,7 @@ import { vi } from 'vitest';
 
 // Mock Three.js if needed
 vi.mock('three', async () => {
-  const actual = await vi.importActual('three') as any;
+  const actual = await vi.importActual<typeof import('three')>('three');
   return {
     ...actual,
     // Add mocks for heavy classes if necessary

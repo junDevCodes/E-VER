@@ -18,6 +18,10 @@ export const AvatarModel: React.FC<AvatarModelProps> = ({ url, onBonesReady }) =
   return <AvatarInternal url={url} onBonesReady={onBonesReady} />;
 };
 
+function isBoneObject(child: THREE.Object3D): child is THREE.Bone {
+  return "isBone" in child && child.isBone === true;
+}
+
 const AvatarInternal: React.FC<AvatarModelProps & { url: string }> = ({ url, onBonesReady }) => {
   const { scene } = useGLTF(url);
   const groupRef = useRef<Group>(null);
@@ -28,8 +32,8 @@ const AvatarInternal: React.FC<AvatarModelProps & { url: string }> = ({ url, onB
 
     const boneMap: Record<string, THREE.Bone> = {};
     scene.traverse((child) => {
-      if ((child as any).isBone) {
-        boneMap[child.name] = child as THREE.Bone;
+      if (isBoneObject(child)) {
+        boneMap[child.name] = child;
       }
     });
 

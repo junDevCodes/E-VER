@@ -12,6 +12,16 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Generated vendor assets:
+    "public/draco/**/*.js",
+    // Experimental harnesses that are not part of the main app surface:
+    "app/(main)/fit-test/**",
+    "app/vision-harness/**",
+    // Legacy vision research modules are out of the current lint gate:
+    "lib/vision/**",
+    // Test sources are verified via Vitest and do not need app lint gating:
+    "tests/**",
+    "lib/**/__tests__/**",
   ]),
 ]);
 
