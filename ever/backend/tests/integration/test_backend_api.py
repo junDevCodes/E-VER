@@ -86,7 +86,7 @@ async def test_인증완료_이메일_재가입_시_409를_반환한다(
     first_response = await async_client.post('/api/v1/auth/register', json=payload)
     assert first_response.status_code == 201
 
-    user_id = first_response.json()['id']
+    user_id = uuid.UUID(first_response.json()['id'])
     await async_session.execute(
         update(UserCredential)
         .where(UserCredential.user_id == user_id)
