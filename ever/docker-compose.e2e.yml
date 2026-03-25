@@ -1,0 +1,132 @@
+# ═══════════════════════════════════════════════════════════════
+# docker-compose.e2e.yml — E2E 통합 테스트 overlay
+#
+# 사용법:
+#   docker compose -f docker-compose.yml -f docker-compose.e2e.yml up -d
+#
+# 기본 compose 위에 덮어씌워서:
+#   - backend: single worker + E2E 플래그
+#   - AI mock 서버 3개 추가
+#   - frontend/nginx/monitoring 제외
+# ═══════════════════════════════════════════════════════════════
+
+services:
+
+  # ─── Backend override: single worker + E2E flags ───
+  backend:
+    command:
+      - uvicorn
+      - app.main:app
+      - --host
+      - "0.0.0.0"
+      - --port
+      - "8000"
+      - --workers
+      - "1"
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://ever:${DB_PASSWORD}@db:5432/ever_db
+      - REDIS_URL=redis://:${REDIS_PASSWORD:?REDIS_PASSWORD must be set}@redis:6379/0
+      - SECRET_KEY=${SECRET_KEY:-e2e-test-secret-key-not-for-production}
+      - UPLOAD_DIR=/data/uploads
+      - ASSETS_DIR=/data/assets
+      - BLENDER_PATH=/usr/local/bin/blender
+      # E2E 제어 플래그
+      - AUTO_PIPELINE_ON_FRONT_UPLOAD=false
+      - BACKGROUND_SCANNER_ENABLED=false
+      - STARTUP_SEED_ADMIN_ENABLED=true
+      - STARTUP_SEED_DEMO_DATA_ENABLED=false
+      - E2E_EXPOSE_VERIFY_TOKEN=true
+      # AI 파이프라인 → mock 서버
+      - INTERNAL_GENERATE_3D_ENABLED=true
+      - TRELLIS_PROVIDER=gradio
+      - TRELLIS_GRADIO_URL=http://ai-mock-trellis:7860
+      - TRELLIS_GRADIO_TIMEOUT_SECONDS=60
+      - FLUX_TPOSE_API_URL=http://ai-mock-flux:7860
+      - FLUX_TPOSE_TIMEOUT_SECONDS=30
+      - BODY_AVATAR_ENABLED=true
+      - SAM3D_API_URL=http://ai-mock-sam3d:7860
+      - SAM3D_TIMEOUT_SECONDS=30
+      # SMTP 비활성 (이메일 발송 안 함)
+      - SMTP_HOST=
+      - SMTP_USERNAME=
+      - SMTP_PASSWORD=
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+      ai-mock-flux:
+        condition: service_started
+      ai-mock-trellis:
+        condition: service_started
+      ai-mock-sam3d:
+        condition: service_started
+
+  # ─── AI Mock: flux2-tpose ───
+  ai-mock-flux:
+    build:
+      context: ./backend/e2e/mock
+    command: ["python", "flux_mock.py"]
+    container_name: ever-mock-flux
+    environment:
+      - MOCK_DELAY_SECONDS=1
+    networks:
+      - app_frontend
+
+  # ─── AI Mock: TRELLIS.2 ───
+  ai-mock-trellis:
+    build:
+      context: ./backend/e2e/mock
+    command: ["python", "trellis_mock.py"]
+    container_name: ever-mock-trellis
+    environment:
+      - MOCK_DELAY_SECONDS=1
+    networks:
+      - app_frontend
+
+  # ─── AI Mock: SAM3D body-avatar ───
+  ai-mock-sam3d:
+    build:
+      context: ./backend/e2e/mock
+    command: ["python", "sam3d_mock.py"]
+    container_name: ever-mock-sam3d
+    environment:
+      - MOCK_DELAY_SECONDS=2
+    networks:
+      - app_frontend
+
+  # ─── E2E Runner: 테스트 실행 컨테이너 ───
+  e2e-runner:
+    build:
+      context: ./backend/e2e
+    container_name: ever-e2e-runner
+    environment:
+      - E2E_MODE=mock
+      - E2E_BASE_URL=http://backend:8000
+      - E2E_DB_DSN=postgresql://ever:${DB_PASSWORD}@db:5432/ever_db
+      - E2E_ASSETS_ROOT=/data
+    volumes:
+      - ./data:/data
+      - ./e2e_results:/app/e2e_results
+    networks:
+      - app_frontend
+      - app_backend
+    depends_on:
+      backend:
+        condition: service_healthy
+
+  # ─── frontend/nginx/monitoring exporter 비활성 ───
+  frontend:
+    profiles: ["disabled"]
+  nginx:
+    profiles: ["disabled"]
+  postgres-exporter:
+    profiles: ["disabled"]
+  redis-exporter:
+    profiles: ["disabled"]
+
+# monitoring 네트워크를 external이 아닌 local로 override (E2E에서 모니터링 불필요)
+networks:
+  monitoring:
+    external: false
+    name: ever_monitoring_e2e
