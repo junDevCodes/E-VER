@@ -28,6 +28,7 @@ test-frontend:
   before_script:
     - corepack enable && corepack prepare pnpm@9.15.4 --activate
     - cd ever/frontend
+    - rm -f pnpm-workspace.yaml
     - pnpm install
   script:
     - pnpm test
@@ -44,6 +45,7 @@ test-sdk:
   before_script:
     - corepack enable && corepack prepare pnpm@9.15.4 --activate
     - cd ever/sdk
+    - rm -f pnpm-workspace.yaml
     - pnpm install
   script:
     - pnpm test

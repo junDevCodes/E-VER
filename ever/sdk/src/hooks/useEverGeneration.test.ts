@@ -19,14 +19,14 @@ const {
 }));
 
 vi.mock("../api/EverClient", () => ({
-  EverClient: vi.fn().mockImplementation(() => ({
-    matchBodyPreset: mockMatchBodyPreset,
-    createGarment: mockCreateGarment,
-    uploadGarmentImage: mockUploadGarmentImage,
-    generateGarment3D: mockGenerateGarment3D,
-    waitForGarmentModel: mockWaitForGarmentModel,
-    pickGarmentModelUrl: mockPickGarmentModelUrl,
-  })),
+  EverClient: class MockEverClient {
+    matchBodyPreset = mockMatchBodyPreset;
+    createGarment = mockCreateGarment;
+    uploadGarmentImage = mockUploadGarmentImage;
+    generateGarment3D = mockGenerateGarment3D;
+    waitForGarmentModel = mockWaitForGarmentModel;
+    pickGarmentModelUrl = mockPickGarmentModelUrl;
+  },
 }));
 
 import { useEverGeneration } from "./useEverGeneration";
