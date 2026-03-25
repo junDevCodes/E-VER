@@ -1,6 +1,57 @@
 stages:
+  - test
   - review
 
+# ─── Backend Tests ───
+test-backend:
+  stage: test
+  image: python:3.11-slim
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      changes:
+        - ever/backend/**/*
+  before_script:
+    - cd ever/backend
+    - pip install --quiet --no-cache-dir -r requirements.txt
+  script:
+    - python -m pytest tests/unit/ -x --tb=short -q
+  allow_failure: false
+
+# ─── Frontend Tests ───
+test-frontend:
+  stage: test
+  image: node:20-alpine
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      changes:
+        - ever/frontend/**/*
+  before_script:
+    - corepack enable && corepack prepare pnpm@9.15.4 --activate
+    - cd ever/frontend
+    - rm -f pnpm-workspace.yaml
+    - pnpm install --no-frozen-lockfile
+  script:
+    - pnpm test
+  allow_failure: false
+
+# ─── SDK Tests ───
+test-sdk:
+  stage: test
+  image: node:20-alpine
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      changes:
+        - ever/sdk/**/*
+  before_script:
+    - corepack enable && corepack prepare pnpm@9.15.4 --activate
+    - cd ever/sdk
+    - rm -f pnpm-workspace.yaml
+    - pnpm install --no-frozen-lockfile
+  script:
+    - pnpm test
+  allow_failure: false
+
+# ─── PR Agent Review ───
 pr-agent:
   stage: review
   image:
