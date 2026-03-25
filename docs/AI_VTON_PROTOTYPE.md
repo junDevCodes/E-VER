@@ -412,7 +412,7 @@ Method: personalized | Size: 128 KB
 
 ```
 ┌─ 기존 경로 (폐기): 정적 바디 프리셋 ──────────────────┐
-│ assets/optimized/body-presets/body_{preset_id}.vrm    │
+│ assets/optimized/body-presets/body_{preset_id}.glb    │
 │ → 12종 → SAM3DBody로 대체                             │
 └───────────────────────────────────────────────────────┘
 

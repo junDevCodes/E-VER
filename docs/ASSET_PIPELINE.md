@@ -643,7 +643,7 @@ assets/optimized/garments/<garment_id>/<variant_id>.glb
 
 ### 바디 프리셋 (SAM3DBody shape_params 캐시)
 
-> **설계 변경 (archive.md §14)**: 정적 12종 바디 프리셋은 폐기.
+> 정적 12종 바디 프리셋은 폐기.
 > SAM3DBody shape_params(45차원)를 사용자별로 캐싱하여 개인화 바디 메쉬를 생성한다.
 > DB 테이블: `body_presets` (user_id별 캐시) + `user_body_profiles` (신체 치수 저장)
 

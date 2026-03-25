@@ -201,7 +201,7 @@ def generate_3d_api를_호출한다(
 
     response = client.post(
         _GENERATE_3D_ENDPOINT.format(garment_id=시나리오_문맥["garment_id"]),
-        json={"include_measurements": True, "target_fit_types": ["regular"]},
+        json={"include_measurements": True, "target_fit_types": ["M"]},
         headers={"Authorization": f"Bearer {admin_token}"},
     )
 

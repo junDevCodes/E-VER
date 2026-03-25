@@ -270,12 +270,12 @@ server {
 | `GET/POST /api/v1/garments/*` | 의류 카탈로그 CRUD | 메타데이터 + 이미지 경로 |
 | `POST /api/v1/garments/{id}/images` | 상품 이미지 업로드 | 에셋 스토리지에 저장 |
 | `POST /api/v1/garments/{garment_id}/variants` | 변형 + 사이즈 치수 등록 | 내부적으로 `garment_sizes` upsert |
-| ~~`GET /api/v1/body-presets`~~ | ~~바디 프리셋 목록~~ | **[설계 변경]** 정적 바디 프리셋 12종 → SAM3DBody shape_params 동적 캐시로 대체. 이 엔드포인트는 shape_params 캐시 API로 전환 예정 |
+| ~~`GET /api/v1/body-presets`~~ | ~~바디 프리셋 목록~~ | 정적 바디 프리셋 12종 → SAM3DBody shape_params 동적 캐시로 대체. 이 엔드포인트는 shape_params 캐시 API로 전환 예정 |
 | `POST /api/v1/fitting-sessions` | 피팅 세션 기록 저장 | 사용자 시착 이력 |
 | `GET/POST /api/v1/fit-evaluations` | 핏 평가 결과 저장/조회 | 로그인 + 동의 세션만 저장 |
 | `GET /api/v1/favorites/*` | 즐겨찾기 관리 | 사용자별 |
 | `GET /api/v1/stats/fitting-sessions` | 관리 대시보드 통계 | 시착 횟수, 인기 의류 |
-| `POST /api/v1/assets/upload` | 운영자/내부 파이프라인 에셋 수신 | GLB, 썸네일. **[설계 변경]** body preset VRM 업로드 불필요 — SAM3DBody shape_params 동적 생성 |
+| `POST /api/v1/assets/upload` | 운영자/내부 파이프라인 에셋 수신 | GLB, 썸네일. body preset VRM 업로드 불필요 — SAM3DBody shape_params 동적 생성 |
 
 **인프라에서 담당하지 않는 것:**
 
@@ -309,7 +309,7 @@ server {
 | `garment_images` | 상품 이미지 경로 (정면/후면/측면/디테일) | 상품당 3~20장 |
 | `garment_variants` | 사이즈×색상 조합 (SKU, 재고, 3D 모델 URL) | 상품당 7~21개 |
 | `garment_sizes` | 사이즈별 실측 치수 (어깨, 가슴, 허리 등 cm) | 상품당 7개 |
-| ~~`body_presets`~~ | ~~바디 프리셋 (taxonomy 기반 representative anchor)~~ | **[설계 변경]** 정적 12건 → SAM3DBody shape_params 동적 캐시로 대체. 테이블 구조 전환 예정 |
+| ~~`body_presets`~~ | ~~바디 프리셋 (taxonomy 기반 representative anchor)~~ | 정적 12건 → SAM3DBody shape_params 동적 캐시로 대체. 테이블 구조 전환 예정 |
 | `fitting_sessions` | 피팅 세션 기록 | 증가 |
 | `body_measurements` | 신체 측정 결과 (11개 치수 + measurement_method + accuracy_grade) | 세션당 1건 |
 | `fit_evaluations` | 핏 평가 결과 (적합도, 핏 타입) | 세션당 1건 |
@@ -335,7 +335,7 @@ server {
 | `garments:{id}` | 10분 | 의류 상세 캐시 |
 | `assets:url:{variant_id}` | 1시간 | 에셋 URL 캐시 |
 | `rate_limit:{ip}` | 1분 | API Rate Limiting |
-| ~~`body_presets:all`~~ `shape_params:cache:{hash}` | 24시간 | **[설계 변경]** 정적 프리셋 목록 → SAM3DBody shape_params 동적 캐시 (hash 기반) |
+| ~~`body_presets:all`~~ `shape_params:cache:{hash}` | 24시간 | 정적 프리셋 목록 → SAM3DBody shape_params 동적 캐시 (hash 기반) |
 
 ### 3.5 에셋 스토리지 (로컬 볼륨)
 
@@ -365,7 +365,7 @@ server {
 │   │   │   └── {garment_id}/
 │   │   │       └── {variant_id}.glb     # Draco 압축 + KTX2 텍스처
 │   │   │
-│   │   ├── body-presets/                # [설계 변경] 정적 VRM 12종 → SAM3DBody shape_params 동적 캐시로 대체
+│   │   ├── body-presets/                # 정적 VRM 12종 → SAM3DBody shape_params 동적 캐시로 대체
 │   │   │   └── (디렉토리 유지, 동적 생성 캐시용 또는 폐기 예정)
 │   │   │
 │   │   ├── generated/                   # AI 생성 착장 이미지 (Colab에서 생성)
@@ -413,7 +413,7 @@ server {
 |----------|----------|------|
 | 의류 GLB (모바일) | < 2MB | Draco + KTX2 압축 후 |
 | 의류 GLB (데스크톱) | < 5MB | Draco + KTX2 압축 후 |
-| ~~바디 프리셋 VRM~~ | ~~< 3MB~~ | **[설계 변경]** 정적 프리셋 VRM 12종 → SAM3DBody shape_params 동적 캐시. 사전 배포 에셋 불필요 |
+| ~~바디 프리셋 VRM~~ | ~~< 3MB~~ | 정적 프리셋 VRM 12종 → SAM3DBody shape_params 동적 캐시. 사전 배포 에셋 불필요 |
 | 상품 이미지 | < 10MB/장 | JPEG/PNG/WEBP |
 | 착장 이미지 | ~500KB/장 | 1024×768 PNG |
 
@@ -1061,8 +1061,8 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
 # 7. DB 마이그레이션
 docker compose exec backend alembic upgrade head
 
-# 8. [설계 변경] 바디 프리셋 VRM 배포 단계 폐기 — SAM3DBody shape_params 동적 캐시로 전환
-# cp assets/body-presets/*.vrm /home/ubuntu/e-ver/data/assets/body-presets/  # 불필요
+# 8. 바디 프리셋 VRM 배포 단계 폐기 — SAM3DBody shape_params 동적 캐시로 전환
+# cp assets/body-presets/*.glb /home/ubuntu/e-ver/data/assets/body-presets/  # 불필요
 
 # 9. CI/CD 서비스 시작 (독립 매니페스트)
 docker compose -f docker-compose.cicd.yml up -d
@@ -1482,7 +1482,7 @@ Colab은 프로토타입/MVP 단계에서 비용 효율적이나, 다음 한계�
 - [ ] HTTPS 인증서 설정 (Let's Encrypt)
 - [ ] .env 파일 민감정보 설정 (DB_PASSWORD, JWT_SECRET_KEY, GRAFANA_PASSWORD)
 - [ ] DB 마이그레이션 완료 (Alembic upgrade head)
-- [ ] ~~바디 프리셋 VRM 12종 배포~~ **[설계 변경]** SAM3DBody shape_params 동적 캐시 전환으로 폐기
+- [ ] ~~바디 프리셋 VRM 12종 배포~~ SAM3DBody shape_params 동적 캐시 전환으로 폐기
 - [ ] Nginx 라우팅 정상 동작 확인 (/, /api/v1/*, /assets/*, /jenkins/*, /grafana/*)
 - [ ] CORS 설정 확인
 - [ ] Rate Limiting 동작 확인

@@ -1084,13 +1084,14 @@ Google authorization code를 Ever 세션으로 교환한다. 성공 시 이메�
 | include_measurements | boolean | X | true 시 의류 실측 치수를 Blender 후처리의 스케일 보정/검수 기준으로 사용 |
 | target_sizes | string[] | X | 생성할 사이즈 목록 (S~3XL). 미지정 시 사이즈 차트에 등록된 전체 사이즈 생성 |
 
-**응답 (200 OK):**
+**응답 (202 Accepted):**
 ```json
 {
   "garment_id": "550e8400-e29b-41d4-a716-446655440001",
-  "asset_status": "ready",
-  "model_url": "/assets/garments/550e8400-e29b-41d4-a716-446655440001/660e8400-e29b-41d4-a716-446655440010.glb",
-  "elapsed_seconds": 95.4
+  "asset_status": "trellis_pending",
+  "status_url": "/api/v1/garments/550e8400-e29b-41d4-a716-446655440001/generate-3d/status",
+  "include_measurements": true,
+  "target_fit_types": ["M"]
 }
 ```
 
@@ -1861,7 +1862,7 @@ def call_colab_endpoint(colab_url: str, api_name: str, **kwargs):
 
 핏 평가 결과를 저장한다.
 
-> **설계 변경 (archive.md §13)**: 기존 suitability % 기반 핏 평가는 폐기. 4부위 가중 사이즈 매칭(어깨 0.35, 가슴 0.35, 소매 0.15, 총장 0.15)으로 대체. 응답에 recommended_size(S~3XL) + confidence를 포함한다.
+> 기존 suitability % 기반 핏 평가는 폐기. 4부위 가중 사이즈 매칭(어깨 0.35, 가슴 0.35, 소매 0.15, 총장 0.15)으로 대체. 응답에 recommended_size(S~3XL) + confidence를 포함한다.
 > `suitability_pct`, `fit_type` 필드는 deprecated이다.
 >
 > **Size Matching Algorithm 상세**: 4부위 가중 매칭 — shoulder 0.35, chest 0.35, sleeve 0.15, length 0.15. 비대칭 페널티 적용(빡빡한 핏이 헐렁한 핏보다 높은 페널티). 상세 명세는 archive.md §13 참조.

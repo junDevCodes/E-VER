@@ -166,7 +166,7 @@ Table garment_sizes {
   }
 
   Note: '''
-  설계 변경 (archive.md §12): fit_type(slim/regular/oversize) 기반 변형은 폐기.
+  fit_type(slim/regular/oversize) 기반 변형은 폐기.
   size_label(S~3XL)이 primary identifier이며 각 사이즈별 독립 GLB를 사용한다.
   fit_type 컬럼은 DEPRECATED — 다음 마이그레이션에서 DROP 예정. 신규 코드에서 참조 금지.
   의류 사이즈별 치수 (2NF 정규화 핵심). 모든 치수 컬럼 NULL 허용 — 카테고리별 필요 항목 상이.
@@ -236,7 +236,7 @@ Table favorites {
 }
 
 Table body_presets {
-  // 설계 변경 (archive.md §14): 정적 12종 프리셋 → SAM3DBody shape_params 사용자별 캐시.
+  // 정적 12종 프리셋 → SAM3DBody shape_params 사용자별 캐시.
   // 용도: SAM3DBody 추론 결과(45차원 shape_params + 신체 치수)를 사용자별로 캐싱하여
   // 개인화 바디 메쉬 재생성 시 GPU 재추론 없이 즉시 복원한다.
   id UUID [pk, default: `gen_random_uuid()`, note: '프리셋 고유 ID']
@@ -244,7 +244,7 @@ Table body_presets {
   source VARCHAR(20) [not null, default: 'sam3d_body', note: 'sam3d_body | default']
   base_gender VARCHAR(10) [not null, note: 'male/female']
   shape_params JSONB [not null, note: 'SAM3DBody 45-dimension shape parameters']
-  model_url VARCHAR(500) [not null, note: '3D 바디 모델 URL (.vrm)']
+  model_url VARCHAR(500) [not null, note: '3D 바디 모델 URL (.glb)']
   height_cm NUMERIC [not null, note: '키 (cm)']
   chest_circumference_cm NUMERIC [not null, note: '가슴둘레 (cm)']
   waist_circumference_cm NUMERIC [not null, note: '허리둘레 (cm)']
@@ -258,7 +258,7 @@ Table body_presets {
   updated_at TIMESTAMPTZ [default: `NOW()`, note: '수정 일시']
 
   Note: '''
-  설계 변경 (archive.md §14): 정적 12종 프리셋 → SAM3DBody shape_params 사용자별 캐시.
+  정적 12종 프리셋 → SAM3DBody shape_params 사용자별 캐시.
   이전 taxonomy 기반 12종(gender x silhouette x profile)은 폐기하고,
   SAM3DBody shape_params(45차원)를 사용자별로 캐싱한다.
   용도: 개인화 바디 메쉬 재생성 시 GPU 재추론 없이 즉시 복원.

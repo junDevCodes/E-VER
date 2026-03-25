@@ -1658,7 +1658,7 @@ assets/
 | body_presets | 바디 프리셋 (taxonomy 기반 representative anchor, SAM3DBody shape_params로 전환 예정) |
 | fitting_sessions | 피팅 세션 로그 |
 | body_measurements | 신체 측정 결과 (11개 치수, 측정 방식, accuracy_grade) |
-| fit_evaluations | 핏 평가 결과 (~~핏 타입, 적합도~~ 추천 사이즈, confidence, accuracy_grade, 항목별 차이). **[설계 변경]** 핏 타입/적합도% P3 연기 |
+| fit_evaluations | 핏 평가 결과 (~~핏 타입, 적합도~~ 추천 사이즈, confidence, accuracy_grade, 항목별 차이). 핏 타입/적합도% P3 연기 |
 | favorites | 의류 즐겨찾기 (users ↔ garments N:M) |
 | sdk_configs | SDK 설정 (API 키, 도메인 제한) |
 | refresh_tokens | Refresh Token 관리 (회전/폐기) |

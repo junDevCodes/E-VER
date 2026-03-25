@@ -119,7 +119,9 @@ async def generate_body_avatar(
             avatar.source_photo_url = source_photo_url
             avatar.status = "processing"
             avatar.error_message = None
-            # 재생성 시 이전 메타 초기화
+            # 재생성 시 이전 결과 전부 초기화
+            avatar.avatar_url = None
+            avatar.shape_params = None
             avatar.vertices = None
             avatar.joints = None
             avatar.skinning_verified = None
