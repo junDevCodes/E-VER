@@ -1,10 +1,13 @@
 stages:
-  - test
+  - validate
   - review
 
-# ─── Backend Tests ───
-test-backend:
-  stage: test
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+# Backend: Lint + Unit + Integration (하나의 job)
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+validate-backend:
+  stage: validate
   image: python:3.11-slim
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
@@ -14,12 +17,17 @@ test-backend:
     - cd ever/backend
     - pip install --quiet --no-cache-dir -r requirements.txt
   script:
+    - ruff check app/ tests/ --output-format=concise
     - python -m pytest tests/unit/ -x --tb=short -q
+    - python -m pytest tests/integration/ -x --tb=short -q
   allow_failure: false
 
-# ─── Frontend Tests ───
-test-frontend:
-  stage: test
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+# Frontend: Lint + TypeCheck + Unit Tests (하나의 job)
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+validate-frontend:
+  stage: validate
   image: node:20-alpine
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
@@ -31,12 +39,17 @@ test-frontend:
     - rm -f pnpm-workspace.yaml
     - pnpm install --no-frozen-lockfile
   script:
+    - pnpm lint
+    - pnpm tsc
     - pnpm test
   allow_failure: false
 
-# ─── SDK Tests ───
-test-sdk:
-  stage: test
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+# SDK: Lint + Build + Unit Tests (하나의 job)
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+validate-sdk:
+  stage: validate
   image: node:20-alpine
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
@@ -48,10 +61,15 @@ test-sdk:
     - rm -f pnpm-workspace.yaml
     - pnpm install --no-frozen-lockfile
   script:
+    - pnpm lint
+    - pnpm build
     - pnpm test
   allow_failure: false
 
-# ─── PR Agent Review ───
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+# PR Agent Review (validate 통과 후)
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
 pr-agent:
   stage: review
   image:
