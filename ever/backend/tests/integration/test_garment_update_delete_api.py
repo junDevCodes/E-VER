@@ -15,7 +15,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.brand import Brand
 from app.models.garment import Garment
-from app.models.user import User
 from app.schemas.garment import AssetStatus
 
 

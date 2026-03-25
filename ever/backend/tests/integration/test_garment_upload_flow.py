@@ -12,12 +12,9 @@ from __future__ import annotations
 import uuid
 
 import pytest
-import pytest_asyncio
 from httpx import AsyncClient
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.brand import Brand
-from app.models.user import User
 from app.services import pipeline as pipeline_service
 
 BASE = "/api/v1/garment"
@@ -329,7 +326,7 @@ class Test_상품_운영_전체_흐름:
         )
         assert img_response.status_code == 201
         images = img_response.json()
-        img1_id, img2_id, img3_id = images[0]["id"], images[1]["id"], images[2]["id"]
+        _, img2_id, img3_id = images[0]["id"], images[1]["id"], images[2]["id"]
 
         # 첫 번째가 대표
         assert images[0]["is_primary"] is True
