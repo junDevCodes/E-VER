@@ -130,7 +130,7 @@ services:
     restart: unless-stopped
 
   grafana:
-    image: grafana/grafana:10.2.0
+    image: grafana/grafana:10.2.1
     container_name: ever-grafana
 
     ports:

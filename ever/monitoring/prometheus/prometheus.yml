@@ -63,3 +63,23 @@ scrape_configs:
       - targets: ["process-exporter:9256"]
         labels:
           service: "process-exporter"
+
+  # PostgreSQL Exporter — DB 메트릭
+  # → docker-compose.yml에서 app_backend 네트워크로 DB 접근
+  # → 호스트 127.0.0.1:9187 바인딩 → host.docker.internal 경유 scrape
+  - job_name: "postgres"
+    scrape_interval: 15s
+    static_configs:
+      - targets: ["host.docker.internal:9187"]
+        labels:
+          service: "postgresql"
+
+  # Redis Exporter — 캐시/세션 메트릭
+  # → docker-compose.yml에서 app_backend 네트워크로 Redis 접근
+  # → 호스트 127.0.0.1:9121 바인딩 → host.docker.internal 경유 scrape
+  - job_name: "redis"
+    scrape_interval: 15s
+    static_configs:
+      - targets: ["host.docker.internal:9121"]
+        labels:
+          service: "redis"
