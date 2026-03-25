@@ -13,12 +13,18 @@ export interface AvatarModelProps {
  * Loads and renders the user's 3D avatar (GLB/VRM).
  * Automatically registers bone references to the EverProvider for the pose mapping pipeline.
  */
-export const AvatarModel: React.FC<AvatarModelProps> = ({ url, onBonesReady }) => {
+export const AvatarModel: React.FC<AvatarModelProps> = ({
+  url,
+  onBonesReady,
+}) => {
   if (!url) return null;
   return <AvatarInternal url={url} onBonesReady={onBonesReady} />;
 };
 
-const AvatarInternal: React.FC<AvatarModelProps & { url: string }> = ({ url, onBonesReady }) => {
+const AvatarInternal: React.FC<AvatarModelProps & { url: string }> = ({
+  url,
+  onBonesReady,
+}) => {
   const { scene } = useGLTF(url);
   const groupRef = useRef<Group>(null);
   const { setAvatarBones } = useEver();
@@ -28,8 +34,8 @@ const AvatarInternal: React.FC<AvatarModelProps & { url: string }> = ({ url, onB
 
     const boneMap: Record<string, THREE.Bone> = {};
     scene.traverse((child) => {
-      if ((child as any).isBone) {
-        boneMap[child.name] = child as THREE.Bone;
+      if (child instanceof THREE.Bone) {
+        boneMap[child.name] = child;
       }
     });
 

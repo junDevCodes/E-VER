@@ -290,8 +290,9 @@ describe('E3-03: measureShoulderSlope', () => {
 
   it('어깨 랜드마크 누락 → null', () => {
     const landmarks = makeLandmarks()
-    landmarks[LANDMARK.LEFT_SHOULDER] = undefined as any
-    expect(measureShoulderSlope(landmarks)).toBeNull()
+    const sparseLandmarks = landmarks as Array<(typeof landmarks)[number] | undefined>
+    sparseLandmarks[LANDMARK.LEFT_SHOULDER] = undefined
+    expect(measureShoulderSlope(sparseLandmarks as unknown as typeof landmarks)).toBeNull()
   })
 })
 

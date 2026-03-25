@@ -329,7 +329,7 @@ function resolveActualProfile(
   }
 }
 
-interface ResolutionProvenance {
+export interface ResolutionProvenance {
   requestedProfileId: string | null
   requestedProfileLabel: string | null
   requestedProfileSatisfied: boolean
@@ -441,7 +441,7 @@ export function getCameraSupportSnapshot(): CameraSupportSnapshot {
   }
 }
 
-interface OnAttemptPayload {
+export interface OnAttemptPayload {
   stage: 'start' | 'success' | 'failed'
   attempt: number
   profile: CameraResolutionProfile

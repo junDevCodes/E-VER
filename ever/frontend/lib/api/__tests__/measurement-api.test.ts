@@ -10,10 +10,11 @@ import {
 import type { MeasurementApiPayload } from '../measurement-api'
 import { buildBodyModelInput } from '../body-model-input'
 import { CONFIDENCE_MAX, MEASUREMENT_METHODS, EXTENDED_MEASUREMENT_FIELDS } from '../../vision/body-measurement/constants'
+import type { MeasurementResult } from '../../vision/body-measurement/contracts'
 
 // ─── Helpers ───
 
-function makeResult(overrides: Record<string, unknown> = {}) {
+function makeResult(overrides: Partial<MeasurementResult> = {}): MeasurementResult {
   return {
     shoulder_width_cm: 44.2,
     chest_circumference_cm: 96.5,
@@ -40,7 +41,7 @@ function makeResult(overrides: Record<string, unknown> = {}) {
     confidence_score: 0.92,
     timestamp_ms: 1000,
     ...overrides,
-  } as any
+  }
 }
 
 const SESSION_ID = '880e8400-e29b-41d4-a716-446655440099'
@@ -81,7 +82,7 @@ describe('buildMeasurementPayload', () => {
   })
 
   it('includes extended 7 fields when depth data present', () => {
-    const payload = buildMeasurementPayload(makeResult(), SESSION_ID) as any
+    const payload = buildMeasurementPayload(makeResult(), SESSION_ID)
     // makeResult has depth data → extended fields should be included
     for (const field of API_EXTENDED_FIELDS) {
       expect(payload).toHaveProperty(field)
@@ -101,17 +102,20 @@ describe('buildMeasurementPayload', () => {
       hip_width_cm: null,
       shoulder_slope_deg: null,
     })
-    const payload = buildMeasurementPayload(result, SESSION_ID) as any
+    const payload = buildMeasurementPayload(result, SESSION_ID)
     for (const field of API_EXTENDED_FIELDS) {
       expect(payload[field]).toBeUndefined()
     }
   })
 
   it('excludes camera_distance_m and depth_model_version', () => {
-    const result = makeResult({ camera_distance_m: 1.5, depth_model_version: 'v2.0' })
-    const payload = buildMeasurementPayload(result, SESSION_ID) as any
-    expect(payload.camera_distance_m).toBeUndefined()
-    expect(payload.depth_model_version).toBeUndefined()
+    const result = makeResult({
+      camera_distance_m: 1.5,
+      depth_model_version: 'v2.0',
+    } as Partial<MeasurementResult>)
+    const payload = buildMeasurementPayload(result, SESSION_ID)
+    expect(payload).not.toHaveProperty('camera_distance_m')
+    expect(payload).not.toHaveProperty('depth_model_version')
   })
 
   it('passes silhouette_depth method through directly', () => {
@@ -149,7 +153,7 @@ describe('buildMeasurementPayload', () => {
   })
 
   it('defaults accuracy_grade to estimate', () => {
-    const result = makeResult({ accuracy_grade: null })
+    const result = makeResult({ accuracy_grade: null as unknown as MeasurementResult['accuracy_grade'] })
     const payload = buildMeasurementPayload(result, SESSION_ID)
     expect(payload.accuracy_grade).toBe('estimate')
   })
@@ -242,13 +246,14 @@ describe('submitMeasurement', () => {
   })
 
   it('sends Authorization Bearer header', async () => {
-    globalThis.fetch = vi.fn().mockResolvedValue({
+    const fetchMock = vi.fn().mockResolvedValue({
       status: 201,
       json: () => Promise.resolve(mockResponse),
     })
+    globalThis.fetch = fetchMock as typeof globalThis.fetch
 
     await submitMeasurement('https://api.example.com', mockPayload, 'my-jwt-token')
-    const call = (globalThis.fetch as any).mock.calls[0]
+    const call = fetchMock.mock.calls[0]
     expect(call[1].headers.Authorization).toBe('Bearer my-jwt-token')
   })
 
@@ -344,7 +349,13 @@ describe('buildBodyModelInput', () => {
   })
 
   it('defaults method to user_input and grade to estimate', () => {
-    const input = buildBodyModelInput(makeResult({ measurement_method: null, accuracy_grade: null }), SESSION_ID)
+    const input = buildBodyModelInput(
+      makeResult({
+        measurement_method: null,
+        accuracy_grade: null as unknown as MeasurementResult['accuracy_grade'],
+      }),
+      SESSION_ID,
+    )
     expect(input.measurement_method).toBe('user_input')
     expect(input.accuracy_grade).toBe('estimate')
   })

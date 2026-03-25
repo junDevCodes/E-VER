@@ -3,7 +3,6 @@
 import { useState, useMemo } from 'react'
 
 import { CAMERA_SESSION_STATE } from '@/lib/vision/camera'
-import type { SideCaptureState } from '../hooks/useSideCapture'
 import {
   CAMERA_LABELS,
   POSE_LABELS,
@@ -15,86 +14,17 @@ import {
   USER_INPUT_VALIDATION,
   POSE_SESSION_RESTART_POLICY,
 } from '@/app/vision-harness/constants'
-import type { OverlayStats, TrackingProfile } from '@/app/vision-harness/constants'
 import { POSE_LITE_EVENTS, POSE_LITE_FRAME_CONTRACT_VERSION } from '@/lib/vision/pose-lite-session'
 import TaskLogExporter from '@/app/vision-harness/components/TaskLogExporter'
+import type { RuntimeEvent } from '@/app/vision-harness/hooks/useVisionHarness'
+import type { UseFitTestVisionReturn } from '../hooks/useFitTestVision'
 
 // ─── Types ───
 
-interface RuntimeEventEntry {
-  type: string
-  event: string
-  ts: string
-  [key: string]: any
-}
-
-interface QualityGateSnapshot {
-  gateState: string
-  lastVerdict: any
-  stablePassCount: number
-  consecutiveRejectCount: number
-  userInputRecommended: boolean
-  recommendedAction: string
-}
-
-interface DebugFabProps {
-  // Camera & pose
-  cameraState: string
-  posePhase: string
-  poseMessage: string
-  isRunning: boolean
-  errorMessage: string
-  retryCount: number
-
-  // Metrics
-  metrics: any
-  loopSnapshot: any
-  latestFrameContract: any
-  performanceDiagnostics: any
-  readinessItems: Array<{ label: string; ready: boolean }>
-
-  // Tracking
-  trackingProfileId: string
-  trackingProfile: TrackingProfile
-  defaultTaskLogId: string
-  changeTrackingProfile: (id: string) => void
-
-  // Overlay
-  overlayEnabled: boolean
-  overlayStats: OverlayStats
-
-  // QualityGate
-  qualityGateSnapshot: QualityGateSnapshot | null
-  qualityGateTaskLog: any
-
-  // Body measurement
-  userHeightCm: number | null
-  userWeightKg: number | null
-  updateUserHeightCm: (value: string) => void
-  updateUserWeightKg: (value: string) => void
-  measurementResult: any
-  measurementSmoothed: any
-  measurementStable: boolean
-  measurementSmoothingInfo: any
-  measurementPathInfo: any
-  measurementUserInputRequired: boolean
-  measurementProvenance: string | null
-  bodyMeasurementTaskLog: any
-
-  // Events
-  events: RuntimeEventEntry[]
-  appendEvent: (entry: any) => void
-
-  // Session
-  sessionRecovery: any
-
-  // Start / stop
-  startHarness: (trigger?: string) => void
-  stopHarness: () => void
-
-  // Side capture (MP-1)
-  sideCaptureState?: SideCaptureState
-}
+type DebugFabProps = Omit<
+  UseFitTestVisionReturn,
+  'videoRef' | 'resetSideCapture' | 'registerOverlayController' | 'handleOverlayStateChange'
+>
 
 // ─── Formatters ───
 
@@ -110,27 +40,41 @@ function fmtPass(v: boolean | undefined | null): string {
   return typeof v === 'boolean' ? (v ? 'pass' : 'fail') : '-'
 }
 
-function summarizeEvent(entry: RuntimeEventEntry): string {
+function readString(value: unknown, fallback: string = ''): string {
+  return typeof value === 'string' ? value : fallback
+}
+
+function readNumber(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null
+}
+
+function readStringArray(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === 'string') : []
+}
+
+function summarizeEvent(entry: RuntimeEvent): string {
   if (entry.event === 'CAMERA_STREAM_READY')
-    return `${entry.resolution || '-'} @ ${entry.frameRate || '-'}fps`
+    return `${readString(entry.resolution, '-')} @ ${readNumber(entry.frameRate) ?? '-'}fps`
   if (entry.event === 'CAMERA_REQUEST_FAILED')
-    return `${entry.errorCode || 'UNKNOWN'}`
+    return readString(entry.errorCode, 'UNKNOWN')
   if (entry.event === QUALITY_GATE_EVENTS.evaluated) {
-    const r = entry.rejectReasons?.length > 0 ? ` ${entry.rejectReasons.join(',')}` : ''
-    return `${entry.passed ? 'PASS' : 'REJECT'} ${entry.grade} conf:${typeof entry.confidence === 'number' ? entry.confidence.toFixed(2) : '-'}${r}`
+    const rejectReasons = readStringArray(entry.rejectReasons)
+    const confidence = readNumber(entry.confidence)
+    const r = rejectReasons.length > 0 ? ` ${rejectReasons.join(',')}` : ''
+    return `${entry.passed === true ? 'PASS' : 'REJECT'} ${readString(entry.grade, '-')} conf:${confidence !== null ? confidence.toFixed(2) : '-'}${r}`
   }
   if (entry.event === QUALITY_GATE_EVENTS.stateChanged)
-    return `${entry.stateBefore} -> ${entry.stateAfter}`
+    return `${readString(entry.stateBefore, '-')} -> ${readString(entry.stateAfter, '-')}`
   if (entry.event === BODY_MEASUREMENT_EVENTS.computed)
-    return `${entry.measurement_method} ${entry.accuracy_grade} conf:${typeof entry.confidence_score === 'number' ? entry.confidence_score.toFixed(2) : '-'}`
+    return `${readString(entry.measurement_method, '-')} ${readString(entry.accuracy_grade, '-')} conf:${readNumber(entry.confidence_score)?.toFixed(2) ?? '-'}`
   if (entry.event === BODY_MEASUREMENT_EVENTS.pathSelected)
-    return `${entry.method} ${entry.grade}`
+    return `${readString(entry.method, '-')} ${readString(entry.grade, '-')}`
   if (entry.event === BODY_MEASUREMENT_EVENTS.userInputRequired)
-    return `${entry.reason || 'unknown'}`
+    return readString(entry.reason, 'unknown')
   if (entry.event === SESSION_RECOVERY_EVENTS.recoveryTriggered)
-    return `${entry.reason || 'RUNTIME_EXCEPTION'}`
-  if (entry.message) return entry.message
-  return entry.phase || ''
+    return readString(entry.reason, 'RUNTIME_EXCEPTION')
+  if (typeof entry.message === 'string') return entry.message
+  return readString(entry.phase)
 }
 
 // ─── Tab IDs ───
@@ -465,7 +409,7 @@ function MeasureTab(props: DebugFabProps) {
 
 // ─── Events Tab ───
 
-function EventsTab({ events }: { events: RuntimeEventEntry[] }) {
+function EventsTab({ events }: { events: RuntimeEvent[] }) {
   if (events.length === 0) return <p className="text-white/30">No events yet</p>
 
   return (

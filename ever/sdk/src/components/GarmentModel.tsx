@@ -29,8 +29,8 @@ const GarmentInternal: React.FC<GarmentModelProps & { url: string }> = ({ url, t
 
     // P0: SkinnedMesh bone binding
     scene.traverse((child) => {
-      if ((child as any).isSkinnedMesh) {
-        const skinnedMesh = child as SkinnedMesh;
+      if (child instanceof SkinnedMesh) {
+        const skinnedMesh = child;
         const newBones: THREE.Bone[] = [];
 
         // Match garment's bone names to avatar's bones

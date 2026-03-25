@@ -1,15 +1,21 @@
 import { useCallback } from "react";
 import * as THREE from "three";
 
+interface PoseLandmark {
+  x: number;
+  y: number;
+  z: number;
+}
+
 /**
  * Custom hook to map MediaPipe 2D/3D landmarks to 3D bones (Quaternions).
  */
 export const usePoseMapper = () => {
-  const mapPoseToBones = useCallback((landmarks: any[], targetBones: Record<string, THREE.Bone>) => {
+  const mapPoseToBones = useCallback((landmarks: PoseLandmark[], targetBones: Record<string, THREE.Bone>) => {
     if (!landmarks || landmarks.length === 0 || !targetBones) return;
 
     // Helper to calculate rotation between two points in 3D
-    const getRotation = (p1: any, p2: any, axis = new THREE.Vector3(1, 0, 0)) => {
+    const getRotation = (p1: PoseLandmark, p2: PoseLandmark, axis = new THREE.Vector3(1, 0, 0)) => {
       const v = new THREE.Vector3(p2.x - p1.x, -(p2.y - p1.y), p2.z - p1.z).normalize();
       const q = new THREE.Quaternion().setFromUnitVectors(axis, v);
       return q;

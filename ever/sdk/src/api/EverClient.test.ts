@@ -1,5 +1,6 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { EverClient } from "./EverClient";
+import type { GarmentVariant } from "./EverClient";
 
 function mockFetchOk(body: unknown, status = 200) {
   return vi.fn().mockResolvedValue({
@@ -19,6 +20,31 @@ function mockFetchError(body: unknown, status = 400) {
 
 describe("EverClient", () => {
   let client: EverClient;
+  const defaultVariant: GarmentVariant = {
+    id: "variant-default",
+    color: null,
+    pattern: null,
+    is_default: true,
+    model_url: "/default.glb",
+    size: null,
+    fit_type: null,
+    shoulder_width_cm: null,
+    chest_cm: null,
+    total_length_cm: null,
+    waist_cm: null,
+    hip_cm: null,
+    sleeve_length_cm: null,
+    inseam_cm: null,
+    rise_cm: null,
+    thigh_cm: null,
+    hem_cm: null,
+  };
+  const alternateVariant: GarmentVariant = {
+    ...defaultVariant,
+    id: "variant-alt",
+    is_default: false,
+    model_url: "/v1.glb",
+  };
 
   beforeEach(() => {
     client = new EverClient("http://localhost:8000/api/v1");
@@ -169,8 +195,8 @@ describe("EverClient", () => {
       const garment = {
         model_url: null,
         variants: [
-          { is_default: false, model_url: "/v1.glb" } as any,
-          { is_default: true, model_url: "/default.glb" } as any,
+          alternateVariant,
+          defaultVariant,
         ],
       };
       expect(client.pickGarmentModelUrl(garment)).toBe("/default.glb");
@@ -180,8 +206,8 @@ describe("EverClient", () => {
       const garment = {
         model_url: null,
         variants: [
-          { is_default: true, model_url: null } as any,
-          { is_default: false, model_url: "/v1.glb" } as any,
+          { ...defaultVariant, model_url: null },
+          alternateVariant,
         ],
       };
       expect(client.pickGarmentModelUrl(garment)).toBe("/v1.glb");

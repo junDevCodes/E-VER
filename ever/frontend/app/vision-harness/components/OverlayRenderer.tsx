@@ -12,6 +12,7 @@ import {
   POSE_OVERLAY_SEGMENTS,
 } from '../constants'
 import type { OverlayStats, TrackingProfile } from '../constants'
+import type { FrameContract, LoopSnapshot } from '../../../lib/vision/pose-lite-session'
 import styles from '../page.module.css'
 
 interface Landmark {
@@ -41,20 +42,6 @@ interface CanvasState {
   height: number
 }
 
-interface FrameContract {
-  rawLandmarks?: { normalized?: Landmark[] }
-  filteredLandmarks?: { normalized?: Landmark[] }
-  normalizedLandmarks?: Landmark[]
-  frameIndex: number
-  [key: string]: any
-}
-
-interface LoopSnapshot {
-  isPaused?: boolean
-  isRunning?: boolean
-  [key: string]: any
-}
-
 interface QualityHint {
   passed: boolean
   warnings?: string[]
@@ -68,12 +55,11 @@ interface SilhouettePart {
   widthPx: number
 }
 
-interface OverlayEvent {
+type OverlayEvent = {
   type: string
   event: string
   ts: string
-  [key: string]: any
-}
+} & Record<string, unknown>
 
 interface OverlayStateChangePayload {
   overlayEnabled: boolean

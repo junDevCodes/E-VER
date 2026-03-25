@@ -9,7 +9,7 @@ import {
   requestCameraStream,
   stopCameraStream,
 } from '../../../lib/vision/camera'
-import type { CameraFailureCode } from '../../../lib/vision/camera'
+import type { CameraFailureCode, OnAttemptPayload, ResolutionProvenance } from '../../../lib/vision/camera'
 import {
   POSE_LITE_EVENTS,
   POSE_LITE_FRAME_CONTRACT_VERSION,
@@ -17,12 +17,20 @@ import {
   POSE_LITE_SEGMENTATION_MASK_POLICY,
   createPoseLiteSession,
 } from '../../../lib/vision/pose-lite-session'
-import type { FrameContract, LoopSnapshot } from '../../../lib/vision/pose-lite-session'
+import type {
+  FilterSummary,
+  FrameContract,
+  LoopSnapshot,
+  PoseLiteSession,
+  SegmentationMask,
+  WarmupOutputs,
+} from '../../../lib/vision/pose-lite-session'
 import type { MeasurementResult, MeasurementInputRaw, SideMeasurementData } from '../../../lib/vision/body-measurement/contracts'
 import { MEASUREMENT_PROVENANCES, EXTENDED_MEASUREMENT_FIELDS } from '../../../lib/vision/body-measurement/constants'
 import type { MeasurementProvenance } from '../../../lib/vision/body-measurement/constants'
 import { detectSidePose } from '../../../lib/vision/body-measurement/side-pose-detector'
-import type { QualityGateVerdict, QualityGateStateData } from '../../../lib/vision/quality-gate/contracts'
+import type { MeasurementSmoother } from '../../../lib/vision/body-measurement'
+import type { QualityGateReducerAction, QualityGateVerdict, QualityGateStateData } from '../../../lib/vision/quality-gate/contracts'
 import { createAbortError } from '../../../lib/vision/errors'
 import {
   evaluateFrame,
@@ -33,6 +41,7 @@ import {
   GATE_LOG_INTERVAL_MS,
   GATE_TICK_INTERVAL_MS,
 } from '../../../lib/vision/quality-gate'
+import type { QualityGateGrade } from '../../../lib/vision/quality-gate'
 import {
   BODY_MEASUREMENT_EVENTS,
   MAX_RUNTIME_EVENTS,
@@ -58,7 +67,7 @@ import { CORE_FIELDS, LANDMARK, WAIST_Y_INTERPOLATION_RATIO } from '../../../lib
 interface LandmarkCoordinate {
   x: number
   y: number
-  z: number
+  z?: number
   visibility?: number
   presence?: number
 }
@@ -75,12 +84,11 @@ interface LandmarkSample {
   delta: LandmarkSampleCoord
 }
 
-interface RuntimeEvent {
+export type RuntimeEvent = {
   type: string
   event: string
   ts: string
-  [key: string]: any
-}
+} & Record<string, unknown>
 
 interface CameraFailure {
   code: string
@@ -93,7 +101,7 @@ interface CameraFailure {
 // QualityGateStateData is imported from quality-gate/contracts
 // MeasurementResult is imported from body-measurement/contracts
 
-interface QualityGateSnapshot {
+export interface QualityGateSnapshot {
   gateState: string
   stablePassCount: number
   consecutiveRejectCount: number
@@ -102,7 +110,7 @@ interface QualityGateSnapshot {
   lastVerdict: QualityGateVerdict | null
 }
 
-interface QualityGateTransition {
+export interface QualityGateTransition {
   from: string
   to: string
   ts: string
@@ -118,13 +126,13 @@ interface MeasurementSmoothResult {
   currentSize: number
 }
 
-interface MeasurementSmoothingInfo {
+export interface MeasurementSmoothingInfo {
   windowSize: number
   currentSize: number
   stable: boolean
 }
 
-interface MeasurementPathInfo {
+export interface MeasurementPathInfo {
   method: string
   grade: string
   reason?: string | null
@@ -138,7 +146,7 @@ interface MeasurementHistoryEntry {
   ts: number | null
 }
 
-interface Metrics {
+export interface Metrics {
   resolution: string
   frameRate: number
   gradeCap: string
@@ -160,9 +168,9 @@ interface Metrics {
   processedFrames: number
   successfulFrames: number
   validContractFrames: number
-  outputs: any
+  outputs: WarmupOutputs
   loopContractVersion: string
-  landmarkFilter: any
+  landmarkFilter: LoopSnapshot['landmarkFilter']
   segmentationMaskPolicy: string
   trackingProfile: {
     id: string
@@ -170,15 +178,14 @@ interface Metrics {
     overlayLandmarkSource: string
     landmarkFilterEnabled: boolean
   }
-  cameraProvenance: any
+  cameraProvenance: ResolutionProvenance
   sessionRecoveryPolicy: {
     cleanupOrder: readonly string[]
     restart: typeof POSE_SESSION_RESTART_POLICY
   }
-  [key: string]: any
 }
 
-interface PerformanceDiagnostics {
+export interface PerformanceDiagnostics {
   runtimeClass: string
   trackingProfile: {
     id: string
@@ -200,12 +207,12 @@ interface PerformanceDiagnostics {
   activeFpsPass: boolean | null
 }
 
-interface ReadinessItem {
+export interface ReadinessItem {
   label: string
   ready: boolean
 }
 
-interface SessionRecovery {
+export interface SessionRecovery {
   cleanupOrder: readonly string[]
   restartPolicy: typeof POSE_SESSION_RESTART_POLICY
 }
@@ -215,7 +222,7 @@ interface OverlayStateChangePayload {
   overlayStats?: OverlayStats
 }
 
-interface QualityGateTaskLog {
+export interface QualityGateTaskLog {
   state: string
   lastVerdict: {
     passed: boolean
@@ -246,7 +253,7 @@ interface QualityGateTaskLog {
   userInputRecommended: boolean
 }
 
-interface BodyMeasurementTaskLog {
+export interface BodyMeasurementTaskLog {
   lastResult: MeasurementResult | null
   smoothed: MeasurementResult | null
   stable: boolean
@@ -277,7 +284,7 @@ interface BodyMeasurementTaskLog {
   coreFieldCompleteness: number | null
 }
 
-interface LatestFrameContractUI {
+export interface LatestFrameContractUI {
   contractVersion?: string
   frameIndex: number
   timestamp?: string
@@ -296,7 +303,7 @@ interface LatestFrameContractUI {
   segmentationMaskWidth?: number | null
   segmentationMaskHeight?: number | null
   frameAgeMs?: number | null
-  filterSummary?: any
+  filterSummary?: FilterSummary
   sample: {
     normalized: LandmarkSample | null
     world: LandmarkSample | null
@@ -377,7 +384,10 @@ function createLandmarkSample(
     delta: {
       x: Number.isFinite(raw.x) && Number.isFinite(filtered.x) ? toFixedNumber(filtered.x - raw.x) : null,
       y: Number.isFinite(raw.y) && Number.isFinite(filtered.y) ? toFixedNumber(filtered.y - raw.y) : null,
-      z: Number.isFinite(raw.z) && Number.isFinite(filtered.z) ? toFixedNumber(filtered.z - raw.z) : null,
+      z:
+        Number.isFinite(raw.z ?? NaN) && Number.isFinite(filtered.z ?? NaN)
+          ? toFixedNumber((filtered.z ?? 0) - (raw.z ?? 0))
+          : null,
     },
   }
 }
@@ -404,20 +414,40 @@ function resolveLoopState(loopSnapshot: LoopSnapshot | null): string {
   return 'stopped'
 }
 
-function resolveCameraFailure(error: any): CameraFailure {
-  const code = error?.code || CAMERA_FAILURE_CODE.UNKNOWN
+function isLoopSnapshot(value: unknown): value is LoopSnapshot {
+  return Boolean(value) && typeof value === 'object'
+}
+
+function resolveCameraFailure(error: unknown): CameraFailure {
+  const rawCode =
+    error && typeof error === 'object' && 'code' in error && typeof error.code === 'string'
+      ? error.code
+      : CAMERA_FAILURE_CODE.UNKNOWN
+  const code: CameraFailureCode = Object.values(CAMERA_FAILURE_CODE).includes(rawCode as CameraFailureCode)
+    ? (rawCode as CameraFailureCode)
+    : CAMERA_FAILURE_CODE.UNKNOWN
 
   return {
     code,
-    errorName: error?.errorName || error?.name || null,
-    message: error?.message || getCameraFailureMessage(code),
+    errorName:
+      error && typeof error === 'object'
+        ? ('errorName' in error && typeof error.errorName === 'string'
+          ? error.errorName
+          : 'name' in error && typeof error.name === 'string'
+            ? error.name
+            : null)
+        : null,
+    message:
+      error instanceof Error && error.message
+        ? error.message
+        : getCameraFailureMessage(code),
   }
 }
 
 /**
  * MediaPipe MPMask -> pixel array extraction.
  */
-function resolveMaskPixels(mask: any): Float32Array | Uint8Array | null {
+function resolveMaskPixels(mask: SegmentationMask | null | undefined): Float32Array | Uint8Array | null {
   if (!mask) return null
 
   if (mask instanceof Uint8Array || mask instanceof Float32Array) return mask
@@ -429,7 +459,9 @@ function resolveMaskPixels(mask: any): Float32Array | Uint8Array | null {
     try { return mask.getAsUint8Array() } catch (_) { /* fall through */ }
   }
 
-  if (mask.length != null && typeof mask[0] === 'number') return mask
+  if (typeof mask.length === 'number' && typeof mask[0] === 'number') {
+    return Uint8Array.from(Array.from({ length: mask.length }, (_, index) => mask[index] ?? 0))
+  }
 
   return null
 }
@@ -518,29 +550,39 @@ async function attachStreamToVideo(
       signal?.removeEventListener('abort', handleAbort)
     }
 
-    const settle = (handler: (value?: any) => void, value?: any) => {
+    const settleResolve = () => {
       if (settled) {
         return
       }
 
       settled = true
       cleanup()
-      handler(value)
+      resolve()
+    }
+
+    const settleReject = (reason: unknown) => {
+      if (settled) {
+        return
+      }
+
+      settled = true
+      cleanup()
+      reject(reason)
     }
 
     const playVideo = () => {
       Promise.resolve()
         .then(() => videoElement.play())
-        .then(() => settle(resolve))
-        .catch((error) => settle(reject, error))
+        .then(() => settleResolve())
+        .catch((error) => settleReject(error))
     }
 
     const handleAbort = () => {
-      settle(reject, createAbortError())
+      settleReject(createAbortError())
     }
 
     const handleError = () => {
-      settle(reject, new Error('웹캠 프리뷰 로드에 실패했습니다.'))
+      settleReject(new Error('웹캠 프리뷰 로드에 실패했습니다.'))
     }
 
     const handleLoadedMetadata = () => {
@@ -567,7 +609,7 @@ export function useVisionHarness(): UseVisionHarnessReturn {
   const previewFrameRef = useRef<HTMLDivElement>(null)
   const videoRef = useRef<HTMLVideoElement>(null)
   const streamRef = useRef<MediaStream | null>(null)
-  const poseSessionRef = useRef<any>(null)
+  const poseSessionRef = useRef<PoseLiteSession | null>(null)
   const runAbortControllerRef = useRef<AbortController | null>(null)
   const loopUiUpdatedAtRef = useRef<number>(0)
   const retryCountRef = useRef<number>(0)
@@ -578,13 +620,13 @@ export function useVisionHarness(): UseVisionHarnessReturn {
   const qualityGateStateRef = useRef<QualityGateStateData>(createQualityGateState())
   const qualityGateTickRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const qualityGateLogAtRef = useRef<number>(0)
-  const qualityGateGradeCapRef = useRef<string | null>(null)
+  const qualityGateGradeCapRef = useRef<QualityGateGrade | null>(null)
   const qualityGateVerdictHistoryRef = useRef<Array<{ passed: boolean; grade: string; ts: number }>>([])
   const qualityGateTransitionHistoryRef = useRef<QualityGateTransition[]>([])
   const qualityGateUserInputCountRef = useRef<number>(0)
 
   // Body measurement refs
-  const measurementSmootherRef = useRef<any>(createMeasurementSmoother())
+  const measurementSmootherRef = useRef<MeasurementSmoother>(createMeasurementSmoother())
   const measurementLastAtRef = useRef<number>(0)
   const measurementLastPathRef = useRef<string | null>(null)
   const measurementHistoryRef = useRef<MeasurementHistoryEntry[]>([])
@@ -651,7 +693,7 @@ export function useVisionHarness(): UseVisionHarnessReturn {
   }, [])
 
   const dispatchQualityGate = useCallback(
-    (action: any) => {
+    (action: QualityGateReducerAction) => {
       const prevState = qualityGateStateRef.current
       const prevGateState = prevState.gateState
       const nextState = reduceQualityGateState(prevState, action)
@@ -1149,7 +1191,7 @@ export function useVisionHarness(): UseVisionHarnessReturn {
 
         const cameraRequestStartedAtMs = performance.now()
         const cameraResult = await requestCameraStream({
-          onAttempt: ({ stage, attempt, profile, error }: any) => {
+          onAttempt: ({ stage, attempt, profile, error }: OnAttemptPayload) => {
             if (stage === 'start') {
               appendEvent({
                 type: 'event',
@@ -1194,7 +1236,7 @@ export function useVisionHarness(): UseVisionHarnessReturn {
 
         overlayControllerRef.current?.syncCanvas?.()
 
-        qualityGateGradeCapRef.current = cameraResult.actual.gradeCap
+        qualityGateGradeCapRef.current = cameraResult.actual.gradeCap as QualityGateGrade
         setCameraState(CAMERA_SESSION_STATE.READY)
         appendEvent({
           type: 'event',
@@ -1221,7 +1263,7 @@ export function useVisionHarness(): UseVisionHarnessReturn {
           onEvent: (entry: RuntimeEvent) => {
             appendEvent(entry)
 
-            if (entry.loopSnapshot) {
+            if (isLoopSnapshot(entry.loopSnapshot)) {
               setLoopSnapshot(entry.loopSnapshot)
             }
 
@@ -1262,7 +1304,12 @@ export function useVisionHarness(): UseVisionHarnessReturn {
             const maskWidth = frameContract.segmentationMaskWidth || frameContract.maskDimensions?.width
             const maskHeight = frameContract.segmentationMaskHeight || frameContract.maskDimensions?.height
             const isMeasureProfile = selectedTrackingProfile.id === TRACKING_PROFILE_IDS.measure
-            const overlayState = overlayControllerRef.current?.getState?.() || {} as any
+            const overlayState = overlayControllerRef.current?.getState?.() ?? {
+              overlayEnabled: false,
+              silhouetteEnabled: false,
+              maskOverlayEnabled: false,
+              overlayStats: { ...OVERLAY_STATS_INITIAL },
+            }
             const anyOverlayActive = overlayState.overlayEnabled || overlayState.silhouetteEnabled || overlayState.maskOverlayEnabled
             const needsMaskPixels = isMeasureProfile || overlayState.maskOverlayEnabled || overlayState.silhouetteEnabled
             const maskPixels = needsMaskPixels ? resolveMaskPixels(frameContract.segmentationMask) : null
@@ -1285,11 +1332,7 @@ export function useVisionHarness(): UseVisionHarnessReturn {
                 overlayControllerRef.current?.setSilhouetteData?.(null)
               }
 
-              overlayControllerRef.current?.drawFrame?.(
-                frameContract as any,
-                snapshot as any,
-                selectedTrackingProfile.overlayLandmarkSource,
-              )
+              overlayControllerRef.current?.drawFrame?.(frameContract, snapshot, selectedTrackingProfile.overlayLandmarkSource)
             }
 
             // QualityGate evaluation
@@ -1303,7 +1346,7 @@ export function useVisionHarness(): UseVisionHarnessReturn {
               videoElement: videoRef.current,
               videoWidth: videoRef.current?.videoWidth,
               videoHeight: videoRef.current?.videoHeight,
-              gradeCap: qualityGateGradeCapRef.current,
+              gradeCap: qualityGateGradeCapRef.current ?? undefined,
               frameTimestampMs: frameContract.timestampMs || performance.now(),
               frameAgeMs: frameContract.frameAgeMs,
             })
@@ -1490,7 +1533,8 @@ export function useVisionHarness(): UseVisionHarnessReturn {
                   ...coreFieldValuesRef.current,
                 ].slice(0, 30)
 
-                const smoothResult: MeasurementSmoothResult | null = measurementSmootherRef.current.push(result)
+                const smoothResult: MeasurementSmoothResult | null =
+                  measurementSmootherRef.current.push(result as unknown as Record<string, unknown>)
                 if (smoothResult) {
                   setMeasurementSmoothed(smoothResult.smoothed as unknown as MeasurementResult)
                   setMeasurementStable(smoothResult.stable)
@@ -1577,12 +1621,12 @@ export function useVisionHarness(): UseVisionHarnessReturn {
             setLoopSnapshot(snapshot)
 
             const normalizedSample = createLandmarkSample(
-              frameContract.rawLandmarks?.normalized as any,
-              frameContract.filteredLandmarks?.normalized as any,
+              frameContract.rawLandmarks?.normalized,
+              frameContract.filteredLandmarks?.normalized,
             )
             const worldSample = createLandmarkSample(
-              frameContract.rawLandmarks?.world as any,
-              frameContract.filteredLandmarks?.world as any,
+              frameContract.rawLandmarks?.world,
+              frameContract.filteredLandmarks?.world,
             )
 
             setLatestFrameContract({
@@ -1672,8 +1716,8 @@ export function useVisionHarness(): UseVisionHarnessReturn {
             restart: POSE_SESSION_RESTART_POLICY,
           },
         })
-      } catch (error: any) {
-        const startFailure = !recoveryInProgressRef.current && error.name !== 'AbortError'
+      } catch (error: unknown) {
+        const startFailure = !recoveryInProgressRef.current && (!(error instanceof Error) || error.name !== 'AbortError')
         const cameraFailure = startFailure ? resolveCameraFailure(error) : null
 
         if (startFailure && !cameraRequestCompleted) {
@@ -1690,17 +1734,18 @@ export function useVisionHarness(): UseVisionHarnessReturn {
         }
 
         if (!recoveryInProgressRef.current) {
+          const wasAborted = error instanceof Error && error.name === 'AbortError'
           runCleanupSequence({
-            reason: error.name === 'AbortError' ? 'START_ABORTED' : 'START_FAILED',
-            loopStopReason: error.name === 'AbortError' ? 'START_ABORTED' : 'START_FAILED',
+            reason: wasAborted ? 'START_ABORTED' : 'START_FAILED',
+            loopStopReason: wasAborted ? 'START_ABORTED' : 'START_FAILED',
             stateBefore: cameraRequestCompleted
               ? CAMERA_SESSION_STATE.READY
               : CAMERA_SESSION_STATE.REQUESTING,
             stateAfter:
-              error.name === 'AbortError'
+              wasAborted
                 ? CAMERA_SESSION_STATE.STOPPED
                 : CAMERA_SESSION_STATE.FAILED,
-            emitCleanupEvent: error.name !== 'AbortError',
+            emitCleanupEvent: !wasAborted,
             emitTracksStoppedEvent: false,
             clearOverlayReason: 'START_FAILED',
           })
@@ -1803,7 +1848,11 @@ export function useVisionHarness(): UseVisionHarnessReturn {
   )
 
   const readinessItems = useMemo((): ReadinessItem[] => {
-    const outputs = metrics?.outputs || {}
+    const outputs: WarmupOutputs = metrics?.outputs ?? {
+      normalizedLandmarks: false,
+      worldLandmarks: false,
+      segmentationMask: false,
+    }
 
     const hasRawNormalized = latestFrameContract
       ? latestFrameContract.rawNormalizedLandmarkCount === 33
