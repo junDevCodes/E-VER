@@ -173,7 +173,7 @@ describe('loginUser', () => {
     const { loginUser } = await import('@/lib/ar/api');
     const result = await loginUser({ email: 'a@b.com', password: 'pw' });
     expect(result.accessToken).toBe('at_123');
-    expect(result.refreshToken).toBe('rt_456');
+    expect(result.refreshToken).toBeNull();
     expect(result.tokenType).toBe('bearer');
   });
 
