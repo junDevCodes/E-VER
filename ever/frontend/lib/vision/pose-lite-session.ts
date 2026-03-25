@@ -1,7 +1,7 @@
 import { createAbortError } from './errors'
 import type { PoseLandmarker, PoseLandmarkerResult } from '@mediapipe/tasks-vision'
 
-const MEDIAPIPE_TASKS_VISION_VERSION = '0.10.34'
+const MEDIAPIPE_TASKS_VISION_VERSION = '0.10.32'
 
 export const POSE_LITE_WASM_ROOT =
   `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MEDIAPIPE_TASKS_VISION_VERSION}/wasm`
