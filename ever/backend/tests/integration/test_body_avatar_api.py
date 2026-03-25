@@ -197,8 +197,13 @@ async def test_user_success_generates_avatar(
         id = uuid.uuid4()
         user_id = uuid.uuid4()
         status = "ready"
-        model_url = "/static/avatars/test.glb"
-        metadata_json = {"vertices": 5000, "joints": 24, "skinning_verified": True}
+        avatar_url = "/static/avatars/test.glb"
+        method = "personalized"
+        vertices = 5000
+        joints = 24
+        skinning_verified = True
+        file_size_kb = None
+        elapsed_seconds = None
         error_message = None
         created_at = now
         updated_at = now
@@ -240,8 +245,13 @@ async def test_admin_can_generate_avatar(
         id = uuid.uuid4()
         user_id = uuid.uuid4()
         status = "ready"
-        model_url = "/static/avatars/admin_test.glb"
-        metadata_json = {"vertices": 4000, "joints": 22}
+        avatar_url = "/static/avatars/admin_test.glb"
+        method = "personalized"
+        vertices = 4000
+        joints = 22
+        skinning_verified = None
+        file_size_kb = None
+        elapsed_seconds = None
         error_message = None
         created_at = now
         updated_at = now
@@ -405,8 +415,13 @@ async def test_manager_can_generate_avatar(
         id = uuid.uuid4()
         user_id = uuid.uuid4()
         status = "ready"
-        model_url = "/static/avatars/manager_test.glb"
-        metadata_json = {"vertices": 4500, "joints": 23}
+        avatar_url = "/static/avatars/manager_test.glb"
+        method = "personalized"
+        vertices = 4500
+        joints = 23
+        skinning_verified = None
+        file_size_kb = None
+        elapsed_seconds = None
         error_message = None
         created_at = now
         updated_at = now
@@ -451,6 +466,7 @@ async def test_failed_state_persisted_in_db(
     async def _mock_generate_fail(db, user_id, photo_data, photo_suffix=".png"):
         avatar = GeneratedAvatar(
             user_id=user_id,
+            source_photo_url="/data/avatar-sources/test/source.png",
             status="failed",
             error_message="test error",
         )

@@ -100,26 +100,34 @@ async def generate_body_avatar(
         )
 
     async with lock:
+        # source photo를 먼저 저장 (source_photo_url NOT NULL 충족)
+        source_path = await asyncio.to_thread(
+            _save_source_photo, user_id, photo_data, photo_suffix
+        )
+        source_photo_url = str(source_path)
+
         # upsert — existing row를 찾거나 새로 생성
         avatar = await get_user_avatar(db, user_id)
         if avatar is None:
             avatar = GeneratedAvatar(
                 user_id=user_id,
+                source_photo_url=source_photo_url,
                 status="processing",
             )
             db.add(avatar)
         else:
+            avatar.source_photo_url = source_photo_url
             avatar.status = "processing"
             avatar.error_message = None
+            # 재생성 시 이전 메타 초기화
+            avatar.vertices = None
+            avatar.joints = None
+            avatar.skinning_verified = None
+            avatar.file_size_kb = None
+            avatar.elapsed_seconds = None
+            avatar.method = None
 
         avatar.updated_at = _now()
-        await db.flush()
-
-        # source photo 저장
-        source_path = await asyncio.to_thread(
-            _save_source_photo, user_id, photo_data, photo_suffix
-        )
-        avatar.source_photo_path = str(source_path)
         await db.flush()
 
         try:
@@ -131,11 +139,16 @@ async def generate_body_avatar(
                 _save_avatar_glb, user_id, glb_path
             )
 
-            # DB 업데이트
-            avatar.model_url = public_url
+            # DB 업데이트 — 개별 컬럼 할당
+            avatar.avatar_url = public_url
             avatar.status = "ready"
-            avatar.metadata_json = metadata
+            avatar.method = (metadata.get("method") or "personalized") if metadata else "personalized"
             avatar.shape_params = metadata.get("shape_params") if metadata else None
+            avatar.vertices = metadata.get("vertices") if metadata else None
+            avatar.joints = metadata.get("joints") if metadata else None
+            avatar.skinning_verified = metadata.get("skinning_verified") if metadata else None
+            avatar.file_size_kb = metadata.get("file_size_kb") if metadata else None
+            avatar.elapsed_seconds = metadata.get("elapsed_seconds") if metadata else None
             avatar.error_message = None
             avatar.updated_at = _now()
             await db.flush()

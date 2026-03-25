@@ -112,7 +112,7 @@ async def test_generate_creates_avatar_row(
     assert avatar is not None
     assert avatar.user_id == general_user.id
     assert avatar.status == "ready"
-    assert avatar.model_url is not None
+    assert avatar.avatar_url is not None
 
     # Verify the row is in DB
     stmt = select(GeneratedAvatar).where(

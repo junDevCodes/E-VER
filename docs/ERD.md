@@ -736,6 +736,7 @@ CREATE UNIQUE INDEX uq_user_body_profiles_default ON user_body_profiles(user_id)
 | joints | INTEGER | - | 관절 수 |
 | skinning_verified | BOOLEAN | - | 스키닝 검증 통과 여부 |
 | file_size_kb | INTEGER | - | GLB 파일 크기 (KB) |
+| elapsed_seconds | FLOAT | - | 생성 소요 시간 (초) |
 | error_message | TEXT | - | 실패 시 사유 |
 | created_at | TIMESTAMPTZ | DEFAULT NOW() | 생성 일시 |
 | updated_at | TIMESTAMPTZ | DEFAULT NOW() | 수정 일시 |
@@ -757,6 +758,7 @@ CREATE TABLE generated_avatars (
     joints INTEGER,
     skinning_verified BOOLEAN,
     file_size_kb INTEGER,
+    elapsed_seconds FLOAT,
     error_message TEXT,
     created_at TIMESTAMPTZ DEFAULT NOW(),
     updated_at TIMESTAMPTZ DEFAULT NOW(),
@@ -1828,6 +1830,24 @@ erDiagram
     users ||--o| user_credentials : "이메일 인증"
     users ||--o{ user_oauth_accounts : "OAuth 연동"
     users ||--o{ user_body_profiles : "신체 프로필"
+
+    generated_avatars {
+        UUID id PK
+        UUID user_id FK "NOT NULL UNIQUE"
+        VARCHAR source_photo_url "NOT NULL"
+        VARCHAR avatar_url
+        VARCHAR status "NOT NULL DEFAULT pending"
+        VARCHAR method
+        JSONB shape_params
+        INTEGER vertices
+        INTEGER joints
+        BOOLEAN skinning_verified
+        INTEGER file_size_kb
+        FLOAT elapsed_seconds
+        TEXT error_message
+        TIMESTAMPTZ created_at
+        TIMESTAMPTZ updated_at
+    }
 
     users ||--o| generated_avatars : "AI 아바타 (1:0..1)"
     users ||--o{ favorites : "즐겨찾기"

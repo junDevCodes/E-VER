@@ -6,17 +6,24 @@ import uuid
 from datetime import datetime, timezone
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     DateTime,
+    Float,
     ForeignKey,
+    Integer,
     JSON,
     String,
     Text,
     UniqueConstraint,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
+
+# PostgreSQL에서는 JSONB, SQLite(테스트)에서는 JSON으로 자동 분기
+_JsonVariant = JSON().with_variant(JSONB(), "postgresql")
 
 
 def _utcnow() -> datetime:
@@ -40,15 +47,23 @@ class GeneratedAvatar(Base):
         ForeignKey("users.id", ondelete="CASCADE"),
         nullable=False,
     )
+    source_photo_url: Mapped[str] = mapped_column(
+        String(500),
+        nullable=False,
+    )
+    avatar_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     status: Mapped[str] = mapped_column(
         String(20),
         nullable=False,
         default="pending",
     )
-    source_photo_path: Mapped[str | None] = mapped_column(Text, nullable=True)
-    model_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
-    shape_params: Mapped[dict | None] = mapped_column(JSON, nullable=True)
-    metadata_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    method: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    shape_params: Mapped[dict | None] = mapped_column(_JsonVariant, nullable=True)
+    vertices: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    joints: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    skinning_verified: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    file_size_kb: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    elapsed_seconds: Mapped[float | None] = mapped_column(Float, nullable=True)
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
@@ -68,6 +83,10 @@ class GeneratedAvatar(Base):
         CheckConstraint(
             "status IN ('pending', 'processing', 'ready', 'failed')",
             name="ck_generated_avatars_status",
+        ),
+        CheckConstraint(
+            "method IS NULL OR method IN ('personalized', 'stock')",
+            name="ck_generated_avatars_method",
         ),
         CheckConstraint(
             "status <> 'failed' OR error_message IS NOT NULL",

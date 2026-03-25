@@ -7,6 +7,7 @@ Create Date: 2026-03-24 12:00:00
 """
 from alembic import op
 import sqlalchemy as sa
+from sqlalchemy.dialects.postgresql import JSONB
 
 
 revision = "20260324_120000"
@@ -20,11 +21,16 @@ def upgrade() -> None:
         "generated_avatars",
         sa.Column("id", sa.Uuid(), nullable=False),
         sa.Column("user_id", sa.Uuid(), nullable=False),
+        sa.Column("source_photo_url", sa.String(500), nullable=False),
+        sa.Column("avatar_url", sa.String(500), nullable=True),
         sa.Column("status", sa.String(20), nullable=False, server_default="pending"),
-        sa.Column("source_photo_path", sa.Text(), nullable=True),
-        sa.Column("model_url", sa.String(500), nullable=True),
-        sa.Column("shape_params", sa.JSON(), nullable=True),
-        sa.Column("metadata_json", sa.JSON(), nullable=True),
+        sa.Column("method", sa.String(20), nullable=True),
+        sa.Column("shape_params", JSONB(), nullable=True),
+        sa.Column("vertices", sa.Integer(), nullable=True),
+        sa.Column("joints", sa.Integer(), nullable=True),
+        sa.Column("skinning_verified", sa.Boolean(), nullable=True),
+        sa.Column("file_size_kb", sa.Integer(), nullable=True),
+        sa.Column("elapsed_seconds", sa.Float(), nullable=True),
         sa.Column("error_message", sa.Text(), nullable=True),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
@@ -34,6 +40,10 @@ def upgrade() -> None:
         sa.CheckConstraint(
             "status IN ('pending', 'processing', 'ready', 'failed')",
             name="ck_generated_avatars_status",
+        ),
+        sa.CheckConstraint(
+            "method IS NULL OR method IN ('personalized', 'stock')",
+            name="ck_generated_avatars_method",
         ),
         sa.CheckConstraint(
             "status <> 'failed' OR error_message IS NOT NULL",

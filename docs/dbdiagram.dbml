@@ -335,6 +335,7 @@ Table generated_avatars {
   joints INTEGER [note: '관절 수']
   skinning_verified BOOLEAN [note: '스키닝 검증 통과 여부']
   file_size_kb INTEGER [note: 'GLB 파일 크기 (KB)']
+  elapsed_seconds FLOAT [note: '생성 소요 시간 (초)']
   error_message TEXT [note: '실패 시 사유']
   created_at TIMESTAMPTZ [default: `NOW()`, note: '생성 일시']
   updated_at TIMESTAMPTZ [default: `NOW()`, note: '수정 일시']
