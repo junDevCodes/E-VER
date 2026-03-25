@@ -2,16 +2,24 @@
 
 from __future__ import annotations
 
+import struct
 import uuid
 
 import pytest
 from httpx import AsyncClient
-from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import GLB_DIR, RIGGED_DIR
 from app.models.garment import Garment
-from app.models.user_credential import UserCredential
+from app.models.enums import UserRole
 from app.schemas.garment import PipelineStage
+from app.services.auth import create_managed_user
+
+
+def _make_glb_bytes(size: int = 128) -> bytes:
+    """유효한 GLB 헤더를 가진 테스트용 바이너리를 생성한다."""
+    header = b"glTF" + struct.pack("<I", 2) + struct.pack("<I", size)
+    return header + (b"\x00" * max(0, size - len(header)))
 
 
 @pytest.mark.asyncio
@@ -54,50 +62,63 @@ async def test_회원가입_요청_시_새_사용자를_생성한다(
 
 
 @pytest.mark.asyncio
-async def test_미인증_이메일_재가입_시_기존_계정을_갱신한다(
+async def test_미인증_이메일_재가입_시_기존_사용자_정보를_갱신한다(
     async_client: AsyncClient,
 ) -> None:
-    """미인증 이메일로 재가입하면 기존 계정을 갱신하고 201을 반환해야 한다."""
-    payload = {
+    """미인증 사용자는 동일 이메일로 재가입하면 기존 계정이 갱신되어야 한다."""
+    first_payload = {
         'email': 'duplicate@example.com',
         'password': 'Password123!',
-        'name': '중복사용자',
+        'name': '첫가입이름',
+    }
+    second_payload = {
+        'email': 'duplicate@example.com',
+        'password': 'NewPassword456!',
+        'name': '재가입이름',
     }
 
-    first_response = await async_client.post('/api/v1/auth/register', json=payload)
-    second_response = await async_client.post('/api/v1/auth/register', json=payload)
+    first_response = await async_client.post('/api/v1/auth/register', json=first_payload)
+    second_response = await async_client.post('/api/v1/auth/register', json=second_payload)
 
+    first_body = first_response.json()
+    second_body = second_response.json()
     assert first_response.status_code == 201
     assert second_response.status_code == 201
+    assert second_body['id'] == first_body['id']
+    assert second_body['email'] == first_payload['email']
+    assert second_body['nickname'] == second_payload['name']
+    assert second_body['email_verified'] is False
+    assert second_body['email_verification_required'] is True
 
 
 @pytest.mark.asyncio
-async def test_인증완료_이메일_재가입_시_409를_반환한다(
+async def test_인증완료된_이메일_회원가입_시_409를_반환한다(
     async_client: AsyncClient,
     async_session: AsyncSession,
 ) -> None:
-    """인증 완료된 이메일로 재가입하면 409를 반환해야 한다."""
-    payload = {
-        'email': 'verified_dup@example.com',
-        'password': 'Password123!',
-        'name': '인증사용자',
-    }
-
-    first_response = await async_client.post('/api/v1/auth/register', json=payload)
-    assert first_response.status_code == 201
-
-    user_id = uuid.UUID(first_response.json()['id'])
-    await async_session.execute(
-        update(UserCredential)
-        .where(UserCredential.user_id == user_id)
-        .values(email_verified=True)
+    """이미 인증 완료된 이메일 계정은 중복 회원가입을 허용하지 않아야 한다."""
+    await create_managed_user(
+        async_session,
+        email='verified@example.com',
+        password='Password123!',
+        name='기존사용자',
+        role=UserRole.USER,
+        brand_id=None,
+        is_active=True,
+        email_verified=True,
     )
-    await async_session.flush()
 
-    second_response = await async_client.post('/api/v1/auth/register', json=payload)
+    response = await async_client.post(
+        '/api/v1/auth/register',
+        json={
+            'email': 'verified@example.com',
+            'password': 'NewPassword456!',
+            'name': '재가입시도',
+        },
+    )
 
-    assert second_response.status_code == 409
-    assert second_response.json()['detail'] == '이미 사용 중인 이메일입니다.'
+    assert response.status_code == 409
+    assert response.json()['detail'] == '이미 사용 중인 이메일입니다.'
 
 
 @pytest.mark.asyncio
@@ -178,13 +199,17 @@ async def test_READY_상태_의류로_피팅_설정_시_리깅된_에셋을_반�
     async_session: AsyncSession,
 ) -> None:
     """READY 상태 의류로 피팅 설정 시 리깅된 에셋을 반환해야 한다."""
+    rigged_filename = f'{uuid.uuid4()}.glb'
+    rigged_path = RIGGED_DIR / rigged_filename
+    rigged_path.write_bytes(_make_glb_bytes())
+
     garment = Garment(
         name='피팅 준비 완료 의류',
         description='테스트용 READY 의류',
         brand_id=uuid.uuid4(),
         category='top',
         asset_status=PipelineStage.READY,
-        model_url='/static/rigged/sample_garment_rigged.glb',
+        model_url=f'/static/rigged/{rigged_filename}',
     )
     async_session.add(garment)
     await async_session.flush()
@@ -213,6 +238,9 @@ async def test_READY_상태_의류로_피팅_설정_시_리깅된_에셋을_반�
 @pytest.mark.asyncio
 async def test_정적_GLB_파일이_서빙되어야_한다(async_client: AsyncClient) -> None:
     """정적 GLB 파일이 서빙되어야 한다."""
+    sample_path = GLB_DIR / 'sample_garment.glb'
+    sample_path.write_bytes(_make_glb_bytes())
+
     response = await async_client.get('/static/glb/sample_garment.glb')
 
     assert response.status_code == 200

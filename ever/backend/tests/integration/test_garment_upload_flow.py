@@ -326,7 +326,7 @@ class Test_상품_운영_전체_흐름:
         )
         assert img_response.status_code == 201
         images = img_response.json()
-        _, img2_id, img3_id = images[0]["id"], images[1]["id"], images[2]["id"]
+        _img1_id, img2_id, img3_id = images[0]["id"], images[1]["id"], images[2]["id"]
 
         # 첫 번째가 대표
         assert images[0]["is_primary"] is True

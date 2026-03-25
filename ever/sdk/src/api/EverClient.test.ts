@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
-import { EverClient } from "./EverClient";
+import { EverClient, type GarmentDetail, type GarmentVariant } from "./EverClient";
 
 function mockFetchOk(body: unknown, status = 200) {
   return vi.fn().mockResolvedValue({
@@ -15,6 +15,28 @@ function mockFetchError(body: unknown, status = 400) {
     status,
     json: () => Promise.resolve(body),
   });
+}
+
+function makeVariant(overrides: Partial<GarmentVariant>): GarmentVariant {
+  return {
+    id: overrides.id ?? "variant-id",
+    color: overrides.color ?? null,
+    pattern: overrides.pattern ?? null,
+    is_default: overrides.is_default ?? false,
+    model_url: overrides.model_url ?? null,
+    size: overrides.size ?? null,
+    fit_type: overrides.fit_type ?? null,
+    shoulder_width_cm: overrides.shoulder_width_cm ?? null,
+    chest_cm: overrides.chest_cm ?? null,
+    total_length_cm: overrides.total_length_cm ?? null,
+    waist_cm: overrides.waist_cm ?? null,
+    hip_cm: overrides.hip_cm ?? null,
+    sleeve_length_cm: overrides.sleeve_length_cm ?? null,
+    inseam_cm: overrides.inseam_cm ?? null,
+    rise_cm: overrides.rise_cm ?? null,
+    thigh_cm: overrides.thigh_cm ?? null,
+    hem_cm: overrides.hem_cm ?? null,
+  };
 }
 
 describe("EverClient", () => {
@@ -161,34 +183,34 @@ describe("EverClient", () => {
 
   describe("pickGarmentModelUrl", () => {
     it("model_url이 있으면 바로 반환한다", () => {
-      const garment = { model_url: "/model.glb", variants: [] };
+      const garment: Pick<GarmentDetail, "model_url" | "variants"> = { model_url: "/model.glb", variants: [] };
       expect(client.pickGarmentModelUrl(garment)).toBe("/model.glb");
     });
 
     it("model_url이 없으면 default variant에서 찾는다", () => {
-      const garment = {
+      const garment: Pick<GarmentDetail, "model_url" | "variants"> = {
         model_url: null,
         variants: [
-          { is_default: false, model_url: "/v1.glb" } as any,
-          { is_default: true, model_url: "/default.glb" } as any,
+          makeVariant({ is_default: false, model_url: "/v1.glb" }),
+          makeVariant({ id: "default-id", is_default: true, model_url: "/default.glb" }),
         ],
       };
       expect(client.pickGarmentModelUrl(garment)).toBe("/default.glb");
     });
 
     it("default variant에 model_url이 없으면 아무 variant에서 찾는다", () => {
-      const garment = {
+      const garment: Pick<GarmentDetail, "model_url" | "variants"> = {
         model_url: null,
         variants: [
-          { is_default: true, model_url: null } as any,
-          { is_default: false, model_url: "/v1.glb" } as any,
+          makeVariant({ is_default: true, model_url: null }),
+          makeVariant({ id: "fallback-id", is_default: false, model_url: "/v1.glb" }),
         ],
       };
       expect(client.pickGarmentModelUrl(garment)).toBe("/v1.glb");
     });
 
     it("모두 없으면 null을 반환한다", () => {
-      const garment = { model_url: null, variants: [] };
+      const garment: Pick<GarmentDetail, "model_url" | "variants"> = { model_url: null, variants: [] };
       expect(client.pickGarmentModelUrl(garment)).toBeNull();
     });
   });

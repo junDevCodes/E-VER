@@ -358,16 +358,38 @@ class GarmentVariantResponse(BaseModel):
     hem_cm: float | None = None
 
 
+class FabricPhysicsResponse(BaseModel):
+    """직물 물리 파라미터 응답 모델이다.
+
+    material 텍스트를 파싱하여 산출된 시뮬레이션 파라미터를 반환한다.
+    프론트엔드의 Spring 보정 및 XPBD 물리 시뮬레이션에서 사용한다.
+    """
+
+    fabric_key: str
+    fabric_label: str
+    density_kg_m2: float
+    stretch_stiffness: float
+    bend_stiffness: float
+    shear_stiffness: float
+    damping: float
+    friction: float
+    spring_stiffness: float
+    spring_damping: float
+    distance_compliance: float
+    bending_compliance: float
+
+
 class GarmentDetailResponse(GarmentResponse):
     """의류 상세 응답 모델이다.
 
-    기본 GarmentResponse에 brand, images, sizes, variants를 추가한다.
+    기본 GarmentResponse에 brand, images, sizes, variants, fabric_physics를 추가한다.
     """
 
     brand: BrandSummary | None = None
     images: list[GarmentImageResponse] = []
     sizes: list["GarmentSizeResponse"] = []
     variants: list[GarmentVariantResponse] = []
+    fabric_physics: FabricPhysicsResponse | None = None
 
 
 class GarmentUploadAcceptedResponse(BaseModel):

@@ -75,6 +75,7 @@ export default function ResponsePanel({
 
             {/* Image Response */}
             {response.type === "image" && (
+              // eslint-disable-next-line @next/next/no-img-element
               <img
                 src={response.data as string}
                 alt="API Response"

@@ -2,8 +2,8 @@
 
 import { Center, OrbitControls, Stage } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
-import { GarmentModel } from "@ssafy-mhk/e-ver";
-import { useEverStore } from "@ssafy-mhk/e-ver";
+import { GarmentModel } from "@/sdk/src/components/GarmentModel";
+import { useEverStore } from "@/sdk/src";
 import { Lights } from "./components/environment/Lights";
 
 function PreviewStand() {

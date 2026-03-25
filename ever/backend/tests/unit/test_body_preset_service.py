@@ -170,8 +170,8 @@ class TestFindBestMatch:
         uid = uuid.uuid4().hex[:4]
         s = _make_preset(preset_id=f"S_{uid}", size_band="S", height_cm=165.0)
         m = _make_preset(preset_id=f"M_{uid}", size_band="M", height_cm=175.0)
-        preset_l = _make_preset(preset_id=f"L_{uid}", size_band="L", height_cm=185.0)
-        async_session.add_all([s, m, preset_l])
+        large = _make_preset(preset_id=f"L_{uid}", size_band="L", height_cm=185.0)
+        async_session.add_all([s, m, large])
         await async_session.flush()
 
         result = await find_best_match(async_session, gender="male")
