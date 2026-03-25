@@ -226,9 +226,10 @@ pipeline {
                             -f docker-compose.monitoring.yml \
                             up -d
 
-                        # Grafana는 기동 시에만 provisioning provider를 등록하므로
-                        # 파일 복사 후 Grafana만 재시작 (Prometheus 등 다른 서비스는 유지)
-                        docker restart ever-grafana
+                        # Grafana: 기동 시에만 provisioning provider를 등록
+                        # Prometheus: bind mount 변경 시 config 자동 reload 안 함
+                        # → 파일 복사 후 둘 다 재시작 (exporter들은 stateless라 유지)
+                        docker restart ever-grafana ever-prometheus
                     """
                 }
             }
