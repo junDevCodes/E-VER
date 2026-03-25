@@ -1,4 +1,3 @@
-import Image from "next/image";
 import type { ApiResponse } from "@/hooks/useApiTester";
 
 interface ResponsePanelProps {
@@ -76,13 +75,13 @@ export default function ResponsePanel({
 
             {/* Image Response */}
             {response.type === "image" && (
-              <Image
-                src={response.data}
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={response.data as string}
                 alt="API Response"
                 width={1200}
                 height={1200}
                 className="h-auto max-h-[400px] w-full rounded-lg border border-ink-black/10 object-contain"
-                unoptimized
               />
             )}
 

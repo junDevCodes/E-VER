@@ -8,6 +8,7 @@ from datetime import datetime
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.models.enums import UserRole
+from app.schemas.brand import BrandResponse
 from app.schemas.common import (
     validate_email_format,
     validate_explicit_non_nullable,
@@ -182,6 +183,25 @@ class UserListResponse(BaseModel):
     total: int
     page: int
     per_page: int
+
+
+class VendorOnboardingRequest(BaseModel):
+    """일반 사용자의 업체 권한 전환 요청 모델이다."""
+
+    brand_name: str = Field(..., min_length=1, max_length=200)
+
+    @field_validator("brand_name")
+    @classmethod
+    def validate_brand_name(cls, value: str) -> str:
+        """업체명이 공백만으로 구성되지 않았는지 검증한다."""
+        return validate_non_blank(value, "업체명")
+
+
+class VendorOnboardingResponse(BaseModel):
+    """업체 권한 전환 완료 응답 모델이다."""
+
+    user: UserResponse
+    brand: BrandResponse
 
 
 class TokenResponse(BaseModel):

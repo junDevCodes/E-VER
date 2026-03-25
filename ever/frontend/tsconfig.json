@@ -1,7 +1,8 @@
 {
   "compilerOptions": {
-    "allowJs": true,
     "baseUrl": ".",
+    "target": "ES2017",
+    "allowJs": true,
     "esModuleInterop": true,
     "incremental": true,
     "isolatedModules": true,

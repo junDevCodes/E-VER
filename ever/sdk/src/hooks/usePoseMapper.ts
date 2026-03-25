@@ -1,11 +1,11 @@
 import { useCallback } from "react";
 import * as THREE from "three";
 
-interface PoseLandmark {
+type PoseLandmark = {
   x: number;
   y: number;
   z: number;
-}
+};
 
 /**
  * Custom hook to map MediaPipe 2D/3D landmarks to 3D bones (Quaternions).

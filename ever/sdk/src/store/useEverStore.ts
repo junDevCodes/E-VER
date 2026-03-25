@@ -1,18 +1,19 @@
 import { create } from "zustand";
 
-interface PoseLandmark {
+export interface PoseLandmark {
   x: number;
   y: number;
   z: number;
   visibility?: number;
+  presence?: number;
 }
 
 export interface EverState {
   isWebcamActive: boolean;
   activeAvatarUrl: string | null;
   activeGarmentUrl: string | null;
-  landmarks: PoseLandmark[] | null; // MediaPipe Pose landmarks
-  worldLandmarks: PoseLandmark[] | null; // MediaPipe Pose world landmarks
+  landmarks: PoseLandmark[] | null;
+  worldLandmarks: PoseLandmark[] | null;
   fitResult: {
     type: "slim" | "regular" | "oversize" | null;
     suitability: number; // 0 ~ 100

@@ -17,6 +17,10 @@ export const GarmentModel: React.FC<GarmentModelProps> = ({ url, targetAvatarBon
   return <GarmentInternal url={url} targetAvatarBones={manualBones} />;
 };
 
+function isSkinnedMeshObject(child: THREE.Object3D): child is SkinnedMesh {
+  return "isSkinnedMesh" in child && child.isSkinnedMesh === true;
+}
+
 const GarmentInternal: React.FC<GarmentModelProps & { url: string }> = ({ url, targetAvatarBones: manualBones }) => {
   const { scene } = useGLTF(url);
   const groupRef = useRef<Group>(null);
@@ -29,7 +33,7 @@ const GarmentInternal: React.FC<GarmentModelProps & { url: string }> = ({ url, t
 
     // P0: SkinnedMesh bone binding
     scene.traverse((child) => {
-      if (child instanceof SkinnedMesh) {
+      if (isSkinnedMeshObject(child)) {
         const skinnedMesh = child;
         const newBones: THREE.Bone[] = [];
 

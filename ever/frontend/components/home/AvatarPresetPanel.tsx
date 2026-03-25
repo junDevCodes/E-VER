@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { EverClient, type BodyPreset, useEverStore } from "@ssafy-mhk/e-ver";
+import { EverClient, type BodyPreset, useEverStore } from "@/sdk/src";
 
 type PresetGender = "female" | "male";
 type PanelState = "loading" | "ready" | "error";
@@ -72,12 +72,12 @@ export default function AvatarPresetPanel() {
         if (!hasMatchingActive && readyPresets[0]?.model_url) {
           setActiveAvatarUrl(readyPresets[0].model_url);
         }
-      } catch (err) {
+      } catch (error) {
         if (cancelled) {
           return;
         }
 
-        setError(getErrorMessage(err, "아바타 프리셋을 불러오지 못했습니다."));
+        setError(getErrorMessage(error, "아바타 프리셋을 불러오지 못했습니다."));
         setStatus("error");
       }
     }
@@ -87,7 +87,7 @@ export default function AvatarPresetPanel() {
     return () => {
       cancelled = true;
     };
-  }, [client, gender, setActiveAvatarUrl]);
+  }, [activeAvatarUrl, client, gender, setActiveAvatarUrl]);
 
   return (
     <aside className="absolute left-6 top-6 z-30 flex w-[min(360px,calc(100vw-3rem))] flex-col overflow-hidden rounded-[28px] border border-white/12 bg-slate-950/78 text-white shadow-2xl shadow-black/40 backdrop-blur-xl">

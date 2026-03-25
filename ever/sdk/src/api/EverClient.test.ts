@@ -1,6 +1,5 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
-import { EverClient } from "./EverClient";
-import type { GarmentVariant } from "./EverClient";
+import { EverClient, type GarmentDetail, type GarmentVariant } from "./EverClient";
 
 function mockFetchOk(body: unknown, status = 200) {
   return vi.fn().mockResolvedValue({
@@ -187,12 +186,12 @@ describe("EverClient", () => {
 
   describe("pickGarmentModelUrl", () => {
     it("model_url이 있으면 바로 반환한다", () => {
-      const garment = { model_url: "/model.glb", variants: [] };
+      const garment: Pick<GarmentDetail, "model_url" | "variants"> = { model_url: "/model.glb", variants: [] };
       expect(client.pickGarmentModelUrl(garment)).toBe("/model.glb");
     });
 
     it("model_url이 없으면 default variant에서 찾는다", () => {
-      const garment = {
+      const garment: Pick<GarmentDetail, "model_url" | "variants"> = {
         model_url: null,
         variants: [
           alternateVariant,
@@ -203,7 +202,7 @@ describe("EverClient", () => {
     });
 
     it("default variant에 model_url이 없으면 아무 variant에서 찾는다", () => {
-      const garment = {
+      const garment: Pick<GarmentDetail, "model_url" | "variants"> = {
         model_url: null,
         variants: [
           { ...defaultVariant, model_url: null },
@@ -214,7 +213,7 @@ describe("EverClient", () => {
     });
 
     it("모두 없으면 null을 반환한다", () => {
-      const garment = { model_url: null, variants: [] };
+      const garment: Pick<GarmentDetail, "model_url" | "variants"> = { model_url: null, variants: [] };
       expect(client.pickGarmentModelUrl(garment)).toBeNull();
     });
   });

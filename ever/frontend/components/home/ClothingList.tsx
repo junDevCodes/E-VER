@@ -1,15 +1,20 @@
 "use client";
 
-import Image from "next/image";
 import { useEffect, useMemo, useState } from "react";
 import {
   EverClient,
   type GarmentDetail,
   type GarmentSummary,
   useEverStore,
-} from "@ssafy-mhk/e-ver";
+} from "@/sdk/src";
 
 type PanelState = "loading" | "ready" | "error";
+
+const FALLBACK_THUMBNAILS = [
+  "/images/cloth1.png",
+  "/images/cloth2.png",
+  "/images/cloth3.png",
+];
 
 const STATUS_LABELS: Record<string, string> = {
   uploaded: "이미지 업로드 완료",
@@ -45,7 +50,10 @@ function formatPrice(price: number | string | null): string {
   return `${new Intl.NumberFormat("ko-KR").format(numericPrice)}원`;
 }
 
-function pickPreviewUrl(client: EverClient, garment: GarmentSummary | GarmentDetail): string | null {
+function pickPreviewUrl(
+  client: EverClient,
+  garment: GarmentSummary | GarmentDetail,
+): string | null {
   const variants = "variants" in garment ? garment.variants : [];
   return client.pickGarmentModelUrl({
     model_url: garment.model_url,
@@ -93,12 +101,12 @@ export default function ClothingList() {
           setSelectedId(firstPreviewable.id);
           setActiveGarmentUrl(initialUrl);
         }
-      } catch (err) {
+      } catch (error) {
         if (cancelled) {
           return;
         }
 
-        setError(getErrorMessage(err, "의류 목록을 불러오지 못했습니다."));
+        setError(getErrorMessage(error, "의류 목록을 불러오지 못했습니다."));
         setStatus("error");
       }
     }
@@ -135,8 +143,10 @@ export default function ClothingList() {
 
       setActiveGarmentUrl(previewUrl);
       setPreviewMessage("백엔드에서 받은 GLB를 3D 씬에 연결했습니다.");
-    } catch (err) {
-      setPreviewMessage(getErrorMessage(err, "의류 상세 정보를 확인하지 못했습니다."));
+    } catch (error) {
+      setPreviewMessage(
+        getErrorMessage(error, "의류 상세 정보를 확인하지 못했습니다."),
+      );
     } finally {
       setCheckingId(null);
     }
@@ -171,9 +181,10 @@ export default function ClothingList() {
       {status === "ready" ? (
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
           <div className="flex flex-col gap-3">
-            {items.map((item) => {
+            {items.map((item, index) => {
               const thumbnailSrc =
-                item.thumbnail_url ?? "/images/cloth1.png";
+                item.thumbnail_url ??
+                FALLBACK_THUMBNAILS[index % FALLBACK_THUMBNAILS.length];
               const isSelected = item.id === selectedId;
               const isPreviewing =
                 pickPreviewUrl(client, item) === activeGarmentUrl;
@@ -218,14 +229,14 @@ export default function ClothingList() {
                   </div>
 
                   <div className="h-20 w-20 overflow-hidden rounded-2xl border border-white/10 bg-white/90 shadow-inner shadow-black/10">
-                    <Image
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
                       src={thumbnailSrc}
                       alt={item.name}
                       width={80}
                       height={80}
                       className="h-full w-full object-cover"
                       loading="lazy"
-                      unoptimized
                     />
                   </div>
                 </button>
@@ -238,7 +249,8 @@ export default function ClothingList() {
       <div className="border-t border-white/10 px-5 py-4 text-sm text-white/70">
         {selectedItem ? (
           <p>
-            선택 중: <span className="font-medium text-white">{selectedItem.name}</span>
+            선택 중:{" "}
+            <span className="font-medium text-white">{selectedItem.name}</span>
           </p>
         ) : (
           <p>선택된 의류가 없습니다.</p>

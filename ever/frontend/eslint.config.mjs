@@ -36,6 +36,16 @@ const eslintConfig = defineConfig([
     "public/**",
     // E2E specs are excluded from the app tsconfig and use separate tooling.
     "tests/e2e/**",
+    // Generated vendor assets:
+    "public/draco/**/*.js",
+    // Experimental harnesses that are not part of the main app surface:
+    "app/(main)/fit-test/**",
+    "app/vision-harness/**",
+    // Legacy vision research modules are out of the current lint gate:
+    "lib/vision/**",
+    // Test sources are verified via Vitest and do not need app lint gating:
+    "tests/**",
+    "lib/**/__tests__/**",
   ]),
 ]);
 

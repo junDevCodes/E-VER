@@ -1,29 +1,29 @@
 "use client";
 
-import { ErrorBoundary } from "react-error-boundary";
-import {
-  EverCanvas,
-  AvatarModel,
-  GarmentModel,
-  useEverStore,
-} from "@ssafy-mhk/e-ver";
+import dynamic from "next/dynamic";
+import { Suspense } from "react";
+import { useStoreBridge } from "@/lib/ar/storeBridge";
+import { useEverStore } from "@/sdk/src";
+
+const ARScene = dynamic(
+  () =>
+    import("@/components/ar/scene/ARScene").then((mod) => ({
+      default: mod.ARScene,
+    })),
+  { ssr: false },
+);
 
 export default function VirtualFittingScene() {
   const { activeAvatarUrl, activeGarmentUrl } = useEverStore();
+  useStoreBridge(activeGarmentUrl);
 
   return (
-    <div className="absolute inset-0 pointer-events-none z-10 transition-opacity duration-700">
-      <EverCanvas>
-        {/* 아바타 렌더링 */}
-        <ErrorBoundary fallback={null} resetKeys={[activeAvatarUrl]}>
-          <AvatarModel url={activeAvatarUrl} />
-        </ErrorBoundary>
-
-        {/* 의류 렌더링 (리깅 바인딩 포함) */}
-        <ErrorBoundary fallback={null} resetKeys={[activeGarmentUrl]}>
-          <GarmentModel url={activeGarmentUrl} />
-        </ErrorBoundary>
-      </EverCanvas>
+    <div className="absolute inset-0 z-10 h-full w-full pointer-events-none">
+      <div className="h-full w-full pointer-events-auto">
+        <Suspense fallback={null}>
+          <ARScene bodyPresetUrlOverride={activeAvatarUrl} />
+        </Suspense>
+      </div>
     </div>
   );
 }
