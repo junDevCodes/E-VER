@@ -2,15 +2,11 @@
  * MediaPipe PoseLandmarker 팩토리 모듈.
  * Landmarker 초기화에 필요한 상수와 생성 함수를 제공한다.
  */
-import {
-  FilesetResolver,
-  PoseLandmarker,
-} from "@mediapipe/tasks-vision";
+import { FilesetResolver, PoseLandmarker } from "@mediapipe/tasks-vision";
 
 /** MediaPipe Vision WASM 파일 CDN URL. */
-export const MEDIAPIPE_TASKS_VISION_VERSION = '0.10.33';
-export const WASM_FILES_URL =
-  `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MEDIAPIPE_TASKS_VISION_VERSION}/wasm`;
+export const MEDIAPIPE_TASKS_VISION_VERSION = "0.10.33";
+export const WASM_FILES_URL = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MEDIAPIPE_TASKS_VISION_VERSION}/wasm`;
 
 /** 프레임 스킵 주기. 이 값만큼 프레임을 건너뛴 뒤 감지를 수행한다. */
 export const POSE_DETECTION_INTERVAL = 2;
