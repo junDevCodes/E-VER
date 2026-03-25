@@ -9,7 +9,7 @@ importers:
   .:
     dependencies:
       '@mediapipe/tasks-vision':
-        specifier: ^0.10.32
+        specifier: ^0.10.34
         version: 0.10.34
       '@pixiv/three-vrm':
         specifier: ^3.5.1
@@ -21,8 +21,8 @@ importers:
         specifier: ^9.5.0
         version: 9.5.0(@types/react@19.2.14)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(three@0.183.2)
       '@ssafy-mhk/e-ver':
-        specifier: 1.0.1
-        version: 1.0.1(@types/react@19.2.14)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(use-sync-external-store@1.6.0(react@19.2.3))
+        specifier: 1.0.2
+        version: 1.0.2(@types/react@19.2.14)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(use-sync-external-store@1.6.0(react@19.2.3))
       github-slugger:
         specifier: ^2.0.0
         version: 2.0.0
@@ -58,7 +58,7 @@ importers:
         version: 5.0.12(@types/react@19.2.14)(react@19.2.3)(use-sync-external-store@1.6.0(react@19.2.3))
     devDependencies:
       '@tailwindcss/postcss':
-        specifier: ^4
+        specifier: ^4.2.2
         version: 4.2.2
       '@tailwindcss/typography':
         specifier: ^0.5.19
@@ -70,13 +70,13 @@ importers:
         specifier: ^16.3.2
         version: 16.3.2(@testing-library/dom@10.4.1)(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)
       '@types/node':
-        specifier: ^20
+        specifier: ^20.19.37
         version: 20.19.37
       '@types/react':
-        specifier: ^19
+        specifier: ^19.2.14
         version: 19.2.14
       '@types/react-dom':
-        specifier: ^19
+        specifier: ^19.2.3
         version: 19.2.3(@types/react@19.2.14)
       '@types/three':
         specifier: ^0.183.1
@@ -85,7 +85,7 @@ importers:
         specifier: ^6.0.1
         version: 6.0.1(vite@8.0.2(@types/node@20.19.37)(jiti@2.6.1)(terser@5.46.1))
       eslint:
-        specifier: ^9
+        specifier: ^9.39.4
         version: 9.39.4(jiti@2.6.1)
       eslint-config-next:
         specifier: 16.1.6
@@ -97,10 +97,10 @@ importers:
         specifier: ^4.0.2
         version: 4.0.2(webpack@5.105.4)
       tailwindcss:
-        specifier: ^4
+        specifier: ^4.2.2
         version: 4.2.2
       typescript:
-        specifier: ^5
+        specifier: ^5.9.3
         version: 5.9.3
       vitest:
         specifier: ^4.1.1
@@ -1030,8 +1030,8 @@ packages:
   '@rtsao/scc@1.1.0':
     resolution: {integrity: sha512-zt6OdqaDoOnJ1ZYsCYGt9YmWzDXl4vQdKTyJev62gFhRGKdx7mcT54V9KIjg+d2wi9EXsPvAPKe7i7WjfVWB8g==}
 
-  '@ssafy-mhk/e-ver@1.0.1':
-    resolution: {integrity: sha512-XQIgB/G0cWVaqWP7pBzhP+Uke9vrDVMQzctFxksbgNDVR6K3Ol29xSwiW5u9TwqL3FPhVjpFWkcPSlch2uZrOg==}
+  '@ssafy-mhk/e-ver@1.0.2':
+    resolution: {integrity: sha512-3vpXX99eZsqFNW3SveJJJoTZjXpZtUl3BWStsBiqCU12pcoBw5OdHPH27q52qMQZ5QEkQqpt2nyQ6Ba4rnOQcw==}
     peerDependencies:
       react: '>=16.8.0'
       react-dom: '>=16.8.0'
@@ -4578,7 +4578,7 @@ snapshots:
 
   '@rtsao/scc@1.1.0': {}
 
-  '@ssafy-mhk/e-ver@1.0.1(@types/react@19.2.14)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(use-sync-external-store@1.6.0(react@19.2.3))':
+  '@ssafy-mhk/e-ver@1.0.2(@types/react@19.2.14)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(use-sync-external-store@1.6.0(react@19.2.3))':
     dependencies:
       '@mediapipe/tasks-vision': 0.10.34
       '@pixiv/three-vrm': 3.5.1(three@0.183.2)
