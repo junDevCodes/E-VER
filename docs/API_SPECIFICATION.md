@@ -1075,24 +1075,22 @@ Google authorization code를 Ever 세션으로 교환한다. 성공 시 이메�
 ```json
 {
   "include_measurements": true,
-  "target_fit_types": ["S", "M", "L", "XL", "2XL", "3XL"]
+  "target_sizes": ["S", "M", "L", "XL", "2XL", "3XL"]
 }
 ```
 
 | 필드 | 타입 | 필수 | 설명 |
 |------|------|------|------|
-| include_measurements | boolean | X | true 시 의류 실측 치수를 Blender 후처리의 스케일 보정/검수 기준으로 사용. 구조 준비용 필드이며 현재 파이프라인에 영향 없음 |
-| target_fit_types | string[] | X | 목표 사이즈 목록 (S~3XL). 미지정 시 `["regular"]`. 구조 준비용 필드이며 현재 파이프라인에 영향 없음 |
+| include_measurements | boolean | X | true 시 의류 실측 치수를 Blender 후처리의 스케일 보정/검수 기준으로 사용 |
+| target_sizes | string[] | X | 생성할 사이즈 목록 (S~3XL). 미지정 시 사이즈 차트에 등록된 전체 사이즈 생성 |
 
-**응답 (202 Accepted):**
+**응답 (200 OK):**
 ```json
 {
   "garment_id": "550e8400-e29b-41d4-a716-446655440001",
-  "asset_status": "processing",
-  "status_url": "/api/v1/pipeline/550e8400-e29b-41d4-a716-446655440001",
-  "message": "내부 generate-3d 요청이 접수되었습니다.",
-  "include_measurements": true,
-  "target_fit_types": ["S", "M", "L", "XL", "2XL", "3XL"]
+  "asset_status": "ready",
+  "model_url": "/assets/garments/550e8400-e29b-41d4-a716-446655440001/660e8400-e29b-41d4-a716-446655440010.glb",
+  "elapsed_seconds": 95.4
 }
 ```
 
@@ -1222,7 +1220,7 @@ def call_colab_endpoint(colab_url: str, api_name: str, **kwargs):
 |------|------|------|------|
 | photo | File (image/*) | O | 사용자 전신/상반신 사진 |
 | garment_image | File (image/png) | O | 의류 이미지 |
-| target_fit_types | string (JSON array) | X | 목표 사이즈 목록 (기본: `["M"]`). 예: `["M","L","XL"]` |
+| target_sizes | string (JSON array) | X | 목표 사이즈 목록 (기본: `["M"]`). 예: `["M","L","XL"]` |
 
 **응답 (200 OK):**
 
@@ -1606,7 +1604,7 @@ def call_colab_endpoint(colab_url: str, api_name: str, **kwargs):
 ```
 
 > 응답 필드명은 API 전반의 단위 표기 규칙에 맞춰 `_cm` 접미사를 사용한다.
-> `body_presets`는 정적 taxonomy 기반 12종 public preset을 반환한다. 개인화 아바타는 `generated_avatars` 테이블에서 관리한다.
+> `body_presets`는 SAM3DBody shape_params 사용자별 캐시를 반환한다 (archive.md §14).
 > `body_presets`는 좌우 대칭을 전제하므로 `arm_length_cm`, `inseam_cm` 단일 필드를 사용한다. 좌우 분리 측정값은 `body_measurements`에서 관리한다.
 
 ---
@@ -1863,7 +1861,7 @@ def call_colab_endpoint(colab_url: str, api_name: str, **kwargs):
 
 핏 평가 결과를 저장한다.
 
-> 기존 suitability % 기반 핏 평가는 폐기. 4부위 가중 사이즈 매칭(어깨 0.35, 가슴 0.35, 소매 0.15, 총장 0.15)으로 대체. 응답에 recommended_size(S~3XL) + confidence를 포함한다.
+> **설계 변경 (archive.md §13)**: 기존 suitability % 기반 핏 평가는 폐기. 4부위 가중 사이즈 매칭(어깨 0.35, 가슴 0.35, 소매 0.15, 총장 0.15)으로 대체. 응답에 recommended_size(S~3XL) + confidence를 포함한다.
 > `suitability_pct`, `fit_type` 필드는 deprecated이다.
 >
 > **Size Matching Algorithm 상세**: 4부위 가중 매칭 — shoulder 0.35, chest 0.35, sleeve 0.15, length 0.15. 비대칭 페널티 적용(빡빡한 핏이 헐렁한 핏보다 높은 페널티). 상세 명세는 archive.md §13 참조.

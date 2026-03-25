@@ -411,9 +411,9 @@ Method: personalized | Size: 128 KB
 ### 4.8 에셋 파이프라인 내 위치
 
 ```
-┌─ 정적 바디 프리셋 (fallback) ─────────────────────────┐
-│ assets/body-presets/body_{preset_id}.glb              │
-│ → 12종 taxonomy preset. 개인화는 generated_avatars    │
+┌─ 기존 경로 (폐기): 정적 바디 프리셋 ──────────────────┐
+│ assets/optimized/body-presets/body_{preset_id}.vrm    │
+│ → 12종 → SAM3DBody로 대체                             │
 └───────────────────────────────────────────────────────┘
 
 ┌─ 현재 경로: MHR 기반 의류 리깅 ───────────────────────┐

@@ -177,7 +177,7 @@ v1(매장 미러)은 NVIDIA GPU가 장착된 전용 디바이스를 전제로 �
 | FR-002-02 | 사용자 포즈 변경 시 의류가 실시간으로 추종한다 | 포즈 변경 후 1프레임 이내 반영 |
 | FR-002-03 | 의류 변형은 SkinnedMesh 본 바인딩(P0) + Normal Map Animation(P0.5) + 런타임 물리 LBS+Spring(P0)으로 구현한다 | P0은 포즈 추종 기반 + LBS+Spring 보정, P0.5는 LBS 한계(Candy-Wrapper, 주름 부재) 보완 텍스처 디테일. P2(VAT)는 옵션. 저사양 폴백 시 P0 단독 허용 |
 | FR-002-04 | 카메라 피드 위에 3D 의류를 합성하여 표시한다 | 목표는 AR 공간 연출이 아니라 실시간 영상에서 실제 착용처럼 보이는 시각적 사실성 확보 |
-| FR-002-05 | Two-Phase Hybrid Fitting으로 의류를 조정한다 | Phase 1: 즉시 비전 측정 → 사이즈 매칭(S~3XL). Phase 2(선택): SAM3DBody 전신 사진 → 개인화 체형 보강. 정적 바디 프리셋 12종 taxonomy 기반이다. |
+| FR-002-05 | Two-Phase Hybrid Fitting으로 의류를 조정한다 | Phase 1: 즉시 비전 측정 → 사이즈 매칭(S~3XL). Phase 2(선택): SAM3DBody 전신 사진 → 개인화 체형 보강. 정적 바디 프리셋 12종은 SAM3DBody로 대체한다. |
 | FR-002-06 | 상의+하의 동시 시착을 지원한다 | Stage B/Stretch 범위. Launch 공식 보장은 1벌이며, 최대 2개 의류 동시 렌더링은 후속 최적화 목표로 둔다 |
 | FR-002-07 | 사이즈(S~3XL)를 실시간으로 전환하여 시착한다 | 사용자가 사이즈 선택 시 해당 사이즈 독립 GLB 로드 및 표시 |
 | FR-002-08 | 실시간 사이즈 매칭 결과(추천 사이즈, accuracy_grade)를 사이드바에 오버레이한다 | 사이즈 매칭 UI가 3D 씬 위에 오버레이, 1초 간격 갱신. Size Matching Algorithm 기반 |
@@ -974,11 +974,11 @@ PoseMapper는 MediaPipe Pose Landmarker v2의 33개 키포인트를 MHR 126본 �
 - visible=false로 GPU 비용 0, 126본 갱신 < 0.1ms/frame
 - IndexedDB 캐시로 재방문 시 즉시 사용
 - 의류 리깅: Weight Transfer(POLYINTERP_NEAREST) from rigged_avatar.glb
-- Two-Phase Hybrid: Phase 1 즉시 비전 측정 → 사이즈 매칭(S~3XL), Phase 2(선택) SAM3DBody 전신 사진 → 개인화 체형 보강. 정적 바디 프리셋 12종 taxonomy 기반이다.
+- Two-Phase Hybrid: Phase 1 즉시 비전 측정 → 사이즈 매칭(S~3XL), Phase 2(선택) SAM3DBody 전신 사진 → 개인화 체형 보강. 정적 바디 프리셋 12종은 SAM3DBody shape_params로 대체한다.
 
-#### 바디 프리셋 구성 (대표 anchor 12종 — 정적 taxonomy 기반)
+#### 바디 프리셋 구성 (대표 anchor 12종 — SAM3DBody 전환 과도기)
 
-> **원칙**: 12개는 `gender x size` 전체 격자가 아니라, Level 2를 빠르게 시작하기 위한 **taxonomy 기반 대표 anchor preset**이다.
+> **원칙**: 12개는 `gender x size` 전체 격자가 아니라, Level 2를 빠르게 시작하기 위한 **taxonomy 기반 대표 anchor preset**이다. 장기적으로 SAM3DBody shape_params 기반 연속 파라미터로 대체된다.
 
 | preset_id | base_gender | size_band | upper_body_silhouette | torso_or_pelvis_profile | 용도 |
 |-----------|-------------|-----------|------------------------|--------------------------|------|
@@ -1655,10 +1655,10 @@ assets/
 | garment_images | 상품 이미지 (다각도: front/back/side 등) |
 | garment_sizes | 의류 사이즈별 실측 치수 (어깨, 가슴, 허리, 힙 등) |
 | garment_variants | 의류 변형 (색상, 사이즈별 독립 GLB, garment_sizes 참조) |
-| body_presets | 바디 프리셋 (정적 taxonomy 기반 12종 public preset). 개인화 아바타는 `generated_avatars` 참조 |
+| body_presets | 바디 프리셋 (taxonomy 기반 representative anchor, SAM3DBody shape_params로 전환 예정) |
 | fitting_sessions | 피팅 세션 로그 |
 | body_measurements | 신체 측정 결과 (11개 치수, 측정 방식, accuracy_grade) |
-| fit_evaluations | 핏 평가 결과 (추천 사이즈, confidence, accuracy_grade, 항목별 차이). 핏 타입/적합도%는 P3 연기 |
+| fit_evaluations | 핏 평가 결과 (~~핏 타입, 적합도~~ 추천 사이즈, confidence, accuracy_grade, 항목별 차이). **[설계 변경]** 핏 타입/적합도% P3 연기 |
 | favorites | 의류 즐겨찾기 (users ↔ garments N:M) |
 | sdk_configs | SDK 설정 (API 키, 도메인 제한) |
 | refresh_tokens | Refresh Token 관리 (회전/폐기) |

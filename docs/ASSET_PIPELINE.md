@@ -633,7 +633,7 @@ assets/optimized/garments/<garment_id>/<variant_id>.glb
 
 ---
 
-## 6. 바디 메쉬 (MHR 아바타 + 정적 바디 프리셋)
+## 6. 바디 메쉬 (MHR 아바타 + SAM3DBody 프리셋 캐시)
 
 ### 리깅 기준 아바타
 
@@ -641,16 +641,16 @@ assets/optimized/garments/<garment_id>/<variant_id>.glb
 - 경로: `assets/optimized/rigged_avatar.glb`
 - 사양: 19,455 vertices, 126 joints, ~35MB (IndexedDB 캐시)
 
-### 바디 프리셋 (정적 taxonomy 기반 12종 preset)
+### 바디 프리셋 (SAM3DBody shape_params 캐시)
 
-> **현재 구현 상태**: 정적 taxonomy 기반 12종 preset.
-> `(base_gender, size_band, upper_body_silhouette, torso_or_pelvis_profile)` 조합으로 12종 프리셋을 제공한다.
-> 사진을 올리지 않은 유저의 fallback 바디로 사용한다.
-> SAM3DBody 개인화 아바타는 별도 `generated_avatars` 테이블에서 관리한다 (아래 참조).
+> **설계 변경 (archive.md §14)**: 정적 12종 바디 프리셋은 폐기.
+> SAM3DBody shape_params(45차원)를 사용자별로 캐싱하여 개인화 바디 메쉬를 생성한다.
+> DB 테이블: `body_presets` (user_id별 캐시) + `user_body_profiles` (신체 치수 저장)
 
-- **소스**: 정적 taxonomy 기반 12종 preset
-- **저장**: `body_presets` 테이블 (public preset, taxonomy 기반)
-- **용도**: 사진 미업로드 유저의 fallback 바디 선택 (측정 데이터 기반 매칭)
+- **소스**: SAM3DBody 45-dimension shape parameters
+- **캐시 저장**: `body_presets` 테이블 (사용자별, `source='sam3d_body'`)
+- **생성 흐름**: 사용자 전신 사진 → SAM3DBody 추론 → shape_params + 치수 추출 → DB 캐시 저장
+- **폴백**: `source='default'` — 측정 데이터만으로 근사 바디 생성
 
 ### AI 개인화 바디 아바타 (SAM 3D Body, Post-Launch/internal)
 
@@ -670,7 +670,7 @@ assets/optimized/garments/<garment_id>/<variant_id>.glb
 ### 바디 메쉬 사양
 - 폴리곤: 기본값 5,000 (RIGGING_TARGET_FACE_COUNT 환경변수로 설정 가능), 최대 10,000 삼각형
 - 리깅: MHR 126본 아마추어 (rigged_avatar.glb 기준)
-- 체형 조절: 정적 프리셋 12종(fallback) + SAM3DBody 개인화 아바타(`generated_avatars`, MR#3)
+- 체형 조절: SAM3DBody shape_params 기반 모핑
 - T-포즈 기준 내보내기
 
 ---
@@ -820,7 +820,7 @@ assets/
 ├── blender/                    # Blender 프로젝트/템플릿/스크립트
 ├── optimized/                  # 최종 런타임 에셋 (압축 GLB — Git 추적)
 │   ├── garments/               # 의류 GLB ({garment_id}/{variant_id}.glb)
-│   ├── body-presets/           # 바디 프리셋 GLB (정적 taxonomy 기반 12종)
+│   ├── body-presets/           # 바디 프리셋 GLB (SAM3DBody shape_params 캐시)
 │   ├── textures/               # 공유 텍스처 (KTX2)
 │   ├── wrinkle-maps/           # P0.5 관절 주름 노멀맵 프리셋 (KTX2)
 │   │   ├── {garment_type}/     #   e.g., tshirt/, jacket/, pants/

@@ -86,10 +86,10 @@ E-VER는 웹 브라우저에서 실시간 바디 트래킹과 3D 의류 렌더�
 | FR-002-02 | 사용자 포즈 변경 시 의류가 실시간으로 추종한다 | 포즈 변경 후 1프레임 이내 반영 |
 | FR-002-03 | 의류 변형은 SkinnedMesh LBS(P0) + 런타임 물리 LBS+Spring(P0) + Normal Map(P0.5) + 주름 표현(P1)으로 구현한다 | **P0**: SkinnedMesh LBS 본 바인딩 포즈 추종 + 런타임 물리(LBS + Spring). **P0.5**: Normal Map 기반 표면 디테일. **P1 주름 표현 (단계적 폴백)**: 최대한 프리베이크 방식(포즈별 노멀맵 사전 생성)으로 진행하되, 에셋 파이프라인/일정상 풀 프리베이크 불가 판단 시 → (1) 주요 관절(팔꿈치/무릎/허리/어깨) 관절 구동 주름맵 블렌딩(관절당 2~4장, 관절 각도로 blend weight 구동), (2) 나머지 영역은 strain 기반 절차적 주름(메쉬 압축률에서 실시간 생성)으로 보조. 베이크 수는 상황에 맞게 조절(6~100장 연속 스펙트럼). **P2**: VAT(옵션). 저사양 디바이스에서 GPU 부하가 높을 경우 주름 표현 비활성화 후 P0 단독 폴백. **품질 목표**: 고사양 데스크톱의 상의 중심 캐주얼 룩에서 거의 실사급에 근접한 라이브 피팅을 목표로 하며, 모바일은 설득력 있는 실시간 피팅을 우선한다. 런타임 물리는 P0(LBS + Spring), Normal Map은 P0.5 |
 | FR-002-04 | 카메라 피드 위에 사용자가 실제로 옷을 입은 것처럼 보이는 3D 시착 결과를 합성하여 표시한다 | 카메라 배경 + 3D 오버레이 canvas 합성. 목표는 가상 공간 연출이 아니라 실시간 영상 위에서 실제 착용처럼 보이는 시각적 사실성 확보. **운영 목표**: 고사양 데스크톱에서는 거의 실사급에 근접한 라이브 피팅, 모바일에서는 graceful fallback을 포함한 설득력 있는 실시간 피팅을 지향한다. **공식 보장 범위**: 단일 사용자, 정면~3-쿼터, 거리 `1.5~2.5m`, 실내 정면광/약한 측면광, 캐주얼 상의/상하의 범위(Stage A/B). |
-| FR-002-05 | 바디 매칭과 사이즈별 독립 GLB로 의류 핏을 조정한다 | **Level 2 (1차 목표)**: 측정치 + shape profile → 정적 taxonomy 기반 12종 preset 매칭(fallback) 또는 SAM3DBody 개인화 아바타(`generated_avatars`, MR#3 구현 완료) → 사이즈별 독립 GLB(S~3XL) 로드. **Level 3 (확장)**: body morph와 garment deformation을 함께 고도화하여 신체 사실성과 의류 사실성을 동시에 높인다. body-first fitting 구조. Per-size 독립 GLB(S~3XL) 사용. |
+| FR-002-05 | SAM3DBody shape_params 기반 동적 바디 메시와 사이즈별 독립 GLB로 의류 핏을 조정한다 | **Level 2 (1차 목표)**: 측정치 + shape profile → SAM3DBody shape_params 동적 캐시로 바디 메시 생성 → 사이즈별 독립 GLB(S~3XL) 로드. **Level 3 (후속 확장)**: body morph와 garment deformation을 함께 고도화하여 신체 사실성과 의류 사실성을 동시에 높인다. 의류 메시만 단독 변형하지 않고 body-first fitting 구조를 따른다. **[설계 변경]** 정적 바디 프리셋 12종 → SAM3DBody shape_params 동적 캐시. FitType(slim/regular/oversize) → Per-size 독립 GLB(S~3XL). |
 | FR-002-06 | 상의+하의 동시 시착을 지원한다 | Stage B/Stretch 범위. Launch 공식 보장은 1벌이며, 최대 2개 의류 동시 렌더링은 후속 최적화 목표로 둔다 |
-| FR-002-07 | 사이즈(S~3XL)를 실시간으로 전환하여 시착한다 | 사용자가 사이즈 선택 시 해당 사이즈의 독립 GLB 로드 및 표시 |
-| FR-002-08 | 실시간 사이즈 매칭 결과(추천 사이즈, 정확도%)를 사이드바에 오버레이한다 | 사이즈 매칭 UI가 3D 씬 위에 오버레이, 1초 간격 갱신. Size Matching Algorithm 기반. suitability_pct는 P3 연기 |
+| FR-002-07 | 사이즈(S~3XL)를 실시간으로 전환하여 시착한다 | 사용자가 사이즈 선택 시 해당 사이즈의 독립 GLB 로드 및 표시. **[설계 변경]** FitType(slim/regular/oversize) 전환 → Per-size 독립 GLB(S~3XL) 전환으로 변경 |
+| FR-002-08 | 실시간 사이즈 매칭 결과(추천 사이즈, 정확도%)를 사이드바에 오버레이한다 | 사이즈 매칭 UI가 3D 씬 위에 오버레이, 1초 간격 갱신. **[설계 변경]** FitEvaluation suitability_pct는 P0 → P3으로 연기, Size Matching Algorithm으로 대체 |
 | FR-002-09 | 백그라운드에서 주기적으로 신체 재측정하여 품질을 점진적으로 향상시킨다 | 최초 측정 후 5초 간격(품질 좋음일 때만) 재측정, 내부 `confidence_score` 상한 0.99, UI 표시값 최대 99% |
 | FR-002-10 | 다중 인원 상태(감지 수, 잠금 여부)를 시착 화면에 표시한다 | 기준 사용자 외 감지 시 "다른 사람이 화면에 보입니다" 경고 |
 | FR-002-11 | 3D 의류 렌더링 조명을 설정한다 | **P0 범위**: AmbientLight + DirectionalLight + 카메라 피드 기반 기본 depth/occlusion 처리 + Pose keypoints 기반 조명 방향 추정. **P0에서의 기본 조명(basic lighting)**은 고정 AmbientLight + 키포인트 기반 DirectionalLight 방향 추정으로 구현한다. **Gate Beta/P1**: 카메라 피드 실시간 분석 기반 전체 LightEstimator(환경광 추정, 그림자 색상 적응 등)는 Gate Beta 이후 단계에서 구현한다. Depth/Occlusion/Lighting은 P0. 렌더링은 AR 오버레이 전용(아바타 비표시) |
@@ -502,7 +502,7 @@ E-VER는 웹 브라우저에서 실시간 바디 트래킹과 3D 의류 렌더�
 ### 5.1 핵심 엔티티
 
 - 상세 스키마/제약/인덱스: `ERD.md`와 `dbdiagram.dbml`을 단일 소스로 사용한다.
-- 핵심 엔티티: users, brands, garments, garment_images, garment_sizes, garment_variants, user_body_profiles, fitting_sessions, body_measurements, fit_evaluations, favorites, sdk_configs, refresh_tokens. `body_presets` 테이블은 정적 taxonomy 기반 12종 public preset이다. `generated_avatars` 테이블은 SAM3DBody 개인화 아바타 저장용이다.
+- 핵심 엔티티: users, brands, garments, garment_images, garment_sizes, garment_variants, user_body_profiles, fitting_sessions, body_measurements, fit_evaluations, favorites, sdk_configs, refresh_tokens. **[설계 변경]** `body_presets` 테이블은 SAM3DBody shape_params 동적 캐시로 대체되어 정적 프리셋 12종 테이블이 불필요해짐
 
 ---
 
