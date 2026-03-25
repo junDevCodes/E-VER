@@ -19,7 +19,6 @@ export default function TableOfContents({ content }: TableOfContentsProps) {
     const slugger = new GithubSlugger();
     const headingRegex = /^(#{1,3})\s+(.+)$/gm;
     const items: TOCItem[] = [];
-    const slugger = new GithubSlugger();
 
     let match;
     while ((match = headingRegex.exec(content)) !== null) {
