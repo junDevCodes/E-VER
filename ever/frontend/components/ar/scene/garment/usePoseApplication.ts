@@ -122,6 +122,7 @@ interface PoseApplicationRefs {
 
 interface ApplyLandmarkPoseOptions {
   coordinateSpace?: LandmarkCoordinateSpace;
+  excludeBones?: Set<string>;
 }
 
 function resolveRestDirectionParent(
@@ -365,13 +366,16 @@ export function applyLandmarkPoseToGarment(
     return;
   }
 
-  const { coordinateSpace = 'normalized' } = options;
+  const { coordinateSpace = 'normalized', excludeBones } = options;
   refs.clockRef.current.update();
   const delta = refs.clockRef.current.getDelta();
   const slerpFactor = Math.min(1, delta * SLERP_SPEED);
 
   for (const [boneName, boneBindings] of bones) {
     const standardName = normalizeBoneName(boneName);
+
+    if (excludeBones?.has(standardName)) continue;
+
     const sourceBoneName = resolveMirroredSourceBoneName(standardName);
 
     if (standardName !== boneName && bones.has(standardName)) {
@@ -476,4 +480,26 @@ export function resetPoseState(
 export function clearPoseHistory(refs: PoseApplicationRefs): void {
   refs.prevRotationsRef.current.clear();
   refs.clockRef.current.reset();
+}
+
+/**
+ * 지정된 본들을 rest 방향으로 블렌딩한다.
+ * factor: 0 = 유지, 1 = 완전 rest.
+ * delta: 프레임 delta (초).
+ * onlyBones: 지정 시 해당 본만 블렌딩 (pitch용 몸통 제한).
+ */
+export function blendBonesToRest(
+  bones: GarmentBoneBindingMap,
+  factor: number,
+  delta: number,
+  onlyBones?: Set<string>,
+): void {
+  const speed = Math.min(1, delta * SLERP_SPEED);
+  for (const [boneName, bindings] of bones) {
+    const standardName = normalizeBoneName(boneName);
+    if (onlyBones && !onlyBones.has(standardName)) continue;
+    for (const { bone, restQuaternion } of bindings) {
+      bone.quaternion.slerp(restQuaternion, factor * speed);
+    }
+  }
 }
