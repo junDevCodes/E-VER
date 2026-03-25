@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { EverClient, type BodyPreset, useEverStore } from "@/sdk/src";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { EverClient, type BodyPreset, useEverStore } from "@ssafy-mhk/e-ver";
 
 type PresetGender = "female" | "male";
 type PanelState = "loading" | "ready" | "error";
@@ -34,11 +34,16 @@ export default function AvatarPresetPanel() {
     [],
   );
   const { activeAvatarUrl, setActiveAvatarUrl } = useEverStore();
+  const activeAvatarUrlRef = useRef(activeAvatarUrl);
 
   const [gender, setGender] = useState<PresetGender>("female");
   const [status, setStatus] = useState<PanelState>("loading");
   const [error, setError] = useState<string | null>(null);
   const [presets, setPresets] = useState<BodyPreset[]>([]);
+
+  useEffect(() => {
+    activeAvatarUrlRef.current = activeAvatarUrl;
+  }, [activeAvatarUrl]);
 
   useEffect(() => {
     let cancelled = false;
@@ -61,7 +66,7 @@ export default function AvatarPresetPanel() {
         setStatus("ready");
 
         const hasMatchingActive = readyPresets.some(
-          (preset) => preset.model_url === activeAvatarUrl,
+          (preset) => preset.model_url === activeAvatarUrlRef.current,
         );
 
         if (!hasMatchingActive && readyPresets[0]?.model_url) {

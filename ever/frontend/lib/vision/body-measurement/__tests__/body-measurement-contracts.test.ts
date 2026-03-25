@@ -32,6 +32,7 @@ import {
   pickLowerAccuracyGrade,
   validateMeasurementResult,
 } from '../index'
+import type { MeasurementResult } from '../contracts'
 
 // ─── constants export 검증 ───
 
@@ -268,13 +269,21 @@ describe('createMeasurementResult', () => {
   })
 
   it('잘못된 measurement_method는 null로 정규화된다', () => {
-    expect(createMeasurementResult({ measurement_method: 'invalid' as any }).measurement_method).toBeNull()
-    expect(createMeasurementResult({ measurement_method: '' as any }).measurement_method).toBeNull()
+    expect(
+      createMeasurementResult({ measurement_method: 'invalid' as unknown as MeasurementResult['measurement_method'] }).measurement_method,
+    ).toBeNull()
+    expect(
+      createMeasurementResult({ measurement_method: '' as unknown as MeasurementResult['measurement_method'] }).measurement_method,
+    ).toBeNull()
   })
 
   it('잘못된 accuracy_grade는 estimate로 정규화된다', () => {
-    expect(createMeasurementResult({ accuracy_grade: 'invalid' as any }).accuracy_grade).toBe('estimate')
-    expect(createMeasurementResult({ accuracy_grade: 'reject' as any }).accuracy_grade).toBe('estimate')
+    expect(
+      createMeasurementResult({ accuracy_grade: 'invalid' as unknown as MeasurementResult['accuracy_grade'] }).accuracy_grade,
+    ).toBe('estimate')
+    expect(
+      createMeasurementResult({ accuracy_grade: 'reject' as unknown as MeasurementResult['accuracy_grade'] }).accuracy_grade,
+    ).toBe('estimate')
   })
 
   it('0 이하 측정치는 null로 정규화된다', () => {
@@ -351,10 +360,10 @@ describe('validateMeasurementResult', () => {
   })
 
   it('측정치 누락은 missingFields에 포함된다', () => {
-    const partial = { ...VALID_RESULT }
-    delete (partial as any).shoulder_width_cm
-    delete (partial as any).height_cm
-    const result = validateMeasurementResult({ ...partial, shoulder_width_cm: null, height_cm: undefined as any })
+    const partial: Partial<typeof VALID_RESULT> = { ...VALID_RESULT }
+    delete partial.shoulder_width_cm
+    delete partial.height_cm
+    const result = validateMeasurementResult({ ...partial, shoulder_width_cm: null } as MeasurementResult)
     expect(result.valid).toBe(false)
     expect(result.missingFields).toContain('shoulder_width_cm')
     expect(result.missingFields).toContain('height_cm')
@@ -367,13 +376,19 @@ describe('validateMeasurementResult', () => {
   })
 
   it('잘못된 measurement_method는 invalidFields에 포함된다', () => {
-    const result = validateMeasurementResult({ ...VALID_RESULT, measurement_method: 'bad' as any })
+    const result = validateMeasurementResult({
+      ...VALID_RESULT,
+      measurement_method: 'bad' as unknown as MeasurementResult['measurement_method'],
+    })
     expect(result.valid).toBe(false)
     expect(result.invalidFields).toContain('measurement_method')
   })
 
   it('잘못된 accuracy_grade는 invalidFields에 포함된다', () => {
-    const result = validateMeasurementResult({ ...VALID_RESULT, accuracy_grade: 'reject' as any })
+    const result = validateMeasurementResult({
+      ...VALID_RESULT,
+      accuracy_grade: 'reject' as unknown as MeasurementResult['accuracy_grade'],
+    })
     expect(result.valid).toBe(false)
     expect(result.invalidFields).toContain('accuracy_grade')
   })

@@ -10,7 +10,7 @@ PROJECT_ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd)"
 
 INPUT="${1:-$PROJECT_ROOT/assets/glb/sample_garment.glb}"
 OUTPUT="${2:-$PROJECT_ROOT/assets/rigged/sample_garment_rigged.glb}"
-TARGET_FACES="${3:-3000}"
+TARGET_FACES="${3:-5000}"
 CATEGORY="${4:-dress}"
 
 echo "=== AR-VTON Optimize + Rig ==="

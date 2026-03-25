@@ -21,6 +21,7 @@ class ErrorCode(str, Enum):
     PAYLOAD_TOO_LARGE = "PAYLOAD_TOO_LARGE"
     UNSUPPORTED_MEDIA_TYPE = "UNSUPPORTED_MEDIA_TYPE"
     RATE_LIMIT_EXCEEDED = "RATE_LIMIT_EXCEEDED"
+    SERVICE_UNAVAILABLE = "SERVICE_UNAVAILABLE"
     INTERNAL_ERROR = "INTERNAL_ERROR"
 
 
@@ -141,6 +142,28 @@ class UnsupportedMediaTypeError(AppError):
         super().__init__(
             status_code=415,
             code=ErrorCode.UNSUPPORTED_MEDIA_TYPE,
+            detail=detail,
+        )
+
+
+class ServiceUnavailableError(AppError):
+    """외부 서비스가 일시적으로 사용 불가능할 때 발생한다."""
+
+    def __init__(self, detail: str = "서비스를 일시적으로 사용할 수 없습니다.") -> None:
+        super().__init__(
+            status_code=503,
+            code=ErrorCode.SERVICE_UNAVAILABLE,
+            detail=detail,
+        )
+
+
+class UnprocessableEntityError(AppError):
+    """의미상 처리할 수 없는 요청일 때 발생한다."""
+
+    def __init__(self, detail: str = "요청을 처리할 수 없습니다.") -> None:
+        super().__init__(
+            status_code=422,
+            code=ErrorCode.UNPROCESSABLE_ENTITY,
             detail=detail,
         )
 

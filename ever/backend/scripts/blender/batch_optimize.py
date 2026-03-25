@@ -11,7 +11,7 @@ from pathlib import Path
 
 LOGGER = logging.getLogger("batch_optimize")
 BLENDER_CANDIDATE_VERSIONS = ("4.4", "4.3", "4.2", "4.1", "4.0")
-DEFAULT_TARGET_FACES = 3000
+DEFAULT_TARGET_FACES = 5000
 
 
 def _expand_blender_candidate_paths(candidate: str) -> list[Path]:

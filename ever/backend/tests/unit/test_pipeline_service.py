@@ -170,7 +170,7 @@ async def test_Blender_성공과_실패_분기를_처리한다(
         source_path: Path,
         output_path: Path,
         category: str = "dress",
-        target_faces: int = 3000,
+        target_faces: int = 5000,
     ) -> tuple[int, str]:
         output_path.write_bytes(b"rigged")
         return 0, "성공"
@@ -180,7 +180,7 @@ async def test_Blender_성공과_실패_분기를_처리한다(
         source_path: Path,
         output_path: Path,
         category: str = "dress",
-        target_faces: int = 3000,
+        target_faces: int = 5000,
     ) -> tuple[int, str]:
         raise asyncio.TimeoutError
 
@@ -189,7 +189,7 @@ async def test_Blender_성공과_실패_분기를_처리한다(
         source_path: Path,
         output_path: Path,
         category: str = "dress",
-        target_faces: int = 3000,
+        target_faces: int = 5000,
     ) -> tuple[int, str]:
         raise OSError("실행 실패")
 
@@ -198,7 +198,7 @@ async def test_Blender_성공과_실패_분기를_처리한다(
         source_path: Path,
         output_path: Path,
         category: str = "dress",
-        target_faces: int = 3000,
+        target_faces: int = 5000,
     ) -> tuple[int, str]:
         return 1, "실패 로그"
 
@@ -274,7 +274,7 @@ async def test_run_asset_pipeline에_category가_전달된다(
         source_path: Path,
         output_path: Path,
         category: str = "dress",
-        target_faces: int = 3000,
+        target_faces: int = 5000,
     ) -> tuple[int, str]:
         captured_kwargs.append({"category": category, "target_faces": target_faces})
         output_path.write_bytes(b"rigged")
@@ -318,7 +318,7 @@ async def test_재시도_시_target_faces가_감소한다(
         source_path: Path,
         output_path: Path,
         category: str = "dress",
-        target_faces: int = 3000,
+        target_faces: int = 5000,
     ) -> tuple[int, str]:
         nonlocal call_count
         recorded_faces.append(target_faces)
@@ -338,7 +338,7 @@ async def test_재시도_시_target_faces가_감소한다(
 
     assert result.exists()
     assert call_count == 3
-    # target_faces가 매 재시도마다 줄어야 한다 (3000 → 2100 → 1470)
+    # target_faces가 매 재시도마다 줄어야 한다 (5000 → 3500 → 2450)
     initial_faces = pipeline_service.TARGET_FACE_COUNT
     assert recorded_faces[0] == initial_faces
     assert recorded_faces[1] < recorded_faces[0]
@@ -373,7 +373,7 @@ async def test_타임아웃_재시도_시_target_faces가_감소한다(
         source_path: Path,
         output_path: Path,
         category: str = "dress",
-        target_faces: int = 3000,
+        target_faces: int = 5000,
     ) -> tuple[int, str]:
         nonlocal call_count
         call_count += 1
@@ -426,7 +426,7 @@ async def test_OSError_재시도_시_target_faces가_감소한다(
         source_path: Path,
         output_path: Path,
         category: str = "dress",
-        target_faces: int = 3000,
+        target_faces: int = 5000,
     ) -> tuple[int, str]:
         nonlocal call_count
         call_count += 1
@@ -475,7 +475,7 @@ async def test_모든_재시도_소진_시_최종_실패한다(
         source_path: Path,
         output_path: Path,
         category: str = "dress",
-        target_faces: int = 3000,
+        target_faces: int = 5000,
     ) -> tuple[int, str]:
         nonlocal call_count
         call_count += 1
@@ -517,7 +517,7 @@ async def test_혼합_오류_유형_재시도_시_target_faces가_계속_감소�
         source_path: Path,
         output_path: Path,
         category: str = "dress",
-        target_faces: int = 3000,
+        target_faces: int = 5000,
     ) -> tuple[int, str]:
         nonlocal call_count
         call_count += 1
@@ -1157,3 +1157,100 @@ async def test_백그라운드_스캐너_시작과_중지() -> None:
         pass
 
     assert task.done()
+
+
+# ── image-based pipeline TRELLIS not ready 테스트 (3-11) ──────────
+
+
+@pytest.mark.asyncio
+async def test_image_based_pipeline_trellis_not_ready_fails(
+    async_session: AsyncSession,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """TRELLIS가 준비되지 않은 상태에서 image-based 파이프라인을 시작하면 RuntimeError가 발생한다.
+
+    sample fallback이 아닌 명확한 실패여야 한다.
+    """
+    garment = await _의류를_생성한다(async_session)
+    input_path = tmp_path / f"{garment.id}.glb"
+    front_path = tmp_path / "front.png"
+    front_path.write_bytes(b"\x89PNG_FRONT")
+
+    pipeline_service._garment_locks.clear()
+
+    # TRELLIS 비활성화
+    monkeypatch.setattr(trellis_service, "is_trellis_available", lambda: False)
+
+    # sample fallback 호출이 되지 않아야 한다
+    copy_called = False
+
+    async def fake_copy(output_path: Path) -> bool:
+        nonlocal copy_called
+        copy_called = True
+        return True
+
+    monkeypatch.setattr(trellis_service, "copy_sample_glb", fake_copy)
+
+    with pytest.raises(RuntimeError, match="TRELLIS 런타임이 준비되지 않아"):
+        await pipeline_service.run_full_pipeline(
+            str(garment.id),
+            input_path,
+            category="top",
+            front_path=front_path,
+        )
+
+    # sample fallback이 호출되지 않았어야 한다
+    assert copy_called is False
+
+    refreshed = await async_session.get(Garment, garment.id)
+    assert refreshed is not None
+    assert refreshed.asset_status == PipelineStage.RIGGING_FAILED
+
+
+# ── flux configured 실패 시 no-fallback 테스트 (3-15) ──────────────
+
+
+@pytest.mark.asyncio
+async def test_flux_configured_failure_no_fallback(
+    async_session: AsyncSession,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """flux가 설정되어 있는데 convert_to_tpose가 실패하면 원본 폴백 없이 즉시 RIGGING_FAILED가 된다."""
+    garment = await _의류를_생성한다(async_session)
+    input_path = tmp_path / f"{garment.id}.glb"
+    front_path = tmp_path / "front.png"
+    front_path.write_bytes(b"\x89PNG_FRONT")
+
+    pipeline_service._garment_locks.clear()
+
+    # TRELLIS 사용 가능
+    monkeypatch.setattr(trellis_service, "is_trellis_available", lambda: True)
+
+    # flux_tpose를 configured로 설정
+    monkeypatch.setattr(
+        "app.services.flux_tpose.is_flux_tpose_configured",
+        lambda: True,
+    )
+
+    # convert_to_tpose가 RuntimeError 발생
+    async def fake_convert_to_tpose(front, back=None):
+        raise RuntimeError("flux2-tpose 연결 실패")
+
+    monkeypatch.setattr(
+        "app.services.flux_tpose.convert_to_tpose",
+        fake_convert_to_tpose,
+    )
+
+    with pytest.raises(RuntimeError, match="flux2-tpose 변환 실패"):
+        await pipeline_service.run_full_pipeline(
+            str(garment.id),
+            input_path,
+            category="top",
+            front_path=front_path,
+        )
+
+    refreshed = await async_session.get(Garment, garment.id)
+    assert refreshed is not None
+    assert refreshed.asset_status == PipelineStage.RIGGING_FAILED

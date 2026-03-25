@@ -27,9 +27,10 @@ import {
   extractConnectedComponents,
   filterComponentsByArea,
 } from './connected-component'
+import type { SegmentationMask, SegmentationMaskBufferLike } from '../pose-lite-session'
 
 export interface CheckMultiPersonOptions {
-  segmentationMask?: any | null
+  segmentationMask?: SegmentationMask | null
   maskTimestampMs?: number | null
   frameTimestampMs?: number
   segmentationMaskWidth?: number
@@ -46,6 +47,18 @@ export interface MultiPersonResult {
   recommendedGrade: QualityGateGrade
   reason: string | null
   recommendedAction: QualityGateRecommendedAction
+}
+
+function normalizeMaskData(data: Uint8Array | Float32Array | ArrayLike<number> | null | undefined): Uint8Array | Float32Array | null {
+  if (!data) {
+    return null
+  }
+
+  if (data instanceof Uint8Array || data instanceof Float32Array) {
+    return data
+  }
+
+  return Uint8Array.from(Array.from({ length: data.length }, (_, index) => data[index] ?? 0))
 }
 
 export function checkMultiPerson({
@@ -91,9 +104,12 @@ export function checkMultiPerson({
   }
 
   // Extract mask data
-  const maskData = segmentationMask.data || segmentationMask
-  const maskWidth = segmentationMaskWidth || segmentationMask.width || 0
-  const maskHeight = segmentationMaskHeight || segmentationMask.height || 0
+  const maskMeta = segmentationMask as SegmentationMaskBufferLike
+  const maskData =
+    normalizeMaskData(maskMeta.data)
+    ?? (typeof maskMeta.length === 'number' ? normalizeMaskData(maskMeta as ArrayLike<number>) : null)
+  const maskWidth = segmentationMaskWidth || (typeof maskMeta.width === 'number' ? maskMeta.width : 0)
+  const maskHeight = segmentationMaskHeight || (typeof maskMeta.height === 'number' ? maskMeta.height : 0)
 
   if (!maskData || maskWidth <= 0 || maskHeight <= 0) {
     return {

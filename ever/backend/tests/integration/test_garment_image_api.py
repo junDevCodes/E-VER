@@ -227,6 +227,38 @@ class TestUploadGarmentImages:
         )
         assert response.status_code == 400
 
+    @pytest.mark.asyncio
+    async def test_upload_tpose_type_rejected(
+        self,
+        async_client: AsyncClient,
+        admin_token: str,
+        brand_garment: Garment,
+    ) -> None:
+        """내부 전용 tpose_front 타입으로 업로드하면 400을 반환한다."""
+        response = await async_client.post(
+            f"{BASE}/{brand_garment.id}/images",
+            headers={"Authorization": f"Bearer {admin_token}"},
+            data={"image_type": "tpose_front"},
+            files=[("files", ("test.png", io.BytesIO(_make_png_bytes()), "image/png"))],
+        )
+        assert response.status_code == 400
+
+    @pytest.mark.asyncio
+    async def test_upload_tpose_back_type_rejected(
+        self,
+        async_client: AsyncClient,
+        admin_token: str,
+        brand_garment: Garment,
+    ) -> None:
+        """내부 전용 tpose_back 타입으로 업로드하면 400을 반환한다."""
+        response = await async_client.post(
+            f"{BASE}/{brand_garment.id}/images",
+            headers={"Authorization": f"Bearer {admin_token}"},
+            data={"image_type": "tpose_back"},
+            files=[("files", ("test.png", io.BytesIO(_make_png_bytes()), "image/png"))],
+        )
+        assert response.status_code == 400
+
 
 # ── 업로드 검증 테스트 (T206) ───────────────────────────────────
 
@@ -580,3 +612,174 @@ class TestDeleteGarmentImage:
             headers={"Authorization": f"Bearer {vendor_token}"},
         )
         assert response.status_code == 403
+
+
+# ── internal 이미지 보호 테스트 (3-7) ───────────────────────────
+
+
+class TestInternalImageProtection:
+    """internal(tpose) 이미지에 대한 PUT/DELETE 차단을 검증한다."""
+
+    @pytest.mark.asyncio
+    async def test_internal_image_put_returns_404(
+        self,
+        async_client: AsyncClient,
+        admin_token: str,
+        brand_garment: Garment,
+        async_session: AsyncSession,
+    ) -> None:
+        """internal tpose_front 이미지를 PUT하면 404를 반환한다."""
+        img = GarmentImage(
+            garment_id=brand_garment.id,
+            image_url="/static/uploads/tpose_front.png",
+            image_type="tpose_front",
+            sort_order=9000,
+            is_primary=False,
+        )
+        async_session.add(img)
+        await async_session.flush()
+
+        response = await async_client.put(
+            f"{BASE}/{brand_garment.id}/images/{img.id}",
+            headers={"Authorization": f"Bearer {admin_token}"},
+            json={"sort_order": 1},
+        )
+        assert response.status_code == 404
+
+    @pytest.mark.asyncio
+    async def test_internal_image_delete_returns_404(
+        self,
+        async_client: AsyncClient,
+        admin_token: str,
+        brand_garment: Garment,
+        async_session: AsyncSession,
+    ) -> None:
+        """internal tpose_front 이미지를 DELETE하면 404를 반환한다."""
+        img = GarmentImage(
+            garment_id=brand_garment.id,
+            image_url="/static/uploads/tpose_front.png",
+            image_type="tpose_front",
+            sort_order=9000,
+            is_primary=False,
+        )
+        async_session.add(img)
+        await async_session.flush()
+
+        response = await async_client.delete(
+            f"{BASE}/{brand_garment.id}/images/{img.id}",
+            headers={"Authorization": f"Bearer {admin_token}"},
+        )
+        assert response.status_code == 404
+
+
+# ── GET 목록에서 internal 이미지 제외 (3-8) ──────────────────────
+
+
+class TestGetImagesExcludesInternal:
+    """GET /images 목록에서 internal 이미지가 제외되는지 검증한다."""
+
+    @pytest.mark.asyncio
+    async def test_get_images_excludes_internal_tpose(
+        self,
+        async_client: AsyncClient,
+        brand_garment: Garment,
+        async_session: AsyncSession,
+    ) -> None:
+        """front source 이미지 + tpose_front internal 이미지가 있을 때 source만 반환한다."""
+        source_img = GarmentImage(
+            garment_id=brand_garment.id,
+            image_url="/static/uploads/source_front.png",
+            image_type="front",
+            sort_order=0,
+            is_primary=True,
+        )
+        tpose_img = GarmentImage(
+            garment_id=brand_garment.id,
+            image_url="/static/uploads/tpose_front.png",
+            image_type="tpose_front",
+            sort_order=9000,
+            is_primary=False,
+        )
+        async_session.add_all([source_img, tpose_img])
+        await async_session.flush()
+
+        response = await async_client.get(f"{BASE}/{brand_garment.id}/images")
+
+        assert response.status_code == 200
+        body = response.json()
+        # source 이미지만 반환 (tpose_front 제외)
+        assert len(body) == 1
+        assert body[0]["image_type"] == "front"
+
+
+# ── 파이프라인 자동 트리거 조건 (3-12) ───────────────────────────
+
+
+class TestPipelineAutoTrigger:
+    """image_type에 따른 파이프라인 자동 트리거를 검증한다."""
+
+    @pytest.mark.asyncio
+    async def test_back_upload_does_not_trigger_pipeline(
+        self,
+        async_client: AsyncClient,
+        admin_token: str,
+        brand_garment: Garment,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """back 타입 이미지 업로드 시 maybe_trigger_pipeline이 호출되지 않는다."""
+        import app.services.pipeline as pipeline_service
+
+        trigger_called = False
+
+        async def mock_maybe_trigger(garment_id):
+            nonlocal trigger_called
+            trigger_called = True
+            return False
+
+        monkeypatch.setattr(
+            pipeline_service, "maybe_trigger_pipeline", mock_maybe_trigger
+        )
+
+        png_bytes = _make_png_bytes()
+        response = await async_client.post(
+            f"{BASE}/{brand_garment.id}/images",
+            headers={"Authorization": f"Bearer {admin_token}"},
+            data={"image_type": "back"},
+            files=[("files", ("back.png", io.BytesIO(png_bytes), "image/png"))],
+        )
+
+        assert response.status_code == 201
+        assert trigger_called is False
+
+    @pytest.mark.asyncio
+    async def test_detail_upload_does_not_trigger_pipeline(
+        self,
+        async_client: AsyncClient,
+        admin_token: str,
+        brand_garment: Garment,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """detail 타입 이미지 업로드 시 maybe_trigger_pipeline이 호출되지 않는다."""
+        import app.services.pipeline as pipeline_service
+
+        trigger_called = False
+
+        async def mock_maybe_trigger(garment_id):
+            nonlocal trigger_called
+            trigger_called = True
+            return False
+
+        monkeypatch.setattr(
+            pipeline_service, "maybe_trigger_pipeline", mock_maybe_trigger
+        )
+
+        png_bytes = _make_png_bytes()
+        response = await async_client.post(
+            f"{BASE}/{brand_garment.id}/images",
+            headers={"Authorization": f"Bearer {admin_token}"},
+            data={"image_type": "detail"},
+            files=[("files", ("detail.png", io.BytesIO(png_bytes), "image/png"))],
+        )
+
+        assert response.status_code == 201
+        assert trigger_called is False

@@ -2,7 +2,7 @@ import React, { useEffect, useRef } from "react";
 import { useGLTF } from "@react-three/drei";
 import { Group } from "three";
 import * as THREE from "three";
-import { useEver } from "./EverProvider";
+import { useEver } from "./ever-context";
 
 export interface AvatarModelProps {
   url: string | null;
@@ -13,7 +13,10 @@ export interface AvatarModelProps {
  * Loads and renders the user's 3D avatar (GLB/VRM).
  * Automatically registers bone references to the EverProvider for the pose mapping pipeline.
  */
-export const AvatarModel: React.FC<AvatarModelProps> = ({ url, onBonesReady }) => {
+export const AvatarModel: React.FC<AvatarModelProps> = ({
+  url,
+  onBonesReady,
+}) => {
   if (!url) return null;
   return <AvatarInternal url={url} onBonesReady={onBonesReady} />;
 };

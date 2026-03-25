@@ -2,8 +2,7 @@
 
 import { Center, OrbitControls, Stage } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
-import { GarmentModel } from "@/sdk/src/components/GarmentModel";
-import { useEverStore } from "@/sdk/src";
+import { EverProvider, GarmentModel, useEverStore } from "@ssafy-mhk/e-ver";
 import { Lights } from "./components/environment/Lights";
 
 function PreviewStand() {
@@ -35,29 +34,31 @@ export default function World() {
   useFrame(() => {});
 
   return (
-    <>
-      <OrbitControls
-        makeDefault
-        minPolarAngle={0}
-        maxPolarAngle={Math.PI / 1.75}
-      />
-      <Lights />
+    <EverProvider>
+      <>
+        <OrbitControls
+          makeDefault
+          minPolarAngle={0}
+          maxPolarAngle={Math.PI / 1.75}
+        />
+        <Lights />
 
-      <Stage
-        intensity={0.6}
-        environment="city"
-        shadows={{ type: "contact", opacity: 0.2 }}
-      >
-        <Center>
-          {activeGarmentUrl ? (
-            <group position={[0, -0.85, 0]}>
-              <GarmentModel url={activeGarmentUrl} />
-            </group>
-          ) : (
-            <PreviewStand />
-          )}
-        </Center>
-      </Stage>
-    </>
+        <Stage
+          intensity={0.6}
+          environment="city"
+          shadows={{ type: "contact", opacity: 0.2 }}
+        >
+          <Center>
+            {activeGarmentUrl ? (
+              <group position={[0, -0.85, 0]}>
+                <GarmentModel url={activeGarmentUrl} />
+              </group>
+            ) : (
+              <PreviewStand />
+            )}
+          </Center>
+        </Stage>
+      </>
+    </EverProvider>
   );
 }

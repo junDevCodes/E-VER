@@ -9,18 +9,17 @@ import {
   requestCameraStream,
   stopCameraStream,
 } from '@/lib/vision/camera'
-import type { CameraSessionState } from '@/lib/vision/camera'
+import type { CameraFailureCode, OnAttemptPayload } from '@/lib/vision/camera'
 import {
   POSE_LITE_EVENTS,
-  POSE_LITE_FRAME_CONTRACT_VERSION,
   POSE_LITE_PHASES,
-  POSE_LITE_SEGMENTATION_MASK_POLICY,
   createPoseLiteSession,
 } from '@/lib/vision/pose-lite-session'
 import type {
   FrameContract,
   LoopSnapshot,
   PoseLiteSession,
+  SegmentationMask,
 } from '@/lib/vision/pose-lite-session'
 import type {
   MeasurementResult,
@@ -28,7 +27,8 @@ import type {
 } from '@/lib/vision/body-measurement/contracts'
 import { MEASUREMENT_PROVENANCES } from '@/lib/vision/body-measurement/constants'
 import type { MeasurementProvenance } from '@/lib/vision/body-measurement/constants'
-import type { QualityGateVerdict } from '@/lib/vision/quality-gate/contracts'
+import type { MeasurementSmoother, SmootherOutput } from '@/lib/vision/body-measurement'
+import type { QualityGateReducerAction, QualityGateVerdict } from '@/lib/vision/quality-gate/contracts'
 import { createAbortError } from '@/lib/vision/errors'
 import {
   evaluateFrame,
@@ -37,6 +37,7 @@ import {
   QUALITY_GATE_ACTION_TYPES,
   GATE_TICK_INTERVAL_MS,
 } from '@/lib/vision/quality-gate'
+import type { QualityGateGrade } from '@/lib/vision/quality-gate'
 import {
   BODY_MEASUREMENT_EVENTS,
   MAX_RUNTIME_EVENTS,
@@ -44,7 +45,6 @@ import {
   OVERLAY_STATS_INITIAL,
   PERFORMANCE_TARGETS,
   QUALITY_GATE_EVENTS,
-  SESSION_RECOVERY_EVENTS,
   TRACKING_PROFILE_IDS,
   resolveDefaultTaskLogId,
   resolveTrackingProfile,
@@ -56,43 +56,91 @@ import { LANDMARK, WAIST_Y_INTERPOLATION_RATIO } from '@/lib/vision/body-measure
 import { useSideCapture } from './useSideCapture'
 import type { SideCaptureState } from './useSideCapture'
 import type { OverlayController } from '../components/VisionOverlay'
+import type {
+  MeasurementPathInfo,
+  MeasurementSmoothingInfo,
+  QualityGateSnapshot,
+  ReadinessItem,
+  RuntimeEvent,
+} from '@/app/vision-harness/hooks/useVisionHarness'
 
 // ─── Types ───
 
-interface RuntimeEvent {
-  type: string
-  event: string
-  ts: string
-  [key: string]: any
+export interface FitTestMetrics {
+  resolution: string
+  frameRate: number
+  gradeCap: string
+  usingFallback: boolean
+  startupDurationMs: number
+  cameraRequestDurationMs: number
+  poseInitDurationMs: number
+  warmupDurationMs: number
+  retryCount: number
+  runtimeClass: string
 }
 
-interface QualityGateSnapshot {
-  gateState: string
-  lastVerdict: QualityGateVerdict | null
+export interface FitTestLatestFrameContract {
+  contractVersion: string
+  frameIndex: number
+  normalizedLandmarkCount: number
+  worldLandmarkCount: number
+  segmentationMaskAvailable: boolean
+  trackingProfileId: string
+}
+
+export interface FitTestPerformanceDiagnostics {
+  runtimeClass: string
+  averageFps: number | undefined
+  activeAverageFps: number | undefined
+  instantFps: number | undefined
+  inferenceFailedFrames: number
+  retryCount: number
+  startupDurationMs: number | undefined
+  initDurationPass: boolean | null
+  mobileFpsPass: boolean | null
+  desktopFpsPass: boolean | null
+  trackingProfile: {
+    id: string
+    label: string
+    overlayLandmarkSource: string
+    landmarkFilterEnabled: boolean
+  }
+}
+
+export interface FitTestQualityGateTaskLog {
+  state: string
+  lastVerdict: {
+    passed: boolean
+    grade: string
+    gradeCap: string
+    rejectReasons: string[]
+    warnings: string[]
+    confidence: number
+  } | null
   stablePassCount: number
   consecutiveRejectCount: number
   userInputRecommended: boolean
-  recommendedAction: string
 }
 
-interface MeasurementSmoothingInfo {
-  windowSize: number
-  currentSize: number
+export interface FitTestBodyMeasurementTaskLog {
+  lastResult: MeasurementResult | null
+  smoothed: MeasurementResult | null
   stable: boolean
+  smoothingInfo: MeasurementSmoothingInfo | null
+  pathInfo: MeasurementPathInfo | null
+  userInputRequired: boolean
+  provenance: MeasurementProvenance | null
+  userInput: {
+    height_cm: number | null
+    weight_kg: number | null
+  }
 }
 
-interface MeasurementPathInfo {
-  method: string
-  grade: string
-  reason?: string | null
-  confidencePenalty: number
-}
-
-interface MeasurementSmoothResult {
-  smoothed: Record<string, number | null>
-  stable: boolean
-  windowSize: number
-  currentSize: number
+export interface FitTestSessionRecovery {
+  cleanupOrder: readonly string[]
+  restartPolicy: {
+    mode: string
+  }
 }
 
 export interface UseFitTestVisionReturn {
@@ -106,11 +154,11 @@ export interface UseFitTestVisionReturn {
 
   events: RuntimeEvent[]
   appendEvent: (entry: RuntimeEvent) => void
-  metrics: any
+  metrics: FitTestMetrics | null
   loopSnapshot: LoopSnapshot | null
-  latestFrameContract: any
-  performanceDiagnostics: any
-  readinessItems: Array<{ label: string; ready: boolean }>
+  latestFrameContract: FitTestLatestFrameContract | null
+  performanceDiagnostics: FitTestPerformanceDiagnostics
+  readinessItems: ReadinessItem[]
 
   trackingProfileId: string
   trackingProfile: TrackingProfile
@@ -121,7 +169,7 @@ export interface UseFitTestVisionReturn {
   overlayStats: OverlayStats
 
   qualityGateSnapshot: QualityGateSnapshot | null
-  qualityGateTaskLog: any
+  qualityGateTaskLog: FitTestQualityGateTaskLog | null
 
   userHeightCm: number | null
   userWeightKg: number | null
@@ -133,10 +181,10 @@ export interface UseFitTestVisionReturn {
   measurementSmoothingInfo: MeasurementSmoothingInfo | null
   measurementPathInfo: MeasurementPathInfo | null
   measurementUserInputRequired: boolean
-  measurementProvenance: string | null
-  bodyMeasurementTaskLog: any
+  measurementProvenance: MeasurementProvenance | null
+  bodyMeasurementTaskLog: FitTestBodyMeasurementTaskLog
 
-  sessionRecovery: any
+  sessionRecovery: FitTestSessionRecovery
   startHarness: (trigger?: string) => Promise<void>
   stopHarness: () => void
 
@@ -216,7 +264,11 @@ function resolveRuntimeClass(): string {
   return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ? 'mobile' : 'desktop'
 }
 
-function resolveMaskPixels(mask: any): Float32Array | Uint8Array | null {
+function isLoopSnapshot(value: unknown): value is LoopSnapshot {
+  return Boolean(value) && typeof value === 'object'
+}
+
+function resolveMaskPixels(mask: SegmentationMask | null | undefined): Float32Array | Uint8Array | null {
   if (!mask) return null
   if (mask instanceof Uint8Array || mask instanceof Float32Array) return mask
   if (typeof mask.getAsFloat32Array === 'function') {
@@ -225,7 +277,9 @@ function resolveMaskPixels(mask: any): Float32Array | Uint8Array | null {
   if (typeof mask.getAsUint8Array === 'function') {
     try { return mask.getAsUint8Array() } catch { /* fall through */ }
   }
-  if (mask.length != null && typeof mask[0] === 'number') return mask
+  if (typeof mask.length === 'number' && typeof mask[0] === 'number') {
+    return Uint8Array.from(Array.from({ length: mask.length }, (_, index) => mask[index] ?? 0))
+  }
   return null
 }
 
@@ -296,9 +350,9 @@ export function useFitTestVision(): UseFitTestVisionReturn {
   }, [])
 
   // Metrics
-  const [metrics, setMetrics] = useState<any>(null)
+  const [metrics, setMetrics] = useState<FitTestMetrics | null>(null)
   const [loopSnapshot, setLoopSnapshot] = useState<LoopSnapshot | null>(null)
-  const [latestFrameContract, setLatestFrameContract] = useState<any>(null)
+  const [latestFrameContract, setLatestFrameContract] = useState<FitTestLatestFrameContract | null>(null)
   const loopUiUpdatedAtRef = useRef(0)
 
   // Overlay
@@ -317,12 +371,12 @@ export function useFitTestVision(): UseFitTestVisionReturn {
 
   // QualityGate
   const qualityGateStateRef = useRef(createQualityGateState())
-  const qualityGateGradeCapRef = useRef<string | null>(null)
+  const qualityGateGradeCapRef = useRef<QualityGateGrade | null>(null)
   const qualityGateLogAtRef = useRef(0)
   const qualityGateTickRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const [qualityGateSnapshot, setQualityGateSnapshot] = useState<QualityGateSnapshot | null>(null)
 
-  const dispatchQualityGate = useCallback((action: any) => {
+  const dispatchQualityGate = useCallback((action: QualityGateReducerAction) => {
     const nextState = reduceQualityGateState(qualityGateStateRef.current, action)
     qualityGateStateRef.current = nextState
 
@@ -339,7 +393,7 @@ export function useFitTestVision(): UseFitTestVisionReturn {
   const startQualityGateTick = useCallback(() => {
     if (qualityGateTickRef.current) return
     qualityGateTickRef.current = setInterval(() => {
-      dispatchQualityGate({ type: QUALITY_GATE_ACTION_TYPES.TICK })
+      dispatchQualityGate({ type: QUALITY_GATE_ACTION_TYPES.TICK, timestampMs: performance.now() })
     }, GATE_TICK_INTERVAL_MS)
   }, [dispatchQualityGate])
 
@@ -361,8 +415,8 @@ export function useFitTestVision(): UseFitTestVisionReturn {
   const [measurementSmoothingInfo, setMeasurementSmoothingInfo] = useState<MeasurementSmoothingInfo | null>(null)
   const [measurementPathInfo, setMeasurementPathInfo] = useState<MeasurementPathInfo | null>(null)
   const [measurementUserInputRequired, setMeasurementUserInputRequired] = useState(false)
-  const [measurementProvenance, setMeasurementProvenance] = useState<string | null>(null)
-  const measurementSmootherRef = useRef(createMeasurementSmoother())
+  const [measurementProvenance, setMeasurementProvenance] = useState<MeasurementProvenance | null>(null)
+  const measurementSmootherRef = useRef<MeasurementSmoother>(createMeasurementSmoother())
   const measurementLastAtRef = useRef(0)
   const measurementLastPathRef = useRef<string | null>(null)
   const measurementUserInputFiredRef = useRef(false)
@@ -476,7 +530,7 @@ export function useFitTestVision(): UseFitTestVisionReturn {
 
         const cameraRequestStartedAtMs = performance.now()
         const cameraResult = await requestCameraStream({
-          onAttempt: ({ stage, attempt, profile, error }: any) => {
+          onAttempt: ({ stage, attempt, profile, error }: OnAttemptPayload) => {
             if (stage === 'start') {
               appendEvent({
                 type: 'event',
@@ -509,7 +563,7 @@ export function useFitTestVision(): UseFitTestVisionReturn {
         await attachStreamToVideo(videoRef.current, cameraResult.stream, runAbortController.signal)
 
         const videoElement = videoRef.current!
-        qualityGateGradeCapRef.current = cameraResult.actual.gradeCap
+        qualityGateGradeCapRef.current = cameraResult.actual.gradeCap as QualityGateGrade
         setCameraState(CAMERA_SESSION_STATE.READY)
 
         appendEvent({
@@ -529,7 +583,9 @@ export function useFitTestVision(): UseFitTestVisionReturn {
           },
           onEvent: (entry: RuntimeEvent) => {
             appendEvent(entry)
-            if (entry.loopSnapshot) setLoopSnapshot(entry.loopSnapshot)
+            if (isLoopSnapshot(entry.loopSnapshot)) {
+              setLoopSnapshot(entry.loopSnapshot)
+            }
             if (entry.event === POSE_LITE_EVENTS.loopPaused) {
               dispatchQualityGate({ type: QUALITY_GATE_ACTION_TYPES.PAUSE })
             }
@@ -559,7 +615,12 @@ export function useFitTestVision(): UseFitTestVisionReturn {
           onFrame: (frameContract: FrameContract, snapshot: LoopSnapshot) => {
             const maskWidth = frameContract.segmentationMaskWidth || frameContract.maskDimensions?.width
             const maskHeight = frameContract.segmentationMaskHeight || frameContract.maskDimensions?.height
-            const overlayState = overlayControllerRef.current?.getState?.() || {} as any
+            const overlayState = overlayControllerRef.current?.getState?.() ?? {
+              overlayEnabled: false,
+              silhouetteEnabled: false,
+              maskOverlayEnabled: false,
+              overlayStats: { ...OVERLAY_STATS_INITIAL },
+            }
             const anyOverlayActive = overlayState.overlayEnabled || overlayState.silhouetteEnabled || overlayState.maskOverlayEnabled
             const needsMaskPixels = isMeasureProfile || overlayState.maskOverlayEnabled || overlayState.silhouetteEnabled
             const maskPixels = needsMaskPixels ? resolveMaskPixels(frameContract.segmentationMask) : null
@@ -580,11 +641,7 @@ export function useFitTestVision(): UseFitTestVisionReturn {
                 overlayControllerRef.current?.setSilhouetteData?.(null)
               }
 
-              overlayControllerRef.current?.drawFrame?.(
-                frameContract as any,
-                snapshot as any,
-                selectedTrackingProfile.overlayLandmarkSource,
-              )
+              overlayControllerRef.current?.drawFrame?.(frameContract, snapshot, selectedTrackingProfile.overlayLandmarkSource)
             }
 
             // Side capture: every frame, update frontal shoulder width + detect side pose (MP-1)
@@ -624,7 +681,7 @@ export function useFitTestVision(): UseFitTestVisionReturn {
               videoElement: videoRef.current,
               videoWidth: videoRef.current?.videoWidth,
               videoHeight: videoRef.current?.videoHeight,
-              gradeCap: qualityGateGradeCapRef.current,
+              gradeCap: qualityGateGradeCapRef.current ?? undefined,
               frameTimestampMs: frameContract.timestampMs || performance.now(),
               frameAgeMs: frameContract.frameAgeMs,
             })
@@ -722,7 +779,8 @@ export function useFitTestVision(): UseFitTestVisionReturn {
                 setMeasurementResult(result)
                 setMeasurementProvenance(provenance)
 
-                const smoothResult: MeasurementSmoothResult | null = measurementSmootherRef.current.push(result as unknown as Record<string, unknown>)
+                const smoothResult: SmootherOutput | null =
+                  measurementSmootherRef.current.push(result as unknown as Record<string, unknown>)
                 if (smoothResult) {
                   setMeasurementSmoothed(smoothResult.smoothed as unknown as MeasurementResult)
                   setMeasurementStable(smoothResult.stable)
@@ -808,10 +866,16 @@ export function useFitTestVision(): UseFitTestVisionReturn {
           retryCount: retryCountRef.current,
           runtimeClass,
         })
-      } catch (error: any) {
-        if (error.name !== 'AbortError') {
-          const code = error?.code || CAMERA_FAILURE_CODE.UNKNOWN
-          const message = error?.message || getCameraFailureMessage(code)
+      } catch (error: unknown) {
+        if (!(error instanceof Error) || error.name !== 'AbortError') {
+          const code =
+            error && typeof error === 'object' && 'code' in error && typeof error.code === 'string'
+              ? error.code
+              : CAMERA_FAILURE_CODE.UNKNOWN
+          const failureCode = Object.values(CAMERA_FAILURE_CODE).includes(code as CameraFailureCode)
+            ? code as CameraFailureCode
+            : CAMERA_FAILURE_CODE.UNKNOWN
+          const message = error instanceof Error && error.message ? error.message : getCameraFailureMessage(failureCode)
           setErrorMessage(message)
           setCameraState(CAMERA_SESSION_STATE.FAILED)
           setPosePhase(POSE_LITE_PHASES.failed)
@@ -849,6 +913,7 @@ export function useFitTestVision(): UseFitTestVisionReturn {
       startQualityGateTick,
       stopQualityGateTick,
       stopStream,
+      sideCapture,
       trackingProfileId,
     ],
   )

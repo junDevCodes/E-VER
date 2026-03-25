@@ -24,7 +24,7 @@ from fastapi.exceptions import RequestValidationError
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import GLB_DIR, RIGGED_DIR, settings
+from app.core.config import GLB_DIR, RIGGED_DIR, UPLOAD_DIR as _UPLOAD_DIR_CFG, settings
 from app.core.deps import require_admin, require_vendor_access, verify_brand_access
 from app.core.utils import supports_parameter
 from app.core.exceptions import (
@@ -32,14 +32,13 @@ from app.core.exceptions import (
     InternalError,
     NotFoundError,
     PayloadTooLargeError,
-    UnsupportedMediaTypeError,
     ValidationError as AppValidationError,
 )
 from app.models.user import User
 from app.core.paths import resolve_mesh_path
 from app.database import get_db
 from app.schemas.garment import (
-    ALLOWED_IMAGE_TYPES,
+    SOURCE_IMAGE_TYPES,
     AssetUploadResponse,
     FabricPhysicsResponse,
     GarmentCreate,
@@ -72,20 +71,15 @@ from app.services import pipeline as pipeline_service
 from app.services.fabric_physics import resolve_fabric_physics, to_dict
 from app.services.rigging import rig_garment
 
+from app.core.image_validation import (
+    ALLOWED_EXTENSIONS as ALLOWED_IMAGE_EXTENSIONS,
+    UPLOAD_CHUNK_SIZE,
+    read_and_validate_image as _read_image_file_validated,
+)
+
 router = APIRouter(prefix="/api/v1/garment", tags=["garment"])
-UPLOAD_CHUNK_SIZE = 1024 * 1024
-IMAGE_MAX_SIZE = 10 * 1024 * 1024  # 파일당 10MB 제한
 MAX_FILES_PER_REQUEST = 10  # 요청당 최대 파일 수
 MAX_IMAGES_PER_GARMENT = 20  # 의류당 최대 이미지 수
-ALLOWED_IMAGE_CONTENT_TYPES = {"image/png", "image/jpeg", "image/webp"}
-ALLOWED_IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp"}
-
-# 이미지 파일 매직 바이트 시그니처
-_IMAGE_MAGIC_BYTES: dict[bytes, str] = {
-    b"\x89PNG\r\n\x1a\n": "image/png",
-    b"\xff\xd8\xff": "image/jpeg",
-    b"RIFF": "image/webp",  # WebP는 RIFF 헤더 뒤에 WEBP가 온다
-}
 
 
 def is_generate_3d_enabled() -> bool:
@@ -251,6 +245,12 @@ async def get_garment(
     response.variants = variants
     response.sizes = sizes
     response.fabric_physics = FabricPhysicsResponse(**to_dict(physics))
+
+    # internal 이미지(tpose_*) 숨김 — source-only 목록으로 명시적 덮어쓰기
+    public_images = await garment_service.list_public_garment_images(db, garment_id)
+    response.images = [
+        GarmentImageResponse.model_validate(img) for img in public_images
+    ]
     return response
 
 
@@ -288,6 +288,8 @@ async def request_generate_3d(
     generate_3d_service.start_generate_3d_pipeline(
         command.garment_id,
         image_path=command.image_path,
+        front_path=command.front_path,
+        back_path=command.back_path,
         category=command.category,
         include_measurements=command.include_measurements,
         target_fit_types=command.target_fit_types,
@@ -322,65 +324,12 @@ def _build_garment_image_destination(
     return _UPLOAD_DIR / filename, f"/static/uploads/{filename}"
 
 
-def _verify_magic_bytes(data: bytes) -> None:
-    """파일의 매직 바이트를 검증하여 실제 이미지인지 확인한다."""
-    if not data:
-        raise AppValidationError("빈 파일은 업로드할 수 없습니다.")
-
-    for magic, _mime in _IMAGE_MAGIC_BYTES.items():
-        if magic == b"RIFF":
-            # WebP: RIFF 헤더(4바이트) + 크기(4바이트) + WEBP(4바이트)
-            if data[:4] == b"RIFF" and len(data) >= 12 and data[8:12] == b"WEBP":
-                return
-        elif data.startswith(magic):
-            return
-
-    raise UnsupportedMediaTypeError(
-        "파일 내용이 허용된 이미지 형식(PNG, JPEG, WebP)과 일치하지 않습니다."
-    )
-
-
 async def _read_image_file(file: UploadFile) -> bytes:
-    """이미지 파일을 읽고 크기, 타입, 매직 바이트를 검증한다."""
-    # MIME 타입 검증 — 헤더가 없으면 거부
-    if not file.content_type:
-        raise UnsupportedMediaTypeError(
-            "MIME 타입 헤더가 누락되었습니다. Content-Type을 지정해 주세요."
-        )
+    """이미지 파일을 읽고 크기, 타입, 매직 바이트를 검증한다.
 
-    if file.content_type not in ALLOWED_IMAGE_CONTENT_TYPES:
-        raise UnsupportedMediaTypeError(
-            f"지원하지 않는 이미지 형식입니다: {file.content_type}"
-        )
-
-    # 확장자 검증
-    suffix = Path(file.filename or "").suffix.lower()
-    if suffix not in ALLOWED_IMAGE_EXTENSIONS:
-        raise UnsupportedMediaTypeError(
-            f"지원하지 않는 파일 확장자입니다: {suffix or '(없음)'}"
-        )
-
-    # 청크 단위로 읽으며 용량 검증
-    buffer = bytearray()
-    while True:
-        chunk = await file.read(UPLOAD_CHUNK_SIZE)
-        if not chunk:
-            break
-        buffer.extend(chunk)
-        if len(buffer) > IMAGE_MAX_SIZE:
-            raise PayloadTooLargeError(
-                "이미지 파일당 최대 10MB까지 업로드할 수 있습니다."
-            )
-
-    data = bytes(buffer)
-
-    # 빈 파일 검증
-    if not data:
-        raise AppValidationError("빈 파일은 업로드할 수 없습니다.")
-
-    # 매직 바이트 검증 — 실제 파일 내용이 이미지인지 확인
-    _verify_magic_bytes(data)
-
+    공통 helper(image_validation.py)를 사용하되, 기존 호출 시그니처(bytes 반환)를 유지한다.
+    """
+    data, _suffix = await _read_image_file_validated(file)
     return data
 
 
@@ -404,10 +353,10 @@ async def upload_garment_images(
     - 파일당 최대 10MB, PNG/JPG/WEBP만 허용한다.
     - 매직 바이트 검증으로 실제 이미지 파일 여부를 확인한다.
     """
-    # image_type 검증
-    if image_type not in ALLOWED_IMAGE_TYPES:
+    # image_type 검증 — 공개 API는 source 타입만 허용
+    if image_type not in SOURCE_IMAGE_TYPES:
         raise AppValidationError(
-            f"image_type은 {', '.join(sorted(ALLOWED_IMAGE_TYPES))} 중 하나여야 합니다."
+            f"image_type은 {', '.join(sorted(SOURCE_IMAGE_TYPES))} 중 하나여야 합니다."
         )
 
     # 요청당 파일 수 검증
@@ -425,8 +374,8 @@ async def upload_garment_images(
     if current_user.is_vendor:
         verify_brand_access(current_user, garment.brand_id)
 
-    # 의류당 이미지 수 검증
-    existing_count = await garment_service.count_garment_images(db, garment_id)
+    # 의류당 이미지 수 검증 (source 이미지만 카운트)
+    existing_count = await garment_service.count_public_garment_images(db, garment_id)
     if existing_count + len(files) > MAX_IMAGES_PER_GARMENT:
         remaining = MAX_IMAGES_PER_GARMENT - existing_count
         raise AppValidationError(
@@ -462,8 +411,8 @@ async def upload_garment_images(
     )
     await db.commit()
 
-    # 이미지 업로드 후 파이프라인이 아직 시작되지 않은 경우 자동 트리거
-    if garment.asset_status in {
+    # front 이미지 업로드 시에만 파이프라인 자동 트리거
+    if image_type == "front" and garment.asset_status in {
         PipelineStage.UPLOADED,
         PipelineStage.RIGGING_FAILED,
     }:
@@ -480,8 +429,9 @@ async def list_garment_images(
     garment_id: uuid.UUID,
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> list[GarmentImageResponse]:
-    """특정 의류의 이미지 목록을 조회한다.
+    """특정 의류의 공개(source) 이미지 목록을 조회한다.
 
+    internal 타입(tpose_*)은 제외된다.
     is_primary=true인 이미지가 우선 정렬된다.
     """
     # 의류 존재 확인
@@ -489,7 +439,7 @@ async def list_garment_images(
     if garment is None:
         raise NotFoundError("의류를 찾을 수 없습니다.")
 
-    images = await garment_service.list_garment_images(db, garment_id)
+    images = await garment_service.list_public_garment_images(db, garment_id)
     return [GarmentImageResponse.model_validate(img) for img in images]
 
 
@@ -519,11 +469,18 @@ async def update_garment_image(
 
     update_data = body.model_dump(exclude_unset=True)
     if not update_data:
-        # 변경 사항 없으면 현재 상태 그대로 반환
-        image = await garment_service.get_garment_image(db, garment_id, image_id)
+        # 변경 사항 없으면 현재 상태 그대로 반환 (source-only lookup)
+        image = await garment_service.get_public_garment_image(db, garment_id, image_id)
         if image is None:
             raise NotFoundError("이미지를 찾을 수 없습니다.")
         return GarmentImageResponse.model_validate(image)
+
+    # source-only lookup — internal row이면 404
+    source_check = await garment_service.get_public_garment_image(
+        db, garment_id, image_id
+    )
+    if source_check is None:
+        raise NotFoundError("이미지를 찾을 수 없습니다.")
 
     image = await garment_service.update_garment_image(
         db,
@@ -556,6 +513,13 @@ async def delete_garment_image(
 
     if current_user.is_vendor:
         verify_brand_access(current_user, garment.brand_id)
+
+    # source-only lookup — internal row이면 404
+    source_check = await garment_service.get_public_garment_image(
+        db, garment_id, image_id
+    )
+    if source_check is None:
+        raise NotFoundError("이미지를 찾을 수 없습니다.")
 
     deleted = await garment_service.delete_garment_image(db, garment_id, image_id)
     if not deleted:
@@ -1303,17 +1267,26 @@ async def upload_garment(
     garment_category = garment_input.category or "top"
     input_glb_path = pipeline_service.build_input_glb_path(garment_id)
 
-    from app.services.trellis import is_trellis_available
-
-    # TRELLIS 가용 시에만 소스 이미지를 디스크에 저장한다
+    # 이미지가 있으면 GarmentImage(front) row를 생성한다 (복구 가능하게)
     image_file_path = None
-    if is_trellis_available() and image_data is not None:
+    if image_data is not None:
         image_suffix = Path(image.filename or "").suffix.lower() if image else ".png"
         if image_suffix not in {".png", ".jpg", ".jpeg", ".webp"}:
             image_suffix = ".png"
-        image_file_path = GLB_DIR.parent / "uploads" / f"{garment_id}_src{image_suffix}"
+        image_file_path = _UPLOAD_DIR_CFG / f"{garment_id}_src{image_suffix}"
         image_file_path.parent.mkdir(parents=True, exist_ok=True)
         image_file_path.write_bytes(image_data)
+
+        # front image row 생성
+        front_url = f"/static/uploads/{garment_id}_src{image_suffix}"
+        await garment_service.create_garment_images(
+            db,
+            garment.id,
+            "front",
+            [(front_url, image.filename or "")],
+        )
+
+    from app.services.trellis import is_trellis_available
 
     if is_trellis_available() and image_file_path is not None:
         # TRELLIS 경로: 전체 파이프라인 (이미지 → 3D → 리깅)
@@ -1326,13 +1299,23 @@ async def upload_garment(
             input_glb_path,
             category=garment_category,
             image_path=image_file_path,
+            front_path=image_file_path,
         )
         return GarmentUploadAcceptedResponse(
             id=garment.id,
             asset_status=PipelineStage.TRELLIS_PENDING,
         )
 
-    # TRELLIS 미설정: 샘플 GLB 복사 후 리깅만 실행
+    if image_file_path is not None:
+        # 이미지가 있는데 runtime disabled/misconfigured → sample fallback 금지
+        # uploaded 상태 유지, 202 반환
+        await db.commit()
+        return GarmentUploadAcceptedResponse(
+            id=garment.id,
+            asset_status=PipelineStage.UPLOADED,
+        )
+
+    # 이미지 없는 legacy stub 흐름 — sample GLB 복사 후 리깅
     sample_glb_path = GLB_DIR / "sample_garment.glb"
     if not await anyio.Path(sample_glb_path).exists():
         raise InternalError("TRELLIS stub 샘플 GLB를 찾을 수 없습니다.")

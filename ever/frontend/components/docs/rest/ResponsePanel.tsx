@@ -79,7 +79,9 @@ export default function ResponsePanel({
               <img
                 src={response.data as string}
                 alt="API Response"
-                className="w-full rounded-lg border border-ink-black/10 object-contain max-h-[400px]"
+                width={1200}
+                height={1200}
+                className="h-auto max-h-[400px] w-full rounded-lg border border-ink-black/10 object-contain"
               />
             )}
 
@@ -93,7 +95,7 @@ export default function ResponsePanel({
             {/* Text Response */}
             {response.type === "text" && (
               <pre className="bg-eggshell-white text-ink-black text-xs p-4 rounded-lg overflow-auto max-h-[400px] font-d2coding leading-relaxed border border-ink-black/10">
-                {response.data as string}
+                {response.data}
               </pre>
             )}
           </div>

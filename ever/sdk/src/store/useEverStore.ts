@@ -22,10 +22,7 @@ export interface EverState {
   setWebcamActive: (active: boolean) => void;
   setActiveAvatarUrl: (url: string | null) => void;
   setActiveGarmentUrl: (url: string | null) => void;
-  setLandmarks: (
-    landmarks: PoseLandmark[],
-    worldLandmarks: PoseLandmark[],
-  ) => void;
+  setLandmarks: (landmarks: PoseLandmark[] | null, worldLandmarks: PoseLandmark[] | null) => void;
   setFitResult: (result: EverState["fitResult"]) => void;
 }
 

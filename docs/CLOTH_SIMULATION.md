@@ -245,7 +245,7 @@ Stage B는 상의+하의 동시 피팅에서 waist/hip 연결부와 2벌 동시 
 
 ### 2.6 사이즈별 독립 GLB 및 시뮬레이션 파라미터
 
-> **설계 변경**: FitType 3-variant(slim/regular/oversize) 시스템을 폐기하고,
+> FitType 3-variant(slim/regular/oversize) 시스템을 폐기하고,
 > 사이즈별(S~3XL) 독립 GLB를 사용한다. 각 사이즈는 Lattice Modifier(6×4×4)로
 > rigged_avatar.glb 기준 비균일 변형하여 생성한다. 본 스케일링은 근본적으로
 > 부정확하므로 채택하지 않는다. (archive.md §12 참조)

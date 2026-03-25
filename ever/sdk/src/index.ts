@@ -1,5 +1,6 @@
 export * from "./store/useEverStore";
 export * from "./components/EverProvider";
+export * from "./components/ever-context";
 export * from "./components/EverCanvas";
 export * from "./components/CameraView";
 export * from "./components/AvatarModel";

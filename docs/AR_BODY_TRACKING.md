@@ -679,7 +679,7 @@ interface FaceRotation {
 type Quaternion = { x: number; y: number; z: number; w: number };
 
 interface PoseRigResult {
-  // ── MVP 13본 (구현 완료) ──
+  // ── MVP 13본 ──
   Hips: { position: Vector3; rotation: Quaternion; };
   Spine: { rotation: Quaternion; };
   Chest: { rotation: Quaternion; };
