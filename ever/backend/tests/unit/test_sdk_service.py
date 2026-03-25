@@ -9,7 +9,6 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.brand import Brand
-from app.models.sdk_config import SdkConfig
 from app.services.sdk import (
     SDK_KEY_PREFIX,
     check_origin_allowed,
