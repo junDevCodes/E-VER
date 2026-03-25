@@ -6,9 +6,11 @@ import uuid
 
 import pytest
 from httpx import AsyncClient
+from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.garment import Garment
+from app.models.user_credential import UserCredential
 from app.schemas.garment import PipelineStage
 
 
@@ -52,10 +54,10 @@ async def test_회원가입_요청_시_새_사용자를_생성한다(
 
 
 @pytest.mark.asyncio
-async def test_중복_이메일_회원가입_시_409를_반환한다(
+async def test_미인증_이메일_재가입_시_기존_계정을_갱신한다(
     async_client: AsyncClient,
 ) -> None:
-    """중복 이메일로 회원가입하면 409를 반환해야 한다."""
+    """미인증 이메일로 재가입하면 기존 계정을 갱신하고 201을 반환해야 한다."""
     payload = {
         'email': 'duplicate@example.com',
         'password': 'Password123!',
@@ -66,6 +68,34 @@ async def test_중복_이메일_회원가입_시_409를_반환한다(
     second_response = await async_client.post('/api/v1/auth/register', json=payload)
 
     assert first_response.status_code == 201
+    assert second_response.status_code == 201
+
+
+@pytest.mark.asyncio
+async def test_인증완료_이메일_재가입_시_409를_반환한다(
+    async_client: AsyncClient,
+    async_session: AsyncSession,
+) -> None:
+    """인증 완료된 이메일로 재가입하면 409를 반환해야 한다."""
+    payload = {
+        'email': 'verified_dup@example.com',
+        'password': 'Password123!',
+        'name': '인증사용자',
+    }
+
+    first_response = await async_client.post('/api/v1/auth/register', json=payload)
+    assert first_response.status_code == 201
+
+    user_id = first_response.json()['id']
+    await async_session.execute(
+        update(UserCredential)
+        .where(UserCredential.user_id == user_id)
+        .values(email_verified=True)
+    )
+    await async_session.flush()
+
+    second_response = await async_client.post('/api/v1/auth/register', json=payload)
+
     assert second_response.status_code == 409
     assert second_response.json()['detail'] == '이미 사용 중인 이메일입니다.'
 
