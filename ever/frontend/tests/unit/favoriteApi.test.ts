@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.stubEnv('NEXT_PUBLIC_API_URL', 'http://localhost:8000');
+vi.stubEnv('NEXT_PUBLIC_EVER_API_BASE_URL', 'http://localhost:8000/api/v1');
 
 const mockFetch = vi.fn();
 global.fetch = mockFetch;

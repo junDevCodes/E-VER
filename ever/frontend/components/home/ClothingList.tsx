@@ -6,7 +6,7 @@ import {
   type GarmentDetail,
   type GarmentSummary,
   useEverStore,
-} from "@/sdk/src";
+} from "@ssafy-mhk/e-ver";
 
 type PanelState = "loading" | "ready" | "error";
 
@@ -233,6 +233,8 @@ export default function ClothingList() {
                     <img
                       src={thumbnailSrc}
                       alt={item.name}
+                      width={80}
+                      height={80}
                       className="h-full w-full object-cover"
                       loading="lazy"
                     />

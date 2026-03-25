@@ -3,16 +3,12 @@ import {
   detectSidePose,
   extractSideDepths,
 } from '../side-pose-detector'
-import type {
-  SidePoseDetectorInput,
-  SideDepthExtractionInput,
-} from '../side-pose-detector'
 import type { Landmark } from '../constants'
 
 // ─── helpers ───
 
 function makeLandmarks(overrides: Partial<Record<number, Partial<Landmark>>> = {}): Landmark[] {
-  const lm: Landmark[] = Array.from({ length: 33 }, (_, i) => ({
+  const lm: Landmark[] = Array.from({ length: 33 }, () => ({
     x: 0.5,
     y: 0.5,
     z: 0,

@@ -6,11 +6,10 @@ import {
   CONFIDENCE_MAX,
   CONFIDENCE_MIN,
   MEASUREMENT_FIELDS,
-  EXTENDED_MEASUREMENT_FIELDS,
   CORE_FIELDS,
   USER_INPUT_RANGES,
 } from './constants'
-import type { MeasurementMethod, AccuracyGrade, MeasurementProvenance, MeasurementField, ExtendedMeasurementField, CoreField, Landmark } from './constants'
+import type { MeasurementMethod, AccuracyGrade, MeasurementProvenance, MeasurementField, Landmark } from './constants'
 
 // ─── validation helpers ───
 

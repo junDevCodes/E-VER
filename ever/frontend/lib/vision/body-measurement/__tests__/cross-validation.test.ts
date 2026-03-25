@@ -3,7 +3,7 @@ import { measureBody } from '../index'
 import { LANDMARK, MEASUREMENT_FIELDS } from '../constants'
 import type { Landmark } from '../constants'
 import { computePixelScale } from '../scale-utils'
-import { ellipseCircumference, lerpBmiFactor, computeCircumference } from '../circumference'
+import { ellipseCircumference, lerpBmiFactor } from '../circumference'
 
 /**
  * Python fixture 교차 검증.

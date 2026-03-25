@@ -608,7 +608,7 @@ describe('E3-A02: validateUserInput()', () => {
   })
 
   it('height_cm 미제공 → invalid', () => {
-    const v = validateUserInput({} as any)
+    const v = validateUserInput({})
     expect(v.valid).toBe(false)
   })
 
@@ -664,11 +664,11 @@ describe('E3-A02: MEASUREMENT_PROVENANCES 상수', () => {
   })
 
   it('measurement_method와 measurement_provenance는 서로 다른 값 집합이다', () => {
-    const methods = new Set(Object.values(MEASUREMENT_METHODS))
+    const methods = new Set<string>(Object.values(MEASUREMENT_METHODS))
     const provenances = new Set(Object.values(MEASUREMENT_PROVENANCES))
     // 교집합이 없어야 한다 (다른 목적의 별개 분류 체계)
     for (const p of provenances) {
-      expect(methods.has(p as any)).toBe(false)
+      expect(methods.has(p)).toBe(false)
     }
   })
 })

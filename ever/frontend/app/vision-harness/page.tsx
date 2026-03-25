@@ -4,6 +4,7 @@ import { useMemo } from 'react'
 
 import { CAMERA_SESSION_STATE } from '../../lib/vision/camera'
 import { POSE_LITE_EVENTS, POSE_LITE_FRAME_CONTRACT_VERSION } from '../../lib/vision/pose-lite-session'
+import type { LoopSnapshot } from '../../lib/vision/pose-lite-session'
 import OverlayRenderer from './components/OverlayRenderer'
 import TaskLogExporter from './components/TaskLogExporter'
 import {
@@ -18,13 +19,60 @@ import {
   USER_INPUT_VALIDATION,
 } from './constants'
 import { useVisionHarness } from './hooks/useVisionHarness'
+import type { RuntimeEvent } from './hooks/useVisionHarness'
 import styles from './page.module.css'
 
-interface RuntimeEventEntry {
-  type: string
-  event: string
-  ts: string
-  [key: string]: any
+interface RuntimeEventEntry extends RuntimeEvent {
+  trigger?: string
+  stateBefore?: string
+  stateAfter?: string
+  attempt?: number
+  requested?: string
+  frameRate?: number
+  errorName?: string
+  errorCode?: string
+  resolution?: string
+  gradeCap?: string
+  usingFallback?: boolean
+  stoppedTrackCount?: number
+  profileLabel?: string
+  profileId?: string
+  overlayLandmarkSource?: string
+  landmarkFilterEnabled?: boolean
+  landmarkFilter?: {
+    enabled?: boolean
+    minCutoff?: number
+    beta?: number
+    dCutoff?: number
+  } | null
+  toggleSeq?: number
+  overlayEnabled?: boolean
+  renderedLandmarkCount?: number
+  renderedSegmentCount?: number
+  renderDurationMs?: number
+  reason?: string
+  code?: string
+  message?: string
+  loopSnapshot?: LoopSnapshot | null
+  cleanupStepCount?: number
+  poseSessionRestartPolicy?: string
+  rejectReasons?: string[]
+  warnings?: string[]
+  passed?: boolean
+  confidence?: number
+  stablePassCount?: number
+  consecutiveRejectCount?: number
+  lastRejectReasons?: string[]
+  measurement_method?: string
+  accuracy_grade?: string
+  confidence_score?: number
+  measurement_provenance?: string
+  stable?: boolean
+  method?: string
+  confidencePenalty?: number
+  lastAttemptedPath?: string
+  durationMs?: number
+  phase?: string
 }
 
 function formatMs(value: number | undefined | null): string {
@@ -43,7 +91,7 @@ function formatFps(value: number | undefined | null): string {
   return `${value.toFixed(1)} fps`
 }
 
-function formatFilterCoordinates(coordinates: string[] | undefined | null): string {
+function formatFilterCoordinates(coordinates: readonly string[] | undefined | null): string {
   if (!Array.isArray(coordinates) || coordinates.length === 0) {
     return '-'
   }
@@ -145,8 +193,10 @@ function summarizeRuntimeEvent(entry: RuntimeEventEntry): string {
   }
 
   if (entry.event === QUALITY_GATE_EVENTS.evaluated) {
-    const rejectSuffix = entry.rejectReasons?.length > 0 ? ` · ${entry.rejectReasons.join(', ')}` : ''
-    const warnSuffix = entry.warnings?.length > 0 ? ` · warn: ${entry.warnings.join(', ')}` : ''
+    const rejectReasons = entry.rejectReasons ?? []
+    const warnings = entry.warnings ?? []
+    const rejectSuffix = rejectReasons.length > 0 ? ` · ${rejectReasons.join(', ')}` : ''
+    const warnSuffix = warnings.length > 0 ? ` · warn: ${warnings.join(', ')}` : ''
     return `${entry.passed ? 'PASS' : 'REJECT'} · ${entry.grade} (cap ${entry.gradeCap}) · conf ${typeof entry.confidence === 'number' ? entry.confidence.toFixed(2) : '-'}${rejectSuffix}${warnSuffix}`
   }
 

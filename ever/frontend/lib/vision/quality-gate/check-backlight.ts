@@ -28,6 +28,7 @@ import {
   extractLuma,
 } from './luma-utils'
 import type { Landmark, BacklightCheckResult } from './contracts'
+import type { SegmentationMask } from '../pose-lite-session'
 
 const LUMA_EXTRACTION_WIDTH = 160
 const LUMA_EXTRACTION_HEIGHT = 120
@@ -35,7 +36,7 @@ const LUMA_EXTRACTION_HEIGHT = 120
 export interface CheckBacklightOptions {
   videoElement?: HTMLVideoElement | object | null
   filteredLandmarks?: Landmark[] | null
-  segmentationMask?: any | null
+  segmentationMask?: SegmentationMask | null
   maskTimestampMs?: number | null
   frameTimestampMs?: number
   videoWidth?: number

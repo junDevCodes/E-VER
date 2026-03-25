@@ -3,7 +3,6 @@ import {
   SMOOTHING_OUTLIER_SIGMA,
   MEASUREMENT_FIELDS,
 } from './constants'
-import type { MeasurementField } from './constants'
 
 export interface SmootherOptions {
   windowSize?: number

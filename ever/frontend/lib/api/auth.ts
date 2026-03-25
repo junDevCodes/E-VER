@@ -7,9 +7,9 @@
  */
 
 const API_BASE =
-  process.env.NEXT_PUBLIC_API_BASE_URL?.replace(/\/+$/, "") ?? "";
-const AUTH_PREFIX = `${API_BASE}/api/v1/auth`;
-const USERS_PREFIX = `${API_BASE}/api/v1/users`;
+  process.env.NEXT_PUBLIC_EVER_API_BASE_URL?.replace(/\/+$/, "") ?? "";
+const AUTH_PREFIX = `${API_BASE}/auth`;
+const USERS_PREFIX = `${API_BASE}/users`;
 
 export const AUTH_SESSION_STORAGE_KEY = "ever_auth_session";
 export const AUTH_SESSION_CHANGED_EVENT = "ever:auth-session-changed";

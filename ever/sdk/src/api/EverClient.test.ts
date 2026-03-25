@@ -17,30 +17,33 @@ function mockFetchError(body: unknown, status = 400) {
   });
 }
 
-function makeVariant(overrides: Partial<GarmentVariant>): GarmentVariant {
-  return {
-    id: overrides.id ?? "variant-id",
-    color: overrides.color ?? null,
-    pattern: overrides.pattern ?? null,
-    is_default: overrides.is_default ?? false,
-    model_url: overrides.model_url ?? null,
-    size: overrides.size ?? null,
-    fit_type: overrides.fit_type ?? null,
-    shoulder_width_cm: overrides.shoulder_width_cm ?? null,
-    chest_cm: overrides.chest_cm ?? null,
-    total_length_cm: overrides.total_length_cm ?? null,
-    waist_cm: overrides.waist_cm ?? null,
-    hip_cm: overrides.hip_cm ?? null,
-    sleeve_length_cm: overrides.sleeve_length_cm ?? null,
-    inseam_cm: overrides.inseam_cm ?? null,
-    rise_cm: overrides.rise_cm ?? null,
-    thigh_cm: overrides.thigh_cm ?? null,
-    hem_cm: overrides.hem_cm ?? null,
-  };
-}
-
 describe("EverClient", () => {
   let client: EverClient;
+  const defaultVariant: GarmentVariant = {
+    id: "variant-default",
+    color: null,
+    pattern: null,
+    is_default: true,
+    model_url: "/default.glb",
+    size: null,
+    fit_type: null,
+    shoulder_width_cm: null,
+    chest_cm: null,
+    total_length_cm: null,
+    waist_cm: null,
+    hip_cm: null,
+    sleeve_length_cm: null,
+    inseam_cm: null,
+    rise_cm: null,
+    thigh_cm: null,
+    hem_cm: null,
+  };
+  const alternateVariant: GarmentVariant = {
+    ...defaultVariant,
+    id: "variant-alt",
+    is_default: false,
+    model_url: "/v1.glb",
+  };
 
   beforeEach(() => {
     client = new EverClient("http://localhost:8000/api/v1");
@@ -191,8 +194,8 @@ describe("EverClient", () => {
       const garment: Pick<GarmentDetail, "model_url" | "variants"> = {
         model_url: null,
         variants: [
-          makeVariant({ is_default: false, model_url: "/v1.glb" }),
-          makeVariant({ id: "default-id", is_default: true, model_url: "/default.glb" }),
+          alternateVariant,
+          defaultVariant,
         ],
       };
       expect(client.pickGarmentModelUrl(garment)).toBe("/default.glb");
@@ -202,8 +205,8 @@ describe("EverClient", () => {
       const garment: Pick<GarmentDetail, "model_url" | "variants"> = {
         model_url: null,
         variants: [
-          makeVariant({ is_default: true, model_url: null }),
-          makeVariant({ id: "fallback-id", is_default: false, model_url: "/v1.glb" }),
+          { ...defaultVariant, model_url: null },
+          alternateVariant,
         ],
       };
       expect(client.pickGarmentModelUrl(garment)).toBe("/v1.glb");

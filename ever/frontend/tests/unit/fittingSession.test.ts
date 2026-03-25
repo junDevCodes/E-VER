@@ -8,7 +8,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 // 모듈 로드 전에 환경 변수를 설정하여 API_BASE가 올바르게 해석되도록 한다
-vi.stubEnv('NEXT_PUBLIC_API_URL', 'http://localhost:8000');
+vi.stubEnv('NEXT_PUBLIC_EVER_API_BASE_URL', 'http://localhost:8000/api/v1');
 
 // global.fetch를 모킹한다
 const mockFetch = vi.fn();

@@ -3,7 +3,7 @@ import {
   RESOLUTION_REJECT,
   QUALITY_GATE_RECOMMENDED_ACTIONS,
 } from './constants'
-import type { QualityGateGrade, QualityGateRecommendedAction } from './constants'
+import type { QualityGateGrade } from './constants'
 import { normalizeQualityGateGrade } from './contracts'
 import type { ResolutionCheckResult } from './contracts'
 
