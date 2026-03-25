@@ -6,18 +6,16 @@
  * refresh_token은 서버가 HttpOnly 쿠키로 관리하므로 JS에서 직접 다루지 않는다.
  */
 
-// ─── Constants ───
-
 const API_BASE =
   process.env.NEXT_PUBLIC_API_BASE_URL?.replace(/\/+$/, "") ?? "";
 const AUTH_PREFIX = `${API_BASE}/api/v1/auth`;
+const USERS_PREFIX = `${API_BASE}/api/v1/users`;
 
 export const AUTH_SESSION_STORAGE_KEY = "ever_auth_session";
 export const AUTH_SESSION_CHANGED_EVENT = "ever:auth-session-changed";
+export const POST_LOGIN_REDIRECT_STORAGE_KEY = "ever_post_login_redirect";
 
 const REQUEST_TIMEOUT_MS = 15_000;
-
-// ─── Types ───
 
 export type UserRole = "user" | "vendor" | "manager" | "admin";
 
@@ -32,6 +30,17 @@ export interface AuthUser {
   brand_id: string | null;
   created_at: string;
   last_login_at: string | null;
+}
+
+export interface AuthBrand {
+  id: string;
+  name: string;
+  logo_url: string | null;
+  website_url: string | null;
+  contact_email: string | null;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface AuthSession {
@@ -55,7 +64,10 @@ interface EmailVerificationResult {
   verified: boolean;
 }
 
-// ─── Error ───
+export interface VendorOnboardingResult {
+  user: AuthUser;
+  brand: AuthBrand;
+}
 
 export class AuthApiError extends Error {
   readonly status: number;
@@ -69,12 +81,7 @@ export class AuthApiError extends Error {
   }
 }
 
-// ─── Internal fetch helper ───
-
-async function authFetch<T>(
-  url: string,
-  init: RequestInit = {},
-): Promise<T> {
+async function authFetch<T>(url: string, init: RequestInit = {}): Promise<T> {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
@@ -111,7 +118,7 @@ async function authFetch<T>(
     }
 
     if (response.status === 204) {
-      return undefined as unknown as T;
+      return undefined as T;
     }
 
     return (await response.json()) as T;
@@ -132,8 +139,6 @@ async function authFetch<T>(
     );
   }
 }
-
-// ─── Auth API functions ───
 
 export async function registerWithEmail(payload: {
   name: string;
@@ -206,7 +211,31 @@ export async function logoutAuthSession(): Promise<void> {
   });
 }
 
-// ─── Session persistence ───
+export async function readCurrentUser(accessToken: string): Promise<AuthUser> {
+  return authFetch<AuthUser>(`${AUTH_PREFIX}/me`, {
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+    },
+  });
+}
+
+export async function onboardVendorAccount(
+  payload: {
+    brand_name: string;
+  },
+  accessToken: string,
+): Promise<VendorOnboardingResult> {
+  return authFetch<VendorOnboardingResult>(
+    `${USERS_PREFIX}/me/vendor-onboarding`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+      },
+      body: JSON.stringify(payload),
+    },
+  );
+}
 
 function isBrowser(): boolean {
   return typeof window !== "undefined";
@@ -262,6 +291,42 @@ function isAuthSession(value: unknown): value is AuthSession {
     typeof candidate.expires_in === "number" &&
     isAuthUser(candidate.user)
   );
+}
+
+export function resolveSafePostLoginRedirect(
+  path: string | null | undefined,
+  fallback: string = "/",
+): string {
+  if (
+    typeof path !== "string" ||
+    !path.startsWith("/") ||
+    path.startsWith("//")
+  ) {
+    return fallback;
+  }
+
+  return path;
+}
+
+export function persistPostLoginRedirect(path: string): void {
+  if (!isBrowser()) {
+    return;
+  }
+
+  sessionStorage.setItem(
+    POST_LOGIN_REDIRECT_STORAGE_KEY,
+    resolveSafePostLoginRedirect(path),
+  );
+}
+
+export function consumePostLoginRedirect(fallback: string = "/"): string {
+  if (!isBrowser()) {
+    return fallback;
+  }
+
+  const storedPath = sessionStorage.getItem(POST_LOGIN_REDIRECT_STORAGE_KEY);
+  sessionStorage.removeItem(POST_LOGIN_REDIRECT_STORAGE_KEY);
+  return resolveSafePostLoginRedirect(storedPath, fallback);
 }
 
 export function persistAuthSession(session: AuthSession): void {

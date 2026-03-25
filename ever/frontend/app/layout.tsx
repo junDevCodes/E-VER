@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import localFont from "next/font/local";
-import { AuthProvider } from "@/components/auth/AuthProvider";
+import { AppProviders } from "@/components/auth/AppProviders";
 import "./globals.css";
 
 const pretendard = localFont({
@@ -28,8 +28,10 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" className={`${pretendard.variable} ${d2coding.variable}`}>
-      <body className="font-pretendard antialiased bg-white">
-        <AuthProvider>{children}</AuthProvider>
+      <body
+        className={`font-pretendard antialiased bg-white`}
+      >
+        <AppProviders>{children}</AppProviders>
       </body>
     </html>
   );

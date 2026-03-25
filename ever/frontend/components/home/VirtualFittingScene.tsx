@@ -1,7 +1,9 @@
 "use client";
 
-import { Suspense } from "react";
 import dynamic from "next/dynamic";
+import { Suspense } from "react";
+import { useStoreBridge } from "@/lib/ar/storeBridge";
+import { useEverStore } from "@/sdk/src";
 
 const ARScene = dynamic(
   () =>
@@ -12,11 +14,14 @@ const ARScene = dynamic(
 );
 
 export default function VirtualFittingScene() {
+  const { activeAvatarUrl, activeGarmentUrl } = useEverStore();
+  useStoreBridge(activeGarmentUrl);
+
   return (
-    <div className="absolute inset-0 w-full h-full z-10 pointer-events-none">
-      <div className="pointer-events-auto w-full h-full">
+    <div className="absolute inset-0 z-10 h-full w-full pointer-events-none">
+      <div className="h-full w-full pointer-events-auto">
         <Suspense fallback={null}>
-          <ARScene />
+          <ARScene bodyPresetUrlOverride={activeAvatarUrl} />
         </Suspense>
       </div>
     </div>

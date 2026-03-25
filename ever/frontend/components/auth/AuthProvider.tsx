@@ -2,13 +2,14 @@
 
 import {
   createContext,
+  startTransition,
+  useCallback,
   useContext,
   useEffect,
   useMemo,
   useState,
   type ReactNode,
 } from "react";
-import { useAppStore } from "@/lib/ar/store";
 import {
   AUTH_SESSION_CHANGED_EVENT,
   AuthApiError,
@@ -20,15 +21,16 @@ import {
   type AuthSession,
   type AuthUser,
 } from "@/lib/api/auth";
+import { useAppStore } from "@/lib/ar/store";
 
 interface AuthContextValue {
   accessToken: string | null;
   isAuthenticated: boolean;
   isReady: boolean;
-  logout: () => Promise<void>;
   refresh: () => Promise<AuthSession | null>;
   session: AuthSession | null;
   user: AuthUser | null;
+  logout: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -45,31 +47,69 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<AuthSession | null>(null);
   const [isReady, setIsReady] = useState(false);
 
-  useEffect(() => {
-    setIsGuest(session === null);
-  }, [session, setIsGuest]);
+  const applySession = useCallback(
+    (nextSession: AuthSession | null) => {
+      startTransition(() => {
+        setSession(nextSession);
+        setIsGuest(nextSession === null);
+      });
+    },
+    [setIsGuest],
+  );
+
+  const refresh = useCallback(async (): Promise<AuthSession | null> => {
+    try {
+      const refreshedSession = await refreshAuthSession();
+      persistAuthSession(refreshedSession);
+      applySession(refreshedSession);
+      return refreshedSession;
+    } catch (error) {
+      if (shouldInvalidateSession(error)) {
+        clearAuthSession();
+        applySession(null);
+        return null;
+      }
+
+      throw error;
+    }
+  }, [applySession]);
+
+  const logout = useCallback(async (): Promise<void> => {
+    try {
+      await logoutAuthSession();
+    } finally {
+      clearAuthSession();
+      applySession(null);
+    }
+  }, [applySession]);
 
   useEffect(() => {
     let disposed = false;
 
-    const storedSession = loadAuthSession();
-    setSession(storedSession);
-
     const handleSessionChanged = () => {
-      if (!disposed) {
-        setSession(loadAuthSession());
+      if (disposed) {
+        return;
       }
+
+      applySession(loadAuthSession());
     };
 
-    window.addEventListener(AUTH_SESSION_CHANGED_EVENT, handleSessionChanged);
+    window.addEventListener(
+      AUTH_SESSION_CHANGED_EVENT,
+      handleSessionChanged as EventListener,
+    );
+
+    const storedSession = loadAuthSession();
 
     void (async () => {
       try {
         const refreshedSession = await refreshAuthSession();
-        if (!disposed) {
-          persistAuthSession(refreshedSession);
-          setSession(refreshedSession);
+        if (disposed) {
+          return;
         }
+
+        persistAuthSession(refreshedSession);
+        applySession(refreshedSession);
       } catch (error) {
         if (disposed) {
           return;
@@ -77,9 +117,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
         if (shouldInvalidateSession(error)) {
           clearAuthSession();
-          setSession(null);
+          applySession(null);
         } else {
-          setSession(storedSession);
+          applySession(storedSession);
         }
       } finally {
         if (!disposed) {
@@ -92,48 +132,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       disposed = true;
       window.removeEventListener(
         AUTH_SESSION_CHANGED_EVENT,
-        handleSessionChanged,
+        handleSessionChanged as EventListener,
       );
     };
-  }, []);
+  }, [applySession]);
 
   const value = useMemo<AuthContextValue>(
     () => ({
       accessToken: session?.access_token ?? null,
       isAuthenticated: session !== null,
       isReady,
-      logout: async () => {
-        try {
-          await logoutAuthSession();
-        } catch (error) {
-          if (!shouldInvalidateSession(error)) {
-            throw error;
-          }
-        } finally {
-          clearAuthSession();
-          setSession(null);
-        }
-      },
-      refresh: async () => {
-        try {
-          const refreshedSession = await refreshAuthSession();
-          persistAuthSession(refreshedSession);
-          setSession(refreshedSession);
-          return refreshedSession;
-        } catch (error) {
-          if (shouldInvalidateSession(error)) {
-            clearAuthSession();
-            setSession(null);
-            return null;
-          }
-
-          throw error;
-        }
-      },
+      logout,
+      refresh,
       session,
       user: session?.user ?? null,
     }),
-    [isReady, session],
+    [isReady, logout, refresh, session],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
@@ -141,9 +155,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
 export function useAuth(): AuthContextValue {
   const context = useContext(AuthContext);
-
   if (context === null) {
-    throw new Error("useAuth must be used within an AuthProvider.");
+    throw new Error("useAuth must be used within AuthProvider.");
   }
 
   return context;

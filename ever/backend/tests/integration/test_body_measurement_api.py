@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import uuid
 from datetime import datetime, timezone
 
 import pytest
@@ -178,3 +179,72 @@ async def test_세션별_신체_측정_이력을_조회한다(
 
     assert detail_response.status_code == 200
     assert detail_response.json()["id"] == measurement_id
+
+
+@pytest.mark.asyncio
+async def test_인증_없이_측정_저장_시_401(
+    async_client: AsyncClient,
+    consented_session: FittingSession,
+) -> None:
+    """인증 없이 측정 저장 요청 시 401을 반환해야 한다."""
+    response = await async_client.post(
+        "/api/v1/body-measurements",
+        json=_measurement_payload(str(consented_session.id)),
+    )
+    assert response.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_필수_필드_누락_시_422(
+    async_client: AsyncClient,
+    user_token: str,
+    consented_session: FittingSession,
+) -> None:
+    """session_id 없이 측정 저장 시 422를 반환해야 한다."""
+    response = await async_client.post(
+        "/api/v1/body-measurements",
+        json={
+            "measurement_method": "silhouette_bmi",
+            "shoulder_width_cm": 44.2,
+        },
+        headers={"Authorization": f"Bearer {user_token}"},
+    )
+    assert response.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_존재하지_않는_세션_ID로_측정_저장_시_404(
+    async_client: AsyncClient,
+    user_token: str,
+) -> None:
+    """존재하지 않는 세션 ID로 측정 저장 시 404를 반환해야 한다."""
+    payload = _measurement_payload(str(uuid.uuid4()))
+    response = await async_client.post(
+        "/api/v1/body-measurements",
+        json=payload,
+        headers={"Authorization": f"Bearer {user_token}"},
+    )
+    assert response.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_극단값_측정도_정상_저장된다(
+    async_client: AsyncClient,
+    user_token: str,
+    consented_session: FittingSession,
+) -> None:
+    """큰 값의 측정 데이터도 정상 저장되어야 한다."""
+    payload = _measurement_payload(str(consented_session.id))
+    payload["height_cm"] = 210.0
+    payload["chest_circumference_cm"] = 130.0
+    payload["waist_circumference_cm"] = 120.0
+
+    response = await async_client.post(
+        "/api/v1/body-measurements",
+        json=payload,
+        headers={"Authorization": f"Bearer {user_token}"},
+    )
+
+    assert response.status_code == 201
+    body = response.json()
+    assert body["height_cm"] == 210.0

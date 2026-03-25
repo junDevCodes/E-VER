@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import struct
 import sys
 import uuid
 from collections.abc import AsyncIterator, Iterator
@@ -68,6 +69,11 @@ class _공유_세션_컨텍스트(AbstractAsyncContextManager[AsyncSession]):
         return False
 
 
+async def _skip_pipeline_trigger(_: uuid.UUID) -> bool:
+    """테스트 중 이미지 업로드 후 자동 파이프라인 트리거를 비활성화한다."""
+    return False
+
+
 def _create_test_engine() -> AsyncEngine:
     """환경 변수 기반 PostgreSQL 또는 SQLite 폴백 엔진을 생성한다."""
     test_database_url = os.getenv("TEST_DATABASE_URL")
@@ -89,6 +95,12 @@ def _build_access_token(user: User) -> str:
         data={"sub": str(user.id), "role": user.role},
         expires_delta=timedelta(minutes=settings.access_token_expire_minutes),
     )
+
+
+def _make_glb_bytes(size: int = 128) -> bytes:
+    """유효한 GLB 헤더를 가진 테스트용 바이너리를 생성한다."""
+    header = b"glTF" + struct.pack("<I", 2) + struct.pack("<I", size)
+    return header + (b"\x00" * max(0, size - len(header)))
 
 
 @pytest.fixture(scope="session")
@@ -176,6 +188,7 @@ async def async_session(
 async def _테스트_앱_오버라이드(
     async_session: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
 ) -> AsyncIterator[None]:
     """앱 의존성과 파이프라인 세션 팩토리를 테스트 세션으로 고정한다."""
 
@@ -192,6 +205,12 @@ async def _테스트_앱_오버라이드(
         "async_session_factory",
         _shared_session_factory,
     )
+    if "/tests/integration/" in str(request.fspath):
+        monkeypatch.setattr(
+            pipeline_service,
+            "maybe_trigger_pipeline",
+            _skip_pipeline_trigger,
+        )
 
     yield
 
@@ -244,6 +263,20 @@ def cleanup_files() -> Iterator[None]:
                 shutil.rmtree(path, ignore_errors=True)
 
 
+@pytest.fixture(autouse=True)
+def ensure_sample_assets() -> Iterator[None]:
+    """테스트가 기대하는 기본 샘플 GLB/rigged GLB를 보장한다."""
+    sample_glb = GLB_DIR / "sample_garment.glb"
+    sample_rigged = RIGGED_DIR / "sample_garment_rigged.glb"
+
+    if not sample_glb.exists():
+        sample_glb.write_bytes(_make_glb_bytes())
+    if not sample_rigged.exists():
+        sample_rigged.write_bytes(_make_glb_bytes())
+
+    yield
+
+
 @pytest_asyncio.fixture
 async def async_client() -> AsyncIterator[AsyncClient]:
     """httpx AsyncClient 기반 테스트 클라이언트를 제공한다."""
@@ -260,6 +293,7 @@ async def async_client() -> AsyncIterator[AsyncClient]:
 def client(
     async_session: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
 ) -> Iterator[TestClient]:
     """동기 BDD용 TestClient를 제공한다."""
 
@@ -276,6 +310,12 @@ def client(
         "async_session_factory",
         _shared_session_factory,
     )
+    if "/tests/integration/" in str(request.fspath):
+        monkeypatch.setattr(
+            pipeline_service,
+            "maybe_trigger_pipeline",
+            _skip_pipeline_trigger,
+        )
 
     with TestClient(app, raise_server_exceptions=False) as test_client:
         yield test_client
