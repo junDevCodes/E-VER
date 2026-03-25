@@ -71,30 +71,73 @@ def test_만료된_토큰_거부() -> None:
 
 
 @pytest.mark.asyncio
-async def test_중복_이메일_가입_거부(
+async def test_인증완료_이메일_중복가입은_거부된다(
     async_session: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """이미 존재하는 이메일로는 회원가입할 수 없어야 한다."""
+    """이메일 인증이 완료된 계정과 동일한 이메일로는 가입할 수 없어야 한다."""
     async def fake_send_email(**_: str) -> None:
         return None
 
     monkeypatch.setattr(auth_service.email_service, "send_email", fake_send_email)
 
-    await auth_service.register_user(
+    # 인증 완료된 사용자 생성
+    await auth_service.create_managed_user(
         async_session,
-        email="duplicate@example.com",
+        email="verified@example.com",
         password="Password123!",
-        name="첫사용자",
+        name="인증완료사용자",
+        role=UserRole.USER,
+        brand_id=None,
+        is_active=True,
+        email_verified=True,
     )
 
     with pytest.raises(ConflictError, match="이미 사용 중인 이메일입니다."):
         await auth_service.register_user(
             async_session,
-            email="duplicate@example.com",
+            email="verified@example.com",
             password="Password123!",
-            name="두번째사용자",
+            name="재가입시도",
         )
+
+
+@pytest.mark.asyncio
+async def test_미인증_이메일_재가입시_정보가_갱신되고_인증메일이_재전송된다(
+    async_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """미인증 사용자가 동일 이메일로 재가입하면 비밀번호·이름이 갱신되어야 한다."""
+    sent_messages: list[dict[str, str]] = []
+
+    async def fake_send_email(**kwargs: str) -> None:
+        sent_messages.append(kwargs)
+
+    monkeypatch.setattr(auth_service.email_service, "send_email", fake_send_email)
+
+    first = await auth_service.register_user(
+        async_session,
+        email="pending@re-register.com",
+        password="OldPassword123!",
+        name="첫번째이름",
+    )
+    assert first.email_verified is False
+    assert len(sent_messages) == 1
+
+    second = await auth_service.register_user(
+        async_session,
+        email="pending@re-register.com",
+        password="NewPassword456!",
+        name="새이름",
+    )
+
+    assert second.id == first.id  # 동일 사용자 레코드 재사용
+    assert second.name == "새이름"
+    assert second.credential is not None
+    assert verify_password("NewPassword456!", second.credential.password_hash)
+    assert not verify_password("OldPassword123!", second.credential.password_hash)
+    assert second.email_verified is False
+    assert len(sent_messages) == 2  # 인증 메일 재전송 확인
 
 
 @pytest.mark.asyncio

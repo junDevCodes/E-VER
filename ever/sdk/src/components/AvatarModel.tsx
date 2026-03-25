@@ -2,34 +2,46 @@ import React, { useEffect, useRef } from "react";
 import { useGLTF } from "@react-three/drei";
 import { Group } from "three";
 import * as THREE from "three";
+import { useEver } from "./EverProvider";
 
 export interface AvatarModelProps {
-  url: string;
+  url: string | null;
   onBonesReady?: (bones: Record<string, THREE.Bone>) => void;
 }
 
 /**
  * Loads and renders the user's 3D avatar (GLB/VRM).
- * Exposes structured bone references for the pose mapping pipeline.
+ * Automatically registers bone references to the EverProvider for the pose mapping pipeline.
  */
 export const AvatarModel: React.FC<AvatarModelProps> = ({ url, onBonesReady }) => {
+  if (!url) return null;
+  return <AvatarInternal url={url} onBonesReady={onBonesReady} />;
+};
+
+function isBoneObject(child: THREE.Object3D): child is THREE.Bone {
+  return "isBone" in child && child.isBone === true;
+}
+
+const AvatarInternal: React.FC<AvatarModelProps & { url: string }> = ({ url, onBonesReady }) => {
   const { scene } = useGLTF(url);
   const groupRef = useRef<Group>(null);
+  const { setAvatarBones } = useEver();
 
   useEffect(() => {
-    if (!scene || !onBonesReady) return;
+    if (!scene) return;
 
-    // Traverse the scene to find and map specific bones (e.g., hips, spine, etc.)
     const boneMap: Record<string, THREE.Bone> = {};
     scene.traverse((child) => {
-      // In a real scenario, map by name or by specific VRM/GLB bone conventions
-      if ((child as any).isBone) {
-        boneMap[child.name] = child as THREE.Bone;
+      if (isBoneObject(child)) {
+        boneMap[child.name] = child;
       }
     });
 
-    onBonesReady(boneMap);
-  }, [scene, onBonesReady]);
+    setAvatarBones(boneMap);
+    if (onBonesReady) onBonesReady(boneMap);
+
+    return () => setAvatarBones(null);
+  }, [scene, onBonesReady, setAvatarBones]);
 
   return (
     <group ref={groupRef} dispose={null}>

@@ -16,7 +16,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.brand import Brand
 from app.models.garment import Garment
 from app.models.garment_image import GarmentImage
-from app.models.user import User
 from app.schemas.garment import AssetStatus
 
 BASE = "/api/v1/garment"

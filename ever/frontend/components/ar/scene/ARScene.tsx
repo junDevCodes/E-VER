@@ -25,7 +25,7 @@ import type {
 } from '@/types/tracking';
 
 const AVATAR_TRY_ON_ENABLED =
-  process.env.NEXT_PUBLIC_ENABLE_AVATAR_TRYON === 'true';
+  process.env.NEXT_PUBLIC_ENABLE_AVATAR_TRYON !== 'false';
 const RUNTIME_BONE_FALLBACK_ENABLED =
   process.env.NEXT_PUBLIC_ENABLE_RUNTIME_BONE_FALLBACK === 'true';
 const AVATAR_TRY_ON_DISABLED_MESSAGE =
@@ -73,7 +73,11 @@ function CanvasReadySignal({ onReady }: { onReady: () => void }) {
   return null;
 }
 
-export function ARScene() {
+interface ARSceneProps {
+  bodyPresetUrlOverride?: string | null;
+}
+
+export function ARScene({ bodyPresetUrlOverride = null }: ARSceneProps) {
   const e2eMockMode = isE2EMockMode();
   const { videoRef } = useWebcam({ width: 1280, height: 720 });
   const hasInitializedRef = useRef(false);
@@ -160,6 +164,11 @@ export function ARScene() {
   const canMeasure = webcamReady && storeIsTracking;
   const [canvasReady, setCanvasReady] = useState(false);
   const sceneCanvasReady = e2eMockMode || canvasReady;
+  const effectiveBodyPresetUrl =
+    bodyPresetUrlOverride ?? resolvedBodyPreset.selection.modelUrl;
+  const effectiveBodyPresetLabel = bodyPresetUrlOverride
+    ? 'manual override'
+    : resolvedBodyPreset.selection.presetId;
 
   // 의류 URL 변경 시 로드 상태 초기화
   useEffect(() => {
@@ -305,7 +314,7 @@ export function ARScene() {
               {AVATAR_TRY_ON_ENABLED ? (
                 <AnimatedGarment
                   url={garmentUrl}
-                  bodyPresetUrl={resolvedBodyPreset.selection.modelUrl}
+                  bodyPresetUrl={effectiveBodyPresetUrl}
                   landmarks={landmarks}
                   worldLandmarks={worldLandmarks}
                   poseRig={poseRig}
@@ -382,7 +391,7 @@ export function ARScene() {
                   data-testid="app-status-body-preset"
                   data-state={resolvedBodyPreset.loading ? 'pending' : 'ready'}
                 >
-                  바디프리셋: {resolvedBodyPreset.selection.presetId}{' '}
+                  바디프리셋: {effectiveBodyPresetLabel}{' '}
                   {resolvedBodyPreset.loading ? 'pending' : 'ready'}
                 </div>
                 {garmentError && (

@@ -3,11 +3,8 @@
 ## 프로젝트 실행
 
 ```bash
-cd ever/sdk
-pnpm build
-pnpm link --global
-cd ../frontend
-pnpm add ../sdk
+pnpm i
+pnpm dev
 ```
 
 ## 프로젝트 디렉토리 구조
