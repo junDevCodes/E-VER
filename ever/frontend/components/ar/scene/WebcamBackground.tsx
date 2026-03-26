@@ -14,7 +14,9 @@ interface VideoSize {
   height: number;
 }
 
-const TEXTURE_UPDATE_INTERVAL = 2;
+// 의류(useFrame 60fps)와 동기화하기 위해 매 프레임 텍스처를 갱신한다.
+// 2로 설정하면 웹캠 30fps vs 의류 60fps로 어긋나 부자연스러움이 생긴다.
+const TEXTURE_UPDATE_INTERVAL = 1;
 
 function createVideoTexture(video: HTMLVideoElement): THREE.VideoTexture {
   const texture = new THREE.VideoTexture(video);
