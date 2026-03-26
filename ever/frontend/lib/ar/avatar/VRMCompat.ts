@@ -48,7 +48,34 @@ for (const [sam, vrm] of Object.entries(SAM3BODY_TO_VRM)) {
   }
 }
 
-/** 표준 20-본(add_skeleton.py) → VRM humanoid 본 이름 매핑 */
+/**
+ * [임시] rigged_clothing_v3.glb 번호 본 → VRM humanoid 본 이름 매핑.
+ * 위치 기반 분석으로 도출한 매핑 (bone_0=hips, bone_6=leftShoulder 등).
+ */
+const NUMBERED_BONE_TO_VRM: Record<string, string> = {
+  bone_0: 'hips',
+  bone_1: 'spine',
+  bone_2: 'chest',
+  bone_3: 'upperChest',
+  bone_4: 'neck',
+  bone_5: 'head',
+  bone_6: 'leftShoulder',
+  bone_7: 'leftUpperArm',
+  bone_8: 'leftLowerArm',
+  bone_9: 'leftHand',
+  bone_25: 'rightShoulder',
+  bone_26: 'rightUpperArm',
+  bone_27: 'rightLowerArm',
+  bone_28: 'rightHand',
+  bone_44: 'leftUpperLeg',
+  bone_45: 'leftLowerLeg',
+  bone_46: 'leftFoot',
+  bone_48: 'rightUpperLeg',
+  bone_49: 'rightLowerLeg',
+  bone_50: 'rightFoot',
+};
+
+/** 표준 20-본(add_skeleton.py) → VRM humanoid �� 이름 매핑 */
 const STANDARD_TO_VRM: Record<string, string> = {
   Root: 'hips',
   Hips: 'hips',
@@ -125,6 +152,12 @@ export function createVRMCompat(
     const stdVrmName = STANDARD_TO_VRM[name];
     if (stdVrmName && !boneMap.has(stdVrmName)) {
       boneMap.set(stdVrmName, child);
+    }
+
+    // 번호 본 매핑 (rigged_clothing_v3 등)
+    const numVrmName = NUMBERED_BONE_TO_VRM[name];
+    if (numVrmName && !boneMap.has(numVrmName)) {
+      boneMap.set(numVrmName, child);
     }
   });
 
