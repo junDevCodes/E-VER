@@ -38,3 +38,42 @@ body {
 button {
   cursor: pointer;
 }
+
+/* ═══ Film Transition Keyframes ═══ */
+
+@keyframes iris-close {
+  from { width: 120vmax; height: 120vmax; }
+  to { width: 0; height: 0; }
+}
+
+@keyframes iris-open {
+  from { width: 0; height: 0; }
+  to { width: 120vmax; height: 120vmax; }
+}
+
+@keyframes camera-enter {
+  from { transform: scale(0.7); opacity: 0; }
+  to { transform: scale(1); opacity: 1; }
+}
+
+@keyframes camera-shutter-exit {
+  0% { transform: scale(1); opacity: 1; }
+  35% { transform: scale(1.04); opacity: 1; }
+  100% { transform: scale(0.88); opacity: 0; }
+}
+
+@keyframes camera-vibrate {
+  0%, 100% { transform: translate(0, 0); }
+  15% { transform: translate(0.8px, -0.4px); }
+  30% { transform: translate(-0.6px, 0.3px); }
+  45% { transform: translate(0.4px, 0.6px); }
+  60% { transform: translate(-0.8px, -0.3px); }
+  75% { transform: translate(0.5px, -0.5px); }
+  90% { transform: translate(-0.3px, 0.4px); }
+}
+
+@keyframes soft-flash {
+  0% { opacity: 0; }
+  25% { opacity: 1; }
+  100% { opacity: 0; }
+}
