@@ -55,6 +55,8 @@ services:
       - UNIRIG_GRADIO_TIMEOUT_SECONDS=${UNIRIG_GRADIO_TIMEOUT_SECONDS:-900}
       - UNIRIG_GRADIO_DOWNLOAD_TIMEOUT_SECONDS=${UNIRIG_GRADIO_DOWNLOAD_TIMEOUT_SECONDS:-900}
       - UNIRIG_CONCURRENCY_LIMIT=${UNIRIG_CONCURRENCY_LIMIT:-1}
+      - MASKING_GRADIO_URL=${MASKING_GRADIO_URL:-}
+      - MASKING_GRADIO_TIMEOUT_SECONDS=${MASKING_GRADIO_TIMEOUT_SECONDS:-120}
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
       interval: 10s

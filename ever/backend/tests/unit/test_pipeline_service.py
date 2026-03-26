@@ -668,6 +668,7 @@ async def test_TRELLIS_사용_가능_시_전체_파이프라인이_실행된다(
         garment_id: uuid.UUID,
         img_path: Path,
         output_glb_path: Path,
+        **kwargs,
     ) -> bool:
         nonlocal trellis_called
         trellis_called = True
@@ -723,6 +724,7 @@ async def test_TRELLIS_실패_시_파이프라인이_중단된다(
         garment_id: uuid.UUID,
         img_path: Path,
         output_glb_path: Path,
+        **kwargs,
     ) -> bool:
         return False
 
