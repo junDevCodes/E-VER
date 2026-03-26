@@ -30,14 +30,6 @@ const SCALE_VELOCITY_SMOOTHING = 0.3;
 const DEPTH_RATIO_MAX_CHANGE = 0.08;
 const MIN_DEPTH_PROXY = 0.05;
 
-// --- 스케일 블렌딩 가중치 ---
-// bodyHeight가 없을 때: 어깨 폭 + 몸통 높이 블렌드
-const SHOULDER_SCALE_WEIGHT = 0.5;
-const TORSO_SCALE_WEIGHT = 0.5;
-// bodyHeight가 있을 때: 몸통 중심 + 어깨 + bodyHeight 블렌드
-const TORSO_PRIMARY_WEIGHT = 0.40;
-const SHOULDER_BODY_SCALE_WEIGHT = 0.30;
-const BODY_HEIGHT_SCALE_WEIGHT = 0.30;
 // bodyHeight가 torsoScale 대비 이 배율을 초과하면 클램프한다
 const MAX_BODY_TO_TORSO_SCALE_RATIO = 1.35;
 const MIN_BODY_TO_TORSO_SCALE_RATIO = 0.70;
@@ -227,8 +219,6 @@ export function updateTrackedModelTransform(
     worldLandmarks: options.worldLandmarks,
   });
 
-  const widthScale =
-    trackedShoulderWidth / Math.max(fitProfile.referenceWidth, MIN_REFERENCE_SIZE);
   const torsoScale =
     trackedTorsoHeight / Math.max(fitProfile.referenceTorsoHeight, MIN_REFERENCE_SIZE);
   const trackedBodyHeight = resolveTrackedBodyHeight(

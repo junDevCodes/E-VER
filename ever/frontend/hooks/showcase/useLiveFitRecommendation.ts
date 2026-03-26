@@ -113,10 +113,9 @@ export function useLiveFitRecommendation({
     }
   }, []);
 
-  const resetStability = useCallback((): void => {
+  const resetStabilityRefs = useCallback((): void => {
     previousLandmarksRef.current = null;
     stableCountRef.current = 0;
-    setStableProgress(0);
   }, []);
 
   useEffect(() => {
@@ -127,32 +126,45 @@ export function useLiveFitRecommendation({
 
   useEffect(() => {
     clearScheduledEvaluation();
-    resetStability();
+    resetStabilityRefs();
     lastEvaluatedAtRef.current = 0;
-  }, [clearScheduledEvaluation, referenceHeightCm, resetStability, weightKg]);
+  }, [clearScheduledEvaluation, referenceHeightCm, resetStabilityRefs, weightKg]);
 
   useEffect(() => {
+    // 포즈 추적 프레임 루프: 매 프레임 스토어 변경에 대응하여 안정화 진행도·상태를 갱신한다.
+    // 모든 setState를 startTransition으로 감싸 effect 본문 내 동기 setState를 방지하고,
+    // React가 프레임별 상태 갱신을 non-urgent transition으로 배칭할 수 있도록 한다.
+
     if (!enabled) {
       clearScheduledEvaluation();
-      resetStability();
-      setIsEvaluating(false);
-      setStatus("disabled");
+      resetStabilityRefs();
+      startTransition(() => {
+        setIsEvaluating(false);
+        setStableProgress(0);
+        setStatus("disabled");
+      });
       return;
     }
 
     if (webcamError || !webcamReady) {
       clearScheduledEvaluation();
-      resetStability();
-      setIsEvaluating(false);
-      setStatus("camera_pending");
+      resetStabilityRefs();
+      startTransition(() => {
+        setIsEvaluating(false);
+        setStableProgress(0);
+        setStatus("camera_pending");
+      });
       return;
     }
 
     if (!isTracking || !landmarks || landmarks.length < 33) {
       clearScheduledEvaluation();
-      resetStability();
-      setIsEvaluating(false);
-      setStatus("tracking_pending");
+      resetStabilityRefs();
+      startTransition(() => {
+        setIsEvaluating(false);
+        setStableProgress(0);
+        setStatus("tracking_pending");
+      });
       return;
     }
 
@@ -162,20 +174,25 @@ export function useLiveFitRecommendation({
 
     if (!previousSnapshot) {
       stableCountRef.current = 1;
-      setStableProgress(1 / stableFrameCount);
-      setStatus(measurements ? "ready" : "stabilizing");
+      startTransition(() => {
+        setStableProgress(1 / stableFrameCount);
+        setStatus(measurements ? "ready" : "stabilizing");
+      });
       return;
     }
 
     const motion = calculateAverageMotion(previousSnapshot, nextSnapshot);
     stableCountRef.current =
       motion < motionThreshold ? Math.min(stableFrameCount, stableCountRef.current + 1) : 1;
-    setStableProgress(stableCountRef.current / stableFrameCount);
+    const nextProgress = stableCountRef.current / stableFrameCount;
 
     if (stableCountRef.current < stableFrameCount) {
-      if (!measurements) {
-        setStatus("stabilizing");
-      }
+      startTransition(() => {
+        setStableProgress(nextProgress);
+        if (!measurements) {
+          setStatus("stabilizing");
+        }
+      });
       return;
     }
 
@@ -185,7 +202,10 @@ export function useLiveFitRecommendation({
       evaluationTimerRef.current !== null ||
       isEvaluating
     ) {
-      setStatus(measurements ? "ready" : "stabilizing");
+      startTransition(() => {
+        setStableProgress(nextProgress);
+        setStatus(measurements ? "ready" : "stabilizing");
+      });
       return;
     }
 
@@ -195,8 +215,11 @@ export function useLiveFitRecommendation({
     const frameHeight = poseFrameHeight || 720;
 
     lastEvaluatedAtRef.current = Date.now();
-    setIsEvaluating(true);
-    setStatus("evaluating");
+    startTransition(() => {
+      setStableProgress(nextProgress);
+      setIsEvaluating(true);
+      setStatus("evaluating");
+    });
 
     evaluationTimerRef.current = window.setTimeout(() => {
       evaluationTimerRef.current = null;
@@ -231,7 +254,9 @@ export function useLiveFitRecommendation({
 
       previousLandmarksRef.current = null;
       stableCountRef.current = 0;
-      setStableProgress(0);
+      startTransition(() => {
+        setStableProgress(0);
+      });
     }, 0);
   }, [
     clearScheduledEvaluation,
@@ -245,7 +270,7 @@ export function useLiveFitRecommendation({
     poseFrameWidth,
     referenceHeightCm,
     reevaluationIntervalMs,
-    resetStability,
+    resetStabilityRefs,
     silhouetteWidths,
     stableFrameCount,
     webcamError,
