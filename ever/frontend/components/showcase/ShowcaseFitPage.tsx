@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Camera,
   CameraOff,
@@ -259,15 +259,15 @@ function FitCameraStage({
   const [isCameraOn, setIsCameraOn] = useState(true);
   const [activeTool, setActiveTool] = useState<FitTool>("profile");
   const cameraError = useAppStore((state) => state.webcamError);
-  const previousCameraErrorRef = useRef<string | null>(null);
 
-  // 새로운 카메라 에러 발생 시 렌더 단계에서 상태 조정 (React 권장 패턴)
-  if (cameraError && previousCameraErrorRef.current !== cameraError) {
-    previousCameraErrorRef.current = cameraError;
-    setIsCameraOn(false);
-  } else if (!cameraError) {
-    previousCameraErrorRef.current = null;
-  }
+  // 새로운 카메라 에러 발생 시 스토어 구독 콜백으로 카메라 비활성화
+  useEffect(() => {
+    return useAppStore.subscribe((state, prevState) => {
+      if (state.webcamError && state.webcamError !== prevState.webcamError) {
+        setIsCameraOn(false);
+      }
+    });
+  }, []);
 
   const stageTools = [
     { id: "profile", icon: UserRound, label: "profile" },
