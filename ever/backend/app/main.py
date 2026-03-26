@@ -102,10 +102,22 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     else:
         logger.info("백그라운드 스캐너 비활성화 (BACKGROUND_SCANNER_ENABLED=false)")
 
+    # 내부 에셋 랩 stale job 정리
+    if settings.internal_asset_lab_enabled:
+        from app.internal_asset_lab.service import reconcile_stale_jobs_on_startup
+        fixed = reconcile_stale_jobs_on_startup()
+        if fixed:
+            logger.info("내부 에셋 랩: stale job %d건 정리", fixed)
+
     yield
 
     # 스캐너 정리
     stop_background_scanner()
+
+    # 내부 에셋 랩 background task 정리
+    if settings.internal_asset_lab_enabled:
+        from app.internal_asset_lab.service import cancel_background_tasks
+        cancel_background_tasks()
 
 
 app = FastAPI(
@@ -194,6 +206,12 @@ app.include_router(generate_3d_router)
 app.include_router(body_avatar_router)
 app.include_router(sdk_router)
 app.include_router(sdk_public_router)
+
+# 내부 에셋 랩 (feature flag)
+if settings.internal_asset_lab_enabled:
+    from app.internal_asset_lab.api import router as internal_asset_lab_router
+    app.include_router(internal_asset_lab_router)
+    logger.info("내부 에셋 랩 활성화: /api/v1/internal/asset-lab/*")
 
 
 @app.middleware("http")

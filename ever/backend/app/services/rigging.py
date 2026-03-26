@@ -124,6 +124,76 @@ def _fallback_response(reason: str) -> dict[str, str]:
     }
 
 
+async def run_blender_rigging_once(
+    input_path: Path,
+    output_path: Path,
+    *,
+    category: str,
+    target_faces: int,
+    timeout_seconds: int = 600,
+) -> tuple[bool, str]:
+    """Blender 리깅을 1회 시도한다. 내부 에셋 랩용.
+
+    Returns:
+        (success, log_text)
+    """
+    blender = find_blender()
+    if blender is None:
+        return False, "Blender를 찾을 수 없습니다."
+
+    if not BLENDER_SCRIPT.exists():
+        return False, f"Blender 스크립트를 찾을 수 없습니다: {BLENDER_SCRIPT}"
+
+    if not input_path.exists():
+        return False, f"입력 GLB를 찾을 수 없습니다: {input_path}"
+
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+
+    command = [
+        blender,
+        "--background",
+        "--python",
+        str(BLENDER_SCRIPT),
+        "--",
+        "--input",
+        str(input_path),
+        "--output",
+        str(output_path),
+        "--target-faces",
+        str(target_faces),
+        "--category",
+        category,
+    ]
+
+    process: asyncio.subprocess.Process | None = None
+    try:
+        process = await asyncio.create_subprocess_exec(
+            *command,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        stdout, stderr = await asyncio.wait_for(
+            process.communicate(), timeout=timeout_seconds
+        )
+    except asyncio.TimeoutError:
+        if process is not None and process.returncode is None:
+            process.kill()
+            await process.wait()
+        _remove_partial_output(output_path)
+        return False, "Blender 리깅 시간이 초과되었습니다."
+    except OSError as error:
+        _remove_partial_output(output_path)
+        return False, f"Blender 실행 오류: {error}"
+
+    log_text = _decode_output(stdout, stderr)
+
+    if process.returncode == 0 and _has_valid_output(output_path):
+        return True, log_text
+
+    _remove_partial_output(output_path)
+    return False, log_text or "Blender 리깅이 실패했습니다."
+
+
 async def rig_garment(
     input_path: str,
     output_path: str | None = None,

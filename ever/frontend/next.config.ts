@@ -25,6 +25,8 @@ const nextConfig: NextConfig = {
   },
   async rewrites() {
     return [
+      // 로컬 개발: /api/v1/* → backend (Docker 또는 로컬)
+      { source: "/api/v1/:path*", destination: "http://localhost:8000/api/v1/:path*" },
       // 로컬 개발: /assets/* → /api/assets/* (API route에서 ever/data/assets/ 서빙)
       { source: "/assets/:path*", destination: "/api/assets/:path*" },
       // 로컬 개발: /static/* → /api/static/* (API route에서 ever/data/ 서빙)

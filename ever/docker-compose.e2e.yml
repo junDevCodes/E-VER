@@ -12,8 +12,18 @@
 
 services:
 
+  # ─── DB: 호스트에서 직접 접속할 수 있도록 포트 노출 ───
+  db:
+    ports:
+      - "5432:5432"
+    networks:
+      - app_backend
+      - app_frontend
+
   # ─── Backend override: single worker + E2E flags ───
   backend:
+    ports:
+      - "8000:8000"
     command:
       - uvicorn
       - app.main:app
@@ -36,16 +46,16 @@ services:
       - STARTUP_SEED_ADMIN_ENABLED=true
       - STARTUP_SEED_DEMO_DATA_ENABLED=false
       - E2E_EXPOSE_VERIFY_TOKEN=true
-      # AI 파이프라인 → mock 서버
+      # AI 파이프라인 → 실제 Gradio 서버 (live 테스트 시 URL 교체)
       - INTERNAL_GENERATE_3D_ENABLED=true
       - TRELLIS_PROVIDER=gradio
-      - TRELLIS_GRADIO_URL=http://ai-mock-trellis:7860
-      - TRELLIS_GRADIO_TIMEOUT_SECONDS=60
-      - FLUX_TPOSE_API_URL=http://ai-mock-flux:7860
-      - FLUX_TPOSE_TIMEOUT_SECONDS=30
+      - TRELLIS_GRADIO_URL=${TRELLIS_GRADIO_URL:-http://ai-mock-trellis:7860}
+      - TRELLIS_GRADIO_TIMEOUT_SECONDS=300
+      - FLUX_TPOSE_API_URL=${FLUX_TPOSE_API_URL:-http://ai-mock-flux:7860}
+      - FLUX_TPOSE_TIMEOUT_SECONDS=120
       - BODY_AVATAR_ENABLED=true
-      - SAM3D_API_URL=http://ai-mock-sam3d:7860
-      - SAM3D_TIMEOUT_SECONDS=30
+      - SAM3D_API_URL=${SAM3D_API_URL:-http://ai-mock-sam3d:7860}
+      - SAM3D_TIMEOUT_SECONDS=180
       # SMTP 비활성 (이메일 발송 안 함)
       - SMTP_HOST=
       - SMTP_USERNAME=

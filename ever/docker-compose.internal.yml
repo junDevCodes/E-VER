@@ -1,0 +1,32 @@
+# ═══════════════════════════════════════════════════════════════
+# docker-compose.internal.yml — 내부 에셋 랩 활성화 overlay
+#
+# 사용법:
+#   docker compose -f docker-compose.yml -f docker-compose.internal.yml up -d --build
+#
+# Gradio URL은 .env 또는 환경변수로 주입:
+#   FLUX_TPOSE_API_URL=https://xxx.gradio.live
+#   TRELLIS_GRADIO_URL=https://yyy.gradio.live
+#   SAM3D_API_URL=https://zzz.gradio.live
+# ═══════════════════════════════════════════════════════════════
+
+services:
+  backend:
+    environment:
+      - INTERNAL_ASSET_LAB_ENABLED=true
+      - INTERNAL_ASSET_LAB_DIR=/data/internal-lab
+      - INTERNAL_ASSET_LAB_RETENTION_HOURS=72
+      - INTERNAL_ASSET_LAB_HEARTBEAT_SECONDS=3
+      - INTERNAL_ASSET_LAB_STALE_SECONDS=45
+      - FLUX_TPOSE_API_URL=${FLUX_TPOSE_API_URL}
+      - TRELLIS_PROVIDER=gradio
+      - TRELLIS_GRADIO_URL=${TRELLIS_GRADIO_URL}
+      - TRELLIS_GRADIO_TIMEOUT_SECONDS=300
+      - TRELLIS_GRADIO_DOWNLOAD_TIMEOUT_SECONDS=300
+      - SAM3D_API_URL=${SAM3D_API_URL}
+      - BODY_AVATAR_ENABLED=true
+      - INTERNAL_GENERATE_3D_ENABLED=true
+
+  frontend:
+    environment:
+      - INTERNAL_ASSET_LAB_ENABLED=true
