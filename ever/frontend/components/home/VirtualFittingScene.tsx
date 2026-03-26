@@ -17,19 +17,23 @@ const ARScene = dynamic(
 interface VirtualFittingSceneProps {
   garmentUrlOverride?: string | null;
   enabled?: boolean;
+  enableBackgroundMeasurement?: boolean;
+  showMeasurementPanel?: boolean;
   className?: string;
 }
 
 export default function VirtualFittingScene({
   garmentUrlOverride = null,
   enabled = true,
+  enableBackgroundMeasurement = false,
+  showMeasurementPanel = false,
   className,
 }: VirtualFittingSceneProps) {
   const activeGarmentUrl = useEverStore((state) => state.activeGarmentUrl);
   const resolvedGarmentUrl = garmentUrlOverride ?? activeGarmentUrl;
   const rootClassName = [
     "h-full w-full pointer-events-none",
-    className ?? "absolute inset-0 z-10",
+    className ?? "absolute inset-0",
   ].join(" ");
 
   useStoreBridge(resolvedGarmentUrl, DEFAULT_GARMENT_ASSET.modelUrl);
@@ -38,7 +42,11 @@ export default function VirtualFittingScene({
     <div className={rootClassName}>
       <div className="h-full w-full pointer-events-auto">
         <Suspense fallback={null}>
-          <ARScene enabled={enabled} />
+          <ARScene
+            enabled={enabled}
+            enableBackgroundMeasurement={enableBackgroundMeasurement}
+            showMeasurementPanel={showMeasurementPanel}
+          />
         </Suspense>
       </div>
     </div>
