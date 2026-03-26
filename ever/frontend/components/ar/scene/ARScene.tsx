@@ -73,13 +73,9 @@ function CanvasReadySignal({ onReady }: { onReady: () => void }) {
   return null;
 }
 
-interface ARSceneProps {
-  bodyPresetUrlOverride?: string | null;
-}
-
-export function ARScene({ bodyPresetUrlOverride = null }: ARSceneProps) {
+export function ARScene({ enabled = true }: { enabled?: boolean }) {
   const e2eMockMode = isE2EMockMode();
-  const { videoRef } = useWebcam({ width: 1280, height: 720 });
+  const { videoRef } = useWebcam({ width: 1280, height: 720, enabled });
   const hasInitializedRef = useRef(false);
 
   // === 스토어 상태 ===
@@ -100,6 +96,7 @@ export function ARScene({ bodyPresetUrlOverride = null }: ARSceneProps) {
   const detectedPersonCount = useAppStore((s) => s.detectedPersonCount);
   const lockedPersonId = useAppStore((s) => s.lockedPersonId);
   const trackingQuality = useAppStore((s) => s.trackingQuality);
+  const poseRig = useAppStore((s) => s.poseRig);
   const silhouetteWidths = useAppStore((s) => s.silhouetteWidths);
   const poseFrameWidth = useAppStore((s) => s.poseFrameWidth);
   const poseFrameHeight = useAppStore((s) => s.poseFrameHeight);
@@ -120,13 +117,12 @@ export function ARScene({ bodyPresetUrlOverride = null }: ARSceneProps) {
   const {
     landmarks,
     worldLandmarks,
-    poseRig,
     confidence,
     fps,
     isTracking,
     drawLandmarks,
   } = usePoseTracker(videoRef, {
-    enabled: true,
+    enabled,
     modelComplexity: 'lite',
     outputSegmentationMasks: measurementPanelOpen,
   });
@@ -161,14 +157,10 @@ export function ARScene({ bodyPresetUrlOverride = null }: ARSceneProps) {
     ],
   );
 
-  const canMeasure = webcamReady && storeIsTracking;
+  const canMeasure = enabled && webcamReady && storeIsTracking;
   const [canvasReady, setCanvasReady] = useState(false);
   const sceneCanvasReady = e2eMockMode || canvasReady;
-  const effectiveBodyPresetUrl =
-    bodyPresetUrlOverride ?? resolvedBodyPreset.selection.modelUrl;
-  const effectiveBodyPresetLabel = bodyPresetUrlOverride
-    ? 'manual override'
-    : resolvedBodyPreset.selection.presetId;
+  const effectiveBodyPresetLabel = resolvedBodyPreset.selection.presetId;
 
   // 의류 URL 변경 시 로드 상태 초기화
   useEffect(() => {
@@ -311,13 +303,11 @@ export function ARScene({ bodyPresetUrlOverride = null }: ARSceneProps) {
 
           <SceneErrorBoundary resetKey={garmentUrl}>
             <Suspense fallback={null}>
-              {AVATAR_TRY_ON_ENABLED ? (
+              {enabled && AVATAR_TRY_ON_ENABLED ? (
                 <AnimatedGarment
                   url={garmentUrl}
-                  bodyPresetUrl={effectiveBodyPresetUrl}
                   landmarks={landmarks}
                   worldLandmarks={worldLandmarks}
-                  poseRig={poseRig}
                   poseFrameWidth={poseFrameWidth}
                   poseFrameHeight={poseFrameHeight}
                   garmentScale={runtimeGarmentScale}
@@ -333,8 +323,8 @@ export function ARScene({ bodyPresetUrlOverride = null }: ARSceneProps) {
           {debugMode && <Stats />}
         </Canvas>
       )}
-
       {!e2eMockMode &&
+        enabled &&
         AVATAR_TRY_ON_ENABLED &&
         garmentOcclusionProfile.restoreForeground &&
         webcamReady &&
@@ -345,7 +335,6 @@ export function ARScene({ bodyPresetUrlOverride = null }: ARSceneProps) {
             profile={garmentOcclusionProfile}
           />
         ) : null}
-
       {/* 디버그/측정 오버레이 — Portal로 body에 직접 렌더하여 z-stacking 문제 해결 */}
       {typeof document !== 'undefined' &&
         createPortal(
@@ -409,7 +398,7 @@ export function ARScene({ bodyPresetUrlOverride = null }: ARSceneProps) {
             {/* 포즈 디버그 오버레이 */}
             <PoseDebugOverlay
               drawLandmarks={drawLandmarks}
-              visible={debugMode}
+              visible={debugMode && enabled}
               fps={fps}
               confidence={confidence}
               isTracking={isTracking}
@@ -427,7 +416,7 @@ export function ARScene({ bodyPresetUrlOverride = null }: ARSceneProps) {
             />
 
             {/* 측정 패널 */}
-            {measurementPanelOpen && (
+            {measurementPanelOpen && enabled && (
               <div className="pointer-events-auto absolute inset-x-4 top-20 md:inset-x-auto md:right-6 md:bottom-28 md:top-auto">
                 <MeasurementPanel
                   measurements={measurements}

@@ -8,6 +8,7 @@ interface UseWebcamOptions {
   width?: number;
   height?: number;
   facingMode?: 'user' | 'environment';
+  enabled?: boolean;
 }
 
 function getWebcamErrorMessage(error: unknown): string {
@@ -30,7 +31,7 @@ function getWebcamErrorMessage(error: unknown): string {
 }
 
 export function useWebcam(options: UseWebcamOptions = {}) {
-  const { width = 1280, height = 720, facingMode = 'user' } = options;
+  const { width = 1280, height = 720, facingMode = 'user', enabled = true } = options;
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const mountedRef = useRef(false);
@@ -133,13 +134,25 @@ export function useWebcam(options: UseWebcamOptions = {}) {
 
   useEffect(() => {
     mountedRef.current = true;
-    void start();
 
     return () => {
       mountedRef.current = false;
       stop();
     };
-  }, [start, stop]);
+  }, [stop]);
+
+  useEffect(() => {
+    if (!mountedRef.current) {
+      return;
+    }
+
+    if (!enabled) {
+      stop();
+      return;
+    }
+
+    void start();
+  }, [enabled, start, stop]);
 
   return { videoRef, start, stop };
 }
