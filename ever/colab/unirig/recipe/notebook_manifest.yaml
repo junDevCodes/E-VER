@@ -1,0 +1,903 @@
+title: "UniRig - Automatic 3D Mesh Rigging"
+gpu_type: A100
+
+cells:
+  - type: markdown
+    source: |
+      # UniRig: Automatic 3D Mesh Rigging (condacolab)
+
+      Upload a **static textured GLB** -> auto-rigged with humanoid skeleton + skinning weights.
+
+      **IMPORTANT SETUP**:
+      1. Set runtime to **2025.07** (not latest): Runtime > Change runtime type > Runtime version
+      2. Set GPU to **A100**: Runtime > Change runtime type > A100
+      3. Run Cell A, then Cell B (triggers kernel restart), then Cell C onward
+
+      **Pipeline**: GLB -> Extract (bpy) -> Skeleton -> Skinning -> Merge -> Rigged GLB
+
+      **Input**: Self-contained GLB only (textures embedded)
+      **Output**: Rigged GLB (skins + JOINTS_0 + WEIGHTS_0, UV preserved via merge)
+
+      > spconv requires conda isolation (pip on Colab base fails).
+      > This notebook uses condacolab with Python 3.11 + torch 2.6.0+cu124.
+
+      | Phase | Cell | Description |
+      |-------|------|-------------|
+      | Setup | A | GPU check (A100 recommended) |
+      | Setup | B | condacolab install -> **kernel restart** |
+      | Env | C | Verify conda + torch 2.6.0+cu124 + spconv-cu124 |
+      | Deps | D | Clone UniRig + patch launch scripts + deps + flash-attn shim |
+      | Model | E | Download HuggingFace checkpoints |
+      | Run | F | Upload GLB + 3-step pipeline |
+      | Verify | G | Verify rigged GLB + download |
+      | API | H | Gradio endpoint |
+
+  - type: code
+    source: |
+      #@title A) GPU & Runtime Check { run: "auto" }
+      import os, subprocess, sys
+
+      result = subprocess.run(
+          ["nvidia-smi", "--query-gpu=name,memory.total,driver_version", "--format=csv,noheader,nounits"],
+          capture_output=True,
+          text=True,
+      )
+      print(f"GPU: {result.stdout.strip()}")
+
+      import torch
+
+      assert torch.cuda.is_available(), "CUDA not available! Set runtime to GPU (A100)."
+
+      props = torch.cuda.get_device_properties(0)
+      vram_gb = props.total_memory / (1024 ** 3)
+      print(f"\nDevice : {props.name}")
+      print(f"VRAM   : {vram_gb:.1f} GB")
+      print(f"Python : {sys.version.split()[0]}")
+      print(f"PyTorch: {torch.__version__}")
+      print(f"CUDA   : {torch.version.cuda}")
+
+      if vram_gb < 8:
+          raise RuntimeError(f"{vram_gb:.0f}GB VRAM insufficient. UniRig needs >=8GB.")
+
+      if "A100" not in props.name:
+          print(f"\nWARNING: {props.name} detected.")
+          print("This notebook is designed and validated for Colab A100.")
+
+      py_ver = sys.version.split()[0]
+      if py_ver.startswith("3.12"):
+          print(f"\nWARNING: Python {py_ver} detected.")
+          print("condacolab may fail on Python 3.12.")
+          print("Recommended: Runtime > Change runtime type > Runtime version > 2025.07")
+      elif py_ver.startswith("3.11"):
+          print(f"\nPython {py_ver} OK (recommended for condacolab)")
+
+      print("\nGPU check passed. Run Cell B next.")
+
+  - type: code
+    source: |
+      #@title B) Install condacolab (triggers kernel restart!) { run: "auto" }
+      #@markdown After this cell runs, the kernel will restart automatically.
+      #@markdown When it restarts, **skip Cell A and B** and run Cell C onward.
+      import os
+
+      if os.path.exists("/usr/local/bin/mamba"):
+          print("condacolab already installed. Skip to Cell C.")
+      else:
+          print("Installing condacolab...")
+          print("This will restart the kernel. After restart, run Cell C (not A or B).")
+          !pip install -q condacolab
+          import condacolab
+          condacolab.install()
+
+  - type: code
+    source: |
+      #@title C) Verify Conda + Install PyTorch + spconv { run: "auto" }
+      import os, subprocess
+
+      CONDA_PYTHON = "/usr/local/bin/python"
+      assert os.path.exists(CONDA_PYTHON), (
+          "Conda Python not found. Run Cell B first (and let kernel restart)."
+      )
+
+      os.environ["_UNIRIG_PYTHON"] = CONDA_PYTHON
+      os.environ["PATH"] = f"/usr/local/bin:{os.environ.get('PATH', '')}"
+      PYTHON = CONDA_PYTHON
+
+      r = subprocess.run([PYTHON, "--version"], capture_output=True, text=True)
+      py_info = (r.stdout or r.stderr).strip()
+      print(f"Conda Python: {py_info}")
+      if "3.11" not in py_info:
+          raise RuntimeError(f"Expected Python 3.11 in condacolab env, got: {py_info}")
+
+      print("\nInstalling PyTorch 2.6.0+cu124...")
+      !{PYTHON} -m pip install -q --no-cache-dir \
+          torch==2.6.0 torchvision==0.21.0 torchaudio==2.6.0 \
+          --index-url https://download.pytorch.org/whl/cu124
+
+      r = subprocess.run(
+          [
+              PYTHON,
+              "-c",
+              "import torch; print(f'torch={torch.__version__}, cuda={torch.version.cuda}, gpu={torch.cuda.is_available()}')",
+          ],
+          capture_output=True,
+          text=True,
+      )
+      print(f"  {r.stdout.strip()}")
+      if "cuda=12.4" not in r.stdout:
+          raise RuntimeError(f"torch CUDA version mismatch: {r.stdout.strip()}")
+
+      print("\nSetting up LD_LIBRARY_PATH for nvidia libs...")
+      r = subprocess.run(
+          [
+              PYTHON,
+              "-c",
+              "import glob, os, site; paths=[]; [paths.extend(glob.glob(os.path.join(sp, 'nvidia', '*', 'lib'))) for sp in site.getsitepackages()]; print(':'.join(sorted(set(paths))))",
+          ],
+          capture_output=True,
+          text=True,
+      )
+      nvidia_paths = r.stdout.strip()
+      if nvidia_paths:
+          ld = os.environ.get("LD_LIBRARY_PATH", "")
+          os.environ["LD_LIBRARY_PATH"] = f"{nvidia_paths}:{ld}" if ld else nvidia_paths
+          print(f"  Added: {nvidia_paths[:120]}...")
+
+      print("\nInstalling spconv-cu124...")
+      !{PYTHON} -m pip install -q --no-cache-dir spconv-cu124
+
+      r = subprocess.run(
+          [PYTHON, "-c", "import spconv.pytorch as spconv; print('spconv OK')"],
+          capture_output=True,
+          text=True,
+          env={**os.environ},
+      )
+      if r.returncode != 0:
+          print("  spconv import FAILED:")
+          print(f"  {r.stderr[-500:]}")
+          raise RuntimeError("spconv import failed in conda env. Check error above.")
+      print(f"  {r.stdout.strip()}")
+
+      print("\nInstalling numpy==1.26.4...")
+      !{PYTHON} -m pip install -q --no-cache-dir numpy==1.26.4
+
+      print("\nCore environment ready:")
+      print(f"  Python: {PYTHON}")
+      print("  torch 2.6.0+cu124 + spconv-cu124")
+
+  - type: code
+    source: |
+      #@title D) Clone UniRig + Install All Dependencies { run: "auto" }
+      import os, subprocess
+
+      PYTHON = os.environ.get("_UNIRIG_PYTHON", "/usr/local/bin/python")
+
+      %cd /content
+      if not os.path.exists("/content/UniRig"):
+          !git clone https://github.com/VAST-AI-Research/UniRig.git
+      %cd /content/UniRig
+
+      print("Patching UniRig launch scripts to use conda Python...")
+      patch_script = r'''
+      from pathlib import Path
+
+      root = Path("/content/UniRig")
+      targets = [
+          root / "launch/inference/generate_skeleton.sh",
+          root / "launch/inference/generate_skin.sh",
+          root / "launch/inference/merge.sh",
+          root / "launch/inference/extract.sh",
+      ]
+
+      replacements = {
+          "python run.py": "$PYTHON_BIN run.py",
+          "python -m src.inference.merge": "$PYTHON_BIN -m src.inference.merge",
+          "python -m src.data.extract": "$PYTHON_BIN -m src.data.extract",
+      }
+
+      for path in targets:
+          text = path.read_text(encoding="utf-8")
+          if 'PYTHON_BIN="${_UNIRIG_PYTHON:-python}"' not in text:
+              text = 'PYTHON_BIN="${_UNIRIG_PYTHON:-python}"\n\n' + text
+          for old, new in replacements.items():
+              text = text.replace(old, new)
+          if path.name == "extract.sh":
+              text = text.replace(
+                  "pip install psutil --quiet",
+                  '"$PYTHON_BIN" -c "import psutil" >/dev/null 2>&1 || "$PYTHON_BIN" -m pip install psutil --quiet',
+              )
+          path.write_text(text, encoding="utf-8")
+          print(f"  patched {path.name}")
+
+      # Patch config: flash_attention_2 -> eager (idempotent)
+      model_cfg = root / "configs/model/unirig_ar_350m_1024_81920_float32.yaml"
+      cfg_text = model_cfg.read_text(encoding="utf-8")
+      if "_attn_implementation: flash_attention_2" in cfg_text:
+          cfg_text = cfg_text.replace("_attn_implementation: flash_attention_2", "_attn_implementation: eager")
+          model_cfg.write_text(cfg_text, encoding="utf-8")
+          print("  patched unirig_ar_350m_1024_81920_float32.yaml -> eager attention")
+      elif "_attn_implementation: eager" in cfg_text:
+          print("  unirig_ar config already patched (eager)")
+      else:
+          raise RuntimeError(
+              "Config has neither flash_attention_2 nor eager. "
+              "Upstream may have changed the format: " + str(model_cfg)
+          )
+
+      # Patch run.py: PyTorch 2.6 changed torch.load default to weights_only=True.
+      # UniRig checkpoints contain serialized box.Box objects which are rejected.
+      # Lightning explicitly passes weights_only=True, so we must allowlist Box.
+      run_py = root / "run.py"
+      run_text = run_py.read_text(encoding="utf-8")
+      if "add_safe_globals" not in run_text:
+          run_text = run_text.replace(
+              "from box import Box\nimport os\nimport torch\n",
+              "from box import Box\nimport os\nimport torch\ntorch.serialization.add_safe_globals([Box])\n",
+          )
+          run_py.write_text(run_text, encoding="utf-8")
+          print("  patched run.py -> torch.serialization.add_safe_globals([Box])")
+      else:
+          print("  run.py already patched (add_safe_globals)")
+      '''
+      r = subprocess.run([PYTHON, "-c", patch_script], capture_output=True, text=True, env={**os.environ})
+      print(r.stdout)
+      if r.returncode != 0:
+          raise RuntimeError(f"Failed to patch launch scripts: {r.stderr[-400:]}")
+
+      print("Installing UniRig dependencies...")
+      deps = [
+          "transformers==4.51.3",
+          "einops",
+          "omegaconf",
+          "pytorch_lightning",
+          "lightning",
+          "addict",
+          "timm",
+          "fast-simplification",
+          "python-box",
+          "trimesh",
+          "open3d",
+          "pyrender",
+          "wandb",
+          "pygltflib",
+          "huggingface_hub",
+          "psutil",
+      ]
+      r = subprocess.run(
+          [PYTHON, "-m", "pip", "install", "-q", "--no-cache-dir", *deps],
+          capture_output=True,
+          text=True,
+          timeout=1200,
+          env={**os.environ},
+      )
+      if r.returncode != 0:
+          raise RuntimeError(f"Dependency install failed: {r.stderr[-500:]}")
+
+      print("\nInstalling PyG packages...")
+      PYG_URL = "https://data.pyg.org/whl/torch-2.6.0+cu124.html"
+      r = subprocess.run(
+          [
+              PYTHON,
+              "-m",
+              "pip",
+              "install",
+              "-q",
+              "--no-cache-dir",
+              "torch_scatter",
+              "torch_cluster",
+              "-f",
+              PYG_URL,
+          ],
+          capture_output=True,
+          text=True,
+          timeout=900,
+          env={**os.environ},
+      )
+      if r.returncode != 0:
+          raise RuntimeError(f"PyG install failed: {r.stderr[-500:]}")
+
+      print("\nInstalling bpy...")
+      bpy_cmd = [PYTHON, "-m", "pip", "install", "-q", "--no-cache-dir", "bpy==4.2.0"]
+      r = subprocess.run(bpy_cmd, capture_output=True, text=True, timeout=600, env={**os.environ})
+      if r.returncode != 0:
+          print("  bpy==4.2.0 not available, trying unpinned bpy...")
+          r = subprocess.run(
+              [PYTHON, "-m", "pip", "install", "-q", "--no-cache-dir", "bpy"],
+              capture_output=True,
+              text=True,
+              timeout=600,
+              env={**os.environ},
+          )
+          if r.returncode != 0:
+              raise RuntimeError(f"bpy install failed: {r.stderr[-400:]}")
+
+      r = subprocess.run(
+          [PYTHON, "-c", "import bpy; print(f'bpy {bpy.app.version_string}')"],
+          capture_output=True,
+          text=True,
+          env={**os.environ},
+      )
+      if r.returncode != 0:
+          raise RuntimeError(f"bpy import failed: {r.stderr[-300:]}")
+      print(f"  {r.stdout.strip()}")
+
+      print("\nInstalling flash-attn SDPA shim...")
+      shim_install = r'''
+      import os
+      import site
+      import textwrap
+      from pathlib import Path
+
+      site_dir = Path(site.getsitepackages()[0])
+      legacy_module = site_dir / "flash_attn.py"
+      if legacy_module.exists():
+          legacy_module.unlink()
+          print(f"Removed stale module file: {legacy_module}")
+      pkg_dir = site_dir / "flash_attn"
+      modules_dir = pkg_dir / "modules"
+      modules_dir.mkdir(parents=True, exist_ok=True)
+
+      init_code = textwrap.dedent("""
+      import torch
+      import torch.nn.functional as F
+
+      __version__ = "0.0.0-sdpa-shim"
+
+      def _to_sdpa_layout(x):
+          if x.dim() == 4:
+              return x.permute(0, 2, 1, 3).contiguous(), 4
+          if x.dim() == 3:
+              return x.permute(1, 0, 2).unsqueeze(0).contiguous(), 3
+          raise ValueError(f"Unsupported tensor rank for flash_attn shim: {x.dim()}")
+
+      def _from_sdpa_layout(x, rank):
+          if rank == 4:
+              return x.permute(0, 2, 1, 3).contiguous()
+          if rank == 3:
+              return x.squeeze(0).permute(1, 0, 2).contiguous()
+          raise ValueError(f"Unsupported rank restore in flash_attn shim: {rank}")
+
+      def flash_attn_func(q, k, v, dropout_p=0.0, softmax_scale=None, causal=False, **kwargs):
+          q_sdpa, rank = _to_sdpa_layout(q)
+          k_sdpa, _ = _to_sdpa_layout(k)
+          v_sdpa, _ = _to_sdpa_layout(v)
+          out = F.scaled_dot_product_attention(
+              q_sdpa,
+              k_sdpa,
+              v_sdpa,
+              dropout_p=dropout_p,
+              is_causal=causal,
+              scale=softmax_scale,
+          )
+          return _from_sdpa_layout(out, rank)
+
+      def flash_attn_qkvpacked_func(qkv, dropout_p=0.0, softmax_scale=None, causal=False, **kwargs):
+          if qkv.dim() == 5:
+              q, k, v = qkv[:, :, 0], qkv[:, :, 1], qkv[:, :, 2]
+          elif qkv.dim() == 4:
+              q, k, v = qkv[:, 0], qkv[:, 1], qkv[:, 2]
+          else:
+              raise ValueError(f"Unsupported qkv rank for flash_attn shim: {qkv.dim()}")
+          return flash_attn_func(q, k, v, dropout_p=dropout_p, softmax_scale=softmax_scale, causal=causal)
+
+      def flash_attn_varlen_qkvpacked_func(qkv, cu_seqlens, max_seqlen=None, dropout_p=0.0, softmax_scale=None, causal=False, **kwargs):
+          if hasattr(cu_seqlens, "detach"):
+              cu = cu_seqlens.detach().cpu().tolist()
+          else:
+              cu = list(cu_seqlens)
+          outs = []
+          for start, end in zip(cu[:-1], cu[1:]):
+              if end <= start:
+                  continue
+              chunk = qkv[start:end]
+              outs.append(
+                  flash_attn_qkvpacked_func(
+                      chunk,
+                      dropout_p=dropout_p,
+                      softmax_scale=softmax_scale,
+                      causal=causal,
+                  )
+              )
+          if not outs:
+              return torch.empty((0, qkv.shape[-2], qkv.shape[-1]), device=qkv.device, dtype=qkv.dtype)
+          return torch.cat(outs, dim=0)
+      """)
+
+      mha_code = textwrap.dedent("""
+      import torch
+      from torch import nn
+      import torch.nn.functional as F
+
+      class MHA(nn.Module):
+          def __init__(self, embed_dim, num_heads, cross_attn=False, dropout=0.0, **kwargs):
+              super().__init__()
+              self.embed_dim = embed_dim
+              self.num_heads = num_heads
+              self.head_dim = embed_dim // num_heads
+              self.cross_attn = cross_attn
+              self.Wq = nn.Linear(embed_dim, embed_dim)
+              self.Wkv = nn.Linear(embed_dim, 2 * embed_dim)
+              self.out_proj = nn.Linear(embed_dim, embed_dim)
+
+          def forward(self, x, x_kv=None, **kwargs):
+              kv_input = x_kv if (self.cross_attn and x_kv is not None) else x
+              B, S, _ = x.shape
+              _, T, _ = kv_input.shape
+              q = self.Wq(x).view(B, S, self.num_heads, self.head_dim).transpose(1, 2)
+              kv = self.Wkv(kv_input).view(B, T, 2, self.num_heads, self.head_dim)
+              k = kv[:, :, 0].transpose(1, 2)
+              v = kv[:, :, 1].transpose(1, 2)
+              out = F.scaled_dot_product_attention(q, k, v)
+              out = out.transpose(1, 2).contiguous().view(B, S, self.embed_dim)
+              return self.out_proj(out)
+      """)
+
+      (pkg_dir / "__init__.py").write_text(init_code, encoding="utf-8")
+      (pkg_dir / "flash_attn_interface.py").write_text(
+          "from . import flash_attn_func, flash_attn_qkvpacked_func, flash_attn_varlen_qkvpacked_func\n",
+          encoding="utf-8",
+      )
+      (modules_dir / "__init__.py").write_text("from .mha import MHA\n", encoding="utf-8")
+      (modules_dir / "mha.py").write_text(mha_code, encoding="utf-8")
+      print(f"SDPA shim installed at {pkg_dir}")
+
+      # --- FIX: Create .dist-info so importlib.metadata.version('flash_attn') works ---
+      # transformers 4.51.3 calls importlib.metadata.version('flash_attn') to validate
+      # the attention backend. Without .dist-info, this raises PackageNotFoundError
+      # and crashes the runtime even when config is patched to 'eager', because
+      # _autoset_attn_implementation auto-detects the importable shim and upgrades.
+      dist_info = site_dir / "flash_attn-0.0.0.dist-info"
+      dist_info.mkdir(exist_ok=True)
+      (dist_info / "METADATA").write_text(
+          "Metadata-Version: 2.1\nName: flash-attn\nVersion: 0.0.0\nSummary: SDPA shim for Colab\n",
+          encoding="utf-8",
+      )
+      (dist_info / "INSTALLER").write_text("pip\n", encoding="utf-8")
+      (dist_info / "top_level.txt").write_text("flash_attn\n", encoding="utf-8")
+      (dist_info / "RECORD").write_text("flash_attn/__init__.py,\nflash_attn/modules/mha.py,\n", encoding="utf-8")
+      print(f"  .dist-info metadata created at {dist_info}")
+
+      import importlib.metadata
+      v = importlib.metadata.version("flash_attn")
+      print(f"  importlib.metadata.version('flash_attn') = {v}")
+      '''
+      r = subprocess.run([PYTHON, "-c", shim_install], capture_output=True, text=True, env={**os.environ})
+      print(f"  {r.stdout.strip()}")
+      if r.returncode != 0:
+          raise RuntimeError(f"Failed to install flash-attn shim: {r.stderr[-400:]}")
+
+      print("\n--- Verification (subprocess) ---")
+      verify_script = r'''
+      import torch
+      import sys
+      import importlib.metadata
+
+      def fail(msg):
+          print(f"FATAL: {msg}")
+          raise SystemExit(1)
+
+      passed = []
+
+      # 1) importlib.metadata — the actual crash point
+      try:
+          fa_ver = importlib.metadata.version("flash_attn")
+          passed.append(f"  flash_attn metadata: {fa_ver} PASS")
+      except importlib.metadata.PackageNotFoundError:
+          fail("importlib.metadata cannot find flash_attn. The .dist-info is missing or malformed.")
+
+      # 2) flash_attn module imports
+      try:
+          import flash_attn
+          from flash_attn.modules.mha import MHA
+          passed.append(f"  flash_attn module: {getattr(flash_attn, '__file__', 'n/a')} PASS")
+      except ImportError as e:
+          fail(f"flash_attn import failed: {e}")
+
+      # 3) Critical packages — each one is a hard blocker for pipeline stages
+      for mod, stage in [
+          ("spconv", "Skinning (PTv3)"),
+          ("torch_scatter", "Skinning (PTv3)"),
+          ("torch_cluster", "Skinning (PTv3)"),
+          ("bpy", "Extract + Merge"),
+      ]:
+          try:
+              m = __import__(mod)
+              passed.append(f"  {mod}: {getattr(m, '__version__', 'ok')} PASS")
+          except ImportError as e:
+              fail(f"{mod} import failed (blocks {stage}): {e}")
+
+      # 4) Non-critical packages — warn but don't abort
+      for mod in ["trimesh", "open3d", "pygltflib"]:
+          try:
+              m = __import__(mod)
+              passed.append(f"  {mod}: {getattr(m, '__version__', 'ok')} PASS")
+          except ImportError as e:
+              passed.append(f"  {mod}: WARN (missing but non-blocking)")
+
+      # 5) Shim functional API
+      device = "cuda" if torch.cuda.is_available() else "cpu"
+      try:
+          qkv = torch.randn(8, 3, 2, 16, device=device, dtype=torch.float32)
+          cu = torch.tensor([0, 4, 8], dtype=torch.int32, device=device)
+          out = flash_attn.flash_attn_varlen_qkvpacked_func(qkv, cu, max_seqlen=4)
+          passed.append(f"  flash_attn_varlen fp32: {tuple(out.shape)} PASS")
+      except Exception as e:
+          fail(f"flash_attn_varlen_qkvpacked_func fp32 failed: {e}")
+
+      # 6) fp16 — PTv3Object calls .half()
+      try:
+          qkv16 = torch.randn(8, 3, 2, 16, device=device, dtype=torch.float16)
+          out16 = flash_attn.flash_attn_varlen_qkvpacked_func(qkv16, cu, max_seqlen=4)
+          passed.append(f"  flash_attn_varlen fp16: {tuple(out16.shape)} dtype={out16.dtype} PASS")
+      except Exception as e:
+          fail(f"flash_attn_varlen_qkvpacked_func fp16 failed: {e}")
+
+      # 7) MHA
+      try:
+          mha = MHA(embed_dim=32, num_heads=2, cross_attn=True).to(device)
+          x = torch.randn(1, 4, 32, device=device, dtype=torch.float32)
+          kv = torch.randn(1, 6, 32, device=device, dtype=torch.float32)
+          y = mha(x, x_kv=kv)
+          passed.append(f"  MHA cross_attn: {tuple(y.shape)} PASS")
+      except Exception as e:
+          fail(f"MHA forward failed: {e}")
+
+      # 8) Config patch verification
+      from pathlib import Path
+      cfg_path = Path("/content/UniRig/configs/model/unirig_ar_350m_1024_81920_float32.yaml")
+      cfg_text = cfg_path.read_text()
+      if "_attn_implementation: flash_attention_2" in cfg_text:
+          fail("Config still contains flash_attention_2 — patch did not apply!")
+      if "_attn_implementation: eager" not in cfg_text:
+          fail("Config missing _attn_implementation: eager — patch may have corrupted the file.")
+      passed.append("  config _attn_implementation: eager PASS")
+
+      # 9) run.py patch verification — box.Box must be in torch safe_globals
+      run_text = Path("/content/UniRig/run.py").read_text()
+      if "add_safe_globals" not in run_text:
+          fail("run.py missing add_safe_globals([Box]) — skinning checkpoint will fail to load on PyTorch 2.6")
+      passed.append("  run.py add_safe_globals([Box]) PASS")
+
+      print(f"  python: {sys.executable}")
+      print("\n".join(passed))
+      print(f"\nAll {len(passed)} checks passed.")
+      '''
+      r = subprocess.run([PYTHON, "-c", verify_script], capture_output=True, text=True, env={**os.environ})
+      print(r.stdout)
+      if r.returncode != 0:
+          raise RuntimeError(f"Dependency verification failed: {r.stderr[-500:]}")
+
+      print("Dependencies installed.")
+
+  - type: code
+    source: |
+      #@title E) Download Checkpoints { run: "auto" }
+      import os, subprocess
+
+      PYTHON = os.environ.get("_UNIRIG_PYTHON", "/usr/local/bin/python")
+
+      print("Downloading UniRig checkpoints from HuggingFace...")
+      print("(First run: ~2-3 minutes)")
+
+      r = subprocess.run(
+          [
+              PYTHON,
+              "-c",
+              '''
+      from huggingface_hub import snapshot_download
+      import os
+
+      path = snapshot_download(
+          repo_id="VAST-AI/UniRig",
+          local_dir="/content/UniRig/checkpoints",
+          local_dir_use_symlinks=False,
+      )
+
+      files = []
+      for root, dirs, fnames in os.walk(path):
+          for f in fnames:
+              if f.endswith((".ckpt", ".pt", ".bin", ".safetensors")):
+                  size = os.path.getsize(os.path.join(root, f)) / (1024 ** 2)
+                  files.append(f"{f} ({size:.0f} MB)")
+      print(f"Checkpoints: {len(files)} files")
+      for f in files[:10]:
+          print(f"  {f}")
+      ''',
+          ],
+          capture_output=True,
+          text=True,
+          timeout=600,
+          env={**os.environ},
+      )
+      print(r.stdout)
+      if r.returncode != 0:
+          print(f"Download error: {r.stderr[-300:]}")
+          print("Checkpoints will auto-download on first inference (slower).")
+      else:
+          print("Checkpoints ready.")
+
+  - type: code
+    source: |
+      #@title F) Upload GLB & Run UniRig Pipeline { run: "auto" }
+      import os, pathlib, subprocess, time
+      from google.colab import files
+
+      PYTHON = os.environ.get("_UNIRIG_PYTHON", "/usr/local/bin/python")
+
+      print("Upload a self-contained GLB file (textures embedded):")
+      uploaded = files.upload()
+      if not uploaded:
+          raise RuntimeError("No file uploaded. Re-run this cell.")
+
+      orig_name = list(uploaded.keys())[0]
+      ext = pathlib.Path(orig_name).suffix.lower()
+      if ext != ".glb":
+          raise RuntimeError(f"Only .glb supported (got '{ext}'). Convert first.")
+
+      INPUT_MESH = "/content/input_mesh.glb"
+      with open(INPUT_MESH, "wb") as f:
+          f.write(uploaded[orig_name])
+      print(f"Input: {orig_name} -> {INPUT_MESH} ({os.path.getsize(INPUT_MESH) / 1024:.0f} KB)")
+
+      RESULTS = "/content/unirig_results"
+      os.makedirs(RESULTS, exist_ok=True)
+      SKEL = f"{RESULTS}/skeleton.fbx"
+      SKIN = f"{RESULTS}/skin.fbx"
+      RIGGED = f"{RESULTS}/rigged_output.glb"
+      for f in [SKEL, SKIN, RIGGED]:
+          if os.path.exists(f):
+              os.remove(f)
+
+      env = {**os.environ}
+
+      def run_stage(name, cmd):
+          print(f"\n=== {name} ===")
+          t0 = time.time()
+          r = subprocess.run(
+              cmd,
+              capture_output=True,
+              text=True,
+              timeout=600,
+              cwd="/content/UniRig",
+              env=env,
+          )
+          dt = time.time() - t0
+          return r, dt
+
+      r1, dt1 = run_stage(
+          "Stage 1: Skeleton",
+          ["bash", "launch/inference/generate_skeleton.sh", "--input", INPUT_MESH, "--output", SKEL],
+      )
+      if not os.path.exists(SKEL):
+          print(f"FAILED (exit {r1.returncode})")
+          for line in (r1.stdout + r1.stderr).split("\n")[-30:]:
+              if line.strip():
+                  print(f"  {line}")
+          raise RuntimeError("Skeleton prediction failed.")
+      print(f"OK: {dt1:.1f}s, {os.path.getsize(SKEL) / 1024:.0f} KB")
+
+      r2, dt2 = run_stage(
+          "Stage 2: Skinning",
+          ["bash", "launch/inference/generate_skin.sh", "--input", SKEL, "--output", SKIN],
+      )
+      if not os.path.exists(SKIN):
+          print(f"FAILED (exit {r2.returncode})")
+          for line in (r2.stdout + r2.stderr).split("\n")[-30:]:
+              if line.strip():
+                  print(f"  {line}")
+          raise RuntimeError("Skinning prediction failed.")
+      print(f"OK: {dt2:.1f}s, {os.path.getsize(SKIN) / 1024:.0f} KB")
+
+      r3, dt3 = run_stage(
+          "Stage 3: Merge",
+          ["bash", "launch/inference/merge.sh", "--source", SKIN, "--target", INPUT_MESH, "--output", RIGGED],
+      )
+
+      OUTPUT_FILE = None
+      OUTPUT_TYPE = None
+      if os.path.exists(RIGGED):
+          OUTPUT_FILE = RIGGED
+          OUTPUT_TYPE = "rigged_glb"
+          print(f"OK: {dt3:.1f}s, {os.path.getsize(RIGGED) / 1024:.0f} KB")
+      else:
+          print("Merge failed. Using skin.fbx fallback.")
+          for line in (r3.stdout + r3.stderr).split("\n")[-30:]:
+              if line.strip():
+                  print(f"  {line}")
+          OUTPUT_FILE = SKIN
+          OUTPUT_TYPE = "skin_fbx"
+
+      print(f"\nTotal: {dt1 + dt2 + dt3:.1f}s | Output: {OUTPUT_TYPE}")
+
+  - type: code
+    source: |
+      #@title G) Verify Output & Download { run: "auto" }
+      import os, subprocess
+      from google.colab import files as colab_files
+
+      PYTHON = os.environ.get("_UNIRIG_PYTHON", "/usr/local/bin/python")
+
+      print(f"=== Output: {OUTPUT_TYPE} ===")
+      print(f"File: {OUTPUT_FILE} ({os.path.getsize(OUTPUT_FILE) / 1024:.0f} KB)")
+
+      if OUTPUT_TYPE == "rigged_glb":
+          r = subprocess.run(
+              [
+                  PYTHON,
+                  "-c",
+                  f'''
+      from pygltflib import GLTF2
+
+      glb = GLTF2.load("{OUTPUT_FILE}")
+      has_skins = bool(glb.skins and len(glb.skins) > 0)
+      has_j = has_w = False
+      if glb.meshes:
+          for mesh in glb.meshes:
+              for prim in mesh.primitives:
+                  if prim.attributes:
+                      if prim.attributes.JOINTS_0 is not None:
+                          has_j = True
+                      if prim.attributes.WEIGHTS_0 is not None:
+                          has_w = True
+
+      skin_conn = False
+      if has_skins and glb.nodes:
+          for node in glb.nodes:
+              if node.skin is not None:
+                  skin_conn = True
+                  break
+
+      n_j = len(glb.skins[0].joints) if has_skins else 0
+      n_tex = len(glb.textures) if glb.textures else 0
+      print(f"  textures     : {{n_tex}} {{'PRESERVED' if n_tex > 0 else 'NONE'}}")
+      print(f"  skins        : {{len(glb.skins) if glb.skins else 0}} {{'PASS' if has_skins else 'FAIL'}}")
+      print(f"  joints       : {{n_j}}")
+      print(f"  JOINTS_0     : {{'PASS' if has_j else 'FAIL'}}")
+      print(f"  WEIGHTS_0    : {{'PASS' if has_w else 'FAIL'}}")
+      print(f"  node.skin    : {{'PASS' if skin_conn else 'FAIL'}}")
+      ok = all([has_skins, has_j, has_w, skin_conn])
+      print(f"  Overall      : {{'PASS' if ok else 'FAIL'}}")
+      ''',
+              ],
+              capture_output=True,
+              text=True,
+              env={**os.environ},
+          )
+          print(r.stdout)
+
+      elif OUTPUT_TYPE == "skin_fbx":
+          print("  Output is FBX (merge failed).")
+          print("  Contains skeleton + skinning but original textures may differ.")
+          print("  Import into Blender to verify.")
+
+      print(f"\nDownloading {os.path.basename(OUTPUT_FILE)}...")
+      colab_files.download(OUTPUT_FILE)
+      print("\nOpen in: gltf-viewer.donmccurdy.com / Blender / Unity")
+
+  - type: code
+    source: |
+      #@title H) Gradio Endpoint { run: "auto" }
+      import os
+
+      PYTHON = os.environ.get("_UNIRIG_PYTHON", "/usr/local/bin/python")
+
+      !{PYTHON} -m pip install -q gradio
+
+      gradio_script = '''
+      import gradio as gr
+      import os, pathlib, shutil, subprocess, time
+
+      RESULTS = "/content/gradio_unirig"
+      os.makedirs(RESULTS, exist_ok=True)
+      env = dict(os.environ)
+
+      def auto_rig(input_file):
+          try:
+              if input_file is None:
+                  return None, "No file uploaded."
+
+              ext = pathlib.Path(input_file).suffix.lower()
+              if ext != ".glb":
+                  return None, f"Only .glb supported (got '{ext}')."
+
+              mesh = os.path.join(RESULTS, "input.glb")
+              shutil.copy(input_file, mesh)
+              skel = os.path.join(RESULTS, "skeleton.fbx")
+              skin = os.path.join(RESULTS, "skin.fbx")
+              rigged = os.path.join(RESULTS, "rigged.glb")
+              for path in [skel, skin, rigged]:
+                  if os.path.exists(path):
+                      os.remove(path)
+
+              t0 = time.time()
+              r1 = subprocess.run(
+                  ["bash", "launch/inference/generate_skeleton.sh", "--input", mesh, "--output", skel],
+                  capture_output=True,
+                  text=True,
+                  timeout=600,
+                  cwd="/content/UniRig",
+                  env=env,
+              )
+              if not os.path.exists(skel):
+                  return None, f"Skeleton failed: {(r1.stdout + r1.stderr)[-400:]}"
+
+              r2 = subprocess.run(
+                  ["bash", "launch/inference/generate_skin.sh", "--input", skel, "--output", skin],
+                  capture_output=True,
+                  text=True,
+                  timeout=600,
+                  cwd="/content/UniRig",
+                  env=env,
+              )
+              if not os.path.exists(skin):
+                  return None, f"Skinning failed: {(r2.stdout + r2.stderr)[-400:]}"
+
+              r3 = subprocess.run(
+                  ["bash", "launch/inference/merge.sh", "--source", skin, "--target", mesh, "--output", rigged],
+                  capture_output=True,
+                  text=True,
+                  timeout=600,
+                  cwd="/content/UniRig",
+                  env=env,
+              )
+
+              dt = time.time() - t0
+              out = rigged if os.path.exists(rigged) else skin
+              fmt = "GLB" if os.path.exists(rigged) else "FBX (fallback)"
+              kb = os.path.getsize(out) / 1024
+              if not os.path.exists(rigged):
+                  return out, f"{fmt} | {dt:.1f}s | {kb:.0f} KB | merge stderr: {(r3.stdout + r3.stderr)[-200:]}"
+              return out, f"{fmt} | {dt:.1f}s | {kb:.0f} KB"
+          except Exception as e:
+              import traceback
+              return None, f"Error: {e}\n{traceback.format_exc()}"
+
+      with gr.Blocks(title="UniRig Auto-Rigging") as demo:
+          gr.Markdown("# UniRig: Auto-Rig a GLB Mesh")
+          with gr.Row():
+              with gr.Column():
+                  inp = gr.File(label="Input GLB")
+                  btn = gr.Button("Auto-Rig", variant="primary")
+              with gr.Column():
+                  out_file = gr.File(label="Rigged Output")
+                  out_status = gr.Textbox(label="Status", lines=3)
+          btn.click(fn=auto_rig, inputs=[inp], outputs=[out_file, out_status])
+
+      demo.launch(share=True, debug=False)
+      '''
+
+      with open("/content/gradio_unirig.py", "w", encoding="utf-8") as f:
+          f.write(gradio_script)
+
+      print("Launching Gradio server...")
+      print("After URL appears, upload GLB to auto-rig it.")
+      !{PYTHON} /content/gradio_unirig.py
+
+  - type: markdown
+    source: |
+      ---
+
+      ## Troubleshooting
+
+      | Issue | Solution |
+      |-------|----------|
+      | `Conda Python not found` | Re-run Cell B, let the kernel restart, then start from Cell C |
+      | `spconv import failed` | Check Cell C output first; this notebook expects `spconv-cu124` in the condacolab Python 3.11 env |
+      | `bpy install failed` | Blocker. `extract.py` imports `bpy` at module import time, so UniRig cannot proceed without a working wheel |
+      | `torch_scatter/cluster failed` | Confirm the PyG wheel URL still matches torch 2.6.0 + cu124 |
+      | `flash_attn` errors | Cell D installs an SDPA shim that covers both `flash_attn_varlen_qkvpacked_func` and `flash_attn.modules.mha.MHA` |
+      | `Merge failed` | `skin.fbx` is used as fallback - it keeps rigging but may not preserve the original GLB textures |
+      | `OOM during inference` | Reduce mesh complexity before upload |
+
+      ## Key Limitations
+
+      - **Runtime lock:** This recipe is designed for Colab runtime **2025.07** with **Python 3.11**.
+      - **bpy is the hardest dependency.** If PyPI does not expose a compatible wheel, UniRig cannot run on Colab.
+      - **SDPA shim** should be slower than real flash-attn, but it avoids a native build on Colab.
+      - **Skinning quality** on clothed humanoids is still pending validation.
+
+      ## References
+
+      - [UniRig GitHub](https://github.com/VAST-AI-Research/UniRig)
+      - [UniRig Paper](https://arxiv.org/abs/2504.12451)
+      - [HuggingFace Checkpoints](https://huggingface.co/VAST-AI/UniRig)

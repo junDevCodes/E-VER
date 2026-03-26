@@ -212,7 +212,7 @@ async def run_asset_pipeline(
 ) -> Path:
     """원본 GLB를 최적화하고 리깅해 최종 서빙 경로를 반환한다.
 
-    실패 시 최대 3회까지 target-faces를 줄여가며 재시도한다.
+    RIGGING_PROVIDER에 따라 Blender 또는 UniRig를 사용한다.
     """
     settings = get_settings()
     garment_uuid = uuid.UUID(garment_id)
@@ -237,6 +237,92 @@ async def run_asset_pipeline(
         )
         raise FileNotFoundError(message)
 
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+
+    # ── Provider dispatch ──
+    if settings.rigging_provider == "unirig":
+        return await _run_unirig_asset_pipeline(
+            garment_id, garment_uuid, source_path, output_path, ready_url,
+        )
+
+    # Default: Blender
+    return await _run_blender_asset_pipeline(
+        garment_id, garment_uuid, source_path, output_path,
+        fallback_url, ready_url, category,
+    )
+
+
+async def _run_unirig_asset_pipeline(
+    garment_id: str,
+    garment_uuid: "uuid.UUID",
+    source_path: Path,
+    output_path: Path,
+    ready_url: str,
+) -> Path:
+    """UniRig Colab Gradio를 사용한 리깅 파이프라인."""
+    from app.services.unirig import is_unirig_available, run_unirig_pipeline
+
+    if not is_unirig_available():
+        message = "UniRig이 설정되지 않았거나 사용 불가합니다."
+        logger.error("UniRig 미설정: garment_id=%s", garment_id)
+        await _update_pipeline_state(
+            garment_uuid,
+            PipelineStage.RIGGING_FAILED,
+            asset_error_message=message,
+        )
+        raise RuntimeError(message)
+
+    await _update_pipeline_state(garment_uuid, PipelineStage.RIGGING_IN_PROGRESS)
+
+    try:
+        success = await run_unirig_pipeline(source_path, output_path)
+    except Exception as exc:
+        _remove_file_if_exists(output_path)
+        message = f"UniRig 리깅 중 예외 발생: {exc}"
+        logger.exception("UniRig 예외: garment_id=%s", garment_id)
+        await _update_pipeline_state(
+            garment_uuid,
+            PipelineStage.RIGGING_FAILED,
+            asset_error_message=message,
+        )
+        await _increment_pipeline_retry_count(garment_uuid)
+        raise RuntimeError(message) from exc
+
+    if success and output_path.exists() and output_path.stat().st_size > 0:
+        logger.info("UniRig 리깅 완료: garment_id=%s", garment_id)
+        await _update_pipeline_state(
+            garment_uuid,
+            PipelineStage.READY,
+            model_url=ready_url,
+            asset_error_message=None,
+        )
+        return output_path
+
+    # 실패 — fallback 없음 (UniRig은 unrigged GLB를 성공처럼 서빙하지 않음)
+    _remove_file_if_exists(output_path)
+    message = "UniRig 리깅이 실패했습니다."
+    logger.error("UniRig 리깅 실패: garment_id=%s", garment_id)
+    await _update_pipeline_state(
+        garment_uuid,
+        PipelineStage.RIGGING_FAILED,
+        asset_error_message=message,
+    )
+    await _increment_pipeline_retry_count(garment_uuid)
+    raise RuntimeError(message)
+
+
+async def _run_blender_asset_pipeline(
+    garment_id: str,
+    garment_uuid: "uuid.UUID",
+    source_path: Path,
+    output_path: Path,
+    fallback_url: str,
+    ready_url: str,
+    category: str = "dress",
+) -> Path:
+    """기존 Blender 기반 리깅 파이프라인 (변경 없음)."""
+    settings = get_settings()
+
     blender_path = find_blender()
     if blender_path is None:
         message = "Blender를 찾지 못해 원본 GLB를 fallback으로 서빙합니다."
@@ -259,7 +345,6 @@ async def run_asset_pipeline(
         )
         raise FileNotFoundError(message)
 
-    output_path.parent.mkdir(parents=True, exist_ok=True)
     await _update_pipeline_state(garment_uuid, PipelineStage.RIGGING_IN_PROGRESS)
 
     # 재시도 루프: 실패 시 target-faces를 줄여가며 최대 max_retries회 시도
@@ -562,19 +647,44 @@ async def _scan_and_rig_pending_garments() -> None:
                 await maybe_trigger_pipeline(garment_uuid)
                 continue
 
-            # stuck 상태 (서버 재시작 시 중단): UPLOADED로 리셋 후 재시작
+            # stuck 상태 (서버 재시작 시 중단): 가능하면 rigging만 재시작
             if asset_status in _STUCK_STATUSES:
-                logger.info(
-                    "중단된 파이프라인 복구: garment_id=%s, 이전 상태=%s",
-                    garment_id,
-                    asset_status,
+                # canonical input GLB가 있으면 Trellis 재실행 없이 리깅만 복구
+                input_path_for_recovery = await _resolve_pipeline_input_path(
+                    garment_id, model_url
                 )
-                await _update_pipeline_state(
-                    garment_uuid,
-                    PipelineStage.UPLOADED,
-                    asset_error_message=None,
-                )
-                await maybe_trigger_pipeline(garment_uuid)
+                if (
+                    asset_status == PipelineStage.RIGGING_IN_PROGRESS
+                    and input_path_for_recovery
+                    and input_path_for_recovery.exists()
+                ):
+                    # input GLB가 있으면 rigging만 재시작 (Trellis 비용 절약)
+                    logger.info(
+                        "리깅 단계만 복구 (Trellis 스킵): garment_id=%s",
+                        garment_id,
+                    )
+                    await _update_pipeline_state(
+                        garment_uuid,
+                        PipelineStage.RIGGING_PENDING,
+                        asset_error_message=None,
+                    )
+                    # 직접 start_asset_pipeline 호출 (maybe_trigger_pipeline은
+                    # RIGGING_PENDING을 non_triggerable로 막으므로 no-op이 됨)
+                    start_asset_pipeline(
+                        garment_id, input_path_for_recovery, category=category,
+                    )
+                else:
+                    logger.info(
+                        "전체 파이프라인 복구: garment_id=%s, 이전 상태=%s",
+                        garment_id,
+                        asset_status,
+                    )
+                    await _update_pipeline_state(
+                        garment_uuid,
+                        PipelineStage.UPLOADED,
+                        asset_error_message=None,
+                    )
+                    await maybe_trigger_pipeline(garment_uuid)
                 continue
 
             # UPLOADED: 이미지가 있으면 전체 파이프라인, GLB가 있으면 리깅만

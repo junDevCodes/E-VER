@@ -137,8 +137,9 @@ async def download_gradio_file(
     """
     dest.parent.mkdir(parents=True, exist_ok=True)
 
-    # read timeout을 None으로 — 대용량 스트림 stall 방지
-    timeout = httpx.Timeout(connect=30, read=None, write=300, pool=300)
+    # timeout_seconds를 실제 httpx.Timeout에 반영
+    read_timeout = max(timeout_seconds, 300) if timeout_seconds else None
+    timeout = httpx.Timeout(connect=30, read=read_timeout, write=300, pool=300)
 
     tmp_fd, tmp_path_str = tempfile.mkstemp(
         suffix=".glb.tmp", dir=str(dest.parent)
@@ -192,6 +193,52 @@ def validate_glb_file(path: Path) -> None:
             f"유효한 GLB 파일이 아닙니다 (매직 바이트 불일치): {path}"
         )
     logger.debug("GLB 파일 검증 통과: %s (%d bytes)", path, size)
+
+
+def validate_rigged_glb_file(path: Path) -> None:
+    """리깅된 GLB 파일의 semantic 무결성을 검증한다.
+
+    GLB magic + skins 존재 + JOINTS_0/WEIGHTS_0 존재를 확인한다.
+
+    Raises:
+        RuntimeError: 유효한 rigged GLB가 아닌 경우.
+    """
+    import json as _json
+    import struct as _struct
+
+    validate_glb_file(path)  # basic checks first
+
+    with open(path, "rb") as f:
+        _magic, _ver, _length = _struct.unpack("<III", f.read(12))
+        jlen, _jtype = _struct.unpack("<II", f.read(8))
+        gltf = _json.loads(f.read(jlen).decode("utf-8"))
+
+    # skins 존재 확인
+    skins = gltf.get("skins", [])
+    if not skins:
+        raise RuntimeError(f"Rigged GLB에 skins가 없습니다: {path}")
+
+    # JOINTS_0, WEIGHTS_0 확인
+    meshes = gltf.get("meshes", [])
+    has_joints = False
+    has_weights = False
+    for mesh in meshes:
+        for prim in mesh.get("primitives", []):
+            attrs = prim.get("attributes", {})
+            if "JOINTS_0" in attrs:
+                has_joints = True
+            if "WEIGHTS_0" in attrs:
+                has_weights = True
+
+    if not has_joints:
+        raise RuntimeError(f"Rigged GLB에 JOINTS_0가 없습니다: {path}")
+    if not has_weights:
+        raise RuntimeError(f"Rigged GLB에 WEIGHTS_0가 없습니다: {path}")
+
+    joint_count = len(skins[0].get("joints", []))
+    logger.debug(
+        "Rigged GLB 검증 통과: %s (joints=%d)", path, joint_count
+    )
 
 
 # ── 기존 호환 helper (SAM3D/flux용) ─────────────────────────────

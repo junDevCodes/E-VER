@@ -50,6 +50,11 @@ services:
       - UPLOAD_DIR=/data/uploads
       - ASSETS_DIR=/data/assets
       - BLENDER_PATH=/usr/local/bin/blender
+      - RIGGING_PROVIDER=${RIGGING_PROVIDER:-blender}
+      - UNIRIG_GRADIO_URL=${UNIRIG_GRADIO_URL:-}
+      - UNIRIG_GRADIO_TIMEOUT_SECONDS=${UNIRIG_GRADIO_TIMEOUT_SECONDS:-900}
+      - UNIRIG_GRADIO_DOWNLOAD_TIMEOUT_SECONDS=${UNIRIG_GRADIO_DOWNLOAD_TIMEOUT_SECONDS:-900}
+      - UNIRIG_CONCURRENCY_LIMIT=${UNIRIG_CONCURRENCY_LIMIT:-1}
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
       interval: 10s

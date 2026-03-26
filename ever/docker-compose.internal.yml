@@ -8,6 +8,7 @@
 #   FLUX_TPOSE_API_URL=https://xxx.gradio.live
 #   TRELLIS_GRADIO_URL=https://yyy.gradio.live
 #   SAM3D_API_URL=https://zzz.gradio.live
+#   UNIRIG_GRADIO_URL=https://aaa.gradio.live
 # ═══════════════════════════════════════════════════════════════
 
 services:
@@ -26,6 +27,11 @@ services:
       - SAM3D_API_URL=${SAM3D_API_URL}
       - BODY_AVATAR_ENABLED=true
       - INTERNAL_GENERATE_3D_ENABLED=true
+      - RIGGING_PROVIDER=${RIGGING_PROVIDER:-blender}
+      - UNIRIG_GRADIO_URL=${UNIRIG_GRADIO_URL:-}
+      - UNIRIG_GRADIO_TIMEOUT_SECONDS=${UNIRIG_GRADIO_TIMEOUT_SECONDS:-900}
+      - UNIRIG_GRADIO_DOWNLOAD_TIMEOUT_SECONDS=${UNIRIG_GRADIO_DOWNLOAD_TIMEOUT_SECONDS:-900}
+      - UNIRIG_CONCURRENCY_LIMIT=${UNIRIG_CONCURRENCY_LIMIT:-1}
 
   frontend:
     environment:

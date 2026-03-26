@@ -116,11 +116,18 @@ class Settings(BaseSettings):
     flux_tpose_timeout_seconds: int = 120
 
     # 리깅 파이프라인 설정
+    rigging_provider: str = "blender"  # "blender" | "unirig"
     blender_path: str = ""
     rigging_scan_interval_seconds: int = 60
     rigging_max_retries: int = 3
     rigging_retry_face_reduction: float = 0.7
     rigging_target_face_count: int = 5000
+
+    # UniRig 설정 (Colab Gradio auto-rigging)
+    unirig_gradio_url: str = ""
+    unirig_gradio_timeout_seconds: int = 900
+    unirig_gradio_download_timeout_seconds: int = 900
+    unirig_concurrency_limit: int = 1
 
     # TRELLIS 재시도 설정
     trellis_max_retries: int = 3
@@ -163,6 +170,26 @@ class Settings(BaseSettings):
                 f"TRELLIS_PROVIDER는 {allowed} 중 하나여야 합니다. "
                 f"현재 값: '{value}'"
             )
+        return value
+
+    @field_validator("rigging_provider")
+    @classmethod
+    def validate_rigging_provider(cls, value: str) -> str:
+        """RIGGING_PROVIDER는 blender 또는 unirig만 허용한다."""
+        allowed = {"blender", "unirig"}
+        if value not in allowed:
+            raise ValueError(
+                f"RIGGING_PROVIDER는 {allowed} 중 하나여야 합니다. "
+                f"현재 값: '{value}'"
+            )
+        return value
+
+    @field_validator("unirig_concurrency_limit")
+    @classmethod
+    def validate_unirig_concurrency_limit(cls, value: int) -> int:
+        """UNIRIG_CONCURRENCY_LIMIT는 양수여야 한다."""
+        if value <= 0:
+            raise ValueError("UNIRIG_CONCURRENCY_LIMIT는 양수여야 합니다.")
         return value
 
     @field_validator("rigging_target_face_count")
