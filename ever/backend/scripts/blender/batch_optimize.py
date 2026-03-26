@@ -1,4 +1,4 @@
-"""assets/glb 디렉터리의 GLB를 일괄 최적화/리깅한다."""
+"""data/assets/glb 디렉터리의 GLB를 일괄 최적화/리깅한다."""
 
 from __future__ import annotations
 
@@ -107,12 +107,12 @@ def has_valid_output(output_path: Path) -> bool:
 
 
 def run_batch() -> int:
-    """assets/glb 아래 모든 GLB 파일을 순회 처리한다."""
+    """data/assets/glb 아래 모든 GLB 파일을 순회 처리한다."""
     configure_logging()
     script_dir = Path(__file__).resolve().parent
     project_root = script_dir.parents[2]
-    input_dir = project_root / "assets" / "glb"
-    output_dir = project_root / "assets" / "rigged"
+    input_dir = project_root / "data" / "assets" / "glb"
+    output_dir = project_root / "data" / "assets" / "rigged"
     optimize_script = script_dir / "optimize_and_rig_proximity.py"
     category = os.getenv("GARMENT_CATEGORY", "dress").strip() or "dress"
 

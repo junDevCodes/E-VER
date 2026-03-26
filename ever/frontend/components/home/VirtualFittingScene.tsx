@@ -2,6 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { Suspense } from "react";
+import { DEFAULT_GARMENT_ASSET } from "@/lib/ar/garmentAssetCatalog";
 import { useStoreBridge } from "@/lib/ar/storeBridge";
 import { useEverStore } from "@ssafy-mhk/e-ver";
 
@@ -13,15 +14,31 @@ const ARScene = dynamic(
   { ssr: false },
 );
 
-export default function VirtualFittingScene() {
-  const { activeAvatarUrl, activeGarmentUrl } = useEverStore();
-  useStoreBridge(activeGarmentUrl);
+interface VirtualFittingSceneProps {
+  garmentUrlOverride?: string | null;
+  enabled?: boolean;
+  className?: string;
+}
+
+export default function VirtualFittingScene({
+  garmentUrlOverride = null,
+  enabled = true,
+  className,
+}: VirtualFittingSceneProps) {
+  const activeGarmentUrl = useEverStore((state) => state.activeGarmentUrl);
+  const resolvedGarmentUrl = garmentUrlOverride ?? activeGarmentUrl;
+  const rootClassName = [
+    "h-full w-full pointer-events-none",
+    className ?? "absolute inset-0 z-10",
+  ].join(" ");
+
+  useStoreBridge(resolvedGarmentUrl, DEFAULT_GARMENT_ASSET.modelUrl);
 
   return (
-    <div className="absolute inset-0 z-10 h-full w-full pointer-events-none">
+    <div className={rootClassName}>
       <div className="h-full w-full pointer-events-auto">
         <Suspense fallback={null}>
-          <ARScene bodyPresetUrlOverride={activeAvatarUrl} />
+          <ARScene enabled={enabled} />
         </Suspense>
       </div>
     </div>

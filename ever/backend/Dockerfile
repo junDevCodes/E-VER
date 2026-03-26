@@ -52,12 +52,14 @@ RUN pip install -r requirements.txt
 COPY . .
 
 RUN mkdir -p \
-    /app/uploads \
-    /app/assets/glb \
-    /app/assets/rigged \
-    /app/assets/garments \
-    /app/assets/body-presets \
-    /app/assets/thumbnails
+    /app/data/uploads \
+    /app/data/avatar-sources \
+    /app/data/assets/glb \
+    /app/data/assets/rigged \
+    /app/data/assets/garments \
+    /app/data/assets/body-presets \
+    /app/data/assets/avatars \
+    /app/data/assets/thumbnails
 
 EXPOSE 8000
 

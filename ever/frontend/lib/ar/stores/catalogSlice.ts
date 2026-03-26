@@ -1,13 +1,13 @@
 /** 의류 카탈로그 상태 슬라이스. */
 import type { StateCreator } from 'zustand';
-import { resolveApiAssetUrl } from '@/lib/ar/api';
 import {
   resolveForegroundOcclusionProfile,
   type ForegroundOcclusionProfile,
 } from '@/lib/ar/compositing/occlusionProfile';
+import { DEFAULT_GARMENT_ASSET } from '@/lib/ar/garmentAssetCatalog';
 
-/** 기본 의류 GLB URL — API base를 통해 백엔드 정적 파일을 참조한다. */
-const DEFAULT_GARMENT_URL = resolveApiAssetUrl('/static/rigged/sample_20260311_rigged.glb');
+/** 기본 의류 GLB URL — showcase 의류 에셋 폴더의 기본 GLB를 사용한다. */
+const DEFAULT_GARMENT_URL = DEFAULT_GARMENT_ASSET.modelUrl;
 
 export interface CatalogSlice {
   garmentLoaded: boolean;
@@ -35,7 +35,7 @@ export const createCatalogSlice: StateCreator<CatalogSlice, [], [], CatalogSlice
   setGarmentScaleHint: (scaleHint) => set({ garmentScaleHint: scaleHint }),
   garmentOcclusionProfile: resolveForegroundOcclusionProfile({
     category: 'top',
-    name: '기본 샘플 의류',
+    name: DEFAULT_GARMENT_ASSET.name,
     assetUrl: DEFAULT_GARMENT_URL,
   }),
   setGarmentOcclusionProfile: (profile) => set({ garmentOcclusionProfile: profile }),
