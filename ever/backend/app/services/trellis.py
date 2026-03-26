@@ -184,6 +184,9 @@ async def _run_bearer_pipeline(
 async def _run_gradio_pipeline(
     image_path: Path,
     output_glb_path: Path,
+    *,
+    decimation_target: int = 5000,
+    texture_size: int = 2048,
 ) -> bool:
     """Gradio Colab으로 TRELLIS 전체 흐름을 실행한다.
 
@@ -213,8 +216,8 @@ async def _run_gradio_pipeline(
         7.5,                            # 4: ss_guidance
         7.5,                            # 5: slat_guidance
         1.0,                            # 6: tex_guidance
-        5000,                           # 7: decimation_target
-        2048,                           # 8: texture_size
+        decimation_target,              # 7: decimation_target
+        texture_size,                   # 8: texture_size
         api_name="/generate",
         timeout_seconds=settings.trellis_gradio_timeout_seconds,
         download_files=False,
@@ -265,16 +268,33 @@ async def run_trellis_pipeline(
     garment_id: uuid.UUID,
     image_path: Path,
     output_glb_path: Path,
+    *,
+    profile: str = "legacy_split_garment",
 ) -> bool:
-    """TRELLIS 전체 흐름: provider에 따라 Bearer 또는 Gradio를 사용한다."""
+    """TRELLIS 전체 흐름: provider에 따라 Bearer 또는 Gradio를 사용한다.
+
+    profile: 'legacy_split_garment' (5000 faces) 또는 'fullbody_person' (원본 보존)
+    """
     settings = get_settings()
     provider = settings.trellis_provider
+
+    # Profile-based parameters
+    if profile == "fullbody_person":
+        decimation = 100000  # effectively no decimation
+        texture = 2048
+        logger.info("TRELLIS profile=fullbody_person: decimation=%d", decimation)
+    else:
+        decimation = 5000
+        texture = 2048
 
     try:
         if provider == "bearer":
             return await _run_bearer_pipeline(image_path, output_glb_path)
         if provider == "gradio":
-            return await _run_gradio_pipeline(image_path, output_glb_path)
+            return await _run_gradio_pipeline(
+                image_path, output_glb_path,
+                decimation_target=decimation, texture_size=texture,
+            )
 
         logger.error("TRELLIS provider '%s' 미지원", provider)
         return False

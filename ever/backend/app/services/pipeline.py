@@ -540,54 +540,70 @@ async def run_full_pipeline(
                 asset_error_message=None,
             )
 
-            # ── flux2-tpose 단계 (선택) ──
+            # ── pipeline mode 확인 ──
+            pipeline_mode = await _resolve_pipeline_mode(garment_id)
+
+            # ── flux2-tpose 단계 (legacy_split에서만 — full-body에서는 skip) ──
             trellis_input_image = resolved_front
-            try:
-                from app.services.flux_tpose import convert_to_tpose, is_flux_tpose_configured
-
-                if is_flux_tpose_configured():
-                    logger.info("flux2-tpose 변환 시작: garment_id=%s", garment_id)
-                    tpose_front, tpose_back, info = await convert_to_tpose(
-                        resolved_front, back_path
+            if pipeline_mode == "fullbody_uppermask":
+                logger.info(
+                    "full-body mode: flux2-tpose 건너뜀: garment_id=%s", garment_id
+                )
+            else:
+                try:
+                    from app.services.flux_tpose import (
+                        convert_to_tpose,
+                        is_flux_tpose_configured,
                     )
-                    trellis_input_image = tpose_front
-                    logger.info("flux2-tpose 완료: %s", info)
 
-                    # internal tpose 이미지 저장
-                    async with database.async_session_factory() as tpose_db:
-                        await garment_service.upsert_internal_tpose_images(
-                            tpose_db,
-                            garment_uuid,
-                            tpose_front,
-                            tpose_back,
+                    if is_flux_tpose_configured():
+                        logger.info(
+                            "flux2-tpose 변환 시작: garment_id=%s", garment_id
                         )
-                        await tpose_db.commit()
-            except Exception as exc:
-                # flux configured인데 실패 → 즉시 실패 (원본 폴백 금지)
-                from app.services.flux_tpose import is_flux_tpose_configured
+                        tpose_front, tpose_back, info = await convert_to_tpose(
+                            resolved_front, back_path
+                        )
+                        trellis_input_image = tpose_front
+                        logger.info("flux2-tpose 완료: %s", info)
 
-                if is_flux_tpose_configured():
-                    message = f"flux2-tpose 변환 실패: {exc}"
-                    logger.error(message)
-                    await _update_pipeline_state(
-                        garment_uuid,
-                        PipelineStage.RIGGING_FAILED,
-                        asset_error_message=message,
-                    )
-                    await _increment_pipeline_retry_count(garment_uuid)
-                    raise RuntimeError(message) from exc
-                # flux 미설정이면 원본 그대로 진행
+                        async with database.async_session_factory() as tpose_db:
+                            await garment_service.upsert_internal_tpose_images(
+                                tpose_db,
+                                garment_uuid,
+                                tpose_front,
+                                tpose_back,
+                            )
+                            await tpose_db.commit()
+                except Exception as exc:
+                    from app.services.flux_tpose import is_flux_tpose_configured
+
+                    if is_flux_tpose_configured():
+                        message = f"flux2-tpose 변환 실패: {exc}"
+                        logger.error(message)
+                        await _update_pipeline_state(
+                            garment_uuid,
+                            PipelineStage.RIGGING_FAILED,
+                            asset_error_message=message,
+                        )
+                        await _increment_pipeline_retry_count(garment_uuid)
+                        raise RuntimeError(message) from exc
 
             # ── TRELLIS 단계 ──
             trellis_max = settings.trellis_max_retries
             backoff_base = settings.trellis_retry_backoff_base_seconds
             trellis_success = False
 
+            trellis_profile = (
+                "fullbody_person" if pipeline_mode == "fullbody_uppermask"
+                else "legacy_split_garment"
+            )
+
             for attempt in range(trellis_max):
                 success = await trellis_service.run_trellis_pipeline(
                     garment_uuid,
                     trellis_input_image,
                     input_glb_path,
+                    profile=trellis_profile,
                 )
 
                 if success:
