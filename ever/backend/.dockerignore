@@ -2,6 +2,7 @@ __pycache__/
 *.pyc
 *.pyo
 .pytest_cache/
+.coverage
 .ruff_cache/
 .mypy_cache/
 .env
@@ -11,6 +12,7 @@ __pycache__/
 .vscode/
 .idea/
 tests/
+scripts/mhr/mhr_assets/
 venv/
 .venv/
 ever.db
