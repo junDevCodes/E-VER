@@ -416,24 +416,22 @@ async def seed_admin_user(
     password: str = DEFAULT_ADMIN_PASSWORD,
     name: str = DEFAULT_ADMIN_NAME,
 ) -> User:
-    """개발용 관리자 계정을 생성하거나 최신 상태로 맞춘다."""
+    """개발용 관리자 계정을 생성한다. 이미 존재하면 건너뛴다."""
     normalized_email = _normalize_email(email)
     existing_user = await get_user_by_email(db, normalized_email, with_auth=True)
 
-    if existing_user is None:
-        user = User(
-            email=normalized_email,
-            name=name,
-            role=UserRole.ADMIN.value,
-            is_active=True,
-        )
-        db.add(user)
-        await db.flush()
-    else:
-        user = existing_user
-        user.name = name
-        user.role = UserRole.ADMIN.value
-        user.is_active = True
+    if existing_user is not None:
+        logger.info("관리자 시드 계정이 이미 존재합니다: %s", normalized_email)
+        return existing_user
+
+    user = User(
+        email=normalized_email,
+        name=name,
+        role=UserRole.ADMIN.value,
+        is_active=True,
+    )
+    db.add(user)
+    await db.flush()
 
     await _create_or_update_user_credential(
         db,

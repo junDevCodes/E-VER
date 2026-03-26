@@ -20,6 +20,7 @@ from app.models.sdk_config import SdkConfig
 from app.schemas.garment import (
     FabricPhysicsResponse,
     GarmentDetailResponse,
+    GarmentImageResponse,
     GarmentListResponse,
     GarmentResponse,
     GarmentSizeResponse,
@@ -78,6 +79,12 @@ async def sdk_get_garment(
     response.variants = variants
     response.sizes = sizes
     response.fabric_physics = FabricPhysicsResponse(**to_dict(physics))
+
+    # internal 이미지(tpose_*) 숨김 — source-only 목록으로 명시적 덮어쓰기
+    public_images = await garment_service.list_public_garment_images(db, garment_id)
+    response.images = [
+        GarmentImageResponse.model_validate(img) for img in public_images
+    ]
     return response
 
 

@@ -30,6 +30,13 @@ MEASUREMENT_DIR = PROJECT_ROOT / "measurement"
 AVATAR_ASSETS_DIR = ASSETS_DIR / "avatars"
 AVATAR_SOURCE_DIR = PROJECT_ROOT / "data" / "avatar-sources"
 
+# 내부 에셋 랩 — /data/assets 밖에 격리
+INTERNAL_ASSET_LAB_DIR = _resolve_path_from_env(
+    "INTERNAL_ASSET_LAB_DIR",
+    PROJECT_ROOT / "data" / "internal-lab",
+)
+INTERNAL_ASSET_LAB_JOBS_DIR = INTERNAL_ASSET_LAB_DIR / "jobs"
+
 
 def ensure_directories() -> None:
     """필요한 디렉토리가 없으면 생성한다. 앱 기동 시 호출한다."""
@@ -42,6 +49,8 @@ def ensure_directories() -> None:
         THUMBNAIL_ASSETS_DIR,
         AVATAR_ASSETS_DIR,
         AVATAR_SOURCE_DIR,
+        INTERNAL_ASSET_LAB_DIR,
+        INTERNAL_ASSET_LAB_JOBS_DIR,
     ):
         directory.mkdir(parents=True, exist_ok=True)
 
@@ -100,6 +109,7 @@ class Settings(BaseSettings):
     trellis_provider: str = ""
     trellis_gradio_url: str = ""
     trellis_gradio_timeout_seconds: int = 300
+    trellis_gradio_download_timeout_seconds: int = 300
 
     # flux2-tpose 설정 (Colab Gradio T-pose 정규화)
     flux_tpose_api_url: str = ""
@@ -124,14 +134,22 @@ class Settings(BaseSettings):
     sam3d_api_url: str = ""
     sam3d_timeout_seconds: int = 180
 
+    # --- 내부 에셋 랩 ---
+    internal_asset_lab_enabled: bool = False
+    internal_asset_lab_retention_hours: int = 72
+    internal_asset_lab_heartbeat_seconds: int = 3
+    internal_asset_lab_stale_seconds: int = 45
+    internal_asset_lab_default_run_rigging: bool = False
+    internal_asset_lab_max_bundle_size_mb: int = 1024
+
     # --- E2E 제어 플래그 ---
     # front 업로드 시 파이프라인 자동 트리거 (기본: 활성)
     auto_pipeline_on_front_upload: bool = True
     # 백그라운드 스캐너 (기본: 활성)
     background_scanner_enabled: bool = True
-    # 시드 분리: admin만 / 데모 데이터 포함 (기본: 둘 다 활성)
-    startup_seed_admin_enabled: bool = True
-    startup_seed_demo_data_enabled: bool = True
+    # 시드 분리: admin만 / 데모 데이터 포함 (기본: 비활성 — dev/e2e에서 opt-in)
+    startup_seed_admin_enabled: bool = False
+    startup_seed_demo_data_enabled: bool = False
     # E2E 전용: register 응답에 이메일 인증 토큰 노출 (기본: 비활성)
     e2e_expose_verify_token: bool = False
 

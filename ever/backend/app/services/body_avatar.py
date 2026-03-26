@@ -157,7 +157,7 @@ async def generate_body_avatar(
 
             return avatar
 
-        except (ServiceUnavailableError, ConflictError):
+        except ConflictError:
             raise
         except Exception as exc:
             avatar.status = "failed"

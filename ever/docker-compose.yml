@@ -46,7 +46,7 @@ services:
     environment:
       - DATABASE_URL=postgresql+asyncpg://ever:${DB_PASSWORD}@db:5432/ever_db
       - REDIS_URL=redis://:${REDIS_PASSWORD:?REDIS_PASSWORD must be set}@redis:6379/0
-      - JWT_SECRET_KEY=${JWT_SECRET_KEY}
+      - SECRET_KEY=${SECRET_KEY}
       - UPLOAD_DIR=/data/uploads
       - ASSETS_DIR=/data/assets
       - BLENDER_PATH=/usr/local/bin/blender

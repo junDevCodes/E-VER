@@ -332,6 +332,7 @@ async def run_asset_pipeline(
         PipelineStage.RIGGING_FAILED,
         asset_error_message=last_error_message,
     )
+    await _increment_pipeline_retry_count(garment_uuid)
     raise RuntimeError(last_error_message)
 
 
@@ -410,6 +411,7 @@ async def run_full_pipeline(
                         PipelineStage.RIGGING_FAILED,
                         asset_error_message=message,
                     )
+                    await _increment_pipeline_retry_count(garment_uuid)
                     raise RuntimeError(message) from exc
                 # flux 미설정이면 원본 그대로 진행
 
