@@ -115,7 +115,7 @@ function isBoneVisible(
   );
 }
 
-interface PoseApplicationRefs {
+export interface PoseApplicationRefs {
   clockRef: MutableRefObject<THREE.Timer>;
   prevRotationsRef: MutableRefObject<Map<string, THREE.Quaternion>>;
 }
