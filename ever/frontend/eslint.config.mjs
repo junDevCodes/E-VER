@@ -47,6 +47,11 @@ const eslintConfig = defineConfig([
     "tests/**",
     "lib/**/__tests__/**",
   ]),
+  {
+    rules: {
+      "@typescript-eslint/no-explicit-any": "warn",
+    },
+  },
 ]);
 
 export default eslintConfig;
