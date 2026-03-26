@@ -1,43 +1,133 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import Image from "next/image";
 import { LINKS } from "./constants";
 import { useFilmTransition } from "@/hooks/useFilmTransition";
 import Css3DFilmRoll from "@/components/common/icons/Css3DFilmRoll";
 
 const NAV_CONFIG: Record<string, { main: string; hidden: string; slide: number }> = {
-  "/": { main: "HOME", hidden: "E-VER", slide: 80 },
-  "/docs/sdk": { main: "DOCS", hidden: "READ", slide: 80 },
-  "/team": { main: "TEAM", hidden: "JOIN", slide: 70 },
-  "/panel": { main: "HUB", hidden: "CREW", slide: 80 },
+  "/": { main: "HOME", hidden: "E-VER", slide: 74 },
+  "/docs/sdk": { main: "DOCS", hidden: "READ", slide: 79 },
+  "/team": { main: "TEAM", hidden: "JOIN", slide: 73 },
+  "/panel": { main: "HUB", hidden: "CREW", slide: 88 },
 };
 
-const DEMO_CONFIG = { main: "DEMO", hidden: "ENTER", slide: 75 };
+const DEMO_CONFIG = { main: "DEMO", hidden: "ENTER", slide: 94 };
 
 export default function Sidebar() {
-  const { triggerTransition, isActive, targetHref } = useFilmTransition();
+  const { triggerTransition, isActive, targetHref, originRect, step } = useFilmTransition();
   const [hoveredPath, setHoveredPath] = useState<string | null>(null);
+
+  const [windowSize, setWindowSize] = useState({ w: 0, h: 0 });
+  useEffect(() => {
+    setWindowSize({ w: window.innerWidth, h: window.innerHeight });
+  }, []);
 
   const handleClick = (e: React.MouseEvent<HTMLButtonElement>, href: string) => {
     e.preventDefault();
-    const rollEl = e.currentTarget.querySelector('.film-roll-trigger');
-    if (rollEl) {
-      const rect = rollEl.getBoundingClientRect();
-      triggerTransition(href, {
-        top: rect.top,
-        left: rect.left,
-        width: rect.width,
-        height: rect.height,
-      });
-    } else {
-      triggerTransition(href);
-    }
+    if (isActive) return;
+    const rect = e.currentTarget.getBoundingClientRect(); 
+    triggerTransition(href, {
+      top: rect.top,
+      left: rect.left,
+      width: rect.width,
+      height: rect.height,
+    });
   };
+
+  const isExtendingGlobal = step === "extend_to_sidebar";
+  const isReturningGlobal = step === "return_to_origin" || step === "brighten";
+  const targetY = windowSize.h / 2 + 15;
+  const currentY = originRect ? originRect.top + originRect.height / 2 : 0;
+  const diffY = isActive && originRect && windowSize.h > 0 && !isReturningGlobal ? targetY - currentY : 0;
 
   const renderNavButton = (href: string, config: { main: string; hidden: string; slide: number }, isDemoBtn = false) => {
     const isTarget = isActive && targetHref === href;
     const isHovered = hoveredPath === href;
+
+    const isFlight = step === "capture_and_detach" || step === "flight_and_dock";
+    const isRewind = step === "rewind_at_dock" || step === "dim_and_navigate";
+    const isExtending = step === "extend_to_sidebar";
+    const isReturning = step === "return_to_origin" || step === "brighten";
+
+    const chamberCenterX = Math.floor(windowSize.w / 2) - 195;
+    const dockLeft = chamberCenterX - 60;
+
+    const baseScale = isDemoBtn ? 0.714 : 0.85;
+    const flightScale = isDemoBtn ? 0.85 : 1.0;
+    
+    // [Fix] DEMO 버튼과 일반 버튼의 출발 Y/X 좌표 분기 논리 복구
+    const originLeft = "203px";
+
+    // [Fix] 시각적 클리핑을 막기 위한 DEMO hover 폭 증가
+    let targetWidthStr = isHovered ? (isDemoBtn ? "248px" : "220px") : (isDemoBtn ? "110px" : "140px");
+    let targetLeftStr = originLeft;
+    let targetTopStr = isDemoBtn ? "-35px" : "-25px";
+    
+    // [Fix] 외부 wrapper에는 scale과 translate만 남겨, Css3DFilmRoll의 내부 rotateY(690deg)와 충돌 차단
+    let targetTransform = `scale(${baseScale})`;
+    
+    let textTranslateX = isHovered ? `translateX(${config.slide}px)` : "translateX(0px)";
+    let stripLeft = "0px";
+
+    if (isTarget && isActive) {
+      if (isFlight) {
+        targetWidthStr = `${chamberCenterX}px`;
+        targetTransform = `scale(${flightScale})`;
+        targetLeftStr = `${dockLeft}px`;
+        textTranslateX = `translateX(${config.slide}px)`;
+      } else if (isRewind) {
+        targetWidthStr = "0px";
+        targetTransform = `scale(${flightScale}) translateY(2px)`;
+        targetLeftStr = `${dockLeft}px`;
+        stripLeft = `${dockLeft}px`;
+        // [Fix] 스트립 좌측 X가 우측으로 날아갈 때(dockLeft), 텍스트 컨테이너 내부는 역방향 보완값을 꽂아서 정지한 것처럼 착시 형성!
+        textTranslateX = `translateX(calc(${config.slide}px - ${dockLeft}px))`;
+      } else if (step === "extend_to_sidebar") {
+        // 필름이 롤(dockLeft)에서 사이드바(0)까지 펼쳐짐 — 롤 고정, 텍스트 없음
+        targetWidthStr = `${dockLeft}px`;
+        targetTransform = `scale(${flightScale})`;
+        targetLeftStr = `${dockLeft}px`;
+        stripLeft = "0px";
+        textTranslateX = "translateX(0px)";
+      } else if (step === "return_to_origin") {
+        // 롤이 되감으며 originLeft로 복귀, 스트립 수축
+        targetWidthStr = isDemoBtn ? "248px" : "220px";
+        targetTransform = `scale(${baseScale})`;
+        targetLeftStr = originLeft;
+        stripLeft = "0px";
+        textTranslateX = "translateX(0px)";
+      } else if (step === "brighten") {
+        targetWidthStr = isDemoBtn ? "110px" : "140px";
+        targetTransform = `scale(${baseScale})`;
+        targetLeftStr = originLeft;
+        stripLeft = "0px";
+        textTranslateX = "translateX(0px)";
+      }
+    }
+
+    const btnOpacity = isActive && !isTarget && !isReturning ? 0 : 1;
+
+    const stripTransition = isTarget
+      ? isRewind
+        ? "width 400ms cubic-bezier(0.4, 0, 0.2, 1), left 400ms cubic-bezier(0.4, 0, 0.2, 1)"
+        : isExtending
+        ? "width 400ms cubic-bezier(0.2, 1, 0.4, 1), left 400ms cubic-bezier(0.2, 1, 0.4, 1)"
+        : isReturning
+        ? "width 600ms cubic-bezier(0.2, 1, 0.4, 1), left 600ms cubic-bezier(0.2, 1, 0.4, 1)"
+        : "width 600ms cubic-bezier(0.2, 1, 0.4, 1), left 600ms cubic-bezier(0.2, 1, 0.4, 1)"
+      : "width 800ms cubic-bezier(0.2, 1, 0.4, 1), left 0s";
+
+    const rollTransition = isTarget
+      ? isRewind
+        ? "all 400ms cubic-bezier(0.4, 0, 0.2, 1)"
+        : isExtending
+        ? "all 400ms cubic-bezier(0.2, 1, 0.4, 1)"
+        : isReturning
+        ? "all 600ms cubic-bezier(0.2, 1, 0.4, 1)"
+        : "all 600ms cubic-bezier(0.2, 1, 0.4, 1)"
+      : "none";
 
     return (
       <button
@@ -45,33 +135,38 @@ export default function Sidebar() {
         onClick={(e) => handleClick(e, href)}
         onMouseEnter={() => setHoveredPath(href)}
         onMouseLeave={() => setHoveredPath(null)}
-        className={`relative w-full cursor-pointer group flex items-center ${isDemoBtn ? "h-[50px] mb-0" : "h-[70px] mb-4"}`}
+        className={`relative w-full cursor-pointer group flex items-center ${isDemoBtn ? "h-[50px] mb-0" : "h-[70px] mb-4"} ${isTarget ? "z-50" : "z-10"}`}
+        style={{
+          opacity: btnOpacity,
+          transition: "opacity 0.5s"
+        }}
       >
         <div
           className="absolute left-0 h-full overflow-hidden z-10"
           style={{
-            width: isHovered
-              ? (isDemoBtn ? "190px" : "220px")
-              : (isDemoBtn ? "110px" : "140px"),
-            transition: "width 800ms cubic-bezier(0.2, 1, 0.4, 1)"
+            width: targetWidthStr,
+            left: stripLeft,
+            transition: stripTransition,
           }}
         >
           <div
-            className="absolute top-0 w-[500px] h-full"
+            className="absolute top-0 w-[1200px] h-full"
             style={{
               left: "-250px",
-              transform: isHovered ? `translateX(${config.slide}px)` : "translateX(0px)",
+              transform: textTranslateX,
               backgroundImage: "url('/images/film.png')",
               backgroundSize: "auto 100%",
               backgroundRepeat: "repeat-x",
               backgroundPosition: "100px center",
-              transition: "transform 800ms cubic-bezier(0.2, 1, 0.4, 1)"
+              transition: (isTarget && isRewind) 
+                ? "transform 400ms cubic-bezier(0.4, 0, 0.2, 1)"
+                : "transform 800ms cubic-bezier(0.2, 1, 0.4, 1)"
             }}
           >
             <div className="absolute top-0 h-full flex items-center" style={{ left: isDemoBtn ? "275px" : "282px" }}>
               <span
-                className={`absolute right-[100%] text-[#F0EBD8] font-bold whitespace-nowrap drop-shadow-[2px_2px_4px_rgba(0,0,0,0.8)] ${isDemoBtn ? "mr-[15px] text-[20px] tracking-[2px]" : "mr-[18px] text-[26px] tracking-[3px]"}`}
-                style={{ opacity: isHovered ? 1 : 0, transition: "opacity 0ms" }}
+                className={`absolute right-[100%] text-[#F0EBD8] font-bold whitespace-nowrap drop-shadow-[2px_2px_4px_rgba(0,0,0,0.8)] ${isDemoBtn ? "mr-[10px] text-[20px] tracking-[2px]" : "mr-[12px] text-[26px] tracking-[3px]"}`}
+                style={{ opacity: (isHovered || (isTarget && (isFlight || isRewind))) ? 1 : 0, transition: "opacity 0ms" }}
               >
                 {config.hidden}
               </span>
@@ -83,19 +178,20 @@ export default function Sidebar() {
         </div>
 
         <div
-          className={`film-roll-trigger absolute z-20 perspective-[1200px] pointer-events-none ${
-            isTarget ? 'opacity-0' : 'opacity-100'
-          }`}
+          className="film-roll-trigger absolute z-20 perspective-[1200px] pointer-events-none opacity-100"
           style={{
-            transition: isTarget ? "opacity 0ms" : "opacity 0ms 500ms",
-            ...(isDemoBtn
-              ? { left: "170px", top: "-18px", transform: "scale(0.714)", transformOrigin: 'top left' }
-              : { left: "188px", top: "-25px", transform: "scale(1)", transformOrigin: 'top left' })
+            transition: rollTransition,
+            left: targetLeftStr,
+            top: targetTopStr,
+            transformOrigin: "50% 50%",
+            transform: targetTransform,
           }}
         >
-          <Css3DFilmRoll 
-            isHovered={isHovered} 
-            isTransitioning={isTarget} 
+          <Css3DFilmRoll
+            isHovered={isHovered || isTarget}
+            isTransitioning={isTarget}
+            isRewinding={isTarget && isRewind}
+            isReversing={isTarget && isReturningGlobal}
           />
         </div>
       </button>
@@ -103,9 +199,24 @@ export default function Sidebar() {
   };
 
   return (
-    <aside className="h-full bg-[#F0EBD8] dark:bg-[#DCD5C3] dark:bg-blend-multiply bg-[url('/images/nav-bg.svg')] bg-cover bg-center shrink-0 py-[12px] w-[248px] z-50 content-center overflow-visible shadow-[5px_0_15px_rgba(0,0,0,0.5)]">
-      <div className="flex flex-col gap-[70px] h-full max-h-160">
-        <div className="h-20 w-full flex items-center justify-center bg-[url('/images/film.png')] bg-cover bg-center relative shrink-0">
+    <aside className="h-full bg-[#F0EBD8] dark:bg-[#DCD5C3] dark:bg-blend-multiply bg-[url('/images/nav-bg.svg')] bg-cover bg-center shrink-0 py-[12px] w-[248px] z-50 content-center overflow-visible relative">
+      <div 
+        className="flex flex-col gap-[70px] h-full max-h-160 relative"
+        style={{
+          transform: isActive ? `translateY(${diffY}px)` : "translateY(0px)",
+          transition: "transform 600ms cubic-bezier(0.2, 1, 0.4, 1)"
+        }}
+      >
+        {/* [Fix] Inner Dim Overlay를 flex-col(transform 생성) 컨텍스트 내부에 배치하여, 하위 아이템(z-10, z-50)과 동일 덱킹 컨텍스트에서 오직 원거리 버튼들만 가려지도록 안전하게 설계 */}
+        <div 
+          className="absolute top-[-100vh] bottom-[-100vh] left-[-20px] right-[-20px] bg-[#1e1e1e] z-[15] pointer-events-none"
+          style={{
+            opacity: step === "dim_and_navigate" || step === "extend_to_sidebar" || step === "return_to_origin" ? 0.7 : 0,
+            transition: "opacity 300ms ease-out"
+          }}
+        />
+
+        <div className="h-20 w-full flex items-center justify-center bg-[url('/images/film.png')] bg-cover bg-center relative shrink-0 z-10">
           <div className="w-[210px] relative h-full">
             <Image
               src="/images/logo.png"
