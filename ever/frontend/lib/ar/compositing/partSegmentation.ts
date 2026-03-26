@@ -4,21 +4,45 @@ export interface CategoryMaskSnapshot {
   height: number;
 }
 
-// 얼굴/머리카락만 복원 — bodyskin(팔/손)은 256x256 저해상도에서 경계가 흐릿해 제외
-const TARGET_LABEL_PATTERNS = ['hair', 'faceskin'] as const;
+// 전경 복원 대상: 머리카락, 얼굴 피부, 바디 피부(팔/손 포함)
+const ALWAYS_SELECT_PATTERNS = ['hair', 'faceskin'] as const;
 
 function normalizeLabel(label: string): string {
   return label.toLowerCase().replace(/[^a-z0-9]+/g, '');
 }
 
-/** 전경 복원에 사용할 카테고리 인덱스를 고른다. */
+/** 전경 복원에 사용할 카테고리 인덱스를 고른다.
+ *  bodyskin이 있으면 일반 skin은 중복 선택하지 않는다. */
 export function resolveForegroundCategoryIndexes(labels: string[]): number[] {
   const normalizedLabels = labels.map(normalizeLabel);
-  return normalizedLabels.flatMap((label, index) => {
-    return TARGET_LABEL_PATTERNS.includes(label as (typeof TARGET_LABEL_PATTERNS)[number])
-      ? [index]
-      : [];
-  });
+  const result: number[] = [];
+  let skinIndex = -1;
+  let bodySkinIndex = -1;
+
+  for (let i = 0; i < normalizedLabels.length; i += 1) {
+    const label = normalizedLabels[i];
+
+    if (
+      ALWAYS_SELECT_PATTERNS.includes(
+        label as (typeof ALWAYS_SELECT_PATTERNS)[number],
+      )
+    ) {
+      result.push(i);
+    } else if (label === 'bodyskin') {
+      bodySkinIndex = i;
+    } else if (label === 'skin') {
+      skinIndex = i;
+    }
+  }
+
+  // bodyskin이 있으면 우선 선택, 없으면 skin 폴백
+  if (bodySkinIndex !== -1) {
+    result.push(bodySkinIndex);
+  } else if (skinIndex !== -1) {
+    result.push(skinIndex);
+  }
+
+  return result.sort((a, b) => a - b);
 }
 
 /** category mask에서 전경 복원용 alpha 이미지를 만든다. */
