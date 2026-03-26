@@ -1,0 +1,42 @@
+{
+  "_comment": "MHR 126-bone (SAM3D Body) → UniRig 52-bone mapping for webcam VTON",
+  "_usage": "팀 pose-mapper가 MHR bone name으로 quaternion 생성 → 이 테이블로 UniRig bone_N에 적용",
+
+  "mhr_to_unirig": {
+    "root":      { "unirig": "bone_0",  "idx": 0,  "desc": "골반" },
+    "c_spine0":  { "unirig": "bone_1",  "idx": 1,  "desc": "허리 아래" },
+    "c_spine1":  { "unirig": "bone_2",  "idx": 2,  "desc": "허리 위 (MHR에서 identity)" },
+    "c_spine2":  { "unirig": "bone_3",  "idx": 3,  "desc": "가슴 (MHR에서 identity)" },
+    "c_neck":    { "unirig": "bone_4",  "idx": 4,  "desc": "목" },
+    "c_head":    { "unirig": "bone_5",  "idx": 5,  "desc": "머리" },
+    "l_clavicle":{ "unirig": "bone_6",  "idx": 6,  "desc": "왼쪽 쇄골 (MHR에서 identity)" },
+    "l_uparm":   { "unirig": "bone_7",  "idx": 7,  "desc": "왼쪽 어깨" },
+    "l_lowarm":  { "unirig": "bone_8",  "idx": 8,  "desc": "왼쪽 팔꿈치" },
+    "l_wrist":   { "unirig": "bone_9",  "idx": 9,  "desc": "왼쪽 손목" },
+    "r_clavicle":{ "unirig": "bone_25", "idx": 25, "desc": "오른쪽 쇄골 (MHR에서 identity)" },
+    "r_uparm":   { "unirig": "bone_26", "idx": 26, "desc": "오른쪽 어깨" },
+    "r_lowarm":  { "unirig": "bone_27", "idx": 27, "desc": "오른쪽 팔꿈치" },
+    "r_wrist":   { "unirig": "bone_28", "idx": 28, "desc": "오른쪽 손목" },
+    "l_upleg":   { "unirig": "bone_44", "idx": 44, "desc": "왼쪽 엉덩이" },
+    "l_lowleg":  { "unirig": "bone_45", "idx": 45, "desc": "왼쪽 무릎" },
+    "l_foot":    { "unirig": "bone_46", "idx": 46, "desc": "왼쪽 발목" },
+    "r_upleg":   { "unirig": "bone_48", "idx": 48, "desc": "오른쪽 엉덩이" },
+    "r_lowleg":  { "unirig": "bone_49", "idx": 49, "desc": "오른쪽 무릎" },
+    "r_foot":    { "unirig": "bone_50", "idx": 50, "desc": "오른쪽 발목" }
+  },
+
+  "controlled_bones_16": [
+    "root", "c_spine0", "c_neck", "c_head",
+    "l_uparm", "l_lowarm", "l_wrist",
+    "r_uparm", "r_lowarm", "r_wrist",
+    "l_upleg", "l_lowleg", "l_foot",
+    "r_upleg", "r_lowleg", "r_foot"
+  ],
+
+  "notes": {
+    "rest_pose_difference": "MHR은 A-pose (팔 48도), UniRig은 T-pose. 초기 quaternion 오프셋 보정 필요할 수 있음",
+    "identity_bones": "MHR의 clavicle, wrist_twist, spine1~3은 identity 처리. UniRig에는 대응 bone이 있지만 rotation은 그대로 전달",
+    "finger_bones": "UniRig bone_10~24 (L fingers), bone_29~43 (R fingers)은 MHR controlled bones에 없음. 기본 rest pose 유지",
+    "scale_matching": "웹캠 사람 크기 ↔ 아바타 크기 매칭: MediaPipe shoulder width로 스케일 계산"
+  }
+}
