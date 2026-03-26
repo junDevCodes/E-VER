@@ -95,10 +95,11 @@ describe('trackedGarmentMotion', () => {
 
     expect(result).not.toBeNull();
     expect(result?.facingState.zone).toBe('front');
+    // 안정 어깨 폭 보정(torso fallback) 반영: baseScale=1.22, position.y=-0.22
     expect(root.position.x).toBeCloseTo(0);
-    expect(root.position.y).toBeCloseTo(0);
-    expect(root.scale.x).toBeCloseTo(1);
-    expect(root.scale.y).toBeCloseTo(1);
+    expect(root.position.y).toBeCloseTo(-0.22);
+    expect(root.scale.x).toBeCloseTo(1.22);
+    expect(root.scale.y).toBeCloseTo(1.22);
   });
 
   it('world landmark가 있으면 world 좌표계를 우선 사용해야 한다', () => {
