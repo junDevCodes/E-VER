@@ -122,7 +122,7 @@ class Settings(BaseSettings):
     # Colab GPU 서버 설정 (2D 이미지 피팅)
     colab_gpu_url: str = ""
     colab_gpu_api_key: str = ""
-    colab_gpu_timeout_seconds: int = 120
+    colab_gpu_timeout_seconds: int = 300
     colab_gpu_generate_timeout_seconds: int = 10
     colab_gpu_poll_interval_seconds: int = 3
     colab_gpu_poll_max_seconds: int = 180
