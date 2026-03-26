@@ -252,6 +252,7 @@ async def prepare_generate_3d_request(
 
     garment.asset_status = AssetStatus.TRELLIS_PENDING.value
     garment.asset_error_message = None
+    garment.pipeline_mode = "fullbody_uppermask"  # generate-3d는 full-body 경로
     garment.updated_at = _now()
     await db.flush()
 

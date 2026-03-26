@@ -56,6 +56,10 @@ class Garment(Base):
             ")",
             name="ck_garments_occlusion_hint",
         ),
+        CheckConstraint(
+            "pipeline_mode IN ('legacy_split', 'fullbody_uppermask')",
+            name="ck_garments_pipeline_mode",
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -82,6 +86,12 @@ class Garment(Base):
         default="uploaded",
     )
     asset_error_message: Mapped[str | None] = mapped_column(Text)
+    pipeline_mode: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default="legacy_split",
+        server_default="legacy_split",
+    )
     pipeline_retry_count: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default="0",
     )

@@ -31,6 +31,17 @@ class AssetStatus(str, Enum):
     READY = "ready"
 
 
+class PipelineMode(str, Enum):
+    """의류 3D 생성 파이프라인 모드를 나타낸다.
+
+    legacy_split: 기존 경로 (flux tpose + Trellis 의류 + Blender 리깅)
+    fullbody_uppermask: 새 경로 (Trellis 전신 + UniRig + AI 마스킹)
+    """
+
+    LEGACY_SPLIT = "legacy_split"
+    FULLBODY_UPPERMASK = "fullbody_uppermask"
+
+
 # 레거시 별칭 — 기존 코드 호환용 (점진적 제거 예정)
 PipelineStage = AssetStatus
 
