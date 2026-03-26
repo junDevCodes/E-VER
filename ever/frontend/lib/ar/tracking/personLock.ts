@@ -1,4 +1,5 @@
 import type { NormalizedLandmark } from '@mediapipe/tasks-vision';
+import type { VisibleNormalizedRegion } from '@/lib/ar/compositing/videoCover';
 
 export interface NormalizedRect {
   x: number;
@@ -231,6 +232,60 @@ export function selectLockedPoseCandidate(
   }
 
   return allowRelock ? sortedByPriority[0] : null;
+}
+
+/** 상체 중심 좌표 계산에 사용할 랜드마크 인덱스 (어깨 + 힙). */
+const TORSO_CENTER_INDICES = [11, 12, 23, 24];
+const MIN_TORSO_LANDMARKS_FOR_CHECK = 2;
+const TORSO_VISIBILITY_THRESHOLD = 0.3;
+
+/** 후보의 상체 중심이 가시 영역 안에 있는지 확인한다. */
+export function isCandidateInVisibleRegion(
+  candidate: PoseCandidate,
+  visibleRegion: VisibleNormalizedRegion | null,
+): boolean {
+  if (!visibleRegion) {
+    return true;
+  }
+
+  let sumX = 0;
+  let sumY = 0;
+  let count = 0;
+
+  for (const idx of TORSO_CENTER_INDICES) {
+    const lm = candidate.landmarks[idx];
+    if (lm && (lm.visibility ?? 0) > TORSO_VISIBILITY_THRESHOLD) {
+      sumX += lm.x;
+      sumY += lm.y;
+      count += 1;
+    }
+  }
+
+  if (count < MIN_TORSO_LANDMARKS_FOR_CHECK) {
+    return false;
+  }
+
+  const centerX = sumX / count;
+  const centerY = sumY / count;
+
+  return (
+    centerX >= visibleRegion.xMin &&
+    centerX <= visibleRegion.xMax &&
+    centerY >= visibleRegion.yMin &&
+    centerY <= visibleRegion.yMax
+  );
+}
+
+/** 가시 영역 밖의 후보를 제거한다. */
+export function filterCandidatesByVisibleRegion(
+  candidates: PoseCandidate[],
+  visibleRegion: VisibleNormalizedRegion | null,
+): PoseCandidate[] {
+  if (!visibleRegion) {
+    return candidates;
+  }
+
+  return candidates.filter((c) => isCandidateInVisibleRegion(c, visibleRegion));
 }
 
 /** 현재 선택된 후보를 다음 프레임 잠금 기준 상태로 축약한다. */

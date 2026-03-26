@@ -77,6 +77,33 @@ export function ARScene({ enabled = true }: { enabled?: boolean }) {
   const e2eMockMode = isE2EMockMode();
   const { videoRef } = useWebcam({ width: 1280, height: 720, enabled });
   const hasInitializedRef = useRef(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [containerSize, setContainerSize] = useState({ width: 0, height: 0 });
+
+  // 컨테이너 크기를 추적해 cover crop 이후 실제 가시 영역을 계산한다.
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) {
+      return;
+    }
+
+    const updateLayout = (): void => {
+      const rect = el.getBoundingClientRect();
+      setContainerSize((prev) =>
+        prev.width === Math.round(rect.width) && prev.height === Math.round(rect.height)
+          ? prev
+          : { width: Math.round(rect.width), height: Math.round(rect.height) },
+      );
+    };
+
+    const observer = new ResizeObserver(() => updateLayout());
+    observer.observe(el);
+    updateLayout();
+
+    return () => {
+      observer.disconnect();
+    };
+  }, []);
 
   // === 스토어 상태 ===
   const debugMode = useAppStore((s) => s.debugMode);
@@ -125,6 +152,8 @@ export function ARScene({ enabled = true }: { enabled?: boolean }) {
     enabled,
     modelComplexity: 'lite',
     outputSegmentationMasks: measurementPanelOpen,
+    viewportWidth: containerSize.width,
+    viewportHeight: containerSize.height,
   });
 
   // === 신체 측정 ===
@@ -259,7 +288,7 @@ export function ARScene({ enabled = true }: { enabled?: boolean }) {
   ]);
 
   return (
-    <div className="relative h-full w-full">
+    <div ref={containerRef} className="relative h-full w-full">
       {/* Three.js Canvas */}
       {e2eMockMode ? (
         <div
@@ -431,6 +460,7 @@ export function ARScene({ enabled = true }: { enabled?: boolean }) {
                 />
               </div>
             )}
+
           </div>,
           document.body,
         )}

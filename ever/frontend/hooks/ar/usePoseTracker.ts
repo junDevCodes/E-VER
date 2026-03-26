@@ -52,9 +52,12 @@ import {
 } from "@/lib/ar/tracking/trackingStability";
 import {
   createPoseCandidates,
+  filterCandidatesByVisibleRegion,
   selectLockedPoseCandidate,
   toLockedPoseCandidate,
 } from "@/lib/ar/tracking/personLock";
+import { computeVisibleNormalizedRegion } from "@/lib/ar/compositing/videoCover";
+import type { VisibleNormalizedRegion } from "@/lib/ar/compositing/videoCover";
 import type { SilhouetteWidths } from "@/types/ar-measurement";
 import { DEFAULT_SMOOTHING } from "@/types/pose";
 import type { PoseRig, PoseState } from "@/types/pose";
@@ -67,6 +70,10 @@ interface UsePoseTrackerOptions {
   minDetectionConfidence?: number;
   minTrackingConfidence?: number;
   outputSegmentationMasks?: boolean;
+  /** 뷰포트(컨테이너) 픽셀 너비. 가시 영역 필터링에 사용. */
+  viewportWidth?: number;
+  /** 뷰포트(컨테이너) 픽셀 높이. 가시 영역 필터링에 사용. */
+  viewportHeight?: number;
 }
 
 interface PoseTrackerResult extends PoseState {
@@ -95,6 +102,8 @@ export function usePoseTracker(
     minDetectionConfidence = 0.5,
     minTrackingConfidence = 0.5,
     outputSegmentationMasks = true,
+    viewportWidth = 0,
+    viewportHeight = 0,
   } = options;
 
   // === Refs ===
@@ -114,6 +123,8 @@ export function usePoseTracker(
     createInitialTrackingRuntimeState(),
   );
   const fpsCounterRef = useRef({ frames: 0, lastMeasuredAt: 0 });
+  const visibleRegionRef = useRef<VisibleNormalizedRegion | null>(null);
+  const viewportSizeRef = useRef({ width: 0, height: 0 });
 
   // === State ===
   const [isInitialized, setIsInitialized] = useState(false);
@@ -291,6 +302,9 @@ export function usePoseTracker(
     resetPoseState,
   ]);
 
+  // 뷰포트 크기를 ref로 동기화 (감지 루프 재시작 없이 최신값 참조)
+  viewportSizeRef.current = { width: viewportWidth, height: viewportHeight };
+
   // === 프레임 감지 루프 ===
   useEffect(() => {
     if (e2eMockMode) {
@@ -331,6 +345,18 @@ export function usePoseTracker(
         });
       }
 
+      // 가시 영역 갱신 (뷰포트 또는 비디오 크기 변경 시)
+      const vp = viewportSizeRef.current;
+      visibleRegionRef.current =
+        vp.width > 0 && vp.height > 0
+          ? computeVisibleNormalizedRegion(
+              vp.width,
+              vp.height,
+              frameWidth,
+              frameHeight,
+            )
+          : null;
+
       const now = performance.now();
 
       try {
@@ -343,11 +369,17 @@ export function usePoseTracker(
 
         if (shouldDetect) {
           const result = landmarker.detectForVideo(video, now);
-          const detectedPersonCount = result.landmarks.length;
-          const poseCandidates = createPoseCandidates(
+          const allCandidates = createPoseCandidates(
             result.landmarks,
             result.worldLandmarks,
           );
+          // 화면에 보이는 영역 밖의 사람을 제외한다
+          const poseCandidates = filterCandidatesByVisibleRegion(
+            allCandidates,
+            visibleRegionRef.current,
+          );
+          // 가시 영역 내 인원 수를 기준으로 사용 (화면 밖 사람의 다중 인원 경고 방지)
+          const detectedPersonCount = poseCandidates.length;
           const allowRelock = !shouldHoldTrackingSnapshot(lastTrackedAtRef.current, now);
           const selectedCandidate = selectLockedPoseCandidate(poseCandidates, {
             previousCandidate: lockedPoseCandidateRef.current,
