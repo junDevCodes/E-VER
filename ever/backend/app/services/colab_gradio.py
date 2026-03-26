@@ -198,46 +198,17 @@ def validate_glb_file(path: Path) -> None:
 def validate_rigged_glb_file(path: Path) -> None:
     """리깅된 GLB 파일의 semantic 무결성을 검증한다.
 
-    GLB magic + skins 존재 + JOINTS_0/WEIGHTS_0 존재를 확인한다.
+    core/glb.py의 canonical validator에 위임한다.
 
     Raises:
         RuntimeError: 유효한 rigged GLB가 아닌 경우.
     """
-    import json as _json
-    import struct as _struct
+    validate_glb_file(path)  # basic checks (magic, size, extension)
 
-    validate_glb_file(path)  # basic checks first
-
-    with open(path, "rb") as f:
-        _magic, _ver, _length = _struct.unpack("<III", f.read(12))
-        jlen, _jtype = _struct.unpack("<II", f.read(8))
-        gltf = _json.loads(f.read(jlen).decode("utf-8"))
-
-    # skins 존재 확인
-    skins = gltf.get("skins", [])
-    if not skins:
-        raise RuntimeError(f"Rigged GLB에 skins가 없습니다: {path}")
-
-    # JOINTS_0, WEIGHTS_0 확인
-    meshes = gltf.get("meshes", [])
-    has_joints = False
-    has_weights = False
-    for mesh in meshes:
-        for prim in mesh.get("primitives", []):
-            attrs = prim.get("attributes", {})
-            if "JOINTS_0" in attrs:
-                has_joints = True
-            if "WEIGHTS_0" in attrs:
-                has_weights = True
-
-    if not has_joints:
-        raise RuntimeError(f"Rigged GLB에 JOINTS_0가 없습니다: {path}")
-    if not has_weights:
-        raise RuntimeError(f"Rigged GLB에 WEIGHTS_0가 없습니다: {path}")
-
-    joint_count = len(skins[0].get("joints", []))
+    from app.core.glb import validate_rigged_glb
+    summary = validate_rigged_glb(path)
     logger.debug(
-        "Rigged GLB 검증 통과: %s (joints=%d)", path, joint_count
+        "Rigged GLB 검증 통과: %s (joints=%d)", path, summary.joint_count
     )
 
 

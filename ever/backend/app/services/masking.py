@@ -123,7 +123,8 @@ async def run_masking_pipeline(
                 timeout_seconds=settings.masking_gradio_timeout_seconds,
             )
 
-            validate_glb_file(output_glb_path)
+            from app.core.glb import validate_masked_rigged_glb
+            validate_masked_rigged_glb(output_glb_path)
 
             logger.info("Masking 완료: %s → %s (%d KB)",
                         input_glb_path.name, output_glb_path.name,

@@ -142,3 +142,51 @@ def summarize_glb_rigging(data: bytes) -> GlbRiggingSummary:
 def summarize_glb_rigging_from_path(path: Path) -> GlbRiggingSummary:
     """파일 경로에서 GLB를 읽어 스키닝 구조를 요약한다."""
     return summarize_glb_rigging(path.read_bytes())
+
+
+# ── Validators ────────────────────────────────────────────────
+
+
+def validate_rigged_glb(path: Path) -> GlbRiggingSummary:
+    """리깅된 GLB의 semantic 무결성을 검증한다.
+
+    Raises:
+        RuntimeError: skins, JOINTS_0, WEIGHTS_0가 없는 경우.
+    """
+    summary = summarize_glb_rigging_from_path(path)
+    if not summary.has_embedded_skinning:
+        raise RuntimeError(
+            f"Rigged GLB에 유효한 스키닝이 없습니다: "
+            f"skins={summary.skin_count}, joints={summary.joint_count}, "
+            f"skinned_prims={summary.skinned_primitive_count} — {path}"
+        )
+    return summary
+
+
+def has_vertex_color_alpha(path: Path) -> bool:
+    """GLB에 COLOR_0 attribute가 있는지 확인한다."""
+    document = read_glb_json(path.read_bytes())
+    for mesh in _expect_list(document.get("meshes"), "meshes"):
+        mesh_m = _expect_mapping(mesh, "meshes[]")
+        for prim in _expect_list(mesh_m.get("primitives"), "meshes[].primitives"):
+            prim_m = _expect_mapping(prim, "meshes[].primitives[]")
+            attrs = _expect_mapping(
+                prim_m.get("attributes", {}), "meshes[].primitives[].attributes"
+            )
+            if "COLOR_0" in attrs:
+                return True
+    return False
+
+
+def validate_masked_rigged_glb(path: Path) -> GlbRiggingSummary:
+    """마스킹된 리깅 GLB의 semantic 무결성을 검증한다.
+
+    rigged + COLOR_0 존재를 확인한다.
+
+    Raises:
+        RuntimeError: 유효하지 않은 경우.
+    """
+    summary = validate_rigged_glb(path)
+    if not has_vertex_color_alpha(path):
+        raise RuntimeError(f"Masked GLB에 COLOR_0 vertex alpha가 없습니다: {path}")
+    return summary
