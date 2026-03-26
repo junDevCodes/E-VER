@@ -10,7 +10,7 @@
     3. NVIDIA GPU 권장 (--cpu 옵션으로 CPU 실행 가능)
 
 출력:
-    assets/body-presets/{preset_id}.glb (12개 파일)
+    data/assets/body-presets/{preset_id}.glb (12개 파일)
 """
 
 from __future__ import annotations
@@ -30,7 +30,7 @@ logger = logging.getLogger(__name__)
 
 # ── 경로 설정 ──────────────────────────────────────────────────────
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent.parent
-ASSETS_DIR = PROJECT_ROOT / "assets"
+ASSETS_DIR = PROJECT_ROOT / "data" / "assets"
 BODY_PRESET_DIR = ASSETS_DIR / "body-presets"
 MHR_ASSETS_DIR = Path(__file__).resolve().parent / "mhr_assets"
 MHR_ASSETS_ZIP = MHR_ASSETS_DIR / "assets.zip"

@@ -1029,7 +1029,7 @@ async def attach_garment_asset(
 ) -> AssetUploadResponse:
     """의류에 원본 GLB를 업로드하고 자동 파이프라인을 시작한다.
 
-    - 업로드된 GLB는 파이프라인 입력 경로(`assets/glb/{garment_id}.glb`)에 저장한다.
+    - 업로드된 GLB는 파이프라인 입력 경로(`data/assets/glb/{garment_id}.glb`)에 저장한다.
     - garment.model_url을 원본 GLB URL로 갱신하고 asset_status를 rigging_pending으로 전환한다.
     - 저장 후 lowpoly/리깅 백그라운드 파이프라인을 즉시 시작한다.
     - vendor: 자기 브랜드 상품만 연결 가능하다.

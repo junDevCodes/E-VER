@@ -8,8 +8,8 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd)"
 
-INPUT="${1:-$PROJECT_ROOT/assets/glb/sample_garment.glb}"
-OUTPUT="${2:-$PROJECT_ROOT/assets/rigged/sample_garment_rigged.glb}"
+INPUT="${1:-$PROJECT_ROOT/data/assets/glb/sample_garment.glb}"
+OUTPUT="${2:-$PROJECT_ROOT/data/assets/rigged/sample_garment_rigged.glb}"
 TARGET_FACES="${3:-5000}"
 CATEGORY="${4:-dress}"
 
