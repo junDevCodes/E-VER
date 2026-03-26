@@ -6,7 +6,7 @@ import logging
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -16,10 +16,7 @@ from app.models.image_fit_analysis import ImageFitAnalysis
 from app.models.image_fitting_session import ImageFittingSession
 from app.models.garment_size import GarmentSize
 from app.schemas.image_fitting import (
-    AnalyzeResponse,
     GenerateTaskResponse,
-    ImageFitCreateRequest,
-    ImageFitGenerateRequest,
     ImageFitSessionResponse,
 )
 from app.services.image_fitting import (
@@ -29,7 +26,6 @@ from app.services.image_fitting import (
     call_generate,
     check_colab_health,
     create_session,
-    download_task_image,
     get_garment_with_sizes,
     poll_task,
     save_analysis_results,
