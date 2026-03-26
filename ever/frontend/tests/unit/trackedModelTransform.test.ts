@@ -308,7 +308,7 @@ describe('trackedModelTransform', () => {
       10, 10,
       baselineScratch,
     );
-    const baselineScale = baselineScratch.scale.x;
+    const baselineScaleY = baselineScratch.scale.y;
 
     const scratch = createTrackedModelTransformScratch();
     const fitProfile = {
@@ -325,7 +325,8 @@ describe('trackedModelTransform', () => {
       10,
       scratch,
     );
-    const fittedScale = scratch.scale.x;
+    // scale.y는 smoothedXDeviation 영향을 받지 않아 globalScale만 반영한다.
+    const fittedScaleY = scratch.scale.y;
 
     updateTrackedModelTransform(
       fitProfile,
@@ -335,9 +336,8 @@ describe('trackedModelTransform', () => {
       scratch,
     );
 
-    expect(fittedScale).toBeLessThan(baselineScale);
-    expect(scratch.scale.x).toBeCloseTo(fittedScale);
-    expect(scratch.scale.y).toBeCloseTo(fittedScale);
+    expect(fittedScaleY).toBeLessThan(baselineScaleY);
+    expect(scratch.scale.y).toBeCloseTo(fittedScaleY);
   });
 
   it('전신 landmark 부재가 길어지면 torso 폴백으로 천천히 복귀해야 한다', () => {
@@ -349,7 +349,8 @@ describe('trackedModelTransform', () => {
       10, 10,
       baselineScratch,
     );
-    const baselineScale = baselineScratch.scale.x;
+    // scale.y는 smoothedXDeviation 영향을 받지 않아 globalScale만 반영한다.
+    const baselineScaleY = baselineScratch.scale.y;
 
     const scratch = createTrackedModelTransformScratch();
     const fitProfile = {
@@ -366,7 +367,7 @@ describe('trackedModelTransform', () => {
       10,
       scratch,
     );
-    const fittedScale = scratch.scale.x;
+    const fittedScaleY = scratch.scale.y;
 
     for (let index = 0; index < 12; index += 1) {
       updateTrackedModelTransform(
@@ -379,8 +380,8 @@ describe('trackedModelTransform', () => {
     }
 
     // 전신 스케일이 기준선보다 작았고, 부재 후 기준선 방향으로 복귀 중
-    expect(fittedScale).toBeLessThan(baselineScale);
-    expect(scratch.scale.x).toBeGreaterThan(fittedScale);
-    expect(scratch.scale.x).toBeLessThan(baselineScale);
+    expect(fittedScaleY).toBeLessThan(baselineScaleY);
+    expect(scratch.scale.y).toBeGreaterThan(fittedScaleY);
+    expect(scratch.scale.y).toBeLessThan(baselineScaleY);
   });
 });

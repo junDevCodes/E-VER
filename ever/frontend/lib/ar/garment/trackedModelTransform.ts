@@ -83,6 +83,10 @@ export interface TrackedModelTransformScratch {
   scaleVelocity: number;
   /** 스무딩된 체형 보정 비율 (어깨/토르소 비율 기반) */
   smoothedXDeviation: number;
+  /** 스무딩된 앵커 위치 (landmark 노이즈에 의한 위치 떨림 방지) */
+  smoothedAnchor: THREE.Vector3;
+  /** 앵커 스무딩 초기화 여부 */
+  hasSmoothedAnchor: boolean;
 }
 
 export interface TrackedModelTransformOptions {
@@ -123,6 +127,8 @@ export function createTrackedModelTransformScratch(): TrackedModelTransformScrat
     previousDepthProxy: 0,
     scaleVelocity: 0,
     smoothedXDeviation: 1,
+    smoothedAnchor: new THREE.Vector3(),
+    hasSmoothedAnchor: false,
   };
 }
 
@@ -308,7 +314,18 @@ export function updateTrackedModelTransform(
     globalScale * (options.scaleY ?? 1),
     globalScale * (options.scaleZ ?? 1),
   );
+  // 앵커 계산: 어깨·엉덩이 중심점에 EMA 스무딩을 적용한다.
+  // MediaPipe landmark 노이즈가 직접 위치로 전파되면 의류가 떨리므로,
+  // 본 회전(SLERP)과 동일하게 위치도 프레임 간 보간이 필수적이다.
   scratch.anchor.copy(scratch.shoulderCenter).add(scratch.hipCenter).multiplyScalar(0.5);
+  const ANCHOR_SMOOTHING = 0.4;
+  if (!scratch.hasSmoothedAnchor) {
+    scratch.smoothedAnchor.copy(scratch.anchor);
+    scratch.hasSmoothedAnchor = true;
+  } else {
+    scratch.smoothedAnchor.lerp(scratch.anchor, ANCHOR_SMOOTHING);
+  }
+
   // 위치 계산은 균일 스케일(globalScale)로 수행하여 체형 보정(xDeviation)의
   // 프레임 간 변동이 위치 떨림으로 전파되는 것을 방지한다.
   scratch.scaledAnchor.set(
@@ -316,7 +333,7 @@ export function updateTrackedModelTransform(
     fitProfile.anchor.y * globalScale,
     fitProfile.anchor.z * globalScale,
   );
-  scratch.position.copy(scratch.anchor).sub(scratch.scaledAnchor);
+  scratch.position.copy(scratch.smoothedAnchor).sub(scratch.scaledAnchor);
   scratch.position.z += options.depthOffset ?? 0;
 
   return true;
