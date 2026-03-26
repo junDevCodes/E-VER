@@ -13,6 +13,7 @@ import {
   type ForegroundOcclusionProfile,
   type GarmentCategory,
 } from '@/lib/ar/compositing/occlusionProfile';
+import { SHOWCASE_GARMENT_ASSETS } from '@/lib/ar/garmentAssetCatalog';
 
 export type GarmentSource = 'api' | 'local';
 
@@ -34,125 +35,25 @@ export interface GarmentItem {
   source: GarmentSource;
 }
 
-const SAMPLE_RIGGED_URL = resolveApiAssetUrl('/static/rigged/sample_20260311_rigged.glb');
-const USER_RIGGED_CLOTHING_V3_URL = resolveApiAssetUrl('/assets/garments/rigged_clothing_v3.glb');
-const SAMPLE_CUSTOM_URL = resolveApiAssetUrl('/static/glb/sample_garment.glb');
-const SAMPLE_628B_URL = resolveApiAssetUrl('/static/glb/628b6c44.glb');
-const SAMPLE_8A29_URL = resolveApiAssetUrl('/static/glb/8a29bfd5.glb');
-
-export const FALLBACK_GARMENTS: GarmentItem[] = [
-  {
-    id: 'sample-001',
-    name: '기본 샘플 의류',
-    category: 'top',
-    occlusionHint: null,
-    description: null,
-    thumbnail: '',
-    glbUrl: SAMPLE_RIGGED_URL,
-    meshUrl: SAMPLE_RIGGED_URL,
-    fallbackGlbUrl: SAMPLE_RIGGED_URL,
-    scaleHint: null,
-    occlusionProfile: resolveForegroundOcclusionProfile({
-      category: 'top',
-      occlusionHint: null,
-      name: '기본 샘플 의류',
-      assetUrl: SAMPLE_RIGGED_URL,
-    }),
-    pipelineStage: 'READY',
-    pipelineProgress: 1,
-    pipelineMessage: '기본 샘플 의류입니다.',
-    source: 'local',
-  },
-  {
-    id: 'sample-custom',
-    name: '커스텀 샘플 의류',
-    category: 'top',
-    occlusionHint: null,
-    description: null,
-    thumbnail: '',
-    glbUrl: SAMPLE_CUSTOM_URL,
-    meshUrl: SAMPLE_CUSTOM_URL,
-    fallbackGlbUrl: SAMPLE_CUSTOM_URL,
-    scaleHint: null,
-    occlusionProfile: resolveForegroundOcclusionProfile({
-      category: 'top',
-      occlusionHint: null,
-      name: '커스텀 샘플 의류',
-      assetUrl: SAMPLE_CUSTOM_URL,
-    }),
-    pipelineStage: 'READY',
-    pipelineProgress: 1,
-    pipelineMessage: '기본 샘플 의류입니다.',
-    source: 'local',
-  },
-  {
-    id: 'user-rigged-clothing-v3',
-    name: '리깅 의류 v3',
+export const FALLBACK_GARMENTS: GarmentItem[] = SHOWCASE_GARMENT_ASSETS.map(
+  (asset) => ({
+    id: asset.slug,
+    name: asset.name,
     category: 'top',
     occlusionHint: 'upper_body',
-    description: '직접 추가한 리깅 GLB 의류 에셋입니다.',
+    description: 'showcase garments 폴더에서 직접 읽는 기본 피팅 의류입니다.',
     thumbnail: '',
-    glbUrl: USER_RIGGED_CLOTHING_V3_URL,
-    meshUrl: USER_RIGGED_CLOTHING_V3_URL,
-    fallbackGlbUrl: USER_RIGGED_CLOTHING_V3_URL,
-    scaleHint: null,
-    occlusionProfile: resolveForegroundOcclusionProfile({
-      category: 'top',
-      occlusionHint: 'upper_body',
-      name: '리깅 의류 v3',
-      description: '직접 추가한 리깅 GLB 의류 에셋입니다.',
-      assetUrl: USER_RIGGED_CLOTHING_V3_URL,
-    }),
+    glbUrl: asset.modelUrl,
+    meshUrl: asset.modelUrl,
+    fallbackGlbUrl: asset.modelUrl,
+    scaleHint: asset.scaleHint,
+    occlusionProfile: asset.occlusionProfile,
     pipelineStage: 'READY',
     pipelineProgress: 1,
-    pipelineMessage: '직접 추가한 리깅 의류 에셋입니다.',
+    pipelineMessage: 'showcase 기본 의류입니다.',
     source: 'local',
-  },
-  {
-    id: 'garment-628b',
-    name: '의류 모델 628b',
-    category: 'top',
-    occlusionHint: null,
-    description: null,
-    thumbnail: '',
-    glbUrl: SAMPLE_628B_URL,
-    meshUrl: SAMPLE_628B_URL,
-    fallbackGlbUrl: SAMPLE_628B_URL,
-    scaleHint: null,
-    occlusionProfile: resolveForegroundOcclusionProfile({
-      category: 'top',
-      occlusionHint: null,
-      name: '의류 모델 628b',
-      assetUrl: SAMPLE_628B_URL,
-    }),
-    pipelineStage: 'READY',
-    pipelineProgress: 1,
-    pipelineMessage: '기본 샘플 의류입니다.',
-    source: 'local',
-  },
-  {
-    id: 'garment-8a29',
-    name: '의류 모델 8a29',
-    category: 'top',
-    occlusionHint: null,
-    description: null,
-    thumbnail: '',
-    glbUrl: SAMPLE_8A29_URL,
-    meshUrl: SAMPLE_8A29_URL,
-    fallbackGlbUrl: SAMPLE_8A29_URL,
-    scaleHint: null,
-    occlusionProfile: resolveForegroundOcclusionProfile({
-      category: 'top',
-      occlusionHint: null,
-      name: '의류 모델 8a29',
-      assetUrl: SAMPLE_8A29_URL,
-    }),
-    pipelineStage: 'READY',
-    pipelineProgress: 1,
-    pipelineMessage: '기본 샘플 의류입니다.',
-    source: 'local',
-  },
-];
+  }),
+);
 
 const DEFAULT_STAGE_PROGRESS: Record<PipelineStage, number> = {
   UPLOADED: 0.1,
