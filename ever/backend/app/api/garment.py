@@ -25,7 +25,7 @@ from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import GLB_DIR, RIGGED_DIR, UPLOAD_DIR as _UPLOAD_DIR_CFG, settings
-from app.core.deps import get_optional_user, require_admin, require_vendor_access, verify_brand_access
+from app.core.deps import get_current_user, require_admin, require_vendor_access, verify_brand_access
 from app.core.utils import supports_parameter
 from app.core.exceptions import (
     ConflictError,
@@ -169,46 +169,36 @@ async def list_garments(
 async def create_garment(
     body: GarmentCreate,
     db: Annotated[AsyncSession, Depends(get_db)],
-    current_user: Annotated[User | None, Depends(get_optional_user)] = None,
+    current_user: Annotated[User, Depends(get_current_user)],
 ) -> GarmentResponse:
-    """JSON 기반으로 의류를 생성한다.
+    """JSON 기반으로 의류를 생성한다. 인증 필수.
 
-    - 비로그인: brand_id 필수.
     - vendor: brand_id를 생략하면 자기 브랜드가 자동 적용된다. 다른 브랜드 지정 시 403.
     - manager/admin: brand_id 필수. 존재하지 않으면 404.
     """
     # vendor 브랜드 스코핑
     resolved_brand_id = body.brand_id
-    if current_user is None:
-        # 비로그인: 기본 브랜드 자동 사용
-        try:
-            resolved_brand_id = await garment_service.resolve_brand_id(
-                db, None, allow_default_brand=True,
-            )
-        except ValueError as error:
-            raise NotFoundError(str(error)) from error
-    else:
-        if not current_user.role_enum.has_vendor_access():
-            raise ForbiddenError("운영자 권한이 필요합니다.")
-        if current_user.is_vendor:
-            # vendor는 자기 브랜드만 허용, brand_id 생략 시 자동 적용
-            if resolved_brand_id is None:
-                resolved_brand_id = current_user.brand_id
-            else:
-                verify_brand_access(current_user, resolved_brand_id)
+    if not current_user.role_enum.has_vendor_access():
+        raise ForbiddenError("운영자 권한이 필요합니다.")
+    if current_user.is_vendor:
+        # vendor는 자기 브랜드만 허용, brand_id 생략 시 자동 적용
+        if resolved_brand_id is None:
+            resolved_brand_id = current_user.brand_id
         else:
-            # manager/admin은 brand_id 필수
-            if resolved_brand_id is None:
-                raise AppValidationError("manager/admin은 brand_id를 지정해야 합니다.")
+            verify_brand_access(current_user, resolved_brand_id)
+    else:
+        # manager/admin은 brand_id 필수
+        if resolved_brand_id is None:
+            raise AppValidationError("manager/admin은 brand_id를 지정해야 합니다.")
 
-        # brand_id 존재 검증
-        try:
-            resolved_brand_id = await garment_service.resolve_brand_id(
-                db,
-                resolved_brand_id,
-            )
-        except ValueError as error:
-            raise NotFoundError(str(error)) from error
+    # brand_id 존재 검증
+    try:
+        resolved_brand_id = await garment_service.resolve_brand_id(
+            db,
+            resolved_brand_id,
+        )
+    except ValueError as error:
+        raise NotFoundError(str(error)) from error
 
     garment = await garment_service.create_garment(
         db,
@@ -354,11 +344,11 @@ async def _read_image_file(file: UploadFile) -> bytes:
 async def upload_garment_images(
     garment_id: uuid.UUID,
     db: Annotated[AsyncSession, Depends(get_db)],
-    current_user: Annotated[User | None, Depends(get_optional_user)] = None,
+    current_user: Annotated[User, Depends(get_current_user)],
     image_type: Annotated[str, Form(...)] = "front",
     files: list[UploadFile] = File(...),
 ) -> list[GarmentImageResponse]:
-    """상품 이미지를 업로드한다.
+    """상품 이미지를 업로드한다. 인증 필수.
 
     - 다중 파일 업로드를 지원한다 (요청당 최대 10개).
     - 의류당 최대 20장까지 등록할 수 있다.
@@ -383,12 +373,12 @@ async def upload_garment_images(
     if garment is None:
         raise NotFoundError("의류를 찾을 수 없습니다.")
 
-    # RBAC: 로그인 사용자는 vendor 이상 권한 필요
-    if current_user is not None and not current_user.role_enum.has_vendor_access():
+    # RBAC: vendor 이상 권한 필요
+    if not current_user.role_enum.has_vendor_access():
         raise ForbiddenError("운영자 권한이 필요합니다.")
 
     # vendor 브랜드 스코핑
-    if current_user is not None and current_user.is_vendor:
+    if current_user.is_vendor:
         verify_brand_access(current_user, garment.brand_id)
 
     # 의류당 이미지 수 검증 (source 이미지만 카운트)
@@ -674,9 +664,9 @@ async def create_garment_sizes(
     garment_id: uuid.UUID,
     body: GarmentSizeBulkCreate,
     db: Annotated[AsyncSession, Depends(get_db)],
-    current_user: Annotated[User | None, Depends(get_optional_user)] = None,
+    current_user: Annotated[User, Depends(get_current_user)],
 ) -> list[GarmentSizeResponse]:
-    """의류 사이즈 차트를 일괄 등록/갱신한다.
+    """의류 사이즈 차트를 일괄 등록/갱신한다. 인증 필수.
 
     - (garment_id, size, fit_type) 기준으로 upsert한다.
     - vendor: 자기 브랜드 상품에만 사이즈를 등록할 수 있다.
@@ -685,11 +675,11 @@ async def create_garment_sizes(
     if garment is None:
         raise NotFoundError("의류를 찾을 수 없습니다.")
 
-    # RBAC: 로그인 사용자는 vendor 이상 권한 필요
-    if current_user is not None and not current_user.role_enum.has_vendor_access():
+    # RBAC: vendor 이상 권한 필요
+    if not current_user.role_enum.has_vendor_access():
         raise ForbiddenError("운영자 권한이 필요합니다.")
 
-    if current_user is not None and current_user.is_vendor:
+    if current_user.is_vendor:
         verify_brand_access(current_user, garment.brand_id)
 
     size_entries = [entry.model_dump() for entry in body.sizes]

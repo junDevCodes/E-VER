@@ -32,6 +32,39 @@
 
 ---
 
+## 인증 (Authentication)
+
+### 현재 상태
+
+현재 Image Fitting 7개 엔드포인트는 **인증이 적용되지 않은 상태**이다.
+어떤 인증 의존성(`get_optional_user`, `get_current_user`)도 사용하지 않으며,
+모든 요청이 비인증으로 처리된다. `user_id`는 항상 `NULL`로 저장된다.
+
+### 목표 상태
+
+전체 7개 엔드포인트에 **JWT Bearer 인증을 필수로 전환**한다 (`get_current_user`).
+
+| # | 엔드포인트 | 현재 인증 | 목표 인증 |
+|---|-----------|----------|----------|
+| 1 | `GET /gpu-health` | 없음 | `get_current_user` (JWT 필수) |
+| 2 | `POST /sessions` | 없음 | `get_current_user` (JWT 필수) |
+| 3 | `POST /sessions/{id}/generate` | 없음 | `get_current_user` (JWT 필수) |
+| 4 | `GET /sessions/{id}/task` | 없음 | `get_current_user` (JWT 필수) |
+| 5 | `GET /sessions/{id}/analyses` | 없음 | `get_current_user` (JWT 필수) |
+| 6 | `GET /sessions/{id}/image` | 없음 | `get_current_user` (JWT 필수) |
+| 7 | `POST /recognize` | 없음 | `get_current_user` (JWT 필수) |
+
+### 프론트엔드 영향
+
+- `fitFetch` (Image Fitting 전용 fetch 래퍼)에 **`Authorization: Bearer <access_token>` 헤더 전송을 추가**해야 한다.
+- 비로그인 사용자에게는 2D 이미지 시착 기능 진입 전 **로그인 유도 UI**가 필요하다.
+
+### 관련 이슈
+
+관련 이슈: #TBD
+
+---
+
 ## 엔드포인트
 
 ### 1. GPU 헬스체크

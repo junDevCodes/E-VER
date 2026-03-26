@@ -1965,149 +1965,171 @@ def call_colab_endpoint(colab_url: str, api_name: str, **kwargs):
 
 > 본 장은 Launch MVP 공개 API 범위에 포함되지 않는다.
 > 다만 `GET /api/v1/garments*`의 `image_fit_status`와 `try_on_support`는 Launch 시점에도 내려줄 수 있으며,
-> 실제 `/image-fitting-sessions` 호출은 Post-MVP feature flag 뒤에서만 활성화한다.
+> 실제 `/image-fitting` 호출은 Post-MVP feature flag 뒤에서만 활성화한다.
 
-### POST /api/v1/image-fitting-sessions
+- **Base URL**: `/api/v1/image-fitting`
+- **인증**: 현재 미적용 (추후 추가 예정)
+- **엔드포인트 수**: 7개
 
-2D 이미지 시착 세션을 생성하고, 업로드된 사용자 사진과 선택한 의류를 기반으로 Ease 기반 핏 분석 + 가상 착장 이미지를 생성한다.
+| # | 메서드 | 경로 | 설명 |
+|---|--------|------|------|
+| 1 | GET | `/api/v1/image-fitting/gpu-health` | GPU 헬스체크 |
+| 2 | POST | `/api/v1/image-fitting/sessions` | 세션 생성 + 핏 분석 |
+| 3 | POST | `/api/v1/image-fitting/sessions/{session_id}/generate` | 착장 이미지 생성 |
+| 4 | GET | `/api/v1/image-fitting/sessions/{session_id}/task` | 생성 태스크 상태 조회 |
+| 5 | GET | `/api/v1/image-fitting/sessions/{session_id}/analyses` | 사이즈별 핏 분석 결과 조회 |
+| 6 | GET | `/api/v1/image-fitting/sessions/{session_id}/image` | 생성된 착장 이미지 프록시 |
+| 7 | POST | `/api/v1/image-fitting/recognize` | 의류 이미지 자동 인식 |
 
-- **인증**: `(public)` 또는 JWT Bearer
-- 인증 없이 호출하면 `user_id = NULL`인 게스트 세션으로 생성된다.
-- `body_data_consent = true`는 **로그인 사용자만** 설정할 수 있다.
-- 사용자 전신 사진과 생성 이미지는 공개 `/assets/*` 경로가 아니라 **private storage + 단기 서명 URL**로 관리한다.
-- DB에는 signed URL이 아니라 private object key/메타데이터를 저장하고, 응답 시마다 fresh signed URL을 발급한다.
-- 인증 없이 생성한 게스트 세션은 후속 조회용 `viewer_token`을 함께 반환한다.
+---
+
+### GET /api/v1/image-fitting/gpu-health
+
+Colab GPU 서버 연결 상태를 확인한다.
+
+- **인증**: 현재 미적용 (추후 추가 예정)
+
+**응답 (200 OK):**
+```json
+{
+  "status": "ok",
+  "gpu": "NVIDIA A100-SXM4-80GB",
+  "vram_used_gb": 42.23,
+  "vram_total_gb": 85.09,
+  "active_tasks": 0
+}
+```
+
+**에러:**
+- `503 SERVICE_UNAVAILABLE`: GPU 서버 연결 실패
+
+---
+
+### POST /api/v1/image-fitting/sessions
+
+2D 이미지 시착 세션을 생성하고, 업로드된 사용자 전신 사진과 선택한 의류를 기반으로 전 사이즈 Ease 기반 핏 분석을 실행한다.
+
+- **인증**: 현재 미적용 (추후 추가 예정). `user_id`는 항상 `NULL`로 저장된다.
 
 **요청:** `multipart/form-data`
 
 | 필드 | 타입 | 필수 | 설명 |
 |------|------|------|------|
+| person_image | file | O | 사용자 전신 사진 (JPG/PNG) |
 | garment_id | UUID | O | 시착할 의류 ID |
-| user_photo | file | O | 사용자 정면 전신 사진 (JPEG/PNG) |
-| user_side_photo | file | X | 사용자 측면 사진 (선택) |
-| height_cm | number | O | 키 (cm) |
-| weight_kg | number | X | 몸무게 (kg) |
+| height_cm | float | O | 키 (cm) |
+| weight_kg | float | O | 몸무게 (kg) |
 | gender | string | O | `male` 또는 `female` |
-| selected_size | string | X | 특정 사이즈만 분석할 경우 (`XS`/`S`/`M`/`L`/`XL`/`2XL`/`FREE`) |
-| operation | string | X | 착장 모드 (`replace`, `layer_outside`, `layer_under`) |
-| outfit_state | string(JSON) | X | 현재 착장 상태. `layer_outside`/`layer_under`일 때 기준 의류/슬롯 정보를 전달 |
-| body_data_consent | boolean | X | 신체 데이터/생성 결과 저장 동의 여부. 로그인 사용자만 `true` 가능 |
-| manual_measurements | string(JSON) | X | 구조화된 직접 입력 치수. 존재 시 서버가 `measurement_method = user_input`으로 저장 |
+| operation | string | X | 착장 모드 (기본: `replace`). `replace`, `layer_outside`, `add_base` |
 
-> `measurement_method`는 서버가 자동 결정한다.
-> - `manual_measurements` 존재 → `user_input`
-> - `user_side_photo` 존재 → `silhouette_side`
-> - 그 외 → `silhouette_front`
->
-> `operation = layer_outside | layer_under`인 경우 `outfit_state`가 필수다.
-> 서버는 현재 착장 맥락 없이 레이어링 합성을 추론하지 않으며, 누락 시 `422 UNPROCESSABLE_ENTITY`를 반환한다.
->
-> `accuracy_grade`는 3D 경로와 동일한 enum(`premium`/`standard`/`estimate`)을 사용한다.
-> 현재 2D 공개 경로에서 일반적으로 반환되는 값은 `standard`와 `estimate`이며, `premium`은 reserved value다.
-
-**응답 (201 Created):**
+**응답 (200 OK):**
 ```json
 {
-  "id": "a80e8400-e29b-41d4-a716-446655440199",
-  "garment_id": "550e8400-e29b-41d4-a716-446655440001",
-  "measurement_method": "silhouette_side",
-  "accuracy_grade": "standard",
-  "selected_size": "M",
+  "id": "30dff17b-91a4-4feb-9000-f54e2ab06046",
+  "garment_id": "cc911909-31da-462f-8954-34d3993c7bdc",
+  "status": "completed",
+  "height_cm": 173.0,
+  "weight_kg": 68.0,
+  "gender": "male",
   "operation": "replace",
-  "outfit_state": {
-    "top": null,
-    "bottom": null
-  },
-  "viewer_token": "ift_guest_opaque_token",
-  "signed_url_expires_at": "2026-03-16T12:15:00Z",
-  "generated_images": [
-    {
-      "garment_size_id": "770e8400-e29b-41d4-a716-446655440010",
-      "size": "M",
-      "image_url": "https://signed.example.com/image-fit/generated/m-session-m.png",
-      "is_recommended": true
-    }
-  ],
-  "analyses": [
-    {
-      "id": "b80e8400-e29b-41d4-a716-446655440201",
-      "garment_id": "550e8400-e29b-41d4-a716-446655440001",
-      "garment_size_id": "770e8400-e29b-41d4-a716-446655440010",
-      "size": "M",
-      "is_wearable": true,
-      "overall_fit_label": "semi-fitted",
-      "shoulder_ease_cm": 2.8,
-      "chest_ease_cm": 3.5,
-      "waist_ease_cm": 1.0,
-      "hip_ease_cm": null,
-      "thigh_ease_cm": null,
-      "shoulder_fit_label": "fitted",
-      "chest_fit_label": "semi-fitted",
-      "waist_fit_label": "close fitting",
-      "hip_fit_label": null,
-      "sleeve_length_label": null,
-      "garment_length_label": null,
-      "unwearable_reason": null,
-      "body_measurements_used": {
-        "height_cm": 175.5,
-        "weight_kg": 68.0,
-        "shoulder_width_cm": 44.2,
-        "chest_cm": 96.5,
-        "waist_cm": 80.3
-      }
-    }
-  ],
-  "created_at": "2026-03-16T12:00:00Z"
+  "recommended_size": "L",
+  "recommended_score": -6.79,
+  "prompt": "the person from image 1 ...",
+  "generated_image_url": null,
+  "colab_task_id": null,
+  "error_message": null,
+  "duration_seconds": null,
+  "created_at": "2026-03-24T00:50:04.913835Z",
+  "updated_at": "2026-03-24T00:50:48.608777Z"
 }
 ```
 
-> `viewer_token`은 비로그인(게스트) 생성 요청에서만 반환한다.
-> 이후 `GET /api/v1/image-fitting-sessions/{id}` 또는 `/analyses`를 호출할 때
-> `X-Image-Fitting-Viewer-Token` 헤더 또는 `viewer_token` 쿼리 파라미터로 전달할 수 있다.
-> `generated_images[].image_url`은 응답 시마다 새로 서명되며, DB에는 object key만 저장된다.
-
 **에러:**
-- `400 VALIDATION_ERROR`: 키/성별/사진 형식 등 입력 검증 실패
-- `403 FORBIDDEN`: 게스트 또는 타 사용자 세션에 대해 `body_data_consent = true` 요청
 - `404 NOT_FOUND`: 해당 의류 없음
-- `409 CONFLICT`: `image_fit_status != 'available'`인 의류에 2D 시착 요청
-- `422 UNPROCESSABLE_ENTITY`: 전신 인식 실패, 측면 사진 불일치 등 파이프라인 사전 조건 미충족
+- `422 UNPROCESSABLE_ENTITY`: 사이즈 정보 없음 / 전신 검증 실패 / 레이어링 불가
+- `503 SERVICE_UNAVAILABLE`: GPU 서버 연결 실패 또는 타임아웃
 
 ---
 
-### GET /api/v1/image-fitting-sessions/{id}
+### POST /api/v1/image-fitting/sessions/{session_id}/generate
 
-저장된 2D 이미지 시착 세션 상세 조회.
+세션의 특정 사이즈(또는 추천 사이즈)로 가상 착장 이미지를 생성한다.
+비동기 처리 -- task_id를 반환하고, 폴링으로 결과를 조회한다.
 
-- **인증**: JWT Bearer 또는 게스트 `viewer_token`
-- 본인 세션 또는 `manager|admin`, 혹은 해당 세션 생성 시 발급된 guest `viewer_token`만 조회 가능
-- 응답 시 `generated_images[].image_url`과 관련 preview URL은 fresh signed URL로 재발급된다.
+- **인증**: 현재 미적용 (추후 추가 예정)
 
-**응답 (200 OK):** `POST /api/v1/image-fitting-sessions` 응답과 동일 형식
+**요청:** `multipart/form-data`
+
+| 필드 | 타입 | 필수 | 설명 |
+|------|------|------|------|
+| person_image | file | O | 전신 사진 (세션 생성 시와 동일) |
+| garment_image | file | X | 의류 사진 (reference image) |
+| size | string | X | 생성할 사이즈 (`S`, `M`, `L`, `XL` 등). 미지정 시 추천 사이즈 사용 |
+
+**응답 (200 OK):**
+```json
+{
+  "task_id": "7eabe8de-f9fb-4df5-ab9e-99d6be2136fe",
+  "status": "queued"
+}
+```
 
 **에러:**
-- `403 FORBIDDEN`: 타 사용자 세션 접근 또는 잘못된 `viewer_token`
-- `404 NOT_FOUND`: 해당 ID의 세션 없음
+- `404 NOT_FOUND`: 세션을 찾을 수 없음
+- `422 UNPROCESSABLE_ENTITY`: 분석 미완료 / 지정 사이즈가 착용 불가 / 프롬프트 없음
+- `503 SERVICE_UNAVAILABLE`: GPU 서버 오류
 
 ---
 
-### GET /api/v1/image-fitting-sessions/{id}/analyses
+### GET /api/v1/image-fitting/sessions/{session_id}/task
 
-특정 2D 이미지 시착 세션의 사이즈별 분석 결과만 조회한다.
+이미지 생성 태스크의 진행 상태를 폴링한다.
 
-- **인증**: JWT Bearer 또는 게스트 `viewer_token`
-- 본인 세션 또는 `manager|admin`, 혹은 해당 세션 생성 시 발급된 guest `viewer_token`만 조회 가능
+- **인증**: 현재 미적용 (추후 추가 예정)
+
+**응답 (200 OK):**
+```json
+{
+  "task_id": "7eabe8de-f9fb-4df5-ab9e-99d6be2136fe",
+  "status": "completed",
+  "created_at": 1774313464.97,
+  "completed_at": 1774313521.18,
+  "image_url": "/tasks/7eabe8de-.../image",
+  "error": null
+}
+```
+
+**status 값:**
+
+| 값 | 설명 |
+|----|------|
+| `queued` | GPU 큐 대기 중 |
+| `generating` | 이미지 생성 중 |
+| `completed` | 생성 완료 |
+| `failed` | 생성 실패 -- `error`에 사유 |
+
+**에러:**
+- `404 NOT_FOUND`: 세션을 찾을 수 없음
+- `422 UNPROCESSABLE_ENTITY`: 이미지 생성이 요청되지 않음
+- `503 SERVICE_UNAVAILABLE`: GPU 서버 오류
+
+---
+
+### GET /api/v1/image-fitting/sessions/{session_id}/analyses
+
+세션의 사이즈별 핏 분석 결과를 조회한다.
+
+- **인증**: 현재 미적용 (추후 추가 예정)
 
 **응답 (200 OK):**
 ```json
 [
   {
     "id": "b80e8400-e29b-41d4-a716-446655440201",
-    "garment_id": "550e8400-e29b-41d4-a716-446655440001",
+    "session_id": "30dff17b-91a4-4feb-9000-f54e2ab06046",
     "garment_size_id": "770e8400-e29b-41d4-a716-446655440010",
-    "size": "M",
     "is_wearable": true,
-    "overall_fit_label": "semi-fitted",
+    "overall_fit_label": "fitted",
     "shoulder_ease_cm": 2.8,
     "chest_ease_cm": 3.5,
     "waist_ease_cm": 1.0,
@@ -2120,65 +2142,49 @@ def call_colab_endpoint(colab_url: str, api_name: str, **kwargs):
     "sleeve_length_label": null,
     "garment_length_label": null,
     "unwearable_reason": null,
-    "body_measurements_used": {
-      "height_cm": 175.5,
-      "weight_kg": 68.0,
-      "shoulder_width_cm": 44.2,
-      "chest_cm": 96.5,
-      "waist_cm": 80.3
-    },
-    "created_at": "2026-03-16T12:00:05Z"
+    "prompt": "the person from image 1 ...",
+    "size": "L"
   }
 ]
 ```
 
 **에러:**
-- `403 FORBIDDEN`: 타 사용자 세션 접근 또는 잘못된 `viewer_token`
-- `404 NOT_FOUND`: 해당 ID의 세션 없음
+- `404 NOT_FOUND`: 세션을 찾을 수 없음
 
 ---
 
-### GET /api/v1/image-fitting-sessions (user)
+### GET /api/v1/image-fitting/sessions/{session_id}/image
 
-현재 로그인 사용자의 2D 이미지 시착 이력 조회.
+생성된 착장 이미지를 프록시하여 반환한다.
 
-- **인증**: JWT Bearer
+- **인증**: 현재 미적용 (추후 추가 예정)
+- **Content-Type**: `image/jpeg`
 
-**쿼리 파라미터:**
-
-| 파라미터 | 타입 | 필수 | 기본값 | 설명 |
-|----------|------|------|--------|------|
-| page | integer | X | 1 | 페이지 번호 |
-| per_page | integer | X | 20 | 페이지당 항목 수 |
-
-**응답 (200 OK):**
-```json
-{
-  "items": [
-    {
-      "id": "a80e8400-e29b-41d4-a716-446655440199",
-      "garment": {
-        "id": "550e8400-e29b-41d4-a716-446655440001",
-        "name": "기본 티셔츠",
-        "thumbnail_url": "/assets/thumbnails/top_tshirt_white.jpg"
-      },
-      "measurement_method": "silhouette_side",
-      "accuracy_grade": "standard",
-      "preview_image_url": "https://signed.example.com/image-fit/generated/m-session-m-thumb.png",
-      "preview_image_expires_at": "2026-03-16T12:15:00Z",
-      "created_at": "2026-03-16T12:00:00Z"
-    }
-  ],
-  "total": 4,
-  "page": 1,
-  "per_page": 20
-}
-```
-
-> `preview_image_url`도 응답 시마다 새로 서명된다.
+**응답 (200 OK):** JPEG 이미지 바이너리
 
 **에러:**
-- `401 UNAUTHORIZED`: 로그인 필요
+- `404 NOT_FOUND`: 세션을 찾을 수 없음
+- `422 UNPROCESSABLE_ENTITY`: 이미지 생성이 요청되지 않음
+- `503 SERVICE_UNAVAILABLE`: GPU 서버 오류
+
+---
+
+### POST /api/v1/image-fitting/recognize
+
+의류 이미지를 분석하여 카테고리/닉네임/속성을 자동 인식한다.
+
+- **인증**: 현재 미적용 (추후 추가 예정)
+
+**요청:** `multipart/form-data`
+
+| 필드 | 타입 | 필수 | 설명 |
+|------|------|------|------|
+| garment_image | file | O | 의류 이미지 (JPG/PNG) |
+
+**응답 (200 OK):** 인식된 의류 정보 (카테고리, 닉네임, 속성)
+
+**에러:**
+- `503 SERVICE_UNAVAILABLE`: GPU 서버 오류
 
 ---
 
