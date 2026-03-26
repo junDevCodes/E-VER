@@ -7,6 +7,7 @@ import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi.responses import Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -18,14 +19,17 @@ from app.models.garment_size import GarmentSize
 from app.schemas.image_fitting import (
     GenerateTaskResponse,
     ImageFitSessionResponse,
+    RecognizeResponse,
 )
 from app.services.image_fitting import (
     ColabGPUError,
     build_garment_data,
     call_analyze,
     call_generate,
+    call_recognize,
     check_colab_health,
     create_session,
+    download_task_image,
     get_garment_with_sizes,
     poll_task,
     save_analysis_results,
@@ -192,3 +196,78 @@ async def get_generate_status(
         raise HTTPException(503, str(e)) from e
 
     return GenerateTaskResponse(**result)
+
+
+@router.get("/sessions/{session_id}/analyses")
+async def get_session_analyses(
+    session_id: uuid.UUID,
+    db: Annotated[AsyncSession, Depends(get_db)] = None,
+):
+    """세션의 사이즈별 핏 분석 결과를 조회한다."""
+    session = await db.get(ImageFittingSession, session_id)
+    if session is None:
+        raise NotFoundError("세션을 찾을 수 없습니다.")
+
+    result = await db.execute(
+        select(ImageFitAnalysis, GarmentSize.size)
+        .join(GarmentSize, ImageFitAnalysis.garment_size_id == GarmentSize.id)
+        .where(ImageFitAnalysis.session_id == session_id)
+    )
+    rows = result.all()
+    return [
+        {
+            "id": str(a.id),
+            "session_id": str(a.session_id),
+            "garment_size_id": str(a.garment_size_id),
+            "is_wearable": a.is_wearable,
+            "overall_fit_label": a.overall_fit_label,
+            "shoulder_ease_cm": a.shoulder_ease_cm,
+            "chest_ease_cm": a.chest_ease_cm,
+            "waist_ease_cm": a.waist_ease_cm,
+            "hip_ease_cm": a.hip_ease_cm,
+            "thigh_ease_cm": a.thigh_ease_cm,
+            "shoulder_fit_label": a.shoulder_fit_label,
+            "chest_fit_label": a.chest_fit_label,
+            "waist_fit_label": a.waist_fit_label,
+            "hip_fit_label": a.hip_fit_label,
+            "sleeve_length_label": a.sleeve_length_label,
+            "garment_length_label": a.garment_length_label,
+            "unwearable_reason": a.unwearable_reason,
+            "prompt": a.prompt,
+            "size": size,
+        }
+        for a, size in rows
+    ]
+
+
+@router.get("/sessions/{session_id}/image")
+async def get_generated_image(
+    session_id: uuid.UUID,
+    db: Annotated[AsyncSession, Depends(get_db)] = None,
+):
+    """생성된 착장 이미지를 프록시하여 반환한다."""
+    session = await db.get(ImageFittingSession, session_id)
+    if session is None:
+        raise NotFoundError("세션을 찾을 수 없습니다.")
+    if not session.colab_task_id:
+        raise HTTPException(422, "이미지 생성이 요청되지 않았습니다.")
+
+    try:
+        image_bytes = await download_task_image(session.colab_task_id)
+    except ColabGPUError as e:
+        raise HTTPException(503, str(e)) from e
+
+    return Response(content=image_bytes, media_type="image/jpeg")
+
+
+@router.post("/recognize", response_model=RecognizeResponse)
+async def recognize_garment(
+    garment_image: UploadFile = File(...),
+):
+    """의류 이미지를 분석하여 카테고리/닉네임/속성을 자동 인식한다."""
+    image_bytes = await garment_image.read()
+    try:
+        result = await call_recognize(garment_image=image_bytes)
+    except ColabGPUError as e:
+        raise HTTPException(503, f"GPU 서버 오류: {e}") from e
+    return result

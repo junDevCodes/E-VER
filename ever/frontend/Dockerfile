@@ -28,6 +28,8 @@ COPY --from=deps /app/frontend/node_modules /app/frontend/node_modules
 COPY --from=deps /app/sdk /app/sdk
 COPY frontend /app/frontend
 WORKDIR /app/frontend
+ARG NEXT_PUBLIC_EVER_API_BASE_URL=/api/v1
+ENV NEXT_PUBLIC_EVER_API_BASE_URL=$NEXT_PUBLIC_EVER_API_BASE_URL
 RUN pnpm build
 
 # ── 개발 ──

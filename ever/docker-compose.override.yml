@@ -11,6 +11,8 @@ services:
     build:
       target: dev
     container_name: ever-frontend
+    environment:
+      - NEXT_PUBLIC_EVER_API_BASE_URL=/api/v1
     volumes:
       - ./frontend:/app/frontend
       - ./sdk:/app/frontend/sdk

@@ -118,3 +118,36 @@ class GenerateTaskResponse(BaseModel):
     completed_at: float | None = None
     image_url: str | None = None
     error: str | None = None
+
+
+# ── VLM 의류 인식 ──
+
+
+class CategoryScore(BaseModel):
+    """카테고리 예측 점수."""
+
+    id: int
+    name: str
+    score: float
+
+
+class NicknameScore(BaseModel):
+    """닉네임 예측 점수."""
+
+    name: str
+    score: float
+
+
+class RecognizeResponse(BaseModel):
+    """의류 이미지 자동 인식 응답."""
+
+    passed: bool
+    category_id: int
+    category_name: str
+    category_confidence: float
+    nickname: str
+    nickname_confidence: float
+    attributes: dict[str, str] = {}
+    top3_categories: list[CategoryScore] = []
+    top3_nicknames: list[NicknameScore] = []
+    warnings: list[str] = []

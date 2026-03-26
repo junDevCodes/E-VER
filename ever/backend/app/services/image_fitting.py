@@ -141,6 +141,28 @@ async def poll_task(task_id: str) -> dict:
         raise ColabGPUError(f"GPU 서버 통신 오류: {e}") from e
 
 
+async def call_recognize(garment_image: bytes) -> dict:
+    """Colab /recognize 엔드포인트를 호출하여 의류 카테고리/속성을 자동 인식한다."""
+    settings = get_settings()
+    try:
+        async with httpx.AsyncClient(
+            timeout=settings.colab_gpu_timeout_seconds,
+        ) as client:
+            resp = await client.post(
+                f"{_colab_base_url()}/recognize",
+                files={"garment_image": ("garment.jpg", garment_image, "image/jpeg")},
+                headers=_colab_headers(),
+            )
+            resp.raise_for_status()
+            return resp.json()
+    except httpx.ConnectError as e:
+        raise ColabGPUError(f"GPU 서버 연결 실패: {e}") from e
+    except httpx.TimeoutException as e:
+        raise ColabGPUError(
+            f"GPU 서버 타임아웃 ({settings.colab_gpu_timeout_seconds}초): {e}"
+        ) from e
+
+
 async def download_task_image(task_id: str) -> bytes:
     """Colab에서 생성된 이미지를 다운로드한다."""
     try:
