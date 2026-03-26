@@ -115,12 +115,14 @@ describe('trackedModelTransform', () => {
       scratch,
     );
 
+    // 안정 어깨 폭 보정(torso fallback = 4*0.72 = 2.88) 반영:
+    // widthScale=1.44, torsoScale=1, baseScale=1.44*0.5+1*0.5=1.22
     expect(updated).toBe(true);
-    expect(scratch.scale.x).toBeCloseTo(1);
-    expect(scratch.scale.y).toBeCloseTo(1);
-    expect(scratch.scale.z).toBeCloseTo(1);
+    expect(scratch.scale.x).toBeCloseTo(1.22);
+    expect(scratch.scale.y).toBeCloseTo(1.22);
+    expect(scratch.scale.z).toBeCloseTo(1.22);
     expect(scratch.position.x).toBeCloseTo(0);
-    expect(scratch.position.y).toBeCloseTo(0);
+    expect(scratch.position.y).toBeCloseTo(-0.22);
     expect(scratch.position.z).toBeCloseTo(0);
   });
 
@@ -141,9 +143,10 @@ describe('trackedModelTransform', () => {
       },
     );
 
-    expect(scratch.scale.x).toBeCloseTo(1.32);
-    expect(scratch.scale.y).toBeCloseTo(0.99);
-    expect(scratch.scale.z).toBeCloseTo(1.43);
+    // baseScale=1.22, globalScale=1.22*1.1=1.342
+    expect(scratch.scale.x).toBeCloseTo(1.6104);
+    expect(scratch.scale.y).toBeCloseTo(1.2078);
+    expect(scratch.scale.z).toBeCloseTo(1.7446);
     expect(scratch.position.z).toBeCloseTo(0.25);
   });
 
@@ -162,9 +165,10 @@ describe('trackedModelTransform', () => {
       },
     );
 
-    expect(scratch.scale.x).toBeCloseTo(1.4666667);
-    expect(scratch.scale.y).toBeCloseTo(1.4666667);
-    expect(scratch.position.y).toBeCloseTo(-0.4666667);
+    // cover crop 16:9 → 어깨 폭 확대(3.5556), baseScale=1.7778*0.5+1*0.5=1.3889
+    expect(scratch.scale.x).toBeCloseTo(1.3889, 3);
+    expect(scratch.scale.y).toBeCloseTo(1.3889, 3);
+    expect(scratch.position.y).toBeCloseTo(-0.3889, 3);
   });
 
   it('world landmark 비율이 있으면 측면에서도 어깨 폭 축소를 완화해야 한다', () => {
@@ -205,11 +209,11 @@ describe('trackedModelTransform', () => {
     applyTrackedModelTransform(object, scratch);
 
     expect(object.position.x).toBeCloseTo(0);
-    expect(object.position.y).toBeCloseTo(0);
+    expect(object.position.y).toBeCloseTo(-0.22);
     expect(object.position.z).toBeCloseTo(0);
-    expect(object.scale.x).toBeCloseTo(1);
-    expect(object.scale.y).toBeCloseTo(1);
-    expect(object.scale.z).toBeCloseTo(1);
+    expect(object.scale.x).toBeCloseTo(1.22);
+    expect(object.scale.y).toBeCloseTo(1.22);
+    expect(object.scale.z).toBeCloseTo(1.22);
   });
 
   it('bodyYaw 입력이 없어도 측면 landmark 깊이에서 안정 폭 보정을 유도해야 한다', () => {
@@ -228,6 +232,17 @@ describe('trackedModelTransform', () => {
   });
 
   it('전신 landmark가 보이면 trackingHeight 기준으로 아바타 루트 스케일을 추가 보정해야 한다', () => {
+    // 전신 미포함 기준선 계산
+    const baselineScratch = createTrackedModelTransformScratch();
+    updateTrackedModelTransform(
+      { ...createFitProfile(), trackingHeight: 10 },
+      createLandmarks(),
+      10,
+      10,
+      baselineScratch,
+    );
+    const baselineScale = baselineScratch.scale.x;
+
     const scratch = createTrackedModelTransformScratch();
     const landmarks = createLandmarks();
     const fitProfile = {
@@ -245,11 +260,23 @@ describe('trackedModelTransform', () => {
       scratch,
     );
 
-    expect(scratch.scale.x).toBeLessThan(0.95);
-    expect(scratch.scale.y).toBeLessThan(0.95);
+    // 전신 bodyHeight가 반영되어 기준선보다 스케일이 줄어야 한다
+    expect(scratch.scale.x).toBeLessThan(baselineScale);
+    expect(scratch.scale.y).toBeLessThan(baselineScale);
   });
 
   it('전신 landmark의 깊이 차이가 커도 루트 스케일은 화면 투영 크기를 기준으로 유지해야 한다', () => {
+    // 깊이 없는 전신 기준
+    const refScratch = createTrackedModelTransformScratch();
+    const refLandmarks = createLandmarks();
+    applyFullBodyLandmarks(refLandmarks);
+    updateTrackedModelTransform(
+      { ...createFitProfile(), trackingHeight: 10 },
+      refLandmarks,
+      10, 10,
+      refScratch,
+    );
+
     const scratch = createTrackedModelTransformScratch();
     const landmarks = createLandmarks();
     const fitProfile = {
@@ -267,11 +294,22 @@ describe('trackedModelTransform', () => {
       scratch,
     );
 
-    expect(scratch.scale.x).toBeLessThan(0.95);
-    expect(scratch.scale.y).toBeLessThan(0.95);
+    // distanceXY는 z를 무시하므로 깊이 차이가 있어도 동일한 스케일
+    expect(scratch.scale.x).toBeCloseTo(refScratch.scale.x);
+    expect(scratch.scale.y).toBeCloseTo(refScratch.scale.y);
   });
 
   it('전신 landmark가 잠깐 끊겨도 직전 아바타 스케일을 유지해야 한다', () => {
+    // 전신 미포함 기준선
+    const baselineScratch = createTrackedModelTransformScratch();
+    updateTrackedModelTransform(
+      { ...createFitProfile(), trackingHeight: 10 },
+      createLandmarks(),
+      10, 10,
+      baselineScratch,
+    );
+    const baselineScale = baselineScratch.scale.x;
+
     const scratch = createTrackedModelTransformScratch();
     const fitProfile = {
       ...createFitProfile(),
@@ -297,12 +335,22 @@ describe('trackedModelTransform', () => {
       scratch,
     );
 
-    expect(fittedScale).toBeLessThan(0.95);
+    expect(fittedScale).toBeLessThan(baselineScale);
     expect(scratch.scale.x).toBeCloseTo(fittedScale);
     expect(scratch.scale.y).toBeCloseTo(fittedScale);
   });
 
   it('전신 landmark 부재가 길어지면 torso 폴백으로 천천히 복귀해야 한다', () => {
+    // 전신 미포함 기준선
+    const baselineScratch = createTrackedModelTransformScratch();
+    updateTrackedModelTransform(
+      { ...createFitProfile(), trackingHeight: 10 },
+      createLandmarks(),
+      10, 10,
+      baselineScratch,
+    );
+    const baselineScale = baselineScratch.scale.x;
+
     const scratch = createTrackedModelTransformScratch();
     const fitProfile = {
       ...createFitProfile(),
@@ -330,8 +378,9 @@ describe('trackedModelTransform', () => {
       );
     }
 
-    expect(fittedScale).toBeLessThan(0.95);
+    // 전신 스케일이 기준선보다 작았고, 부재 후 기준선 방향으로 복귀 중
+    expect(fittedScale).toBeLessThan(baselineScale);
     expect(scratch.scale.x).toBeGreaterThan(fittedScale);
-    expect(scratch.scale.x).toBeLessThan(1);
+    expect(scratch.scale.x).toBeLessThan(baselineScale);
   });
 });

@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Camera,
   CameraOff,
@@ -26,7 +26,10 @@ import {
   sizeOptions,
   type ShowcaseProduct,
 } from "@/components/showcase/data";
+import VirtualFittingScene from "@/components/home/VirtualFittingScene";
 import { ProductArtwork } from "@/components/showcase/ShowcasePrimitives";
+import { resolveGarmentModelUrl } from "@/lib/ar/garmentAssetCatalog";
+import { useAppStore } from "@/lib/ar/store";
 
 const FIT_SUMMARY = {
   S: {
@@ -246,67 +249,26 @@ function FitAnalysisPanel({
   );
 }
 
-function FitCameraStage({ product }: { product: ShowcaseProduct }) {
-  const searchParams = useSearchParams();
-  const videoRef = useRef<HTMLVideoElement>(null);
-  const streamRef = useRef<MediaStream | null>(null);
+function FitCameraStage({
+  product,
+  selectedColor,
+}: {
+  product: ShowcaseProduct;
+  selectedColor: string;
+}) {
   const [isCameraOn, setIsCameraOn] = useState(true);
-  const [cameraError, setCameraError] = useState<string | null>(null);
   const [activeTool, setActiveTool] = useState<FitTool>("profile");
+  const cameraError = useAppStore((state) => state.webcamError);
 
+  // 새로운 카메라 에러 발생 시 스토어 구독 콜백으로 카메라 비활성화
   useEffect(() => {
-    async function setupCamera() {
-      if (!isCameraOn) {
-        if (streamRef.current) {
-          streamRef.current.getTracks().forEach((track) => track.stop());
-          streamRef.current = null;
-        }
-        if (videoRef.current) {
-          videoRef.current.srcObject = null;
-        }
-        return;
-      }
-
-      if (!navigator.mediaDevices?.getUserMedia) {
-        setCameraError("Camera access is not supported in this browser.");
-        setIsCameraOn(false);
-        return;
-      }
-
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: {
-            facingMode: "user",
-            width: { ideal: 1280 },
-            height: { ideal: 960 },
-          },
-          audio: false,
-        });
-
-        streamRef.current = stream;
-        setCameraError(null);
-
-        if (videoRef.current) {
-          videoRef.current.srcObject = stream;
-          await videoRef.current.play().catch(() => undefined);
-        }
-      } catch {
-        setCameraError("Camera permission was denied or the device is unavailable.");
+    return useAppStore.subscribe((state, prevState) => {
+      if (state.webcamError && state.webcamError !== prevState.webcamError) {
         setIsCameraOn(false);
       }
-    }
+    });
+  }, []);
 
-    setupCamera();
-
-    return () => {
-      if (streamRef.current) {
-        streamRef.current.getTracks().forEach((track) => track.stop());
-        streamRef.current = null;
-      }
-    };
-  }, [isCameraOn]);
-
-  const selectedColor = searchParams.get("color") ?? product.color;
   const stageTools = [
     { id: "profile", icon: UserRound, label: "profile" },
     { id: "garment", icon: Shirt, label: "garment" },
@@ -316,15 +278,17 @@ function FitCameraStage({ product }: { product: ShowcaseProduct }) {
   return (
     <div className="relative mx-auto aspect-[3/5] w-full max-w-[560px] overflow-hidden border border-[#dadddf] bg-[#d9d9d7]">
       <div className="absolute inset-0 bg-[linear-gradient(180deg,rgba(255,255,255,0.38)_0%,rgba(221,221,221,0.24)_100%)]" />
-      <video
-        ref={videoRef}
-        autoPlay
-        playsInline
-        muted
+      <div
         className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-300 ${
           isCameraOn ? "opacity-100" : "opacity-0"
         }`}
-      />
+      >
+        <VirtualFittingScene
+          garmentUrlOverride={resolveGarmentModelUrl(product.slug)}
+          enabled={isCameraOn}
+          className="absolute inset-0 z-0"
+        />
+      </div>
 
       <div className="absolute inset-x-[14%] top-[7%] bottom-[7%] border border-white/45" />
       <div className="absolute left-[50%] top-[10%] h-[80%] w-px -translate-x-1/2 bg-white/40" />
@@ -573,7 +537,7 @@ export function ShowcaseFitPage({
             ) : null}
 
             <div className="flex justify-center xl:justify-start">
-              <FitCameraStage product={product} />
+              <FitCameraStage product={product} selectedColor={selectedColor} />
             </div>
           </section>
 
