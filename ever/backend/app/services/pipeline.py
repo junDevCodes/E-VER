@@ -53,6 +53,44 @@ def _remove_file_if_exists(file_path: Path) -> None:
         file_path.unlink()
 
 
+async def _resolve_pipeline_mode(garment_id: str) -> str:
+    """garment의 pipeline_mode를 DB에서 읽는다. 없으면 env 기반 fallback."""
+    try:
+        async with database.async_session_factory() as db:
+            from app.services import garment as garment_service
+            garment = await garment_service.get_garment(db, uuid.UUID(garment_id))
+            if garment and hasattr(garment, 'pipeline_mode') and garment.pipeline_mode:
+                return garment.pipeline_mode
+    except Exception:
+        logger.debug("pipeline_mode DB 조회 실패, env fallback: garment_id=%s", garment_id)
+
+    settings = get_settings()
+    return "fullbody_uppermask" if settings.rigging_provider == "unirig" else "legacy_split"
+
+
+def _ensure_fullbody_runtime_ready() -> None:
+    """full-body 파이프라인 런타임이 준비되지 않으면 즉시 실패시킨다.
+
+    expensive pipeline이므로 후반 실패를 초반 fail-fast로 당긴다.
+    """
+    from app.services.unirig import is_unirig_available
+    from app.services.masking import is_masking_available
+
+    settings = get_settings()
+
+    if settings.rigging_provider != "unirig":
+        raise RuntimeError(
+            "full-body 모드에는 RIGGING_PROVIDER=unirig가 필요합니다. "
+            f"현재: '{settings.rigging_provider}'"
+        )
+    if not is_unirig_available():
+        raise RuntimeError("UniRig Gradio가 설정되지 않았거나 사용 불가합니다.")
+    if not is_masking_available():
+        raise RuntimeError("Masking Gradio가 설정되지 않았거나 사용 불가합니다.")
+
+    logger.debug("full-body runtime ready 확인 완료")
+
+
 def _decode_process_output(stdout: bytes, stderr: bytes) -> str:
     """서브프로세스 표준 출력과 오류 출력을 합친다."""
     stdout_text = stdout.decode("utf-8", errors="replace").strip()
@@ -239,13 +277,16 @@ async def run_asset_pipeline(
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
-    # ── Provider dispatch ──
-    if settings.rigging_provider == "unirig":
+    # ── Pipeline mode resolution (DB 우선, env fallback) ──
+    pipeline_mode = await _resolve_pipeline_mode(garment_id)
+
+    if pipeline_mode == "fullbody_uppermask":
+        _ensure_fullbody_runtime_ready()
         return await _run_unirig_asset_pipeline(
             garment_id, garment_uuid, source_path, output_path, ready_url,
         )
 
-    # Default: Blender
+    # Default: legacy_split (Blender)
     return await _run_blender_asset_pipeline(
         garment_id, garment_uuid, source_path, output_path,
         fallback_url, ready_url, category,
@@ -291,33 +332,49 @@ async def _run_unirig_asset_pipeline(
     if success and output_path.exists() and output_path.stat().st_size > 0:
         logger.info("UniRig 리깅 완료: garment_id=%s", garment_id)
 
-        # ── Masking 단계: 상의만 visible ──
-        from app.services.masking import is_masking_available, run_masking_pipeline
-
-        if is_masking_available():
-            masked_path = output_path.parent / f"{garment_id}_masked.glb"
-            logger.info("Masking 시작: garment_id=%s", garment_id)
-
-            mask_ok = await run_masking_pipeline(output_path, masked_path)
-
-            if mask_ok and masked_path.exists():
-                # masked GLB를 최종 output으로 교체
-                masked_path.replace(output_path)
-                logger.info("Masking 완료, 최종 GLB 교체: garment_id=%s", garment_id)
-            else:
-                # masking 실패해도 rigged GLB는 서빙 (graceful degradation)
-                logger.warning(
-                    "Masking 실패, rigged GLB 그대로 서빙: garment_id=%s", garment_id
-                )
-                _remove_file_if_exists(masked_path)
-
+        # ── RIGGING_COMPLETE checkpoint (masking 재개 가능) ──
         await _update_pipeline_state(
             garment_uuid,
-            PipelineStage.READY,
-            model_url=ready_url,
+            PipelineStage.RIGGING_COMPLETE,
             asset_error_message=None,
         )
-        return output_path
+
+        # ── Masking 단계: full-body에서는 필수 (fail-closed) ──
+        from app.services.masking import run_masking_pipeline
+
+        # Intermediate artifact 보존: rigged GLB는 별도 파일로 유지
+        rigged_path = output_path.parent / f"{garment_id}.rigged.glb"
+        import shutil
+        shutil.copy2(output_path, rigged_path)
+
+        masked_path = output_path.parent / f"{garment_id}_masked.glb"
+        logger.info("Masking 시작 (fail-closed): garment_id=%s", garment_id)
+
+        mask_ok = await run_masking_pipeline(output_path, masked_path)
+
+        if mask_ok and masked_path.exists():
+            # masked GLB를 최종 output으로 교체
+            masked_path.replace(output_path)
+            logger.info("Masking 완료: garment_id=%s", garment_id)
+            await _update_pipeline_state(
+                garment_uuid,
+                PipelineStage.READY,
+                model_url=ready_url,
+                asset_error_message=None,
+            )
+            return output_path
+
+        # Masking 실패 = full-body에서는 RIGGING_FAILED (fail-closed)
+        _remove_file_if_exists(masked_path)
+        message = "Masking이 실패해 최종 GLB를 생성하지 못했습니다."
+        logger.error("Masking fail-closed: garment_id=%s", garment_id)
+        await _update_pipeline_state(
+            garment_uuid,
+            PipelineStage.RIGGING_FAILED,
+            asset_error_message=message,
+        )
+        await _increment_pipeline_retry_count(garment_uuid)
+        raise RuntimeError(message)
 
     # 실패 — fallback 없음 (UniRig은 unrigged GLB를 성공처럼 서빙하지 않음)
     _remove_file_if_exists(output_path)
