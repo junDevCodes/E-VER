@@ -10,7 +10,7 @@
 # 메트릭 수집 대상:
 #   - Prometheus 자체 (localhost:9090)
 #   - FastAPI 백엔드 (ever-backend:8000)
-#     → backend가 ever_monitoring 네트워크에 참여하므로 컨테이너 이름으로 직접 접근
+#     → prometheus가 ever_app_backend 공유 네트워크로 직접 접근
 #   - PostgreSQL Exporter (ever-postgres-exporter:9187)
 #   - Redis Exporter (ever-redis-exporter:9121)
 #   - Node Exporter (node-exporter:9100) — 같은 compose 프로젝트 내 서비스명
@@ -38,7 +38,7 @@ scrape_configs:
 
   # FastAPI 백엔드 메트릭
   # → prometheus-fastapi-instrumentator로 /api/v1/metrics 엔드포인트 제공
-  # → backend가 monitoring 네트워크에 참여하므로 컨테이너 이름으로 직접 접근
+  # → prometheus가 ever_app_backend 공유 네트워크에 참여하므로 직접 접근
   - job_name: "fastapi"
     metrics_path: "/api/v1/metrics"
     scrape_interval: 10s
@@ -68,7 +68,7 @@ scrape_configs:
           service: "process-exporter"
 
   # PostgreSQL Exporter — DB 메트릭
-  # → exporter가 monitoring 네트워크에 참여하므로 컨테이너 이름으로 직접 접근
+  # → exporter가 ever_app_backend, monitoring 공유 네트워크에 참여하므로 직접 접근
   - job_name: "postgres"
     scrape_interval: 15s
     static_configs:
@@ -77,7 +77,7 @@ scrape_configs:
           service: "postgresql"
 
   # Redis Exporter — 캐시/세션 메트릭
-  # → exporter가 monitoring 네트워크에 참여하므로 컨테이너 이름으로 직접 접근
+  # → exporter가 ever_app_backend, monitoring 공유 네트워크에 참여하므로 직접 접근
   - job_name: "redis"
     scrape_interval: 15s
     static_configs:
