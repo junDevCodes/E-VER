@@ -17,7 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import AVATAR_ASSETS_DIR, AVATAR_SOURCE_DIR
-from app.core.exceptions import ConflictError, NotFoundError, ServiceUnavailableError
+from app.core.exceptions import ConflictError, NotFoundError
 from app.models.generated_avatar import GeneratedAvatar
 
 logger = logging.getLogger(__name__)

@@ -17,12 +17,10 @@ from typing import Any
 
 from fastapi.responses import FileResponse
 
-from app.core import config as app_config
 from app.core.config import get_settings
 from app.core.exceptions import NotFoundError, ServiceUnavailableError
 from app.internal_asset_lab import store
 from app.internal_asset_lab.schemas import (
-    FluxTposeOptions,
     InternalAssetLabRuntimeResponse,
     InternalBlenderRuntimeStatus,
     InternalGarmentJobCreate,
@@ -36,8 +34,6 @@ from app.internal_asset_lab.schemas import (
     InternalLabStageRecord,
     InternalLabStageStatus,
     InternalRuntimeServiceStatus,
-    RiggingOptions,
-    TrellisOptions,
 )
 
 logger = logging.getLogger(__name__)
@@ -390,13 +386,12 @@ async def create_garment_job(
     store.create_job_workspace(job_id)
 
     # 입력 파일 저장
-    front_path = store.save_binary_file(
+    store.save_binary_file(
         store.get_job_input_dir(job_id) / f"garment_front{front_suffix}",
         front_data,
     )
-    back_path: Path | None = None
     if back_data and back_suffix:
-        back_path = store.save_binary_file(
+        store.save_binary_file(
             store.get_job_input_dir(job_id) / f"garment_back{back_suffix}",
             back_data,
         )
@@ -461,7 +456,7 @@ async def create_avatar_job(
     job_id = uuid.uuid4()
     store.create_job_workspace(job_id)
 
-    photo_path = store.save_binary_file(
+    store.save_binary_file(
         store.get_job_input_dir(job_id) / f"avatar_photo{photo_suffix}",
         photo_data,
     )

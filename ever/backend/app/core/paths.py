@@ -16,24 +16,24 @@ from app.core.config import (
 
 logger = logging.getLogger(__name__)
 
-# 경로 순회 방지를 위한 허용 루트 디렉토리 목록
-_ALLOWED_ASSET_ROOTS: tuple[Path, ...] = (
-    BODY_PRESET_ASSETS_DIR,
-    THUMBNAIL_ASSETS_DIR,
-    GARMENTS_ASSETS_DIR,
-    RIGGED_DIR,
-    GLB_DIR,
-    UPLOAD_DIR,
-)
-
-
 def _is_within_allowed_root(path: Path) -> bool:
-    """resolve() 된 경로가 허용된 에셋 루트 디렉토리 내에 있는지 확인한다."""
+    """resolve() 된 경로가 허용된 에셋 루트 디렉토리 내에 있는지 확인한다.
+
+    모듈 전역 변수를 함수 호출 시점에 읽어 테스트 monkeypatch와 호환한다.
+    """
+    import sys
+    mod = sys.modules[__name__]
+    allowed = (
+        mod.BODY_PRESET_ASSETS_DIR,
+        mod.THUMBNAIL_ASSETS_DIR,
+        mod.GARMENTS_ASSETS_DIR,
+        mod.RIGGED_DIR,
+        mod.GLB_DIR,
+        mod.UPLOAD_DIR,
+    )
     try:
         resolved = path.resolve()
-        return any(
-            resolved.is_relative_to(root.resolve()) for root in _ALLOWED_ASSET_ROOTS
-        )
+        return any(resolved.is_relative_to(root.resolve()) for root in allowed)
     except (OSError, ValueError):
         return False
 

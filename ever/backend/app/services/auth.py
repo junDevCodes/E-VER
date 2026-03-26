@@ -416,29 +416,48 @@ async def seed_admin_user(
     password: str = DEFAULT_ADMIN_PASSWORD,
     name: str = DEFAULT_ADMIN_NAME,
 ) -> User:
-    """개발용 관리자 계정을 생성한다. 이미 존재하면 건너뛴다."""
+    """개발용 관리자 계정을 생성하거나 최신 상태로 맞춘다.
+
+    기존 계정이 있으면 역할/이름/활성 상태를 갱신하되,
+    기본 비밀번호(DEFAULT_ADMIN_PASSWORD)로 기존 비밀번호를 리셋하지 않는다.
+    명시적으로 다른 비밀번호를 전달하면 갱신한다.
+    """
     normalized_email = _normalize_email(email)
     existing_user = await get_user_by_email(db, normalized_email, with_auth=True)
 
-    if existing_user is not None:
-        logger.info("관리자 시드 계정이 이미 존재합니다: %s", normalized_email)
-        return existing_user
+    if existing_user is None:
+        user = User(
+            email=normalized_email,
+            name=name,
+            role=UserRole.ADMIN.value,
+            is_active=True,
+        )
+        db.add(user)
+        await db.flush()
+        await _create_or_update_user_credential(
+            db, user=user, password=password, email_verified=True,
+        )
+    else:
+        user = existing_user
+        user.name = name
+        user.role = UserRole.ADMIN.value
+        user.is_active = True
 
-    user = User(
-        email=normalized_email,
-        name=name,
-        role=UserRole.ADMIN.value,
-        is_active=True,
-    )
-    db.add(user)
-    await db.flush()
-
-    await _create_or_update_user_credential(
-        db,
-        user=user,
-        password=password,
-        email_verified=True,
-    )
+        existing_cred = await get_user_credential(db, user_id=user.id)
+        if existing_cred is None:
+            # credential이 없으면 생성
+            await _create_or_update_user_credential(
+                db, user=user, password=password, email_verified=True,
+            )
+        elif password != DEFAULT_ADMIN_PASSWORD:
+            # 명시적 비밀번호가 기본값이 아니면 갱신
+            await _create_or_update_user_credential(
+                db, user=user, password=password, email_verified=True,
+            )
+        else:
+            # 기본 비밀번호로 기존 계정 리셋 방지
+            existing_cred.email_verified = True
+            existing_cred.email_verified_at = _now()
     await db.flush()
     return await _hydrate_user_auth_relations(db, user)
 
