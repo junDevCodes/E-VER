@@ -7,7 +7,7 @@
  */
 
 import type { NormalizedLandmark } from '@mediapipe/tasks-vision';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { TrackedGarmentPoseDriver } from '@/components/ar/scene/garment/TrackedGarmentPoseDriver';
 import { useAvatarVariant } from '@/components/ar/scene/avatar/useAvatarVariant';
@@ -43,24 +43,23 @@ export function AnimatedGarment({
   const setGarmentLoaded = useAppStore((state) => state.setGarmentLoaded);
   const setGarmentError = useAppStore((state) => state.setGarmentError);
   const rootGroupRef = useRef<THREE.Group>(null);
-  const [fitProfile, setFitProfile] = useState<GarmentFitProfile | null>(null);
 
   // 전달된 피팅 에셋 GLB를 아바타 로더로 로드해 본 구조를 재사용한다.
   const { scene: clothingScene, bones: clothingBones } = useAvatarVariant({
     url,
   });
 
-  // fitProfile 계산 (위치·스케일 기준점)
-  useLayoutEffect(() => {
+  // fitProfile 계산 (위치·스케일 기준점) — 파생 상태이므로 useMemo로 계산
+  const fitProfile = useMemo<GarmentFitProfile>(() => {
     clothingScene.updateMatrixWorld(true);
-    const nextFitProfile = computeGarmentFitProfile(clothingScene, clothingBones, 1);
-    setFitProfile(nextFitProfile);
+    const profile = computeGarmentFitProfile(clothingScene, clothingBones, 1);
     console.info(
       '[의류 단독] fitProfile — referenceWidth:',
-      nextFitProfile.referenceWidth.toFixed(4),
+      profile.referenceWidth.toFixed(4),
       'boundsSize:',
-      nextFitProfile.boundsSize.toArray().map((v: number) => v.toFixed(3)),
+      profile.boundsSize.toArray().map((v: number) => v.toFixed(3)),
     );
+    return profile;
   }, [clothingBones, clothingScene]);
 
   // 의류 머터리얼: 서비스 모드에서 원본 그대로, 디버그에서 반투명

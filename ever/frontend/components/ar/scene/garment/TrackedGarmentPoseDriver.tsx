@@ -43,6 +43,7 @@ export function TrackedGarmentPoseDriver({
 
   useEffect(() => {
     const garmentRoot = garmentRootRef.current;
+    const currentMotionState = motionStateRef.current;
 
     if (garmentRoot) {
       garmentRoot.position.set(0, 0, 0);
@@ -51,11 +52,11 @@ export function TrackedGarmentPoseDriver({
     }
 
     resetPoseState(boneBindingMap, poseRefs);
-    resetTrackedGarmentMotionState(motionStateRef.current);
+    resetTrackedGarmentMotionState(currentMotionState);
 
     return () => {
       resetPoseState(boneBindingMap, poseRefs);
-      resetTrackedGarmentMotionState(motionStateRef.current);
+      resetTrackedGarmentMotionState(currentMotionState);
     };
   }, [boneBindingMap, fitProfile, garmentRootRef, poseRefs]);
 
