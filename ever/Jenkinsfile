@@ -51,6 +51,10 @@
 pipeline {
     agent { label 'ever' }
 
+    options {
+        disableConcurrentBuilds()
+    }
+
     environment {
         COMPOSE_PROJECT = 'ever-app'
         IMAGE_FRONTEND  = 'ever-frontend'
@@ -215,10 +219,7 @@ pipeline {
                                 -p ${COMPOSE_PROJECT} \
                                 -f docker-compose.yml \
                                 -f docker-compose.prod.yml \
-                                up -d
-
-                            # Prometheus config 변경 반영 (bind mount이므로 restart 필요)
-                            docker restart ever-prometheus 2>/dev/null || true
+                                up -d --remove-orphans
                         """
                     }
                 }
@@ -240,15 +241,23 @@ pipeline {
                         cp -rf monitoring/ \$HOST_PROJECT_DIR/monitoring/
 
                         cd \$HOST_PROJECT_DIR && \
+
+                        # 이름 충돌 방어: compose 라벨 없는 좀비 컨테이너 정리
+                        # (named volume ever_prometheus_data는 rm -f로 삭제되지 않음)
+                        docker rm -f ever-prometheus 2>/dev/null || true
+
                         docker compose \
                             -p ever-mon \
                             -f docker-compose.monitoring.yml \
-                            up -d
+                            up -d --remove-orphans
 
-                        # Grafana: 기동 시에만 provisioning provider를 등록
-                        # Prometheus: bind mount 변경 시 config 자동 reload 안 함
-                        # → 파일 복사 후 둘 다 재시작 (exporter들은 stateless라 유지)
-                        docker restart ever-grafana ever-prometheus
+                        # Prometheus: SIGHUP으로 무중단 config reload
+                        # (config 오류 시 기존 설정 유지 — restart보다 안전)
+                        docker kill --signal=SIGHUP ever-prometheus 2>/dev/null || true
+
+                        # Grafana: provisioning은 기동 시에만 로드 → restart 필요
+                        docker restart ever-grafana 2>/dev/null \
+                            || echo '[WARN] Grafana restart failed - dashboard provisioning may be stale'
                     """
                 }
             }
