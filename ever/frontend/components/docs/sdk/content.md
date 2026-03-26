@@ -40,4 +40,3 @@ yarn add ever
 bun add ever
 ```
 
-## Quick Start
