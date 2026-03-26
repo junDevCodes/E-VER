@@ -4,9 +4,11 @@ export type TransitionStep =
   | "idle"
   | "capture_and_detach"
   | "flight_and_dock"
-  | "thread_film"
-  | "close_cover_and_shoot"
-  | "reveal";
+  | "rewind_at_dock"
+  | "dim_and_navigate"
+  | "extend_to_sidebar"
+  | "return_to_origin"
+  | "brighten";
 
 export interface DOMRectLike {
   top: number;

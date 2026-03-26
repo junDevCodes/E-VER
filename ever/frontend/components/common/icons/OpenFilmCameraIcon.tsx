@@ -1,4 +1,4 @@
-// 오픈된 필름 카메라 내부 (챔버와 스풀) SVG 디자인 아이콘
+// 초고해상도 오픈-백(Open-Back) 빈티지 카메라 SVG 로딩 챔버 구현
 export default function OpenFilmCameraIcon({
   className,
   style,
@@ -8,53 +8,59 @@ export default function OpenFilmCameraIcon({
 }) {
   return (
     <svg
-      viewBox="0 0 120 80"
+      viewBox="0 0 200 120"
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
       className={className}
       style={style}
     >
-      {/* 카메라 본체 베이스 */}
-      <rect x="4" y="10" width="112" height="60" rx="4" fill="#2A2A2A" />
-      {/* 텍스처 (다크 메탈/가죽) */}
-      <rect x="4" y="10" width="112" height="60" rx="4" fill="#1E1A18" />
+      {/* 카메라 외부 바디 */}
+      <rect x="5" y="15" width="190" height="95" rx="8" fill="#222" />
+      <rect x="5" y="15" width="190" height="25" rx="8" fill="url(#cameraSilverGradient)" /> 
+      <rect x="5" y="90" width="190" height="20" rx="8" fill="url(#cameraSilverGradient)" /> 
+      
+      {/* 오픈된 내부 챔버 (필름이 들어갈 동공) */}
+      <rect x="10" y="40" width="180" height="50" fill="#111" />
+      
+      {/* 좌측: 3D 필름통이 꽂힐 보관 챔버 (도킹 슬롯!) */}
+      <rect x="15" y="42" width="40" height="46" rx="3" fill="#000" />
+      <rect x="15" y="42" width="40" height="46" rx="3" stroke="#333" strokeWidth="1.5" />
+      <circle cx="35" cy="85" r="6" fill="#222" /> 
+      <circle cx="35" cy="85" r="3" fill="#000" />
+      
+      {/* 중앙: 셔터 커튼 (필름이 지나갈 레일) */}
+      <rect x="65" y="42" width="70" height="46" fill="#151515" />
+      <rect x="65" y="42" width="70" height="2" fill="#333" /> 
+      <rect x="65" y="86" width="70" height="2" fill="#333" /> 
+      <path d="M 75 44 L 75 84 M 85 44 L 85 84 M 95 44 L 95 84 M 105 44 L 105 84 M 115 44 L 115 84 M 125 44 L 125 84" stroke="#111" strokeWidth="2" />
+      <rect x="70" y="48" width="60" height="34" fill="#0A0A0A" /> 
+      
+      {/* 우측: 테이크업 스풀 (필름을 감아들이는 톱니 봉) */}
+      <rect x="145" y="42" width="40" height="46" rx="3" fill="#0A0A0A" />
+      <rect x="145" y="42" width="40" height="46" rx="3" stroke="#222" strokeWidth="1" />
+      <rect x="155" y="44" width="20" height="42" rx="2" fill="#2A2A2A" />
+      <rect x="155" y="44" width="4" height="42" fill="#3D3D3D" /> 
+      <rect x="150" y="50" width="30" height="2" fill="#111" />
+      <rect x="150" y="60" width="30" height="2" fill="#111" />
+      <rect x="150" y="70" width="30" height="2" fill="#111" />
+      <rect x="150" y="80" width="30" height="2" fill="#111" />
 
-      {/* 카메라 내부 어두운 공간 */}
-      <rect x="8" y="14" width="104" height="52" fill="#111" />
+      {/* 탑 플레이트 다이얼 디테일 */}
+      <rect x="20" y="10" width="25" height="5" rx="1" fill="#888" /> 
+      <rect x="150" y="10" width="30" height="5" rx="1" fill="#666" /> 
+      <rect x="160" y="7" width="10" height="3" rx="1" fill="#F04A00" /> 
+      
+      {/* 뷰파인더 중앙 돌출부 */}
+      <path d="M 80 15 L 90 5 L 110 5 L 120 15 Z" fill="url(#cameraSilverGradient)" />
+      <rect x="90" y="10" width="20" height="5" fill="#111" /> 
 
-      {/* 좌측: 필름 뭉치 챔버 (저장 공간) */}
-      <rect x="12" y="18" width="24" height="44" rx="2" fill="#0A0A0A" />
-      {/* 챔버 하단 스핀들 고정부 */}
-      <circle cx="24" cy="40" r="4" fill="#222" />
-      <circle cx="24" cy="40" r="2" fill="#000" />
-
-      {/* 중앙: 셔터 블라인드 / 렌즈 구멍 (가림막) */}
-      <rect x="42" y="24" width="36" height="32" fill="#1A1A1A" />
-      <rect x="44" y="26" width="32" height="28" fill="#050505" />
-      {/* 상하 필름 레일 */}
-      <rect x="42" y="20" width="36" height="2" fill="#333" />
-      <rect x="42" y="58" width="36" height="2" fill="#333" />
-      {/* 레일 나사못 디테일 */}
-      <circle cx="45" cy="21" r="0.5" fill="#666" />
-      <circle cx="75" cy="21" r="0.5" fill="#666" />
-      <circle cx="45" cy="59" r="0.5" fill="#666" />
-      <circle cx="75" cy="59" r="0.5" fill="#666" />
-
-      {/* 우측: 테이크업 스풀 (필름 감개) 공간 */}
-      <rect x="84" y="18" width="24" height="44" rx="2" fill="#151515" />
-      {/* 테이크업 스풀 원통 */}
-      <rect x="88" y="20" width="12" height="40" rx="1" fill="#2A2A2A" />
-      <rect x="88" y="20" width="4" height="40" fill="#3D3D3D" />
-
-      {/* 스풀 톱니 / 슬릿 디테일 */}
-      <rect x="86" y="24" width="16" height="2" fill="#111" />
-      <rect x="86" y="34" width="16" height="2" fill="#111" />
-      <rect x="86" y="44" width="16" height="2" fill="#111" />
-      <rect x="86" y="54" width="16" height="2" fill="#111" />
-
-      {/* 상단 뷰파인더 옥외 부품 */}
-      <rect x="48" y="4" width="24" height="6" rx="2" fill="#222" />
-      <rect x="54" y="6" width="12" height="4" fill="#0A0A0A" />
+      <defs>
+        <linearGradient id="cameraSilverGradient" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#F2F2F2" />
+          <stop offset="50%" stopColor="#CCCCCC" />
+          <stop offset="100%" stopColor="#888888" />
+        </linearGradient>
+      </defs>
     </svg>
   );
 }
