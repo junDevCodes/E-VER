@@ -1,0 +1,181 @@
+# Single-photo to rigged clothed 3D avatar: every viable path in 2024–2026
+
+**LHM (Large Animatable Human Model) is the strongest single-pipeline solution**, generating an animatable clothed avatar from one photo in **0.2 seconds** on an A100, with SMPL-X skinning that can be converted to MHR via Meta's official tool. No commercial avatar service actually reconstructs clothing from a photo — Ready Player Me, Avaturn, and every competitor use template garments. The open-source research community has leapfrogged commercial offerings: feed-forward transformer models like LHM and IDOL now produce clothed, animatable avatars faster than any API call. For your existing SAM 3D Body + MHR pipeline, the most practical integration is a hybrid approach: use LHM or PSHuman for clothed geometry, then transfer skinning weights to MHR's 127-joint skeleton using RSWT (Robust Skinning Weight Transfer), all automated in headless Blender 4.2.
+
+---
+
+## SAM 3D Objects does not solve the clothing problem
+
+The `demo_3db_mesh_alignment.ipynb` notebook performs **coordinate alignment only** — it scales and applies a rigid transform to place the body mesh in the same space as Objects output. It does not bind clothing geometry to the body skeleton, does not transfer skinning weights, and has no semantic understanding that reconstructed objects are "garments on a body." GitHub Issue #17 (8+ upvotes, unresolved) confirms this limitation: the alignment script is a minimal proof-of-concept, not a clothing pipeline.
+
+SAM 3D Objects outputs **Gaussian Splats** as its native format, with an optional `to_glb()` mesh extraction step using nvdiffrast. When processing a person wearing clothes, it treats the entire figure as a generic object — producing a blobby shell rather than thin-shell clothing topology. The mesh has no inside/outside correspondence with the body, no cloth-specific topology, and known texture quality issues (Issue #75: washed-out colors from linear-to-sRGB baking errors). Converting these Gaussian Splats to a mesh suitable for clothing requires significant post-processing, and the resulting geometry would still need complete skinning weight assignment from scratch.
+
+**Verdict: SAM 3D Objects + Body combination is not a viable clothing solution.** The ecosystem was designed for scene composition (placing objects alongside human meshes in shared 3D space), not for generating wearable garments.
+
+---
+
+## The 2025 paradigm shift: feed-forward animatable avatars
+
+The field has undergone three generations of evolution. PIFu-era implicit functions (2019–2022) produced static meshes. Diffusion-guided reconstruction (2023–2024) added texture quality but remained slow. The 2025 breakthrough is **feed-forward large reconstruction models** — transformer-based architectures trained on massive datasets that produce animatable output in under a second.
+
+### Tier 1: Animatable + clothed + fast + SMPL-X compatible
+
+**LHM (Large Animatable Human Model)** is the clear frontrunner. Published for ICCV 2025 by Alibaba's AIGC3D team, it uses a multimodal transformer encoding human body positional features alongside image features. It generates 3D Gaussian Splatting avatars in canonical SMPL-X space with **0.2-second inference** on an A100. The model preserves clothing geometry and texture through an attention mechanism, supports mesh export, and ships under **Apache-2.0 license** with 2,500+ GitHub stars. A memory-saving variant (LHM-MINI) runs on just 14GB VRAM. Because the output is anchored in SMPL-X space, Meta's `mhr_smpl_conversion` tool can map it to MHR's 127-joint skeleton.
+
+**IDOL (Instant Photorealistic 3D Human Creation)** from CVPR 2025 takes a complementary approach, generating Gaussian attribute maps directly in **SMPL-X UV space**. This means the output is inherently aligned with the body topology — no post-hoc binding needed. Inference is under 1 second, and the disentangled representation separates pose, shape, clothing, and texture. The UV-space alignment creates a natural mapping path to MHR.
+
+**En3D** stands alone as the **only method that directly outputs rigged GLB/FBX** with skeleton and animation support. However, it uses optimization-based generation (minutes, not seconds) and may require multi-GPU resources, making it less practical for the user's sub-1-minute Colab constraint.
+
+### Tier 2: Best static mesh quality (needs separate rigging)
+
+**PSHuman** (CVPR 2025) produces the highest-quality explicit textured meshes using cross-scale multiview diffusion, completing in approximately 1 minute. It requires **40GB+ VRAM** — tight for A100 40GB but feasible. The mesh is initialized from SMPL-X, preserving vertex correspondence that enables weight transfer. **SIFU** (CVPR 2024 Highlight) offers a proven baseline with implicit-function reconstruction and diffusion-refined textures in ~1.8 minutes on 16GB. **SiTH** generates UV-mapped textured meshes with SMPL-X guidance and includes a diffusion model for back-view hallucination — particularly useful for texture completeness.
+
+### The Gaussian-to-mesh gap
+
+Most 2025 animatable methods output 3D Gaussian Splatting rather than triangle meshes. This enables real-time rendering and animation but creates a conversion step for GLB export. The built-in mesh extraction pipelines (TSDF fusion, Poisson reconstruction) lose some detail compared to the Gaussian rendering. For production GLB output, explicit mesh methods (PSHuman, SIFU) currently produce cleaner geometry, while Gaussian methods (LHM, IDOL) offer speed and animatability advantages.
+
+---
+
+## Full method comparison
+
+| Method | Venue | Clothing geometry | Clothing texture | Rigged output | SMPL-X based | Inference time | VRAM | License | MHR integration |
+|--------|-------|:-:|:-:|:-:|:-:|--------|------|---------|---------|
+| **LHM** | ICCV 2025 | ✅ | ✅ | ✅ Animatable | ✅ | **0.2s** | 18–22GB | Apache-2.0 | mhr_smpl_conversion |
+| **IDOL** | CVPR 2025 | ✅ | ✅ | ✅ Animatable | ✅ UV-space | **<1s** | ~24GB | Research | UV mapping to MHR |
+| **PSHuman** | CVPR 2025 | ✅ Detailed | ✅ | ❌ Static | ✅ Init | ~1 min | 40GB+ | Research | Weight transfer |
+| **SIFU** | CVPR 2024 | ✅ | ✅ | ❌ Static | ✅ | ~1.8 min | ~16GB | Research | Weight transfer |
+| **SiTH** | CVPR 2024 | ✅ | ✅ UV-mapped | ⚠️ SMPL-X skinning | ✅ Guided | ~2 min | ~12GB | Research | Weight transfer |
+| **En3D** | CVPR 2024 | ✅ | ✅ | ✅ **Direct GLB** | ✅ Internal | Minutes | Multi-GPU | Research | Skeleton remap |
+| **ECON** | CVPR 2023 | ✅ | ❌ Geometry only | ⚠️ SMPL-X riggable | ✅ | ~1.8 min | ~12GB | Non-commercial | Weight transfer |
+| **CharacterGen** | SIGGRAPH 2024 | ✅ | ✅ | ⚠️ A-pose ready | ❌ Own | ~minutes | ~16GB | Research | Manual |
+| **StdGEN** | CVPR 2025 | ✅ Decomposed | ✅ | ⚠️ Semantic parts | ❌ | ~3 min | ~24GB | Research | Per-part binding |
+| **SHERF** | ICCV 2023 | ✅ NeRF | ✅ NeRF | ✅ Animatable | ✅ SMPL | Feed-forward | ~12GB | S-Lab | SMPL→MHR |
+| **PIFu/PIFuHD** | ICCV 2019 / CVPR 2020 | ✅ | ⚠️ Vertex color | ❌ Static | ❌ | Seconds | ~8GB | CC-BY-NC | Manual rigging |
+| **HumanGaussian** | CVPR 2024 | ✅ | ✅ | ✅ Animatable | ✅ | Hours (SDS) | ~24GB | Research | Too slow |
+| **TeCH** | 3DV 2024 | ✅ | ✅ | ❌ Static | ✅ | ~2 hours | ~24GB | Non-commercial | Too slow |
+
+---
+
+## Texture projection fills the gap when geometry stays parametric
+
+If you keep the MHR body geometry (no clothing shape change) and only want clothing appearance, camera-based texture projection is the fastest path. SAM 3D Body's `pred_cam_t` and `focal_length` reconstruct a full perspective camera via PyTorch3D's `PerspectiveCameras`. The pipeline: pose the T-pose mesh to match the photo using SMPL parameters, rasterize with PyTorch3D or nvdiffrast to get per-pixel UV coordinates and visibility masks, then write image pixels to the UV texture map for visible regions.
+
+The front-only coverage problem (a single photo covers ~40–50% of the body surface) has several solutions. **SMPLitex** (BMVC 2023) is the most directly applicable — it trains a latent diffusion model specifically for SMPL UV texture completion, taking a partial UV map from DensePose correspondence and generating a plausible full 360° texture. **TEXGen** (ACM TOG 2024) offers a feed-forward 700M-parameter diffusion model that generates UV textures from a single-view image condition, supporting inpainting and sparse-view completion. **SiTH's** back-view hallucination diffusion model can generate the rear appearance, which is then projected as a second texture source.
+
+The fundamental limitation: **texture-only approaches cannot reflect clothing geometry**. The silhouette remains the nude parametric body. Normal maps help for tight-fitting clothes (wrinkles, seams, fabric texture) but break down at grazing angles and for loose garments. Displacement maps actually modify geometry and handle all clothing types, but require mesh subdivision and are computationally expensive. For tight t-shirts and fitted pants, texture + normal maps are "good enough." For dresses, jackets, or any loose garment, you need actual geometry from a reconstruction method.
+
+---
+
+## The hybrid pipeline: combining rigged body with clothed mesh
+
+The most practical architecture for your existing pipeline combines SAM 3D Body's rigged MHR mesh with a separately reconstructed clothed mesh, using automated weight transfer in headless Blender 4.2.
+
+### RSWT is the breakthrough for skinning weight transfer
+
+**Robust Skinning Weight Transfer** (SIGGRAPH Asia 2023, Epic Games) solves the critical failure mode of traditional nearest-surface methods on loose clothing. The two-stage algorithm first copies weights only where there's high confidence (close proximity + aligned normals between clothing and body vertices), then "inpaints" weights for unmatched vertices by diffusing across the clothing mesh's adjacency graph. A skirt hem that would incorrectly map to feet with nearest-surface methods instead receives smoothly interpolated hip/leg weights propagated from the waistband.
+
+Three implementations are available: the official Python reference (`github.com/rin-23/RobustSkinWeightsTransferCode`, ~200 lines of NumPy/SciPy), a **full Blender addon** (`github.com/sentfromspacevr/robust-weight-transfer`) with 4-bone-per-vertex limits for VRChat/Unity, and ports for Maya and Godot. The Blender addon integrates directly into the headless pipeline.
+
+### Complete automated Blender pipeline
+
+```
+1. Import rigged MHR body GLB (armature + weights)
+2. Import static clothed mesh (from LHM/PSHuman/SIFU)
+3. Align in T-pose coordinate space
+4. Optional: Shrinkwrap clothing closer to body surface
+   → bpy.ops.object.modifier_add(type='SHRINKWRAP')
+5. Transfer weights via RSWT addon (best) or Data Transfer modifier
+   → mod.data_types_verts = {'VGROUP_WEIGHTS'}
+   → mod.vert_mapping = 'POLYINTERP_NEAREST'
+6. Post-process: Corrective Smooth modifier (Delta Mush) for deformation quality
+7. Parent clothing to MHR armature
+8. Export combined GLB with export_skins=True
+```
+
+All operations are fully scriptable via `bpy` in headless Blender 4.2. The entire weight transfer + export step adds approximately **5–15 seconds** to the pipeline, well within the 1-minute budget.
+
+For loose clothing that extends beyond the body surface, RSWT handles most cases automatically. Severely loose garments (flowing dresses, capes) may benefit from auxiliary proxy bones or a Mesh Deform cage, but these add complexity. Corrective Smooth (Blender's implementation of Delta Mush) smooths joint-collapse artifacts in a single post-process modifier.
+
+---
+
+## Commercial services all use template clothing
+
+Every major avatar service — Ready Player Me, Avaturn, Avatar SDK/MetaPerson, Didimo — uses the same fundamental approach: AI-driven face reconstruction from the photo mapped onto a **pre-made template body with curated clothing assets**. None reconstruct actual clothing geometry from the input image. Ready Player Me's own blog states: "AI tools are not at a point where they can handle full avatar generation." Their clothing is selected from an asset library, with recent additions of Stable Diffusion-based texture customization for template garments.
+
+**Meshcapade** (SMPL creators) positions SMPL as an "appearance-agnostic body codec" — clothing is explicitly a separate layer built by third parties. **Loom.ai** was acquired by Roblox in 2021 and its technology now powers facial expressions, not clothing. **MetaHuman** requires a pre-existing 3D mesh and Unreal Engine — it cannot work from a single photo end-to-end.
+
+The implication is clear: **the open-source research pipeline described in this report exceeds current commercial capability** for photo-faithful clothing reconstruction on rigged avatars.
+
+---
+
+## Four recommended pipelines ranked by practicality
+
+### Pipeline A — Fastest production path (recommended)
+
+**Input Image → LHM (0.2s) → Gaussian-to-Mesh → SMPL-X weights → mhr_smpl_conversion → MHR rigged GLB**
+
+| Attribute | Value |
+|-----------|-------|
+| Method | LHM feed-forward transformer + mesh extraction + MHR conversion |
+| Clothing geometry | ✅ Yes |
+| Clothing texture | ✅ Yes |
+| Rigging maintained | ✅ Via SMPL-X → MHR conversion |
+| Colab A100 feasibility | ✅ 18–22GB VRAM |
+| Estimated time | **~5–10 seconds total** |
+| Implementation difficulty | Medium (Gaussian-to-mesh step needs tuning) |
+| MHR integration | Medium (mhr_smpl_conversion + weight verification) |
+
+### Pipeline B — Best mesh quality
+
+**Input Image → PSHuman (~1 min) → Textured mesh → RSWT weight transfer from MHR body → Blender GLB export**
+
+| Attribute | Value |
+|-----------|-------|
+| Method | PSHuman multiview diffusion + RSWT in Blender |
+| Clothing geometry | ✅ Yes (highest detail) |
+| Clothing texture | ✅ Yes (multiview-consistent) |
+| Rigging maintained | ✅ Via RSWT weight transfer |
+| Colab A100 feasibility | ⚠️ Tight (40GB+ preferred) |
+| Estimated time | **~70–90 seconds total** |
+| Implementation difficulty | Medium-High |
+| MHR integration | Medium (RSWT handles weight transfer well) |
+
+### Pipeline C — Texture-only on existing body (simplest)
+
+**Input Image → Camera projection to MHR UV → SMPLitex completion → Normal map baking → Textured MHR GLB**
+
+| Attribute | Value |
+|-----------|-------|
+| Method | PyTorch3D projection + SMPLitex UV diffusion |
+| Clothing geometry | ❌ No (parametric body shape only) |
+| Clothing texture | ✅ Yes (front projected + back hallucinated) |
+| Rigging maintained | ✅ Existing MHR skeleton unchanged |
+| Colab A100 feasibility | ✅ Lightweight |
+| Estimated time | **~15–30 seconds** |
+| Implementation difficulty | Low-Medium |
+| MHR integration | Low (no mesh changes, texture only) |
+
+### Pipeline D — Direct animatable output
+
+**Input Image → IDOL (<1s) → SMPL-X UV Gaussian maps → Mesh extraction + SMPL-X rigging → mhr_smpl_conversion → GLB**
+
+| Attribute | Value |
+|-----------|-------|
+| Method | IDOL UV-space Gaussians + MHR conversion |
+| Clothing geometry | ✅ Yes |
+| Clothing texture | ✅ Yes |
+| Rigging maintained | ✅ Native SMPL-X UV alignment |
+| Colab A100 feasibility | ✅ ~24GB VRAM |
+| Estimated time | **~5–15 seconds** |
+| Implementation difficulty | Medium-High (newer, less community testing) |
+| MHR integration | Medium (UV-space alignment is natural but requires custom extraction) |
+
+---
+
+## Conclusion: what to build next
+
+The field has reached a practical inflection point. **LHM's 0.2-second feed-forward inference makes real-time clothed avatar generation feasible on consumer hardware**, and its Apache-2.0 license removes deployment barriers. The critical missing piece — converting LHM's Gaussian output to a clean mesh skinned to MHR's 127-joint skeleton — is solvable with existing tools: mesh extraction from Gaussians (built-in or via SuGaR), `mhr_smpl_conversion` for skeleton mapping, and RSWT for any weight transfer refinement.
+
+The most impactful engineering investment is building a robust **Gaussian-to-mesh-to-MHR bridge**, which would unlock not just LHM but any SMPL-X-based Gaussian avatar method (IDOL, SinGS, AniGS) as drop-in frontends. The texture-only approach (Pipeline C) offers the lowest-risk incremental improvement to your existing pipeline — adding clothing appearance without touching geometry or rigging. But for true clothing geometry, the hybrid approach of an external clothed reconstruction + RSWT weight transfer in Blender is both automatable and production-proven (Epic Games developed RSWT specifically for this class of problem).
+
+The `pymomentum-gpu` dependency conflict (requiring torch<2.9) can likely be sidelined by using Meta's `mhr_smpl_conversion` as a preprocessing step in a separate environment or container, then passing the converted skeleton mapping to the main Colab pipeline. This architectural separation keeps the critical Colab environment clean while enabling full MHR compatibility.

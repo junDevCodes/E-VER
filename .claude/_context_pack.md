@@ -181,15 +181,19 @@ Input GLB (textured, static, self-contained)
 ```
 M .claude/CLAUDE.md
  M .claude/_context_pack.md
- M outputs/notebooks/sam3d-body-avatar.ipynb
+ M outputs/notebooks/unirig.ipynb
+?? .cache_unirig/
+?? compositResearch/
+?? recipes/sam3d-body-avatar/avatar_static.glb
+?? research/codex.txt
 ```
 
 Changed files:
 ```
-.claude/CLAUDE.md                         | 8 ++++----
- .claude/_context_pack.md                  | 8 ++++----
- outputs/notebooks/sam3d-body-avatar.ipynb | 9 ++++++++-
- 3 files changed, 16 insertions(+), 9 deletions(-)
+.claude/CLAUDE.md              | 14 +++++++++-----
+ .claude/_context_pack.md       | 14 +++++++++-----
+ outputs/notebooks/unirig.ipynb |  8 ++++++++
+ 3 files changed, 26 insertions(+), 10 deletions(-)
 ```
 
 ## Resume State (from /fresh-start)
