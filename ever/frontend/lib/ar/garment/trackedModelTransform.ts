@@ -11,17 +11,24 @@ import { LANDMARK } from '@/types/pose';
 const MIN_REFERENCE_SIZE = 0.0001;
 const MIN_BASE_SCALE = 0.15;
 const MAX_BASE_SCALE = 8;
-const SHOULDER_SCALE_WEIGHT = 0.6;
-const TORSO_SCALE_WEIGHT = 0.4;
-const SHOULDER_BODY_SCALE_WEIGHT = 0.25;
-const BODY_HEIGHT_SCALE_WEIGHT = 0.75;
-const STABLE_WIDTH_YAW_THRESHOLD = 0.1;
 const MIN_ROOT_FORWARD_LENGTH = 0.0001;
 const LANDMARK_VISIBILITY_THRESHOLD = 0.4;
 const MIN_BODY_HEIGHT_RATIO_TO_TORSO = 1.45;
 const BODY_HEIGHT_SCALE_BLEND_FACTOR = 0.35;
 const BODY_HEIGHT_SCALE_HOLD_FRAMES = 10;
-const ROOT_SCALE_BLEND_FACTOR = 0.28;
+const ROOT_SCALE_BLEND_FACTOR = 0.22;
+
+// --- 스케일 블렌딩 가중치 ---
+// bodyHeight가 없을 때: 어깨 폭 + 몸통 높이 블렌드
+const SHOULDER_SCALE_WEIGHT = 0.5;
+const TORSO_SCALE_WEIGHT = 0.5;
+// bodyHeight가 있을 때: 몸통 중심 + 어깨 + bodyHeight 블렌드
+const TORSO_PRIMARY_WEIGHT = 0.40;
+const SHOULDER_BODY_SCALE_WEIGHT = 0.30;
+const BODY_HEIGHT_SCALE_WEIGHT = 0.30;
+// bodyHeight가 torsoScale 대비 이 배율을 초과하면 클램프한다
+const MAX_BODY_TO_TORSO_SCALE_RATIO = 1.35;
+const MIN_BODY_TO_TORSO_SCALE_RATIO = 0.70;
 
 const tempRootQuaternion = new THREE.Quaternion();
 const tempForward = new THREE.Vector3();
@@ -184,17 +191,15 @@ export function updateTrackedModelTransform(
     scratch.shoulderCenter,
     scratch.hipCenter,
   );
-  const shouldUseStableWidth =
-    Boolean(options.worldLandmarks && options.worldLandmarks.length >= 33) ||
-    Math.abs(effectiveBodyYaw) >= STABLE_WIDTH_YAW_THRESHOLD;
-  const trackedShoulderWidth = shouldUseStableWidth
-    ? computeStableShoulderWidth({
-        projectedShoulderWidth: trackedProjectedShoulderWidth,
-        projectedTorsoHeight: trackedTorsoHeight,
-        bodyYaw: effectiveBodyYaw,
-        worldLandmarks: options.worldLandmarks,
-      })
-    : trackedProjectedShoulderWidth;
+
+  // 모든 각도에서 안정적인 어깨 폭을 사용한다 (데드존 제거).
+  const trackedShoulderWidth = computeStableShoulderWidth({
+    projectedShoulderWidth: trackedProjectedShoulderWidth,
+    projectedTorsoHeight: trackedTorsoHeight,
+    bodyYaw: effectiveBodyYaw,
+    worldLandmarks: options.worldLandmarks,
+  });
+
   const widthScale =
     trackedShoulderWidth / Math.max(fitProfile.referenceWidth, MIN_REFERENCE_SIZE);
   const torsoScale =
@@ -215,9 +220,24 @@ export function updateTrackedModelTransform(
     rawBodyHeightScale,
     scratch,
   );
+
+  // bodyHeight 스케일을 torsoScale 대비 허용 범위로 클램프하여 폭주 방지.
+  // 의류 모델이 상체만 커버하면 trackingHeight가 작아 bodyHeightScale이 과대해진다.
+  const constrainedBodyHeightScale =
+    bodyHeightScale !== null && torsoScale > MIN_REFERENCE_SIZE
+      ? clamp(
+          bodyHeightScale,
+          torsoScale * MIN_BODY_TO_TORSO_SCALE_RATIO,
+          torsoScale * MAX_BODY_TO_TORSO_SCALE_RATIO,
+        )
+      : bodyHeightScale;
+
+  // 몸통 높이 중심 블렌딩: torso가 각도 변화에 가장 안정적이므로 주 기준으로 사용.
   const baseScale = clamp(
-    bodyHeightScale !== null
-      ? widthScale * SHOULDER_BODY_SCALE_WEIGHT + bodyHeightScale * BODY_HEIGHT_SCALE_WEIGHT
+    constrainedBodyHeightScale !== null
+      ? torsoScale * TORSO_PRIMARY_WEIGHT
+          + widthScale * SHOULDER_BODY_SCALE_WEIGHT
+          + constrainedBodyHeightScale * BODY_HEIGHT_SCALE_WEIGHT
       : widthScale * SHOULDER_SCALE_WEIGHT + torsoScale * TORSO_SCALE_WEIGHT,
     MIN_BASE_SCALE,
     MAX_BASE_SCALE,
