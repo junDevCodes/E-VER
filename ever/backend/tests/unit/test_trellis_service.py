@@ -610,23 +610,33 @@ class TestRunGradioPipeline:
     async def test_gradio_9개_positional_arg_순서가_정확하다(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """predict_in_thread에 9개 positional arg가 정확한 순서로 전달되는지 검증한다."""
+        """predict_in_thread에 9개 positional arg + download_files=False가 전달되는지 검증한다."""
         import sys
 
         captured_args: list[object] = []
         captured_kwargs: dict[str, object] = {}
 
-        async def fake_predict_in_thread(url, *args, api_name, timeout_seconds):
+        async def fake_predict_in_thread(url, *args, api_name, timeout_seconds, **kw):
             captured_args.extend(args)
             captured_kwargs["url"] = url
             captured_kwargs["api_name"] = api_name
             captured_kwargs["timeout_seconds"] = timeout_seconds
-            return ("/tmp/result.glb", {"vertices": 100})
+            captured_kwargs["download_files"] = kw.get("download_files", True)
+            # download_files=False 시 raw FileData dict 반환
+            return ({"url": "http://fake:7860/gradio_api/file=/tmp/result.glb"}, {"vertices": 100})
 
-        def fake_materialize(src, dest):
+        async def fake_download(url, dest, *, timeout_seconds=300):
             dest.parent.mkdir(parents=True, exist_ok=True)
-            dest.write_bytes(b"GLB")
+            dest.write_bytes(b"glTF\x02\x00\x00\x00")
             return dest
+
+        def fake_validate(path):
+            pass  # 검증 통과
+
+        def fake_extract_url(file_data, base_url):
+            if isinstance(file_data, dict):
+                return file_data.get("url")
+            return None
 
         def fake_handle_file(path):
             return f"handle_file({path})"
@@ -636,8 +646,16 @@ class TestRunGradioPipeline:
             fake_predict_in_thread,
         )
         monkeypatch.setattr(
-            "app.services.colab_gradio.materialize_gradio_file_result",
-            fake_materialize,
+            "app.services.colab_gradio.extract_gradio_file_url",
+            fake_extract_url,
+        )
+        monkeypatch.setattr(
+            "app.services.colab_gradio.download_gradio_file",
+            fake_download,
+        )
+        monkeypatch.setattr(
+            "app.services.colab_gradio.validate_glb_file",
+            fake_validate,
         )
 
         # gradio_client.handle_file 모킹
@@ -650,6 +668,7 @@ class TestRunGradioPipeline:
             trellis_provider="gradio",
             trellis_gradio_url="http://fake:7860",
             trellis_gradio_timeout_seconds=300,
+            trellis_gradio_download_timeout_seconds=300,
         )
         monkeypatch.setattr(trellis_service, "get_settings", lambda: fake_settings)
 
@@ -662,12 +681,11 @@ class TestRunGradioPipeline:
         assert result is True
         assert captured_kwargs["url"] == "http://fake:7860"
         assert captured_kwargs["api_name"] == "/generate"
+        assert captured_kwargs["download_files"] is False
 
         # 정확히 9개 positional arg
         assert len(captured_args) == 9
 
-        # arg 순서 검증: handle_file(image), seed, randomize, steps,
-        # ss_guidance, slat_guidance, tex_guidance, decimation, texture_size
         assert captured_args[0] == f"handle_file({image_path})"
         assert captured_args[1] == 0            # seed
         assert captured_args[2] is True         # randomize_seed
@@ -675,5 +693,5 @@ class TestRunGradioPipeline:
         assert captured_args[4] == 7.5          # ss_guidance
         assert captured_args[5] == 7.5          # slat_guidance
         assert captured_args[6] == 1.0          # tex_guidance
-        assert captured_args[7] == 300000       # decimation_target
+        assert captured_args[7] == 5000          # decimation_target
         assert captured_args[8] == 2048         # texture_size
