@@ -129,6 +129,10 @@ class Settings(BaseSettings):
     unirig_gradio_download_timeout_seconds: int = 900
     unirig_concurrency_limit: int = 1
 
+    # Clothing Masking 설정 (Gradio 의류 마스킹)
+    masking_gradio_url: str = ""
+    masking_gradio_timeout_seconds: int = 120
+
     # TRELLIS 재시도 설정
     trellis_max_retries: int = 3
     trellis_retry_backoff_base_seconds: int = 5

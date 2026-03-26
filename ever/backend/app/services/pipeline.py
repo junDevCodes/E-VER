@@ -290,6 +290,27 @@ async def _run_unirig_asset_pipeline(
 
     if success and output_path.exists() and output_path.stat().st_size > 0:
         logger.info("UniRig 리깅 완료: garment_id=%s", garment_id)
+
+        # ── Masking 단계: 상의만 visible ──
+        from app.services.masking import is_masking_available, run_masking_pipeline
+
+        if is_masking_available():
+            masked_path = output_path.parent / f"{garment_id}_masked.glb"
+            logger.info("Masking 시작: garment_id=%s", garment_id)
+
+            mask_ok = await run_masking_pipeline(output_path, masked_path)
+
+            if mask_ok and masked_path.exists():
+                # masked GLB를 최종 output으로 교체
+                masked_path.replace(output_path)
+                logger.info("Masking 완료, 최종 GLB 교체: garment_id=%s", garment_id)
+            else:
+                # masking 실패해도 rigged GLB는 서빙 (graceful degradation)
+                logger.warning(
+                    "Masking 실패, rigged GLB 그대로 서빙: garment_id=%s", garment_id
+                )
+                _remove_file_if_exists(masked_path)
+
         await _update_pipeline_state(
             garment_uuid,
             PipelineStage.READY,
