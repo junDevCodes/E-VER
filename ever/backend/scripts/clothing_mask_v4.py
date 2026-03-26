@@ -283,30 +283,175 @@ def main():
     print(f"  Voted: {voted.sum():,}/{n_groups:,} ({(1-metrics['unvoted_ratio'])*100:.1f}%)")
     print(f"  Projection: {metrics['runtime_projection']}s")
 
-    # ── 5. Group alpha decision ──
-    print(f"\n[5] Alpha decision...")
+    # ── 5. Rig-aware prior (Phase 4) ──
+    print(f"\n[5] Rig-aware prior...")
+    t0 = time.time()
 
-    group_alpha = np.zeros(n_groups, dtype=np.float32)
+    # Read skeleton weights for zone classification
+    joints_attr = read_acc(gltf, buf, attrs['JOINTS_0']) if 'JOINTS_0' in attrs else None
+    weights_attr = read_acc(gltf, buf, attrs['WEIGHTS_0']) if 'WEIGHTS_0' in attrs else None
 
-    # Primary: AI semantic voting
+    # Per-group rig zone: torso_core / arm / head_neck / lower_body
+    # Use representative vertex's dominant bone
+    group_zone = np.full(n_groups, 0, dtype=np.int32)  # 0=unknown
+    ZONE_TORSO = 1
+    ZONE_ARM = 2
+    ZONE_HEAD = 3
+    ZONE_LOWER = 4
+
+    if joints_attr is not None and weights_attr is not None:
+        # Read IBM for bone positions (to identify bone roles)
+        skin = gltf.get('skins', [{}])[0] if gltf.get('skins') else None
+        if skin and 'inverseBindMatrices' in skin:
+            ibm_raw = read_acc(gltf, buf, skin['inverseBindMatrices']).astype(np.float64)
+            n_joints = len(skin.get('joints', []))
+            ibm = ibm_raw.reshape(n_joints, 4, 4).transpose(0, 2, 1)
+            bone_pos = np.linalg.inv(ibm)[:, :3, 3].astype(np.float32)
+
+            # Classify bones by position
+            bp_y = bone_pos[:, 1]
+            bp_x = np.abs(bone_pos[:, 0])
+            bp_y_range = bp_y.ptp()
+            bp_y_norm = (bp_y - bp_y.min()) / (bp_y_range + 1e-8)
+
+            bone_zone = np.full(n_joints, 0, dtype=np.int32)
+            for bi in range(n_joints):
+                yn = bp_y_norm[bi]
+                xa = bp_x[bi]
+                if yn > 0.80:
+                    bone_zone[bi] = ZONE_HEAD
+                elif yn > 0.40 and xa < 0.15:
+                    bone_zone[bi] = ZONE_TORSO
+                elif yn > 0.40 and xa >= 0.15:
+                    bone_zone[bi] = ZONE_ARM
+                else:
+                    bone_zone[bi] = ZONE_LOWER
+
+            # Per-group: dominant bone's zone
+            for gi in range(n_groups):
+                vi = group_first[gi]
+                dom_bone = int(joints_attr[vi, 0])
+                if dom_bone < n_joints:
+                    group_zone[gi] = bone_zone[dom_bone]
+
+            n_torso = (group_zone == ZONE_TORSO).sum()
+            n_arm = (group_zone == ZONE_ARM).sum()
+            n_head = (group_zone == ZONE_HEAD).sum()
+            n_lower = (group_zone == ZONE_LOWER).sum()
+            print(f"  Zones: torso={n_torso:,} arm={n_arm:,} head={n_head:,} lower={n_lower:,}")
+
+    metrics['runtime_rig_prior'] = round(time.time() - t0, 1)
+
+    # ── 6. Group alpha decision (AI + rig prior) ──
+    print(f"\n[6] Alpha decision (AI semantic + rig prior)...")
+
+    # State: 1=keep, 0=hide, -1=unknown
+    group_state = np.full(n_groups, -1, dtype=np.int8)
+
+    # AI semantic voting (primary signal)
     for g in range(n_groups):
         if group_keep[g] + group_hide[g] > 0:
             ratio = group_keep[g] / (group_keep[g] + group_hide[g])
-            group_alpha[g] = 1.0 if ratio > 0.4 else 0.0
-        else:
-            group_alpha[g] = 0.0  # no vote → hide (not confirmed as clothing)
+            if ratio > 0.4:
+                group_state[g] = 1  # keep
+            else:
+                group_state[g] = 0  # hide
+        # else: stays -1 (unknown)
 
-    # Fallback Y override: only for vertices with NO votes at extreme Y
-    y_max = rep_verts[:, 1].max()
-    y_range = rep_verts[:, 1].ptp()
-    head_y = y_max - y_range * 0.10  # top 10% — only as last resort
+    # Rig-aware override: strengthen confidence
+    if joints_attr is not None:
+        # Head zone + AI says hide or unknown → definitely hide
+        head_mask = group_zone == ZONE_HEAD
+        group_state[head_mask & (group_state != 1)] = 0
 
-    no_vote_head = (~voted) & (rep_verts[:, 1] > head_y)
-    group_alpha[no_vote_head] = 0.0
+        # Lower body zone + AI says hide or unknown → definitely hide
+        lower_mask = group_zone == ZONE_LOWER
+        group_state[lower_mask & (group_state != 1)] = 0
+
+        # Torso zone + AI says keep → definitely keep (protect clothing)
+        torso_keep = (group_zone == ZONE_TORSO) & (group_state == 1)
+        # (already keep, just confirming)
+
+        # Arm zone: respect AI (don't override — sleeves are here)
+        # This handles long/short sleeves automatically
+
+    # ── 7. Surface regularization (Phase 5) ──
+    print(f"\n[7] Surface regularization...")
+    t0 = time.time()
+
+    # Build group adjacency from mesh faces
+    faces_raw = read_acc(gltf, buf, prim['indices']).reshape(-1, 3).astype(np.int32) if prim.get('indices') else None
+
+    if faces_raw is not None:
+        from collections import defaultdict
+
+        group_adj = defaultdict(set)
+        for f in faces_raw:
+            g0, g1, g2 = group_inverse[f[0]], group_inverse[f[1]], group_inverse[f[2]]
+            if g0 != g1: group_adj[g0].add(g1); group_adj[g1].add(g0)
+            if g1 != g2: group_adj[g1].add(g2); group_adj[g2].add(g1)
+            if g0 != g2: group_adj[g0].add(g2); group_adj[g2].add(g0)
+
+        # Propagate: unknown groups inherit from confident neighbors (BFS)
+        from collections import deque
+        queue = deque()
+        for g in range(n_groups):
+            if group_state[g] != -1:
+                queue.append(g)
+
+        propagated = 0
+        while queue:
+            g = queue.popleft()
+            for ng in group_adj.get(g, set()):
+                if group_state[ng] == -1:
+                    group_state[ng] = group_state[g]
+                    queue.append(ng)
+                    propagated += 1
+
+        # Remove tiny isolated keep islands (< 20 groups)
+        # Find connected components of keep groups
+        keep_groups_set = set(np.where(group_state == 1)[0])
+        visited_keep = set()
+        islands_removed = 0
+
+        for seed in keep_groups_set:
+            if seed in visited_keep:
+                continue
+            # BFS to find connected component
+            component = set()
+            q = deque([seed])
+            while q:
+                g = q.popleft()
+                if g in component:
+                    continue
+                component.add(g)
+                for ng in group_adj.get(g, set()):
+                    if ng in keep_groups_set and ng not in component:
+                        q.append(ng)
+            visited_keep.update(component)
+
+            # Remove tiny islands
+            if len(component) < 20:
+                for g in component:
+                    group_state[g] = 0
+                islands_removed += 1
+
+        # Remaining unknown → hide
+        group_state[group_state == -1] = 0
+
+        print(f"  Propagated: {propagated:,} groups")
+        print(f"  Tiny keep islands removed: {islands_removed}")
+
+    metrics['runtime_regularization'] = round(time.time() - t0, 1)
+
+    # Convert to alpha
+    group_alpha = (group_state == 1).astype(np.float32)
 
     # Stats
     n_keep = (group_alpha > 0.5).sum()
     n_hide = (group_alpha < 0.5).sum()
+    metrics['keep_groups'] = int(n_keep)
+    metrics['hide_groups'] = int(n_hide)
     metrics['keep_groups'] = int(n_keep)
     metrics['hide_groups'] = int(n_hide)
     print(f"  Keep: {n_keep:,} ({100*n_keep/n_groups:.1f}%), Hide: {n_hide:,} ({100*n_hide/n_groups:.1f}%)")
