@@ -8,7 +8,7 @@ import {
   SEVERE_OCCLUSION_MIN_COUNT,
 } from './constants'
 import type { QualityGateGrade, QualityGateRecommendedAction } from './constants'
-import type { Landmark, OcclusionCheckResult } from './contracts'
+import type { Landmark } from './contracts'
 
 /**
  * Core landmark indices (8 points essential for measurement)

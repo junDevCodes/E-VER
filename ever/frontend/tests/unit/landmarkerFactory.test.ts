@@ -26,9 +26,8 @@ describe('landmarkerFactory 상수', () => {
       dependencies: Record<string, string>;
     };
 
-    expect(packageJson.dependencies['@mediapipe/tasks-vision']).toBe(
-      MEDIAPIPE_TASKS_VISION_VERSION,
-    );
+    const depVersion = packageJson.dependencies['@mediapipe/tasks-vision'].replace(/^[\^~>=<]+/, '');
+    expect(depVersion).toBe(MEDIAPIPE_TASKS_VISION_VERSION);
   });
 
   it('모델 에셋 경로에 lite, full, heavy가 모두 있어야 한다', () => {

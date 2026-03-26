@@ -57,7 +57,7 @@ v1.0은 의류 에셋 생성(T-Pose + TRELLIS.2)만 다루었으나, v2.0에서�
 
 | 서비스 | Gradio API | 입력 | 출력 | VRAM | 소요 시간 |
 |--------|-----------|------|------|------|----------|
-| flux2-tpose | `/convert` | 정면+후면 의류 이미지 | T-Pose PNG 2장 + 로그 | ~35GB | 10~15초/장 |
+| flux2-tpose | `/convert` | 정면 필수 / 후면 선택 의류 이미지 | T-Pose PNG 2장 + 로그 | ~35GB | 10~15초/장 |
 | TRELLIS.2 | Gradio API | RGBA 단일 이미지 1장 | GLB with PBR | ≥24GB | 수십 초 |
 | SAM 3D Body | Gradio API | 전신 사진 1장 | 리깅 GLB + 상태 텍스트 | ≥16GB | 30~50초 |
 | FLUX.2 VTON | 계획 중 | 사용자 사진 + 의류 이미지 | 사이즈별 시착 PNG | ~40GB | TBD |
@@ -135,7 +135,7 @@ recipes/
 ### 2.3 데이터 흐름
 
 ```
-입력: 단일 의류 사진 (정면 + 후면 필수, 사람 착용샷 제외)
+입력: 단일 의류 사진 (정면 필수 / 후면 선택, 사람 착용샷 제외)
     │
     ▼
 [Phase 1] VLM 분석 (Qwen2.5-VL-3B, 이미지당 3회 쿼리)
@@ -192,7 +192,7 @@ recipes/
 | 파라미터 | 타입 | 기본값 | 설명 |
 |---------|------|--------|------|
 | `front_image` | Image | 필수 | 정면 의류 사진 |
-| `back_image` | Image | 필수 | 후면 의류 사진 |
+| `back_image` | Image | None (선택) | 후면 의류 사진. 미제공 시 None |
 | `guidance` | float | 2.5 | Guidance scale (1~10) |
 | `num_steps` | int | 8 | 추론 스텝 수 (4~50) |
 | `seed` | int | 42 | 랜덤 시드 |
@@ -204,11 +204,11 @@ recipes/
 **호출 예시:**
 
 ```python
-from gradio_client import Client
+from gradio_client import Client, handle_file  # Gradio 5.x: handle_file() 필수
 client = Client("https://xxxxx.gradio.live")
 front, back, info = client.predict(
-    front_image="front.jpg",
-    back_image="back.jpg",
+    front_image=handle_file("front.jpg"),       # handle_file() 래핑 필수
+    back_image=handle_file("back.jpg"),         # 선택: None 가능
     guidance=2.5,
     num_steps=8,
     seed=42,
@@ -217,6 +217,8 @@ front, back, info = client.predict(
     api_name="/convert"
 )
 ```
+
+> **참고**: `TRELLIS_PROVIDER` 환경 변수로 TRELLIS.2 호출 모드를 제어한다. `"bearer"` (job API 모드)와 `"gradio"` (Colab 직접 호출 모드)를 지원한다.
 
 ---
 
@@ -232,7 +234,27 @@ TRELLIS.2 단계의 목표는 **single image → 3D GLB export** 경로를 Googl
 따라서 T-Pose 파이프라인이 출력하는 정면/후면 이미지 중, MVP의 shape 입력은 우선 **정면 T-Pose 1장**으로 해석해야 한다.
 후면 이미지는 texture QA 또는 후처리 참조 데이터로 별도 보관한다.
 
-### 3.2 기술 설계 반영 기준
+### 3.2 Gradio API 입력 파라미터
+
+positional 순서로 호출해야 한다. 이미지만 필수이며 나머지는 기본값을 사용한다.
+
+| # | 파라미터명 | 타입 | 기본값 | 범위 | 설명 |
+|---|-----------|------|--------|------|------|
+| 0 | `input_image` | Image (file) | **(필수)** | - | 의류 이미지. `handle_file()` 필수 |
+| 1 | `seed` | int | `0` | 0 ~ 2³¹ | 시드값 (`randomize_seed=True`면 무시) |
+| 2 | `randomize_seed` | bool | `True` | - | True면 seed를 랜덤으로 덮어씀 |
+| 3 | `steps` | int | `12` | 4 ~ 30 | 디노이징 반복 횟수 |
+| 4 | `ss_guidance` | float | `7.5` | 1.0 ~ 15.0 | 구조 충실도 (Structure Guidance) |
+| 5 | `slat_guidance` | float | `7.5` | 1.0 ~ 15.0 | 형태 선명도 (Shape Guidance) |
+| 6 | `tex_guidance` | float | `1.0` | 0.0 ~ 5.0 | 텍스처 디테일 (Texture Guidance) |
+| 7 | `decimation_target` | int | `300000` | 100K ~ 1M | 출력 폴리곤 수 |
+| 8 | `texture_size` | int | `2048` | 1024/2048/4096 | PBR 텍스처 해상도 |
+
+> **반환**: 2-tuple `(glb_path, metadata_dict)`. metadata에는 `raw_vertices`, `raw_faces`, `decimation_target`, `texture_size`, `export_file_size_kb`, `elapsed_seconds`, `seed`, `steps`가 포함된다.
+
+> **상세 명세**: `TRELLIS2_API_SPEC.md` 및 `ever/colab/trellis2/` 참조.
+
+### 3.3 기술 설계 반영 기준
 
 | 항목 | 설계 기준 |
 |------|------|
@@ -242,7 +264,7 @@ TRELLIS.2 단계의 목표는 **single image → 3D GLB export** 경로를 Googl
 | API 서빙 | Gradio endpoint |
 | 백엔드 연동 | 동기식 proxy 호출 |
 
-### 3.3 핵심 기술 스택
+### 3.4 핵심 기술 스택
 
 | 구성 요소 | 선택 |
 |-----------|------|
@@ -254,7 +276,7 @@ TRELLIS.2 단계의 목표는 **single image → 3D GLB export** 경로를 Googl
 | attention 백엔드 | xformers shim + PyTorch SDPA |
 | 입력 전처리 | `preprocess_image=False`, cutout/RGBA 직접 입력 |
 
-### 3.4 Colab 환경 제약 및 해결
+### 3.5 Colab 환경 제약 및 해결
 
 | 제약 | 해결 방법 |
 |------|----------|
@@ -264,7 +286,7 @@ TRELLIS.2 단계의 목표는 **single image → 3D GLB export** 경로를 Googl
 | flash-attn 빌드 실패 | `ATTN_BACKEND=xformers` 우회 |
 | HF gated 모델 (DINOv3) 접근 제한 | `HF_TOKEN` + Meta 라이선스 동의 필요 |
 
-### 3.5 통합 해석
+### 3.6 통합 해석
 
 - 기술기획서 기준 MVP 연동 방식은 **백엔드가 Colab Gradio endpoint를 순차 호출하는 동기식 proxy 구조**다.
 - T-Pose 정규화와 TRELLIS.2 3D 생성은 동일한 Colab + Gradio 인터페이스 계층으로 맞춘다.
@@ -372,10 +394,11 @@ Phase 1(즉시 비전 측정 → 사이즈 매칭)만으로도 서비스가 동�
 |---------|------|------|
 | `input_image` | Image (numpy.ndarray) | 전신 사진 (RGB, ~1000×1500px 이상 권장) |
 
-**반환값**: `(output_file: str, output_status: str)`
+**반환값**: `(glb_file|None, metadata_dict|None, status_text)` (3-tuple)
 
-- `output_file`: 생성된 GLB 파일 경로
-- `output_status`: 진단 텍스트 (추론 시간, 정점 수, 관절 수, 스키닝 결과, 파일 크기)
+- `glb_file`: 생성된 GLB 파일 경로 또는 None (에러 시)
+- `metadata_dict`: 메타데이터 딕셔너리 (vertices, joints, skinning_verified, file_size_kb 등) 또는 None
+- `status_text`: 진단 텍스트 (추론 시간, 정점 수, 관절 수, 스키닝 결과, 파일 크기, 에러 메시지)
 
 **상태 텍스트 예시:**
 
@@ -389,7 +412,7 @@ Method: personalized | Size: 128 KB
 
 ```
 ┌─ 기존 경로 (폐기): 정적 바디 프리셋 ──────────────────┐
-│ assets/optimized/body-presets/body_{preset_id}.vrm    │
+│ assets/optimized/body-presets/body_{preset_id}.glb    │
 │ → 12종 → SAM3DBody로 대체                             │
 └───────────────────────────────────────────────────────┘
 

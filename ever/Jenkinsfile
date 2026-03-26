@@ -113,21 +113,44 @@ pipeline {
             }
         }
 
+        // ── 외부 네트워크 사전 생성 ──
+        // monitoring, cicd 네트워크를 Compose 라이프사이클 외부에서 관리
+        // → docker compose down 시 네트워크 삭제 방지 (nginx cascading failure 방어)
+        stage('Ensure Networks') {
+            steps {
+                sh '''
+                    docker network create --driver bridge ever_monitoring 2>/dev/null || true
+                    docker network create --driver bridge ever_cicd 2>/dev/null || true
+                '''
+            }
+        }
+
         // ── 프론트엔드 이미지 빌드 ──
+        // Jenkins Secret file credential에서 프론트엔드 .env를 주입
+        // → COPY frontend /app/frontend 시 .env 포함 → pnpm build가 자동 로드
+        // → multi-stage이므로 prod 스테이지에 .env 미포함 (빌드 스테이지에서만 사용)
         stage('Build Frontend') {
             when {
                 expression { env.FRONTEND_CHANGED == 'true' }
             }
             steps {
-                dir('ever') {
-                    sh """
-                        docker build \
-                            --target prod \
-                            --file frontend/Dockerfile \
-                            --tag ${IMAGE_FRONTEND}:latest \
-                            --tag ${IMAGE_FRONTEND}:build-${BUILD_NUMBER} \
-                            .
-                    """
+                withCredentials([
+                    file(credentialsId: 'frontend-env', variable: 'FRONTEND_ENV_FILE')
+                ]) {
+                    dir('ever') {
+                        sh '''
+                            cp "$FRONTEND_ENV_FILE" frontend/.env
+
+                            docker build \
+                                --target prod \
+                                --file frontend/Dockerfile \
+                                --tag ever-frontend:latest \
+                                --tag ever-frontend:build-${BUILD_NUMBER} \
+                                .
+
+                            rm -f frontend/.env
+                        '''
+                    }
                 }
             }
         }
@@ -170,27 +193,42 @@ pipeline {
         }
 
         // ── 앱 코어 배포 ──
+        // down 제거: down이 ever_monitoring 네트워크를 삭제하여 nginx cascading failure 유발
+        // up -d만 사용: 이미지/설정 변경된 서비스만 자동 재생성, 네트워크는 유지
         stage('Deploy App') {
             when {
                 expression { env.APP_REDEPLOY == 'true' }
             }
             steps {
-                dir('ever') {
-                    sh """
-                        cp -f docker-compose.yml docker-compose.prod.yml \$HOST_PROJECT_DIR/
+                catchError(buildResult: 'FAILURE', stageResult: 'FAILURE') {
+                    dir('ever') {
+                        sh """
+                            cp -f docker-compose.yml docker-compose.prod.yml \$HOST_PROJECT_DIR/
 
-                        cd \$HOST_PROJECT_DIR && \
-                        docker compose \
-                            -p ${COMPOSE_PROJECT} \
-                            -f docker-compose.yml \
-                            -f docker-compose.prod.yml \
-                            up -d
-                    """
+                            # Prometheus 설정을 항상 동기화
+                            # → exporter 추가/변경 시 prometheus.yml도 함께 배포되도록 보장
+                            mkdir -p \$HOST_PROJECT_DIR/monitoring/prometheus
+                            cp -f monitoring/prometheus/prometheus.yml \$HOST_PROJECT_DIR/monitoring/prometheus/prometheus.yml
+
+                            cd \$HOST_PROJECT_DIR && \
+                            docker compose \
+                                -p ${COMPOSE_PROJECT} \
+                                -f docker-compose.yml \
+                                -f docker-compose.prod.yml \
+                                up -d
+
+                            # Prometheus config 변경 반영 (bind mount이므로 restart 필요)
+                            docker restart ever-prometheus 2>/dev/null || true
+                        """
+                    }
                 }
             }
         }
 
         // ── 모니터링 스택 재배포 ──
+        // Deploy App이 실패해도 이 stage는 독립 실행됨 (catchError 덕분)
+        // down 제거: down이 ever_monitoring 네트워크를 삭제하여 nginx 연결 끊김
+        // up -d만 사용: 이미지/설정 변경된 서비스만 자동 재생성
         stage('Deploy Monitoring') {
             when {
                 expression { env.MONITORING_CHANGED == 'true' }
@@ -206,6 +244,11 @@ pipeline {
                             -p ever-mon \
                             -f docker-compose.monitoring.yml \
                             up -d
+
+                        # Grafana: 기동 시에만 provisioning provider를 등록
+                        # Prometheus: bind mount 변경 시 config 자동 reload 안 함
+                        # → 파일 복사 후 둘 다 재시작 (exporter들은 stateless라 유지)
+                        docker restart ever-grafana ever-prometheus
                     """
                 }
             }

@@ -5,26 +5,25 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { OverlayStats } from '../constants'
 import styles from '../page.module.css'
 
-interface TaskLogExporterProps {
-  events: RuntimeEvent[]
-  metrics: any
-  performanceDiagnostics: any
-  loopSnapshot: any
-  latestFrameContract: any
-  overlayEnabled: boolean
-  overlayStats: OverlayStats
-  qualityGate: any
-  trackingProfile: any
-  defaultTaskId: string
-  sessionRecovery: any
-  bodyMeasurement: any
-}
-
-interface RuntimeEvent {
+type RuntimeEvent = {
   type: string
   event: string
   ts: string
-  [key: string]: any
+} & Record<string, unknown>
+
+interface TaskLogExporterProps {
+  events: RuntimeEvent[]
+  metrics: unknown
+  performanceDiagnostics: unknown
+  loopSnapshot: unknown
+  latestFrameContract: unknown
+  overlayEnabled: boolean
+  overlayStats: OverlayStats
+  qualityGate: unknown
+  trackingProfile: unknown
+  defaultTaskId: string
+  sessionRecovery: unknown
+  bodyMeasurement: unknown
 }
 
 interface FileSystemDirectoryHandle {
@@ -41,6 +40,18 @@ interface FileSystemFileHandle {
 interface FileSystemWritableFileStream {
   write: (data: string) => Promise<void>
   close: () => Promise<void>
+}
+
+interface WindowWithDirectoryPicker extends Window {
+  showDirectoryPicker?: (options: { mode: 'readwrite' }) => Promise<FileSystemDirectoryHandle>
+}
+
+function getErrorMessage(error: unknown, fallback: string): string {
+  if (error instanceof Error && error.message) {
+    return error.message
+  }
+
+  return fallback
 }
 
 function normalizeTaskId(value: unknown): string {
@@ -115,13 +126,15 @@ export default function TaskLogExporter({
   }, [chronologicalEvents])
 
   const selectLogDirectory = useCallback(async () => {
-    if (typeof (window as any).showDirectoryPicker !== 'function') {
+    const directoryWindow = window as WindowWithDirectoryPicker
+
+    if (typeof directoryWindow.showDirectoryPicker !== 'function') {
       setLogSaveMessage('이 브라우저는 폴더 저장을 지원하지 않습니다. Chromium 기반 브라우저를 사용해 주세요.')
       return
     }
 
     try {
-      const directoryHandle: FileSystemDirectoryHandle = await (window as any).showDirectoryPicker({ mode: 'readwrite' })
+      const directoryHandle = await directoryWindow.showDirectoryPicker({ mode: 'readwrite' })
       const granted = await ensureDirectoryPermission(directoryHandle)
 
       if (!granted) {
@@ -132,12 +145,12 @@ export default function TaskLogExporter({
       setLogDirectoryHandle(directoryHandle)
       setLogDirectoryName(directoryHandle.name || '선택됨')
       setLogSaveMessage(`저장 폴더 선택 완료: ${directoryHandle.name || '선택됨'}`)
-    } catch (error: any) {
-      if (error?.name === 'AbortError') {
+    } catch (error: unknown) {
+      if (error instanceof Error && error.name === 'AbortError') {
         return
       }
 
-      setLogSaveMessage(error?.message || '폴더 선택에 실패했습니다.')
+      setLogSaveMessage(getErrorMessage(error, '폴더 선택에 실패했습니다.'))
     }
   }, [])
 
@@ -187,8 +200,8 @@ export default function TaskLogExporter({
       await writable.close()
 
       setLogSaveMessage(`${fileName} 저장 완료 (${logDirectoryName})`)
-    } catch (error: any) {
-      setLogSaveMessage(error?.message || '로그 파일 저장에 실패했습니다.')
+    } catch (error: unknown) {
+      setLogSaveMessage(getErrorMessage(error, '로그 파일 저장에 실패했습니다.'))
     }
   }, [
     chronologicalEvents,

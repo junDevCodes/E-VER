@@ -3,15 +3,24 @@
 from __future__ import annotations
 
 import logging
+import os
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 
 from fastapi import FastAPI, HTTPException, Request, status
+from prometheus_client import (
+    CONTENT_TYPE_LATEST,
+    CollectorRegistry,
+    generate_latest,
+    multiprocess,
+)
+from prometheus_fastapi_instrumentator import Instrumentator
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from starlette.responses import Response
 from fastapi.staticfiles import StaticFiles
 
 from app.api import garment, measurement, pipeline
@@ -22,12 +31,14 @@ from app.api.body_preset import router as body_preset_router
 from app.api.brand import brand_router
 from app.api.favorite import favorite_router
 from app.api.fitting_session import fitting_session_router
+from app.api.body_avatar import router as body_avatar_router
 from app.api.generate_3d import router as generate_3d_router
 from app.api.image_fitting import router as image_fitting_router
 from app.api.sdk import router as sdk_router
 from app.api.sdk_public import router as sdk_public_router
 from app.api.user import user_router
 from app.core.config import (
+    AVATAR_ASSETS_DIR,
     BODY_PRESET_ASSETS_DIR,
     GARMENTS_ASSETS_DIR,
     GLB_DIR,
@@ -103,6 +114,25 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+# ── Prometheus 메트릭 계측 ──
+# instrument()로 HTTP 요청 자동 계측, expose()는 사용하지 않고 아래 커스텀 엔드포인트 사용
+# → uvicorn --workers N 환경에서 PROMETHEUS_MULTIPROC_DIR를 통한 멀티프로세스 안전 수집
+Instrumentator(
+    excluded_handlers=["/health", "/api/v1/docs", "/api/v1/redoc", "/api/v1/openapi.json"],
+).instrument(app)
+
+
+@app.get("/api/v1/metrics", include_in_schema=False)
+async def metrics():
+    """Prometheus 메트릭 엔드포인트. 멀티워커 환경에서도 전체 워커의 메트릭을 통합 반환한다."""
+    if "PROMETHEUS_MULTIPROC_DIR" in os.environ:
+        registry = CollectorRegistry()
+        multiprocess.MultiProcessCollector(registry)
+        data = generate_latest(registry)
+    else:
+        data = generate_latest()
+    return Response(content=data, media_type=CONTENT_TYPE_LATEST)
+
 allowed_origins = sorted(
     {settings.frontend_origin, "http://localhost:3000", "http://localhost"}
 )
@@ -139,6 +169,11 @@ app.mount(
     StaticFiles(directory=str(GARMENTS_ASSETS_DIR)),
     name="public-garments",
 )
+app.mount(
+    "/assets/avatars",
+    StaticFiles(directory=str(AVATAR_ASSETS_DIR)),
+    name="public-avatars",
+)
 
 app.include_router(auth_router, prefix="/api/v1/auth")
 app.include_router(user_router, prefix="/api/v1/users")
@@ -153,6 +188,7 @@ app.include_router(pipeline.router)
 app.include_router(body_preset_router)
 app.include_router(generate_3d_router)
 app.include_router(image_fitting_router)
+app.include_router(body_avatar_router)
 app.include_router(sdk_router)
 app.include_router(sdk_public_router)
 
@@ -273,6 +309,7 @@ _HTTP_STATUS_TO_ERROR_CODE: dict[int, ErrorCode] = {
     415: ErrorCode.UNSUPPORTED_MEDIA_TYPE,
     422: ErrorCode.UNPROCESSABLE_ENTITY,
     429: ErrorCode.RATE_LIMIT_EXCEEDED,
+    503: ErrorCode.SERVICE_UNAVAILABLE,
 }
 
 

@@ -185,10 +185,19 @@ class BrandSummary(BaseModel):
     website_url: str | None = None
 
 
-ALLOWED_IMAGE_TYPES = frozenset({
+SOURCE_IMAGE_TYPES = frozenset({
     "front", "back", "detail", "side_left", "side_right",
-    "multi_angle", "flat_lay", "tpose_front", "tpose_back",
+    "multi_angle", "flat_lay",
 })
+"""공개 API에서 업로드/수정/삭제 가능한 사용자 소스 이미지 타입."""
+
+INTERNAL_IMAGE_TYPES = frozenset({
+    "tpose_front", "tpose_back",
+})
+"""시스템이 자동 생성하는 내부 이미지 타입. 공개 API 입력에서 거부한다."""
+
+ALLOWED_IMAGE_TYPES = SOURCE_IMAGE_TYPES | INTERNAL_IMAGE_TYPES
+"""DB 허용값 전체 (source + internal). 도메인 모델 검증용."""
 
 
 class GarmentImageUpdate(BaseModel):
@@ -358,16 +367,38 @@ class GarmentVariantResponse(BaseModel):
     hem_cm: float | None = None
 
 
+class FabricPhysicsResponse(BaseModel):
+    """직물 물리 파라미터 응답 모델이다.
+
+    material 텍스트를 파싱하여 산출된 시뮬레이션 파라미터를 반환한다.
+    프론트엔드의 Spring 보정 및 XPBD 물리 시뮬레이션에서 사용한다.
+    """
+
+    fabric_key: str
+    fabric_label: str
+    density_kg_m2: float
+    stretch_stiffness: float
+    bend_stiffness: float
+    shear_stiffness: float
+    damping: float
+    friction: float
+    spring_stiffness: float
+    spring_damping: float
+    distance_compliance: float
+    bending_compliance: float
+
+
 class GarmentDetailResponse(GarmentResponse):
     """의류 상세 응답 모델이다.
 
-    기본 GarmentResponse에 brand, images, sizes, variants를 추가한다.
+    기본 GarmentResponse에 brand, images, sizes, variants, fabric_physics를 추가한다.
     """
 
     brand: BrandSummary | None = None
     images: list[GarmentImageResponse] = []
     sizes: list["GarmentSizeResponse"] = []
     variants: list[GarmentVariantResponse] = []
+    fabric_physics: FabricPhysicsResponse | None = None
 
 
 class GarmentUploadAcceptedResponse(BaseModel):

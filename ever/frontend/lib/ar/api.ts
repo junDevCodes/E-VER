@@ -1,9 +1,7 @@
 import { getStoredAccessToken } from '@/lib/ar/authStorage';
 
-const CONFIGURED_API_BASE = process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, '');
-const API_BASE =
-  CONFIGURED_API_BASE ??
-  (process.env.NODE_ENV === 'development' ? 'http://localhost:8000' : '');
+const CONFIGURED_API_BASE = process.env.NEXT_PUBLIC_EVER_API_BASE_URL?.replace(/\/$/, '');
+const API_BASE = CONFIGURED_API_BASE ?? '/api/v1';
 
 export type PipelineStage =
   | 'UPLOADED'
@@ -185,11 +183,6 @@ export interface FavoriteListResponse {
 }
 
 function buildApiUrl(path: string): string {
-  // Docker: API_BASE가 비어있으면 상대 경로 사용 (nginx가 /api/v1/ → backend 프록시)
-  if (!API_BASE) {
-    return path;
-  }
-
   return `${API_BASE}${path}`;
 }
 
@@ -309,7 +302,7 @@ async function readErrorMessage(
 
 /** 의류 목록 조회 */
 export async function fetchGarments(): Promise<GarmentApiItem[]> {
-  const response = await fetchApiResponse('/api/v1/garment/', {
+  const response = await fetchApiResponse('/garment/', {
     cache: 'no-store',
   });
 
@@ -331,8 +324,8 @@ export async function fetchPipelineStatus(
   signal?: AbortSignal,
 ): Promise<PipelineStatus> {
   const response = await fetchApiResponseWithFallback(
-    `/api/v1/pipeline/${encodeURIComponent(garmentId)}`,
-    `/api/v1/garment/${encodeURIComponent(garmentId)}/status`,
+    `/pipeline/${encodeURIComponent(garmentId)}`,
+    `/garment/${encodeURIComponent(garmentId)}/status`,
     { cache: 'no-store', signal },
   );
 
@@ -422,7 +415,7 @@ export async function fetchBodyPresets(
   }
 
   const query = params.size > 0 ? `?${params.toString()}` : '';
-  const response = await fetchApiResponse(`/api/v1/body-presets/${query}`, {
+  const response = await fetchApiResponse(`/body-presets/${query}`, {
     cache: 'no-store',
     signal,
   });
@@ -440,7 +433,7 @@ export async function matchBodyPreset(
   payload: BodyPresetMatchRequest,
   signal?: AbortSignal,
 ): Promise<BodyPresetSummary> {
-  const response = await fetchApiResponse('/api/v1/body-presets/match', {
+  const response = await fetchApiResponse('/body-presets/match', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
@@ -462,7 +455,7 @@ export async function uploadGarment(name: string, image?: File): Promise<Garment
     formData.append('image', image);
   }
 
-  const response = await fetchApiResponse('/api/v1/garment/upload', {
+  const response = await fetchApiResponse('/garment/upload', {
     method: 'POST',
     body: formData,
   });
@@ -478,7 +471,7 @@ export async function uploadGarment(name: string, image?: File): Promise<Garment
 export async function requestRigging(
   garmentId: string,
 ): Promise<{ status: string; message?: string; rigged_glb_url?: string }> {
-  const response = await fetchApiResponse(`/api/v1/garment/${encodeURIComponent(garmentId)}/rig`, {
+  const response = await fetchApiResponse(`/garment/${encodeURIComponent(garmentId)}/rig`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ use_blender: true }),
@@ -497,7 +490,7 @@ export async function loginUser(payload: LoginPayload): Promise<AuthTokens> {
   body.set('username', payload.email);
   body.set('password', payload.password);
 
-  const response = await fetchApiResponse('/api/v1/auth/login', {
+  const response = await fetchApiResponse('/auth/login', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/x-www-form-urlencoded',
@@ -516,7 +509,7 @@ export async function loginUser(payload: LoginPayload): Promise<AuthTokens> {
 export async function refreshAccessToken(
   refreshToken: string,
 ): Promise<AuthTokens> {
-  const response = await fetchApiResponse('/api/v1/auth/refresh', {
+  const response = await fetchApiResponse('/auth/refresh', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ refresh_token: refreshToken }),
@@ -531,7 +524,7 @@ export async function refreshAccessToken(
 
 /** 현재 로그인 사용자를 조회한다. */
 export async function fetchCurrentUser(accessToken: string): Promise<CurrentUser> {
-  const response = await fetchApiResponse('/api/v1/auth/me', {
+  const response = await fetchApiResponse('/auth/me', {
     headers: createHeaders(undefined, accessToken),
   });
 
@@ -544,7 +537,7 @@ export async function fetchCurrentUser(accessToken: string): Promise<CurrentUser
 
 /** 현재 사용자의 로그인 상태를 종료한다. */
 export async function logoutUser(accessToken: string): Promise<void> {
-  const response = await fetchApiResponse('/api/v1/auth/logout', {
+  const response = await fetchApiResponse('/auth/logout', {
     method: 'POST',
     headers: createHeaders(undefined, accessToken),
   });
@@ -558,7 +551,7 @@ export async function logoutUser(accessToken: string): Promise<void> {
 export async function fetchFavorites(
   accessToken: string,
 ): Promise<FavoriteListResponse> {
-  const response = await fetchApiResponse('/api/v1/favorites', {
+  const response = await fetchApiResponse('/favorites', {
     cache: 'no-store',
     headers: createHeaders(undefined, accessToken),
   });
@@ -581,7 +574,7 @@ export async function createFavorite(
   accessToken: string,
   garmentId: string,
 ): Promise<FavoriteItem> {
-  const response = await fetchApiResponse('/api/v1/favorites', {
+  const response = await fetchApiResponse('/favorites', {
     method: 'POST',
     headers: createHeaders({ 'Content-Type': 'application/json' }, accessToken),
     body: JSON.stringify({ garment_id: garmentId }),
@@ -600,7 +593,7 @@ export async function deleteFavorite(
   garmentId: string,
 ): Promise<void> {
   const response = await fetchApiResponse(
-    `/api/v1/favorites/${encodeURIComponent(garmentId)}`,
+    `/favorites/${encodeURIComponent(garmentId)}`,
     {
       method: 'DELETE',
       headers: createHeaders(undefined, accessToken),
@@ -655,7 +648,7 @@ export async function createFittingSession(
   payload: CreateFittingSessionPayload,
 ): Promise<FittingSessionResponse> {
   const accessToken = getStoredAccessToken();
-  const response = await fetchApiResponse('/api/v1/fitting-sessions', {
+  const response = await fetchApiResponse('/fitting-sessions', {
     method: 'POST',
     headers: createHeaders({ 'Content-Type': 'application/json' }, accessToken),
     body: JSON.stringify(payload),
@@ -675,7 +668,7 @@ export async function updateFittingSession(
 ): Promise<FittingSessionResponse> {
   const accessToken = getStoredAccessToken();
   const response = await fetchApiResponse(
-    `/api/v1/fitting-sessions/${encodeURIComponent(sessionId)}`,
+    `/fitting-sessions/${encodeURIComponent(sessionId)}`,
     {
       method: 'PUT',
       headers: createHeaders({ 'Content-Type': 'application/json' }, accessToken),
@@ -695,7 +688,7 @@ export async function processMeasurement(
   heightCm: number,
   weightKg?: number,
 ): Promise<{ size_recommendation: string; measurements: Record<string, number> }> {
-  const response = await fetchApiResponse('/api/v1/measurement/process', {
+  const response = await fetchApiResponse('/measurement/process', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ height_cm: heightCm, weight_kg: weightKg }),

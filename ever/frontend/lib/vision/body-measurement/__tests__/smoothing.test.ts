@@ -65,14 +65,6 @@ describe('computeSmoothedValue', () => {
 // ─── createMeasurementSmoother ───
 
 describe('createMeasurementSmoother', () => {
-  function makeResult(baseValue: number): Record<string, number> {
-    const result: Record<string, number> = {}
-    for (const field of MEASUREMENT_FIELDS) {
-      result[field] = baseValue + Math.random() * 0.01 // 약간의 노이즈
-    }
-    return result
-  }
-
   function makeExactResult(baseValue: number): Record<string, number | null> {
     const result: Record<string, number | null> = {}
     for (const field of MEASUREMENT_FIELDS) {

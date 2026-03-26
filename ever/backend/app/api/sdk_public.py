@@ -18,6 +18,7 @@ from app.core.sdk_auth import require_sdk_permission
 from app.database import get_db
 from app.models.sdk_config import SdkConfig
 from app.schemas.garment import (
+    FabricPhysicsResponse,
     GarmentDetailResponse,
     GarmentListResponse,
     GarmentResponse,
@@ -25,6 +26,7 @@ from app.schemas.garment import (
     GarmentVariantResponse,
 )
 from app.services import garment as garment_service
+from app.services.fabric_physics import resolve_fabric_physics, to_dict
 
 router = APIRouter(prefix="/api/v1/sdk/public", tags=["sdk-public"])
 
@@ -71,9 +73,11 @@ async def sdk_get_garment(
 
     variants = [_build_variant_response(v) for v in garment.variants]
     sizes = [GarmentSizeResponse.model_validate(s) for s in garment.sizes]
+    physics = resolve_fabric_physics(garment.material, garment.category)
     response = GarmentDetailResponse.model_validate(garment)
     response.variants = variants
     response.sizes = sizes
+    response.fabric_physics = FabricPhysicsResponse(**to_dict(physics))
     return response
 
 

@@ -10,8 +10,10 @@ from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import app.api.garment as garment_api
+import app.services.generate_3d as generate_3d_service
 import app.services.pipeline as pipeline_service
 from app.core.config import UPLOAD_DIR
+from app.core.exceptions import ServiceUnavailableError
 from app.models.brand import Brand
 from app.models.garment import Garment
 from app.models.garment_image import GarmentImage
@@ -98,6 +100,8 @@ async def test_front_back_이미지가_모두_있으면_generate_3d_요청이_�
         input_glb_path: Path,
         category: str = "dress",
         image_path: Path | None = None,
+        front_path: Path | None = None,
+        back_path: Path | None = None,
     ) -> object:
         scheduled["garment_id"] = garment_id
         scheduled["input_glb_path"] = str(input_glb_path)
@@ -106,6 +110,11 @@ async def test_front_back_이미지가_모두_있으면_generate_3d_요청이_�
         return object()
 
     monkeypatch.setattr(garment_api, "is_generate_3d_enabled", lambda: True)
+    monkeypatch.setattr(
+        generate_3d_service,
+        "ensure_generate_3d_runtime_ready",
+        lambda: None,
+    )
     monkeypatch.setattr(
         pipeline_service,
         "start_full_pipeline",
@@ -116,7 +125,7 @@ async def test_front_back_이미지가_모두_있으면_generate_3d_요청이_�
         f"{BASE_URL}/{garment.id}/generate-3d",
         json={
             "include_measurements": True,
-            "target_fit_types": ["regular"],
+            "target_fit_types": ["M"],
         },
         headers={"Authorization": f"Bearer {admin_token}"},
     )
@@ -129,7 +138,7 @@ async def test_front_back_이미지가_모두_있으면_generate_3d_요청이_�
     assert body["asset_status"] == "trellis_pending"
     assert body["status_url"] == f"{PIPELINE_URL}/{garment.id}"
     assert body["include_measurements"] is True
-    assert body["target_fit_types"] == ["regular"]
+    assert body["target_fit_types"] == ["M"]
     assert scheduled["garment_id"] == str(garment.id)
     assert scheduled["category"] == "top"
     assert scheduled["image_path"].endswith("_front.png")
@@ -145,20 +154,31 @@ async def test_front_back_이미지가_모두_있으면_generate_3d_요청이_�
 
 
 @pytest.mark.asyncio
-async def test_back_이미지가_없으면_400을_반환한다(
+async def test_front_이미지가_없으면_400을_반환한다(
     async_client: AsyncClient,
     async_session: AsyncSession,
     admin_token: str,
     test_brand: Brand,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """필수 이미지가 부족하면 400을 반환해야 한다."""
-    garment = await _create_garment_with_images(
-        async_session,
-        test_brand,
-        include_back_image=False,
+    """정면 이미지가 없으면 400을 반환해야 한다."""
+    # 이미지가 전혀 없는 의류를 직접 생성한다
+    garment = Garment(
+        id=uuid.uuid4(),
+        brand_id=test_brand.id,
+        name="generate-3d 이미지 없음 테스트",
+        category="top",
+        asset_status=PipelineStage.UPLOADED,
     )
+    async_session.add(garment)
+    await async_session.commit()
+
     monkeypatch.setattr(garment_api, "is_generate_3d_enabled", lambda: True)
+    monkeypatch.setattr(
+        generate_3d_service,
+        "ensure_generate_3d_runtime_ready",
+        lambda: None,
+    )
 
     response = await async_client.post(
         f"{BASE_URL}/{garment.id}/generate-3d",
@@ -186,6 +206,11 @@ async def test_처리_중인_상태에서_다시_요청하면_409를_반환한�
         asset_status=PipelineStage.TRELLIS_PENDING,
     )
     monkeypatch.setattr(garment_api, "is_generate_3d_enabled", lambda: True)
+    monkeypatch.setattr(
+        generate_3d_service,
+        "ensure_generate_3d_runtime_ready",
+        lambda: None,
+    )
 
     response = await async_client.post(
         f"{BASE_URL}/{garment.id}/generate-3d",
@@ -215,3 +240,138 @@ async def test_vendor가_다른_브랜드_generate_3d를_요청하면_403(
     )
 
     assert response.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_존재하지_않는_의류에_generate_3d_요청하면_404(
+    async_client: AsyncClient,
+    admin_token: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """존재하지 않는 의류 ID로 요청하면 404를 반환해야 한다."""
+    monkeypatch.setattr(garment_api, "is_generate_3d_enabled", lambda: True)
+
+    fake_id = uuid.uuid4()
+    response = await async_client.post(
+        f"{BASE_URL}/{fake_id}/generate-3d",
+        json={},
+        headers={"Authorization": f"Bearer {admin_token}"},
+    )
+
+    assert response.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_인증_없이_generate_3d_요청하면_401(
+    async_client: AsyncClient,
+    async_session: AsyncSession,
+    test_brand: Brand,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """인증 없이 generate-3d 요청 시 401을 반환해야 한다."""
+    garment = await _create_garment_with_images(async_session, test_brand)
+    monkeypatch.setattr(garment_api, "is_generate_3d_enabled", lambda: True)
+
+    response = await async_client.post(
+        f"{BASE_URL}/{garment.id}/generate-3d",
+        json={},
+    )
+
+    assert response.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_runtime_not_ready이면_503을_반환한다(
+    async_client: AsyncClient,
+    async_session: AsyncSession,
+    admin_token: str,
+    test_brand: Brand,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """feature flag가 켜져 있지만 TRELLIS runtime이 준비되지 않으면 503을 반환해야 한다."""
+    garment = await _create_garment_with_images(async_session, test_brand)
+    monkeypatch.setattr(garment_api, "is_generate_3d_enabled", lambda: True)
+
+    def _raise_unavailable() -> None:
+        raise ServiceUnavailableError("3D 생성 서비스가 현재 사용 불가능합니다.")
+
+    monkeypatch.setattr(
+        generate_3d_service,
+        "ensure_generate_3d_runtime_ready",
+        _raise_unavailable,
+    )
+
+    response = await async_client.post(
+        f"{BASE_URL}/{garment.id}/generate-3d",
+        json={},
+        headers={"Authorization": f"Bearer {admin_token}"},
+    )
+
+    assert response.status_code == 503
+    assert response.json()["code"] == "SERVICE_UNAVAILABLE"
+
+
+@pytest.mark.asyncio
+async def test_plural_route_runtime_not_ready_returns_503(
+    async_client: AsyncClient,
+    async_session: AsyncSession,
+    admin_token: str,
+    test_brand: Brand,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """feature flag가 켜져 있지만 runtime이 준비되지 않으면 /generate-3d 경로에서 503을 반환한다."""
+    garment = await _create_garment_with_images(async_session, test_brand)
+    monkeypatch.setattr(garment_api, "is_generate_3d_enabled", lambda: True)
+
+    def _raise_unavailable() -> None:
+        raise ServiceUnavailableError("3D 생성 서비스가 현재 사용 불가능합니다.")
+
+    monkeypatch.setattr(
+        generate_3d_service,
+        "ensure_generate_3d_runtime_ready",
+        _raise_unavailable,
+    )
+
+    response = await async_client.post(
+        f"{BASE_URL}/{garment.id}/generate-3d",
+        json={},
+        headers={"Authorization": f"Bearer {admin_token}"},
+    )
+
+    assert response.status_code == 503
+    assert response.json()["code"] == "SERVICE_UNAVAILABLE"
+
+
+@pytest.mark.asyncio
+async def test_503_does_not_change_garment_status(
+    async_client: AsyncClient,
+    async_session: AsyncSession,
+    admin_token: str,
+    test_brand: Brand,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """503 에러 후에도 garment의 asset_status가 uploaded로 유지되어야 한다."""
+    garment = await _create_garment_with_images(async_session, test_brand)
+    monkeypatch.setattr(garment_api, "is_generate_3d_enabled", lambda: True)
+
+    def _raise_unavailable() -> None:
+        raise ServiceUnavailableError("3D 생성 서비스가 현재 사용 불가능합니다.")
+
+    monkeypatch.setattr(
+        generate_3d_service,
+        "ensure_generate_3d_runtime_ready",
+        _raise_unavailable,
+    )
+
+    response = await async_client.post(
+        f"{BASE_URL}/{garment.id}/generate-3d",
+        json={},
+        headers={"Authorization": f"Bearer {admin_token}"},
+    )
+
+    assert response.status_code == 503
+
+    # garment 상태가 변경되지 않았는지 확인
+    refreshed = await async_session.get(Garment, garment.id)
+    assert refreshed is not None
+    assert refreshed.asset_status == PipelineStage.UPLOADED

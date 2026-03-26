@@ -6,14 +6,12 @@ from datetime import timedelta
 
 import pytest
 from httpx import AsyncClient
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.security import create_email_verification_token
 from app.models.enums import UserRole
 from app.models.user import User
-from app.models.user_oauth_account import UserOAuthAccount
 from app.services.auth import GoogleUserProfile, create_managed_user, get_user_by_email
 
 

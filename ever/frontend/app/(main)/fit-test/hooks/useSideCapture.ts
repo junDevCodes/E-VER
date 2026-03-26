@@ -50,7 +50,9 @@ export interface UseSideCaptureReturn {
   state: SideCaptureState
   /** measureBody()에 전달할 SideMeasurementData (captured 상태에서만 non-null) */
   sideMeasurementData: SideMeasurementData | null
-  /** 상태 리셋 */
+  /** 동기적 ref 읽기 — 같은 프레임 내 setState 반영 전에도 최신 값 반환 */
+  getSideMeasurementData: () => SideMeasurementData | null
+  /** 상태 리셋 (세션 종료/재시작 시 호출) */
   reset: () => void
 }
 
@@ -88,13 +90,24 @@ export function useSideCapture(): UseSideCaptureReturn {
 
   const processSideFrame = useCallback((params: SideFrameParams) => {
     const { landmarks, segmentationMask, maskWidth, maskHeight, userHeightCm, frontalShoulderWidth } = params
-    const current = stateRef.current
+    let current = stateRef.current
 
-    // 이미 캡처됨 + 아직 fresh → 재캡처 불필요
+    // 이미 캡처됨 → freshness 확인
     if (current.phase === 'captured' && current.capturedAtMs) {
       const age = performance.now() - current.capturedAtMs
-      if (age < SIDE_DATA_FRESHNESS_MS) {
-        // 정면 복귀 감지만 수행 (UI 피드백용)
+      if (age >= SIDE_DATA_FRESHNESS_MS) {
+        // 만료 → ref/state 명시적 클리어, 재캡처 허용
+        sideMeasurementDataRef.current = null
+        setSideMeasurementData(null)
+        const expired: SideCaptureState = {
+          ...createInitialState(),
+          lastSignals: current.lastSignals,
+        }
+        stateRef.current = expired
+        setState(expired)
+        current = expired
+      } else {
+        // 아직 fresh → 재캡처 불필요, 정면 복귀 감지만 수행
         const signals = detectSidePose({ landmarks, frontalShoulderWidth })
         if (!signals.isSide) {
           const nextFrontalCount = current.frontalFrameCount + 1
@@ -147,7 +160,7 @@ export function useSideCapture(): UseSideCaptureReturn {
               chest_depth_cm: depths.chest_depth_cm,
               waist_depth_cm: depths.waist_depth_cm,
               hip_depth_cm: depths.hip_depth_cm,
-              timestamp_ms: capturedAtMs,
+              timestamp_ms: Date.now(), // epoch ms — frameTimestampMs와 동일 시간 기준
             }
             sideMeasurementDataRef.current = smd
             setSideMeasurementData(smd)
@@ -201,10 +214,24 @@ export function useSideCapture(): UseSideCaptureReturn {
     setSideMeasurementData(null)
   }, [])
 
+  const getSideMeasurementData = useCallback((): SideMeasurementData | null => {
+    const current = stateRef.current
+    // 만료된 side data → null (측정 경로에 stale 데이터 유입 차단)
+    if (current.capturedAtMs !== null) {
+      const age = performance.now() - current.capturedAtMs
+      if (age >= SIDE_DATA_FRESHNESS_MS) {
+        sideMeasurementDataRef.current = null
+        return null
+      }
+    }
+    return sideMeasurementDataRef.current
+  }, [])
+
   return {
     processSideFrame,
     state,
     sideMeasurementData,
+    getSideMeasurementData,
     reset,
   }
 }

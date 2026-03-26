@@ -3,7 +3,6 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   output: "standalone",
   transpilePackages: [
-    "@ssafy-mhk/e-ver",
     "three",
     "@pixiv/three-vrm",
     "@pixiv/three-vrm-core",

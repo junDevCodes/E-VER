@@ -10,11 +10,9 @@ import uuid
 import pytest
 import pytest_asyncio
 from httpx import AsyncClient
-from sqlalchemy import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.brand import Brand
-from app.models.favorite import favorites
 from app.models.garment import Garment
 from app.models.user import User
 

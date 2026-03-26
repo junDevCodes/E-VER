@@ -229,7 +229,15 @@ docs/plans/
 .agent/
 .agents/
 
+# Jupyter Notebooks
+*.ipynb
+
 # Large binary assets
 ever/backend/scripts/mhr/mhr_assets/
 ever/frontend/public/models/
 __MACOSX/
+
+# 수동 테스트 산출물 / 테스트 이미지
+scripts/test_output/
+scripts/garment.jpg
+scripts/person.jpg

@@ -1,0 +1,309 @@
+{
+  "version": "V-01~03",
+  "front_direction": "-Y",
+  "silhouette_profile": "standard",
+  "anchors_cm": {
+    "ANC_armhole_L": {
+      "x": 17.59,
+      "y": 3.22,
+      "z": 136.94
+    },
+    "ANC_armhole_R": {
+      "x": -17.59,
+      "y": 3.22,
+      "z": 136.94
+    },
+    "ANC_cuff_L": {
+      "x": -61.28,
+      "y": -23.9,
+      "z": -26.44
+    },
+    "ANC_cuff_R": {
+      "x": -169.26,
+      "y": -2.47,
+      "z": 249.11
+    },
+    "ANC_hem_center": {
+      "x": 0.0,
+      "y": 3.2,
+      "z": 77.03
+    },
+    "ANC_hps": {
+      "x": 0.0,
+      "y": -0.68,
+      "z": 144.19
+    },
+    "ANC_shoulder_L": {
+      "x": 17.59,
+      "y": 3.22,
+      "z": 141.94
+    },
+    "ANC_shoulder_R": {
+      "x": -17.59,
+      "y": 3.22,
+      "z": 141.94
+    }
+  },
+  "torso_rings": [
+    {
+      "ring_id": "R0",
+      "label": "neck_base",
+      "z_height_cm": 142.19,
+      "garment_n_samples": 83,
+      "garment_half_width_cm": 20.11,
+      "garment_half_depth_cm": 9.87,
+      "garment_perimeter_cm": 101.44,
+      "garment_center_x_cm": 0.0,
+      "garment_center_y_cm": -0.15,
+      "body_half_width_cm": 20.11,
+      "body_half_depth_cm": 9.93,
+      "body_center_x_cm": 0.0,
+      "body_center_y_cm": -1.56,
+      "body_n_samples": 115,
+      "a_min_cm": 20.91,
+      "b_min_cm": 10.93
+    },
+    {
+      "ring_id": "R1",
+      "label": "armhole_bottom",
+      "z_height_cm": 136.94,
+      "garment_n_samples": 68,
+      "garment_half_width_cm": 19.83,
+      "garment_half_depth_cm": 12.16,
+      "garment_perimeter_cm": 135.07,
+      "garment_center_x_cm": 0.0,
+      "garment_center_y_cm": -3.32,
+      "body_half_width_cm": 19.83,
+      "body_half_depth_cm": 12.27,
+      "body_center_x_cm": 0.0,
+      "body_center_y_cm": -4.15,
+      "body_n_samples": 77,
+      "a_min_cm": 20.63,
+      "b_min_cm": 13.27
+    },
+    {
+      "ring_id": "R2",
+      "label": "chest",
+      "z_height_cm": 131.94,
+      "garment_n_samples": 73,
+      "garment_half_width_cm": 20.34,
+      "garment_half_depth_cm": 13.55,
+      "garment_perimeter_cm": 110.92,
+      "garment_center_x_cm": 0.0,
+      "garment_center_y_cm": -1.17,
+      "body_half_width_cm": 20.34,
+      "body_half_depth_cm": 13.54,
+      "body_center_x_cm": 0.0,
+      "body_center_y_cm": -1.17,
+      "body_n_samples": 73,
+      "a_min_cm": 21.14,
+      "b_min_cm": 14.54
+    },
+    {
+      "ring_id": "R3",
+      "label": "waist",
+      "z_height_cm": 104.98,
+      "garment_n_samples": 51,
+      "garment_half_width_cm": 18.18,
+      "garment_half_depth_cm": 14.68,
+      "garment_perimeter_cm": 103.79,
+      "garment_center_x_cm": 0.0,
+      "garment_center_y_cm": -3.32,
+      "body_half_width_cm": 18.17,
+      "body_half_depth_cm": 14.69,
+      "body_center_x_cm": 0.0,
+      "body_center_y_cm": -2.23,
+      "body_n_samples": 55,
+      "a_min_cm": 18.97,
+      "b_min_cm": 15.69
+    },
+    {
+      "ring_id": "R4",
+      "label": "low_torso",
+      "z_height_cm": 85.03,
+      "garment_n_samples": 61,
+      "garment_half_width_cm": 20.23,
+      "garment_half_depth_cm": 11.26,
+      "garment_perimeter_cm": 107.71,
+      "garment_center_x_cm": -0.0,
+      "garment_center_y_cm": -1.91,
+      "body_half_width_cm": 20.21,
+      "body_half_depth_cm": 11.25,
+      "body_center_x_cm": -0.0,
+      "body_center_y_cm": -1.91,
+      "body_n_samples": 61,
+      "a_min_cm": 21.01,
+      "b_min_cm": 12.25
+    },
+    {
+      "ring_id": "R5",
+      "label": "hem",
+      "z_height_cm": 78.03,
+      "garment_n_samples": 42,
+      "garment_half_width_cm": 20.13,
+      "garment_half_depth_cm": 9.98,
+      "garment_perimeter_cm": 123.21,
+      "garment_center_x_cm": 0.0,
+      "garment_center_y_cm": 1.21,
+      "body_half_width_cm": 20.12,
+      "body_half_depth_cm": 9.96,
+      "body_center_x_cm": 0.0,
+      "body_center_y_cm": -0.36,
+      "body_n_samples": 52,
+      "a_min_cm": 20.92,
+      "b_min_cm": 10.96
+    }
+  ],
+  "seam_landmarks": {
+    "R0": {
+      "SL_center_front": {
+        "x": -0.02,
+        "y": -7.32
+      },
+      "SL_side_seam_R": {
+        "x": 19.85,
+        "y": -0.16
+      },
+      "SL_center_back": {
+        "x": 0.0,
+        "y": 10.14
+      },
+      "SL_side_seam_L": {
+        "x": -19.85,
+        "y": -0.16
+      }
+    },
+    "R1": {
+      "SL_center_front": {
+        "x": 2.35,
+        "y": -24.33
+      },
+      "SL_side_seam_R": {
+        "x": 19.69,
+        "y": -3.08
+      },
+      "SL_center_back": {
+        "x": 0.0,
+        "y": 10.87
+      },
+      "SL_side_seam_L": {
+        "x": -19.69,
+        "y": -3.08
+      }
+    },
+    "R2": {
+      "SL_center_front": {
+        "x": -0.14,
+        "y": -13.57
+      },
+      "SL_side_seam_R": {
+        "x": 18.99,
+        "y": -1.17
+      },
+      "SL_center_back": {
+        "x": 0.0,
+        "y": 11.74
+      },
+      "SL_side_seam_L": {
+        "x": -18.99,
+        "y": -1.17
+      }
+    },
+    "R3": {
+      "SL_center_front": {
+        "x": -0.0,
+        "y": -17.7
+      },
+      "SL_side_seam_R": {
+        "x": 17.72,
+        "y": -3.3
+      },
+      "SL_center_back": {
+        "x": 0.0,
+        "y": 11.33
+      },
+      "SL_side_seam_L": {
+        "x": -17.72,
+        "y": -3.3
+      }
+    },
+    "R4": {
+      "SL_center_front": {
+        "x": -0.0,
+        "y": -10.28
+      },
+      "SL_side_seam_R": {
+        "x": 19.68,
+        "y": -1.79
+      },
+      "SL_center_back": {
+        "x": -0.0,
+        "y": 7.55
+      },
+      "SL_side_seam_L": {
+        "x": -19.68,
+        "y": -1.79
+      }
+    },
+    "R5": {
+      "SL_center_front": {
+        "x": -3.21,
+        "y": -13.82
+      },
+      "SL_side_seam_R": {
+        "x": 19.89,
+        "y": 1.2
+      },
+      "SL_center_back": {
+        "x": 0.0,
+        "y": 4.03
+      },
+      "SL_side_seam_L": {
+        "x": -19.89,
+        "y": 1.2
+      }
+    }
+  },
+  "sleeve_L": [
+    {
+      "ring_id": "S0",
+      "axis_distance_cm": 0.0,
+      "n_samples": 311,
+      "sleeve_radius_cm": 23.75,
+      "sleeve_perimeter_cm": 88.31,
+      "arm_body_radius_cm": 19.08,
+      "r_min_cm": 19.68
+    },
+    {
+      "ring_id": "S1",
+      "axis_distance_cm": 37.58,
+      "n_samples": 105,
+      "sleeve_radius_cm": 20.44,
+      "sleeve_perimeter_cm": 142.19,
+      "arm_body_radius_cm": 19.28,
+      "r_min_cm": 19.88
+    }
+  ],
+  "sleeve_R": [
+    {
+      "ring_id": "S0",
+      "axis_distance_cm": 0.0,
+      "n_samples": 322,
+      "sleeve_radius_cm": 30.31,
+      "sleeve_perimeter_cm": 102.6,
+      "arm_body_radius_cm": 24.97,
+      "r_min_cm": 25.57
+    }
+  ],
+  "s0_r1_seam_gap_cm": {
+    "L": 4.01,
+    "R": 1.49
+  },
+  "cage_topology": {
+    "torso_verts_per_ring": 32,
+    "torso_ring_count": 6,
+    "sleeve_verts_per_ring": 16,
+    "sleeve_ring_count": 5,
+    "total_cage_verts": 352
+  }
+}

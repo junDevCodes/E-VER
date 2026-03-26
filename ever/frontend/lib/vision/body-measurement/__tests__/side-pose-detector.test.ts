@@ -1,6 +1,5 @@
 import { describe, it, expect } from 'vitest'
 import { detectSidePose } from '../side-pose-detector'
-import type { SidePoseDetectorInput } from '../side-pose-detector'
 import { LANDMARK } from '../constants'
 import type { Landmark } from '../constants'
 
@@ -188,12 +187,13 @@ describe('detectSidePose — 귀 랜드마크 미가용', () => {
       [LANDMARK.LEFT_SHOULDER]: { x: 0.48, y: 0.35, visibility: 0.95 },
       [LANDMARK.RIGHT_SHOULDER]: { x: 0.52, y: 0.35, visibility: 0.20 },
     })
+    const sparseLandmarks = landmarks as Array<(typeof landmarks)[number] | undefined>
     // 귀 제거
-    landmarks[LANDMARK.LEFT_EAR] = undefined as any
-    landmarks[LANDMARK.RIGHT_EAR] = undefined as any
+    sparseLandmarks[LANDMARK.LEFT_EAR] = undefined
+    sparseLandmarks[LANDMARK.RIGHT_EAR] = undefined
 
     const result = detectSidePose({
-      landmarks,
+      landmarks: sparseLandmarks as unknown as typeof landmarks,
       frontalShoulderWidth: FRONTAL_SHOULDER_WIDTH,
     })
     expect(result.noseEarOverlap).toBe(false)

@@ -9,7 +9,6 @@ import {
 } from './constants'
 import type { Landmark } from './constants'
 import { extractSilhouetteWidth } from './silhouette-width'
-import { computePixelScale } from './scale-utils'
 
 // ─── 측면 포즈 감지 결과 ───
 

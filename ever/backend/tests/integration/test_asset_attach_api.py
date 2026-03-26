@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import struct
 import uuid
+from pathlib import Path
 
 import pytest
 from httpx import AsyncClient

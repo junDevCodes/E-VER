@@ -73,11 +73,14 @@ const PREMIUM_VERDICT: QualityGateVerdict = {
   warnings: [],
 }
 
-const SIDE_DATA: SideMeasurementData = {
-  chest_depth_cm: 22.0,
-  waist_depth_cm: 18.0,
-  hip_depth_cm: 24.0,
-  timestamp_ms: 1000,
+function makeSideData(overrides: Partial<SideMeasurementData> = {}): SideMeasurementData {
+  return {
+    chest_depth_cm: 22.0,
+    waist_depth_cm: 18.0,
+    hip_depth_cm: 24.0,
+    timestamp_ms: Date.now(),
+    ...overrides,
+  }
 }
 
 // ─── silhouette_depth 경로 선택 ───
@@ -180,7 +183,7 @@ describe('E3-03: measureBody — 정면+측면 결합', () => {
 
   it('sideMeasurementData 있으면 silhouette_depth 경로 + premium (gradeCap=premium)', () => {
     const { result, pathInfo } = measureBody(makeInput({
-      sideMeasurementData: SIDE_DATA,
+      sideMeasurementData: makeSideData(),
       qualityGateVerdict: PREMIUM_VERDICT,
     }))
     expect(result).not.toBeNull()
@@ -190,7 +193,7 @@ describe('E3-03: measureBody — 정면+측면 결합', () => {
 
   it('sideMeasurementData 있어도 gradeCap=standard이면 standard', () => {
     const { result, pathInfo } = measureBody(makeInput({
-      sideMeasurementData: SIDE_DATA,
+      sideMeasurementData: makeSideData(),
       qualityGateVerdict: PASS_VERDICT, // grade=standard
     }))
     expect(result).not.toBeNull()
@@ -201,7 +204,7 @@ describe('E3-03: measureBody — 정면+측면 결합', () => {
 
   it('측면 데이터가 결과에 포함된다', () => {
     const { result } = measureBody(makeInput({
-      sideMeasurementData: SIDE_DATA,
+      sideMeasurementData: makeSideData(),
     }))
     expect(result!.chest_depth_cm).toBe(22.0)
     expect(result!.waist_depth_cm).toBe(18.0)
@@ -230,7 +233,7 @@ describe('E3-03: measureBody — 정면+측면 결합', () => {
       chest_depth_cm: 22.0,
       waist_depth_cm: null,
       hip_depth_cm: null,
-      timestamp_ms: 1000,
+      timestamp_ms: Date.now(),
     }
     const { result, pathInfo } = measureBody(makeInput({
       sideMeasurementData: partialSide,
@@ -245,12 +248,44 @@ describe('E3-03: measureBody — 정면+측면 결합', () => {
       chest_depth_cm: null,
       waist_depth_cm: null,
       hip_depth_cm: null,
-      timestamp_ms: 1000,
+      timestamp_ms: Date.now(),
     }
     const { pathInfo } = measureBody(makeInput({
       sideMeasurementData: emptySide,
     }))
     expect(pathInfo!.method).toBe(MEASUREMENT_METHODS.silhouette_bmi)
+  })
+
+  it('만료된 sideMeasurementData면 silhouette_bmi로 되돌아가고 depth 필드는 비워야 한다', () => {
+    const staleSide = makeSideData({
+      timestamp_ms: Date.now() - 30_001,
+    })
+
+    const { result, pathInfo } = measureBody(makeInput({
+      sideMeasurementData: staleSide,
+      qualityGateVerdict: PREMIUM_VERDICT,
+    }))
+
+    expect(result).not.toBeNull()
+    expect(pathInfo!.method).toBe(MEASUREMENT_METHODS.silhouette_bmi)
+    expect(result!.chest_depth_cm).toBeNull()
+    expect(result!.waist_depth_cm).toBeNull()
+    expect(result!.hip_depth_cm).toBeNull()
+  })
+
+  it('유효하지 않은 timestamp_ms는 측면 데이터로 사용하지 않아야 한다', () => {
+    const invalidSide = makeSideData({
+      timestamp_ms: 0,
+    })
+
+    const { result, pathInfo } = measureBody(makeInput({
+      sideMeasurementData: invalidSide,
+      qualityGateVerdict: PREMIUM_VERDICT,
+    }))
+
+    expect(result).not.toBeNull()
+    expect(pathInfo!.method).toBe(MEASUREMENT_METHODS.silhouette_bmi)
+    expect(result!.chest_depth_cm).toBeNull()
   })
 })
 
@@ -290,8 +325,9 @@ describe('E3-03: measureShoulderSlope', () => {
 
   it('어깨 랜드마크 누락 → null', () => {
     const landmarks = makeLandmarks()
-    landmarks[LANDMARK.LEFT_SHOULDER] = undefined as any
-    expect(measureShoulderSlope(landmarks)).toBeNull()
+    const sparseLandmarks = landmarks as Array<(typeof landmarks)[number] | undefined>
+    sparseLandmarks[LANDMARK.LEFT_SHOULDER] = undefined
+    expect(measureShoulderSlope(sparseLandmarks as unknown as typeof landmarks)).toBeNull()
   })
 })
 
@@ -325,7 +361,7 @@ describe('E3-03: fallback — 측면 실패 시 정면only', () => {
       filteredLandmarks: makeLandmarks(),
       userHeightCm: 175,
       qualityGateVerdict: rejectVerdict,
-      sideMeasurementData: SIDE_DATA,
+      sideMeasurementData: makeSideData(),
     })
     expect(result).toBeNull()
     expect(pathInfo).toBeNull()
@@ -336,7 +372,7 @@ describe('E3-03: fallback — 측면 실패 시 정면only', () => {
       chest_depth_cm: 22.0,
       waist_depth_cm: null,   // waist만 depth 없음
       hip_depth_cm: 24.0,
-      timestamp_ms: 1000,
+      timestamp_ms: Date.now(),
     }
     const { result, pathInfo } = measureBody({
       filteredLandmarks: makeLandmarks(),

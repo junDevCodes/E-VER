@@ -1,0 +1,28 @@
+name: trellis2
+version: "0.1.0"
+description: >
+  TRELLIS.2 — 3D Generation from Single Image on Colab A100.
+  Core inference bring-up: image -> structured latent -> 3D mesh.
+  Staged native CUDA ext install with lazy import fallback.
+
+upstream:
+  repo: https://github.com/microsoft/TRELLIS.2
+  ref: 5565d240c4a494caaf9ece7a554542b76ffa36d3  # 2026-01-10: Release Training Code
+  branch: main
+
+requirements: requirements_opt1.txt
+
+main: run.sh
+
+notebook_manifest: notebook_manifest.yaml
+
+docs:
+  plan: docs/plan.md
+  context: docs/context.md
+  tasks: docs/tasks.md
+
+runtime:
+  gpu: A100 40GB+
+  python: "3.11"
+  disk_gb: 30
+  vram_min_gb: 24

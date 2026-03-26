@@ -15,10 +15,8 @@ import {
   SEVERE_OCCLUSION,
   STABLE_PASS_THRESHOLD,
   STALE_VERDICT_THRESHOLD_MS,
-  STRONG_BACKLIGHT,
-  WEAK_BACKLIGHT,
 } from './constants'
-import type { QualityGateGrade, QualityGateRecommendedAction } from './constants'
+import type { QualityGateGrade, QualityGateRecommendedAction, QualityGateState } from './constants'
 import {
   createQualityGateInput,
   createQualityGateReducerAction,
@@ -27,16 +25,11 @@ import {
   pickLowerQualityGrade,
 } from './contracts'
 import type {
-  QualityGateInput,
   QualityGateVerdict,
   QualityGateStateData,
-  QualityGateReducerAction,
-  QualityGateChecks,
-  ResolutionCheckResult,
-  OcclusionCheckResult,
-  BacklightCheckResult,
-  FramingCheckResult,
-  MultiPersonCheckResult,
+  PartialQualityGateInput,
+  PartialQualityGateReducerAction,
+  PartialQualityGateState,
 } from './contracts'
 import { checkResolution } from './check-resolution'
 import { checkOcclusion } from './check-occlusion'
@@ -60,7 +53,7 @@ export { checkMultiPerson } from './check-multi-person'
  * Final grade = min(gradeCap, individual check recommendedGrade).
  * confidence = 1.0 - warning penalty sum, hard reject -> 0.
  */
-export function evaluateFrame(input: Partial<Record<string, any>> = {}): QualityGateVerdict {
+export function evaluateFrame(input: PartialQualityGateInput = {}): QualityGateVerdict {
   const normalizedInput = createQualityGateInput(input)
   const { gradeCap } = normalizedInput
 
@@ -186,10 +179,10 @@ export function evaluateFrame(input: Partial<Record<string, any>> = {}): Quality
     recommendedAction,
     checks: {
       resolution: resolutionResult,
-      occlusion: occlusionResult,
-      backlight: backlightResult,
-      framing: framingResult,
-      multiPerson: multiPersonResult,
+      occlusion: occlusionResult ?? undefined,
+      backlight: backlightResult ?? undefined,
+      framing: framingResult ?? undefined,
+      multiPerson: multiPersonResult ?? undefined,
     },
     confidence: Math.max(0, Math.min(1, confidence)),
     stablePassCount: 0,
@@ -209,8 +202,8 @@ export function evaluateFrame(input: Partial<Record<string, any>> = {}): Quality
  *   RESUME  -- paused -> pending, counter 0
  */
 export function reduceQualityGateState(
-  previousState: Partial<Record<string, any>> = {},
-  action: Partial<Record<string, any>> = {},
+  previousState: PartialQualityGateState = {},
+  action: PartialQualityGateReducerAction = {},
 ): QualityGateStateData {
   const state = createQualityGateState(previousState)
   const normalizedAction = createQualityGateReducerAction(action)
@@ -271,7 +264,7 @@ export function reduceQualityGateState(
       }
 
       // Determine next gate state
-      let nextGateState: string
+      let nextGateState: QualityGateState
       if (!verdict.passed) {
         nextGateState = QUALITY_GATE_STATES.reject
       } else if (prevGateState === QUALITY_GATE_STATES.reject) {

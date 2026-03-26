@@ -25,6 +25,7 @@ import {
   HORIZONTAL_CENTER_MIN_REJECT,
   HORIZONTAL_CENTER_MIN_WARN,
 } from './constants'
+import type { SegmentationMask } from '../pose-lite-session'
 
 import type {
   QualityGateGrade,
@@ -114,7 +115,7 @@ export interface QualityGateChecks {
 export interface QualityGateInput {
   rawLandmarks: Landmark[] | null
   filteredLandmarks: Landmark[] | null
-  segmentationMask: any | null
+  segmentationMask: SegmentationMask | null
   maskTimestampMs: number | null
   segmentationMaskWidth: number | null
   segmentationMaskHeight: number | null
@@ -158,6 +159,26 @@ export type QualityGateReducerAction =
   | { type: typeof QUALITY_GATE_ACTION_TYPES.TICK; timestampMs: number }
   | { type: typeof QUALITY_GATE_ACTION_TYPES.PAUSE }
   | { type: typeof QUALITY_GATE_ACTION_TYPES.RESUME }
+
+export type PartialQualityGateInput = Partial<QualityGateInput>
+
+export type PartialQualityGateChecks = {
+  [K in keyof QualityGateChecks]?: Partial<QualityGateChecks[K]>
+}
+
+export type PartialQualityGateVerdict =
+  Partial<Omit<QualityGateVerdict, 'checks'>>
+  & { checks?: PartialQualityGateChecks | null }
+
+export type PartialQualityGateState =
+  Partial<Omit<QualityGateStateData, 'lastVerdict'>>
+  & { lastVerdict?: PartialQualityGateVerdict | null }
+
+export type PartialQualityGateReducerAction = {
+  type?: QualityGateActionType
+  verdict?: PartialQualityGateVerdict | null
+  timestampMs?: number
+}
 
 // ─── Internal constants ─────────────────────────────────────────────
 
@@ -415,7 +436,7 @@ export const QUALITY_GATE_BOUNDARY_FIXTURE_MATRIX = {
 
 // ─── Factory functions ──────────────────────────────────────────────
 
-export function createQualityGateInput(input: Partial<Record<string, any>> = {}): QualityGateInput {
+export function createQualityGateInput(input: PartialQualityGateInput = {}): QualityGateInput {
   return {
     rawLandmarks: input.rawLandmarks ?? null,
     filteredLandmarks: input.filteredLandmarks ?? null,
@@ -482,7 +503,7 @@ export function createDefaultQualityGateChecks(
 
 function mergeQualityGateChecks(
   defaultChecks: QualityGateChecks,
-  partialChecks: Partial<Record<string, any>> | null | undefined,
+  partialChecks: PartialQualityGateChecks | null | undefined,
 ): QualityGateChecks {
   if (!partialChecks) {
     return defaultChecks
@@ -512,7 +533,7 @@ function mergeQualityGateChecks(
   }
 }
 
-export function createQualityGateVerdict(partial: Partial<Record<string, any>> = {}): QualityGateVerdict {
+export function createQualityGateVerdict(partial: PartialQualityGateVerdict = {}): QualityGateVerdict {
   const gradeCap = normalizeQualityGateGrade(partial.gradeCap)
   const rejectReasons = normalizeStringArray(partial.rejectReasons)
   const warnings = normalizeStringArray(partial.warnings)
@@ -556,7 +577,7 @@ export function createQualityGateVerdict(partial: Partial<Record<string, any>> =
   }
 }
 
-export function createQualityGateState(partial: Partial<Record<string, any>> = {}): QualityGateStateData {
+export function createQualityGateState(partial: PartialQualityGateState = {}): QualityGateStateData {
   const stablePassCount = normalizeNonNegativeInteger(partial.stablePassCount, 0)
   const consecutiveRejectCount = normalizeNonNegativeInteger(partial.consecutiveRejectCount, 0)
   const userInputRecommended =
@@ -582,7 +603,7 @@ export function createQualityGateState(partial: Partial<Record<string, any>> = {
 }
 
 export function createQualityGateReducerAction(
-  action: Partial<Record<string, any>> = {},
+  action: PartialQualityGateReducerAction = {},
 ): QualityGateReducerAction {
   const type = action?.type
 

@@ -9,11 +9,54 @@ from datetime import datetime, timezone
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import NotFoundError
+from app.core.exceptions import ConflictError, NotFoundError, ValidationError
 from app.models.brand import Brand
 from app.schemas.brand import BrandCreate, BrandUpdate
 
 logger = logging.getLogger(__name__)
+
+
+def normalize_brand_name(name: str) -> str:
+    """브랜드명을 비교 가능한 형태로 정규화한다."""
+    normalized = " ".join(name.split())
+    if normalized == "":
+        raise ValidationError("브랜드명을 입력해 주세요.")
+    return normalized
+
+
+async def find_active_brand_by_name(
+    db: AsyncSession,
+    name: str,
+    *,
+    exclude_brand_id: uuid.UUID | None = None,
+) -> Brand | None:
+    """활성 브랜드 중 동일 이름(대소문자 무시)을 조회한다."""
+    normalized_name = normalize_brand_name(name)
+    stmt = select(Brand).where(
+        Brand.is_active.is_(True),
+        func.lower(func.trim(Brand.name)) == normalized_name.lower(),
+    )
+    if exclude_brand_id is not None:
+        stmt = stmt.where(Brand.id != exclude_brand_id)
+
+    result = await db.execute(stmt)
+    return result.scalar_one_or_none()
+
+
+async def ensure_active_brand_name_available(
+    db: AsyncSession,
+    name: str,
+    *,
+    exclude_brand_id: uuid.UUID | None = None,
+) -> None:
+    """활성 브랜드 이름 중복 여부를 검증한다."""
+    existing_brand = await find_active_brand_by_name(
+        db,
+        name,
+        exclude_brand_id=exclude_brand_id,
+    )
+    if existing_brand is not None:
+        raise ConflictError("이미 사용 중인 업체명입니다.")
 
 
 async def list_brands(
@@ -63,7 +106,11 @@ async def get_brand(db: AsyncSession, brand_id: uuid.UUID) -> Brand:
 
 async def create_brand(db: AsyncSession, payload: BrandCreate) -> Brand:
     """새 브랜드를 생성한다."""
-    brand = Brand(**payload.model_dump())
+    payload_data = payload.model_dump()
+    payload_data["name"] = normalize_brand_name(payload_data["name"])
+    await ensure_active_brand_name_available(db, payload_data["name"])
+
+    brand = Brand(**payload_data)
     db.add(brand)
     await db.flush()
     await db.refresh(brand)
@@ -81,6 +128,18 @@ async def update_brand(
     update_data = payload.model_dump(exclude_unset=True)
     if not update_data:
         return brand
+
+    if "name" in update_data:
+        update_data["name"] = normalize_brand_name(update_data["name"])
+
+    effective_name = update_data.get("name", brand.name)
+    effective_is_active = update_data.get("is_active", brand.is_active)
+    if effective_is_active:
+        await ensure_active_brand_name_available(
+            db,
+            effective_name,
+            exclude_brand_id=brand_id,
+        )
 
     for field, value in update_data.items():
         setattr(brand, field, value)

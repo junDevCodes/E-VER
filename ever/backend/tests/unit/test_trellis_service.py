@@ -20,6 +20,7 @@ def _설정_생성(
     trellis_api_key: str = "",
     trellis_timeout_seconds: int = 300,
     trellis_poll_interval_seconds: int = 5,
+    trellis_provider: str = "",
 ) -> Settings:
     """테스트용 설정 객체를 생성한다."""
     return Settings(
@@ -27,12 +28,124 @@ def _설정_생성(
         trellis_api_key=trellis_api_key,
         trellis_timeout_seconds=trellis_timeout_seconds,
         trellis_poll_interval_seconds=trellis_poll_interval_seconds,
+        trellis_provider=trellis_provider,
         database_url="sqlite+aiosqlite:///:memory:",
     )
 
 
 # ---------------------------------------------------------------------------
-# is_trellis_available 테스트
+# _make_settings 헬퍼
+# ---------------------------------------------------------------------------
+
+
+def _make_settings(**overrides):
+    """get_trellis_runtime_state 테스트용 가짜 설정 객체를 생성한다."""
+    defaults = dict(
+        trellis_provider="",
+        trellis_api_url="",
+        trellis_api_key="",
+        trellis_gradio_url="",
+        trellis_gradio_timeout_seconds=300,
+        trellis_timeout_seconds=300,
+        trellis_poll_interval_seconds=5,
+    )
+    defaults.update(overrides)
+    return type("FakeSettings", (), defaults)()
+
+
+# ---------------------------------------------------------------------------
+# get_trellis_runtime_state 테스트
+# ---------------------------------------------------------------------------
+
+
+class TestGetTrellisRuntimeState:
+    """get_trellis_runtime_state 함수 테스트 모음이다."""
+
+    def test_provider가_빈_문자열이면_disabled를_반환한다(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """provider가 설정되지 않으면 disabled이다."""
+        monkeypatch.setattr(
+            trellis_service, "get_settings", lambda: _make_settings(trellis_provider="")
+        )
+        assert trellis_service.get_trellis_runtime_state() == "disabled"
+
+    def test_bearer_provider에_URL과_키가_없으면_misconfigured를_반환한다(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """bearer provider인데 URL이나 키가 빠지면 misconfigured이다."""
+        monkeypatch.setattr(
+            trellis_service,
+            "get_settings",
+            lambda: _make_settings(trellis_provider="bearer", trellis_api_url="", trellis_api_key=""),
+        )
+        assert trellis_service.get_trellis_runtime_state() == "misconfigured"
+
+    def test_gradio_provider에_URL이_없으면_misconfigured를_반환한다(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """gradio provider인데 gradio_url이 비어있으면 misconfigured이다."""
+        monkeypatch.setattr(
+            trellis_service,
+            "get_settings",
+            lambda: _make_settings(trellis_provider="gradio", trellis_gradio_url=""),
+        )
+        assert trellis_service.get_trellis_runtime_state() == "misconfigured"
+
+    def test_bearer_provider에_URL과_키가_있으면_ready를_반환한다(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """bearer provider에 필수 설정이 갖춰지면 ready이다."""
+        monkeypatch.setattr(
+            trellis_service,
+            "get_settings",
+            lambda: _make_settings(
+                trellis_provider="bearer",
+                trellis_api_url="http://trellis.test",
+                trellis_api_key="key-123",
+            ),
+        )
+        assert trellis_service.get_trellis_runtime_state() == "ready"
+
+    def test_gradio_provider에_URL이_있으면_ready를_반환한다(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """gradio provider에 gradio_url이 있으면 ready이다."""
+        monkeypatch.setattr(
+            trellis_service,
+            "get_settings",
+            lambda: _make_settings(
+                trellis_provider="gradio",
+                trellis_gradio_url="http://gradio.test",
+            ),
+        )
+        assert trellis_service.get_trellis_runtime_state() == "ready"
+
+    def test_is_trellis_available은_runtime_state에_위임한다(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """is_trellis_available은 runtime_state == 'ready'와 동치이다."""
+        monkeypatch.setattr(
+            trellis_service,
+            "get_settings",
+            lambda: _make_settings(
+                trellis_provider="bearer",
+                trellis_api_url="http://trellis.test",
+                trellis_api_key="key-123",
+            ),
+        )
+        assert trellis_service.is_trellis_available() is True
+
+        monkeypatch.setattr(
+            trellis_service,
+            "get_settings",
+            lambda: _make_settings(trellis_provider=""),
+        )
+        assert trellis_service.is_trellis_available() is False
+
+
+# ---------------------------------------------------------------------------
+# is_trellis_available 테스트 (레거시)
 # ---------------------------------------------------------------------------
 
 
@@ -46,6 +159,7 @@ class TestIsTrellisAvailable:
         fake_settings = _설정_생성(
             trellis_api_url="http://trellis.test",
             trellis_api_key="test-key-123",
+            trellis_provider="bearer",
         )
         monkeypatch.setattr(trellis_service, "get_settings", lambda: fake_settings)
 
@@ -340,6 +454,14 @@ class TestRunTrellisPipeline:
             trellis_service, "download_trellis_result", fake_download
         )
 
+        # provider를 bearer로 설정해야 run_trellis_pipeline이 동작한다
+        fake_settings = _설정_생성(
+            trellis_api_url="http://trellis.test",
+            trellis_api_key="test-key-123",
+            trellis_provider="bearer",
+        )
+        monkeypatch.setattr(trellis_service, "get_settings", lambda: fake_settings)
+
         result = await trellis_service.run_trellis_pipeline(
             garment_id, image_path, output_glb
         )
@@ -474,3 +596,84 @@ class TestCopySampleGlb:
 
         assert result is False
         assert not output_path.exists()
+
+
+# ---------------------------------------------------------------------------
+# _run_gradio_pipeline 9-arg 계약 테스트 (3-1)
+# ---------------------------------------------------------------------------
+
+
+class TestRunGradioPipeline:
+    """_run_gradio_pipeline의 Gradio 9-arg 호출 계약을 검증한다."""
+
+    @pytest.mark.asyncio
+    async def test_gradio_9개_positional_arg_순서가_정확하다(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """predict_in_thread에 9개 positional arg가 정확한 순서로 전달되는지 검증한다."""
+        import sys
+
+        captured_args: list[object] = []
+        captured_kwargs: dict[str, object] = {}
+
+        async def fake_predict_in_thread(url, *args, api_name, timeout_seconds):
+            captured_args.extend(args)
+            captured_kwargs["url"] = url
+            captured_kwargs["api_name"] = api_name
+            captured_kwargs["timeout_seconds"] = timeout_seconds
+            return ("/tmp/result.glb", {"vertices": 100})
+
+        def fake_materialize(src, dest):
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(b"GLB")
+            return dest
+
+        def fake_handle_file(path):
+            return f"handle_file({path})"
+
+        monkeypatch.setattr(
+            "app.services.colab_gradio.predict_in_thread",
+            fake_predict_in_thread,
+        )
+        monkeypatch.setattr(
+            "app.services.colab_gradio.materialize_gradio_file_result",
+            fake_materialize,
+        )
+
+        # gradio_client.handle_file 모킹
+        gradio_mod = type(sys)("gradio_client")
+        gradio_mod.handle_file = fake_handle_file
+        gradio_mod.Client = type(sys)("Client")
+        monkeypatch.setitem(sys.modules, "gradio_client", gradio_mod)
+
+        fake_settings = _make_settings(
+            trellis_provider="gradio",
+            trellis_gradio_url="http://fake:7860",
+            trellis_gradio_timeout_seconds=300,
+        )
+        monkeypatch.setattr(trellis_service, "get_settings", lambda: fake_settings)
+
+        image_path = tmp_path / "test.png"
+        image_path.write_bytes(b"\x89PNG")
+        output_glb = tmp_path / "output" / "result.glb"
+
+        result = await trellis_service._run_gradio_pipeline(image_path, output_glb)
+
+        assert result is True
+        assert captured_kwargs["url"] == "http://fake:7860"
+        assert captured_kwargs["api_name"] == "/generate"
+
+        # 정확히 9개 positional arg
+        assert len(captured_args) == 9
+
+        # arg 순서 검증: handle_file(image), seed, randomize, steps,
+        # ss_guidance, slat_guidance, tex_guidance, decimation, texture_size
+        assert captured_args[0] == f"handle_file({image_path})"
+        assert captured_args[1] == 0            # seed
+        assert captured_args[2] is True         # randomize_seed
+        assert captured_args[3] == 12           # steps
+        assert captured_args[4] == 7.5          # ss_guidance
+        assert captured_args[5] == 7.5          # slat_guidance
+        assert captured_args[6] == 1.0          # tex_guidance
+        assert captured_args[7] == 300000       # decimation_target
+        assert captured_args[8] == 2048         # texture_size

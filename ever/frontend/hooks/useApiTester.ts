@@ -9,11 +9,22 @@ export type JsonValue =
   | { [key: string]: JsonValue }
   | JsonValue[];
 
-export interface ApiResponse {
-  type: "image" | "json" | "text";
-  data: string | object;
-  status: number;
-}
+export type ApiResponse =
+  | {
+      type: "image";
+      data: string;
+      status: number;
+    }
+  | {
+      type: "json";
+      data: unknown;
+      status: number;
+    }
+  | {
+      type: "text";
+      data: string;
+      status: number;
+    };
 
 interface UseApiTesterOptions {
   initialJsonBody?: JsonValue;
@@ -85,10 +96,12 @@ export function useApiTester(
           body = JSON.stringify(jsonBody);
         }
 
+        const baseUrl = process.env.NEXT_PUBLIC_TEST_API_HOST || (typeof window !== "undefined" ? window.location.origin : "");
         const url = new URL(
           `/api${path}`,
-          process.env.NEXT_PUBLIC_TEST_API_HOST,
+          baseUrl,
         );
+
 
         const res = await fetch(url.toString(), {
           method,

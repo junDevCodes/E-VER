@@ -10,10 +10,10 @@ from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Index, St
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.orm.attributes import NO_VALUE
 
-logger = logging.getLogger(__name__)
-
 from app.database import Base
 from app.models.enums import UserRole
+
+logger = logging.getLogger(__name__)
 
 
 class User(Base):
@@ -87,6 +87,11 @@ class User(Base):
     )
     body_profiles: Mapped[list["UserBodyProfile"]] = relationship(  # noqa: F821
         back_populates="user",
+        cascade="all, delete-orphan",
+    )
+    generated_avatar: Mapped["GeneratedAvatar | None"] = relationship(  # noqa: F821
+        back_populates="user",
+        uselist=False,
         cascade="all, delete-orphan",
     )
 
