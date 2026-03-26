@@ -4,7 +4,8 @@ export interface CategoryMaskSnapshot {
   height: number;
 }
 
-const TARGET_LABEL_PATTERNS = ['hair', 'faceskin', 'bodyskin', 'skin'] as const;
+// 얼굴/머리카락만 복원 — bodyskin(팔/손)은 256x256 저해상도에서 경계가 흐릿해 제외
+const TARGET_LABEL_PATTERNS = ['hair', 'faceskin'] as const;
 
 function normalizeLabel(label: string): string {
   return label.toLowerCase().replace(/[^a-z0-9]+/g, '');
@@ -13,13 +14,7 @@ function normalizeLabel(label: string): string {
 /** 전경 복원에 사용할 카테고리 인덱스를 고른다. */
 export function resolveForegroundCategoryIndexes(labels: string[]): number[] {
   const normalizedLabels = labels.map(normalizeLabel);
-  const hasBodySkin = normalizedLabels.includes('bodyskin');
-
   return normalizedLabels.flatMap((label, index) => {
-    if (label === 'skin' && hasBodySkin) {
-      return [];
-    }
-
     return TARGET_LABEL_PATTERNS.includes(label as (typeof TARGET_LABEL_PATTERNS)[number])
       ? [index]
       : [];
