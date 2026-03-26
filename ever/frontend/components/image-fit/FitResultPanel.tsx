@@ -97,9 +97,6 @@ export function FitResultPanel({
 }: FitResultPanelProps) {
   const groups = useMemo(() => groupByPrompt(analyses), [analyses]);
   const current = analyses.find((a) => a.size === selectedSize);
-  const currentGroup = groups.find((g) =>
-    g.sizes.includes(selectedSize ?? ""),
-  );
 
   return (
     <div className="w-full space-y-4">

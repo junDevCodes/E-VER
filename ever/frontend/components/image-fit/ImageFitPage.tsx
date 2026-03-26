@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 
 import {
   checkGpuHealth,
@@ -288,9 +289,9 @@ export function ImageFitPage() {
       <header className="border-b border-neutral-800 px-6 py-4">
         <div className="mx-auto flex max-w-[1080px] items-center justify-between">
           <h1 className="text-[14px] font-semibold tracking-[0.08em]">가상 피팅</h1>
-          <a href="/" className="text-[12px] text-neutral-400 hover:text-white">
+          <Link href="/" className="text-[12px] text-neutral-400 hover:text-white">
             홈으로
-          </a>
+          </Link>
         </div>
       </header>
 

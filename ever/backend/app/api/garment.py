@@ -29,6 +29,7 @@ from app.core.deps import get_optional_user, require_admin, require_vendor_acces
 from app.core.utils import supports_parameter
 from app.core.exceptions import (
     ConflictError,
+    ForbiddenError,
     InternalError,
     NotFoundError,
     PayloadTooLargeError,
@@ -187,6 +188,8 @@ async def create_garment(
         except ValueError as error:
             raise NotFoundError(str(error)) from error
     else:
+        if not current_user.role_enum.has_vendor_access():
+            raise ForbiddenError("운영자 권한이 필요합니다.")
         if current_user.is_vendor:
             # vendor는 자기 브랜드만 허용, brand_id 생략 시 자동 적용
             if resolved_brand_id is None:
@@ -379,6 +382,10 @@ async def upload_garment_images(
     garment = await garment_service.get_garment(db, garment_id)
     if garment is None:
         raise NotFoundError("의류를 찾을 수 없습니다.")
+
+    # RBAC: 로그인 사용자는 vendor 이상 권한 필요
+    if current_user is not None and not current_user.role_enum.has_vendor_access():
+        raise ForbiddenError("운영자 권한이 필요합니다.")
 
     # vendor 브랜드 스코핑
     if current_user is not None and current_user.is_vendor:
@@ -677,6 +684,10 @@ async def create_garment_sizes(
     garment = await garment_service.get_garment(db, garment_id)
     if garment is None:
         raise NotFoundError("의류를 찾을 수 없습니다.")
+
+    # RBAC: 로그인 사용자는 vendor 이상 권한 필요
+    if current_user is not None and not current_user.role_enum.has_vendor_access():
+        raise ForbiddenError("운영자 권한이 필요합니다.")
 
     if current_user is not None and current_user.is_vendor:
         verify_brand_access(current_user, garment.brand_id)

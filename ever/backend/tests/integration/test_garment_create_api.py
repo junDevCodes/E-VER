@@ -6,9 +6,11 @@ vendor/manager/admin RBAC와 브랜드 스코핑을 검증한다.
 
 from __future__ import annotations
 
+import io
 import uuid
 
 import pytest
+import pytest_asyncio
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -16,6 +18,33 @@ from app.models.brand import Brand
 from app.models.garment import Garment
 from app.models.user import User
 from app.schemas.garment import AssetStatus
+
+
+def _make_png_bytes() -> bytes:
+    """최소 유효 PNG 바이트를 생성한다."""
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        b"\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
+        b"\x08\x06\x00\x00\x00\x1f\x15\xc4\x89"
+        b"\x00\x00\x00\nIDATx\x9cc\x00\x01\x00\x00\x05\x00\x01"
+        b"\r\n\xb4\x00\x00\x00\x00IEND\xaeB`\x82"
+    )
+
+
+@pytest_asyncio.fixture
+async def rbac_test_garment(
+    async_session: AsyncSession,
+    test_brand: Brand,
+) -> Garment:
+    """RBAC 테스트용 의류를 생성한다."""
+    garment = Garment(
+        name="RBAC 테스트 의류",
+        brand_id=test_brand.id,
+        category="top",
+    )
+    async_session.add(garment)
+    await async_session.flush()
+    return garment
 
 
 # ── admin 생성 ─────────────────────────────────────────────────────
@@ -239,6 +268,46 @@ async def test_일반_사용자가_상품_생성_시_403(
 
     response = await async_client.post(
         "/api/v1/garment/",
+        json=payload,
+        headers={"Authorization": f"Bearer {user_token}"},
+    )
+
+    assert response.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_일반_사용자가_이미지_업로드_시_403(
+    async_client: AsyncClient,
+    user_token: str,
+    rbac_test_garment: Garment,
+) -> None:
+    """일반 사용자(user 역할)가 이미지 업로드를 시도하면 403을 반환해야 한다."""
+    png_data = _make_png_bytes()
+    response = await async_client.post(
+        f"/api/v1/garment/{rbac_test_garment.id}/images",
+        data={"image_type": "front"},
+        files=[("files", ("test.png", io.BytesIO(png_data), "image/png"))],
+        headers={"Authorization": f"Bearer {user_token}"},
+    )
+
+    assert response.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_일반_사용자가_사이즈_등록_시_403(
+    async_client: AsyncClient,
+    user_token: str,
+    rbac_test_garment: Garment,
+) -> None:
+    """일반 사용자(user 역할)가 사이즈 등록을 시도하면 403을 반환해야 한다."""
+    payload = {
+        "sizes": [
+            {"size": "M", "fit_type": "regular"},
+        ],
+    }
+
+    response = await async_client.post(
+        f"/api/v1/garment/{rbac_test_garment.id}/sizes",
         json=payload,
         headers={"Authorization": f"Bearer {user_token}"},
     )
