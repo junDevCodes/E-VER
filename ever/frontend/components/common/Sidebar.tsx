@@ -139,7 +139,9 @@ export default function Sidebar() {
               backgroundSize: "auto 100%",
               backgroundRepeat: "repeat-x",
               backgroundPosition: "100px center",
-              transition: (isTarget && isRewind) 
+              transition: (isTarget && isDimReset)
+                ? "none"
+                : (isTarget && isRewind)
                 ? "transform 400ms cubic-bezier(0.4, 0, 0.2, 1)"
                 : "transform 800ms cubic-bezier(0.2, 1, 0.4, 1)"
             }}
@@ -159,18 +161,19 @@ export default function Sidebar() {
         </div>
 
         <div
-          className="film-roll-trigger absolute z-20 perspective-[1200px] pointer-events-none opacity-100"
+          className="film-roll-trigger absolute z-20 perspective-[1200px] pointer-events-none"
           style={{
             transition: rollTransition,
             left: targetLeftStr,
             top: targetTopStr,
             transformOrigin: "50% 50%",
             transform: targetTransform,
+            visibility: (isTarget && isDimReset) ? "hidden" : "visible",
           }}
         >
           <Css3DFilmRoll
-            isHovered={isHovered || isTarget}
-            isTransitioning={isTarget}
+            isHovered={(isHovered || isTarget) && !isDimReset}
+            isTransitioning={isTarget && !isDimReset}
             isRewinding={isTarget && isRewind}
             isReversing={false}
           />

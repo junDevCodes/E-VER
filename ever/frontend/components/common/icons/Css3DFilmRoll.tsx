@@ -73,7 +73,9 @@ export default function Css3DFilmRoll({
       style={{
         transformStyle: "preserve-3d",
         transform: `rotateX(-10deg) rotateY(${rotationY}deg)`,
-        transition: "transform 0.8s cubic-bezier(0.2, 1, 0.4, 1)",
+        transition: targetOpacity === 1
+          ? "transform 0.8s cubic-bezier(0.2, 1, 0.4, 1)"
+          : "none",
       }}
     >
       <div
