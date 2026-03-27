@@ -177,16 +177,55 @@ async def _send_verification_email(user: User) -> None:
         expires_delta=timedelta(minutes=settings.email_verification_expire_minutes),
     )
     verification_link = _append_query_param(settings.email_verification_url, "token", token)
-    subject = "[Ever] 이메일 인증을 완료해 주세요"
+    expire_min = settings.email_verification_expire_minutes
+    subject = "[E-VER] 이메일 인증 — 가상 피팅의 시작"
     text_body = (
-        "Ever 이메일 인증 링크입니다.\n\n"
+        f"{user.name}님, E-VER에 오신 것을 환영합니다.\n\n"
+        "아래 링크를 클릭하면 이메일 인증이 완료됩니다.\n\n"
         f"{verification_link}\n\n"
-        f"링크 유효 시간: {settings.email_verification_expire_minutes}분"
+        f"이 링크는 {expire_min}분 동안 유효합니다.\n"
+        "본인이 요청하지 않았다면 이 메일을 무시해 주세요.\n\n"
+        "— E-VER 팀"
     )
     html_body = (
-        "<p>Ever 이메일 인증 링크입니다.</p>"
-        f"<p><a href=\"{verification_link}\">이메일 인증 완료하기</a></p>"
-        f"<p>링크 유효 시간: {settings.email_verification_expire_minutes}분</p>"
+        '<!DOCTYPE html>'
+        '<html><head><meta charset="utf-8"></head>'
+        '<body style="margin:0;padding:0;background:#F0EBD8;font-family:\'Pretendard\',sans-serif;">'
+        '<table width="100%" cellpadding="0" cellspacing="0" style="background:#F0EBD8;padding:40px 20px;">'
+        '<tr><td align="center">'
+        '<table width="480" cellpadding="0" cellspacing="0" style="background:#FCFBF8;border-radius:16px;'
+        'border:1px solid rgba(202,213,147,0.4);box-shadow:0 4px 24px rgba(13,19,33,0.08);">'
+        # 헤더
+        '<tr><td style="padding:32px 32px 0;text-align:center;">'
+        '<span style="font-size:11px;font-weight:700;letter-spacing:3px;color:#87A330;">E-VER</span>'
+        '</td></tr>'
+        # 본문
+        '<tr><td style="padding:24px 32px;">'
+        f'<h1 style="margin:0 0 8px;font-size:22px;font-weight:900;color:#0D1321;">'
+        f'{user.name}님, 환영합니다</h1>'
+        '<p style="margin:0 0 24px;font-size:14px;line-height:1.7;color:#0D1321;opacity:0.65;">'
+        '아래 버튼을 클릭하면 이메일 인증이 완료되고,<br>'
+        'E-VER 팀 포털에서 가상 피팅 SDK를 시작할 수 있습니다.</p>'
+        # CTA 버튼
+        '<table width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:8px 0 24px;">'
+        f'<a href="{verification_link}" style="display:inline-block;padding:14px 32px;'
+        'background:#A1C349;color:#0D1321;font-size:15px;font-weight:700;text-decoration:none;'
+        'border-radius:12px;">이메일 인증 완료하기</a>'
+        '</td></tr></table>'
+        # 안내
+        '<p style="margin:0 0 4px;font-size:12px;line-height:1.6;color:#0D1321;opacity:0.4;">'
+        f'이 링크는 {expire_min}분 동안 유효합니다.</p>'
+        '<p style="margin:0;font-size:12px;line-height:1.6;color:#0D1321;opacity:0.4;">'
+        '본인이 요청하지 않았다면 이 메일을 무시해 주세요.</p>'
+        '</td></tr>'
+        # 푸터
+        '<tr><td style="padding:20px 32px;border-top:1px solid rgba(202,213,147,0.3);text-align:center;">'
+        '<span style="font-size:11px;color:#0D1321;opacity:0.3;">'
+        'E-VER — 가상 피팅 SDK 플랫폼</span>'
+        '</td></tr>'
+        '</table>'
+        '</td></tr></table>'
+        '</body></html>'
     )
     await email_service.send_email(
         to_email=user.email,
