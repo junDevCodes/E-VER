@@ -46,6 +46,7 @@ export const SDK_PERMISSIONS = [
   { value: "fit_evaluation", label: "피팅 평가" },
   { value: "body_measurement", label: "신체 측정" },
   { value: "garment_catalog", label: "의류 카탈로그" },
+  { value: "garment_manage", label: "의류 관리" },
 ] as const;
 
 /* ── 에러 ──────────────────────────────────────────────────────── */
@@ -158,5 +159,35 @@ export async function regenerateSdkKey(
     `${SDK_PREFIX}/${configId}/regenerate-key`,
     accessToken,
     { method: "POST" },
+  );
+}
+
+/* ── 사용량 통계 ─────────────────────────────────────────────── */
+
+export interface DailyUsageStat {
+  date: string;
+  count: number;
+}
+
+export interface EndpointUsageStat {
+  endpoint: string;
+  method: string;
+  count: number;
+}
+
+export interface SdkUsageResponse {
+  range: string;
+  total_requests: number;
+  daily: DailyUsageStat[];
+  by_endpoint: EndpointUsageStat[];
+}
+
+export async function getUsageStats(
+  accessToken: string,
+  range: "7d" | "30d" = "7d",
+): Promise<SdkUsageResponse> {
+  return sdkFetch<SdkUsageResponse>(
+    `${API_BASE}/sdk/usage?range=${range}`,
+    accessToken,
   );
 }

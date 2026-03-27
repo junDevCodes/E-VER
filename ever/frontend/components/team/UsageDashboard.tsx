@@ -1,8 +1,15 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useAuth } from "@/components/auth/AuthProvider";
+import {
+  getUsageStats,
+  type DailyUsageStat,
+  type EndpointUsageStat,
+  type SdkUsageResponse,
+} from "@/lib/api/sdk";
 
-/* ── 목 데이터 (백엔드 usage API 미구현 — 추후 연동) ───── */
+/* ── 목 데이터 (API 실패 시 폴백) ─────────────────────────── */
 
 interface DailyUsage {
   date: string;
@@ -36,6 +43,18 @@ const MOCK_ENDPOINTS: EndpointUsage[] = [
   { endpoint: "GET /sdk/public/garments/:id/variants", calls: 518, avgLatencyMs: 41 },
   { endpoint: "POST /sdk/validate", calls: 2105, avgLatencyMs: 12 },
 ];
+
+function mapApiToDaily(stats: DailyUsageStat[]): DailyUsage[] {
+  return stats.map((s) => ({ date: s.date, calls: s.count }));
+}
+
+function mapApiToEndpoints(stats: EndpointUsageStat[]): EndpointUsage[] {
+  return stats.map((s) => ({
+    endpoint: `${s.method} ${s.endpoint}`,
+    calls: s.count,
+    avgLatencyMs: 0,
+  }));
+}
 
 /* ── 바 차트 (SVG) ───────────────────────────────────────── */
 
@@ -76,7 +95,6 @@ function BarChart({ data, maxBars }: { data: DailyUsage[]; maxBars: number }) {
             </g>
           );
         })}
-        {/* Y축 가이드라인 */}
         {[0, 0.25, 0.5, 0.75, 1].map((ratio) => {
           const y = 140 - ratio * 120;
           return (
@@ -110,16 +128,47 @@ function BarChart({ data, maxBars }: { data: DailyUsage[]; maxBars: number }) {
 type TimeRange = "7d" | "30d";
 
 export default function UsageDashboard() {
+  const { accessToken } = useAuth();
   const [range, setRange] = useState<TimeRange>("30d");
+  const [apiData, setApiData] = useState<SdkUsageResponse | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [fetchError, setFetchError] = useState<string | null>(null);
 
-  const dailyData = useMemo(
-    () => generateMockDailyUsage(range === "7d" ? 7 : 30),
-    [range],
-  );
+  const fetchUsage = useCallback(async (token: string, r: TimeRange) => {
+    setLoading(true);
+    setFetchError(null);
+    try {
+      const data = await getUsageStats(token, r);
+      setApiData(data);
+    } catch {
+      setFetchError("사용량 데이터를 불러올 수 없습니다. 샘플 데이터를 표시합니다.");
+      setApiData(null);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
-  const totalCalls = dailyData.reduce((s, d) => s + d.calls, 0);
-  const avgDaily = Math.round(totalCalls / dailyData.length);
-  const peakDay = dailyData.reduce((a, b) => (b.calls > a.calls ? b : a));
+  useEffect(() => {
+    if (accessToken) {
+      fetchUsage(accessToken, range);
+    }
+  }, [accessToken, range, fetchUsage]);
+
+  const dailyData = useMemo(() => {
+    if (apiData) return mapApiToDaily(apiData.daily);
+    return generateMockDailyUsage(range === "7d" ? 7 : 30);
+  }, [apiData, range]);
+
+  const endpointData = useMemo(() => {
+    if (apiData) return mapApiToEndpoints(apiData.by_endpoint);
+    return MOCK_ENDPOINTS;
+  }, [apiData]);
+
+  const totalCalls = apiData
+    ? apiData.total_requests
+    : dailyData.reduce((s, d) => s + d.calls, 0);
+  const avgDaily = Math.round(totalCalls / Math.max(dailyData.length, 1));
+  const peakDay = dailyData.reduce((a, b) => (b.calls > a.calls ? b : a), dailyData[0]);
 
   return (
     <div className="flex flex-col gap-6 px-6 py-8 max-w-4xl mx-auto">
@@ -151,14 +200,26 @@ export default function UsageDashboard() {
         </div>
       </div>
 
+      {/* 로딩 / 에러 */}
+      {loading && (
+        <div className="text-center py-4 text-sm text-ink-black/50">
+          데이터를 불러오는 중...
+        </div>
+      )}
+      {fetchError && (
+        <div className="text-center py-2 text-xs text-amber-600 bg-amber-50 rounded-lg border border-amber-200 px-4">
+          {fetchError}
+        </div>
+      )}
+
       {/* 요약 카드 */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <SummaryCard label="총 호출 수" value={totalCalls.toLocaleString()} unit="회" />
         <SummaryCard label="일 평균" value={avgDaily.toLocaleString()} unit="회/일" />
         <SummaryCard
           label="피크"
-          value={peakDay.calls.toLocaleString()}
-          unit={`회 (${peakDay.date.slice(5)})`}
+          value={peakDay?.calls.toLocaleString() ?? "0"}
+          unit={`회 (${peakDay?.date.slice(5) ?? "-"})`}
         />
       </div>
 
@@ -181,11 +242,13 @@ export default function UsageDashboard() {
               <tr className="border-b border-secondary/40 text-left">
                 <th className="pb-2 font-semibold text-ink-black/60">엔드포인트</th>
                 <th className="pb-2 font-semibold text-ink-black/60 text-right">호출 수</th>
-                <th className="pb-2 font-semibold text-ink-black/60 text-right">평균 응답</th>
+                {endpointData.some((ep) => ep.avgLatencyMs > 0) && (
+                  <th className="pb-2 font-semibold text-ink-black/60 text-right">평균 응답</th>
+                )}
               </tr>
             </thead>
             <tbody>
-              {MOCK_ENDPOINTS.map((ep) => (
+              {endpointData.map((ep) => (
                 <tr
                   key={ep.endpoint}
                   className="border-b border-secondary/20 last:border-0"
@@ -196,9 +259,11 @@ export default function UsageDashboard() {
                   <td className="py-2.5 text-right font-semibold text-ink-black">
                     {ep.calls.toLocaleString()}
                   </td>
-                  <td className="py-2.5 text-right text-ink-black/60">
-                    {ep.avgLatencyMs}ms
-                  </td>
+                  {ep.avgLatencyMs > 0 && (
+                    <td className="py-2.5 text-right text-ink-black/60">
+                      {ep.avgLatencyMs}ms
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>
@@ -207,9 +272,11 @@ export default function UsageDashboard() {
       </section>
 
       {/* 안내 */}
-      <p className="text-xs text-ink-black/40 text-center">
-        현재 샘플 데이터입니다. 실제 사용량 API 연동 후 갱신됩니다.
-      </p>
+      {!apiData && !loading && (
+        <p className="text-xs text-ink-black/40 text-center">
+          현재 샘플 데이터입니다. API 연동 후 실제 사용량이 표시됩니다.
+        </p>
+      )}
     </div>
   );
 }
