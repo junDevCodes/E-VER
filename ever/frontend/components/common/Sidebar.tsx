@@ -21,7 +21,7 @@ export default function Sidebar() {
 
   const [windowSize, setWindowSize] = useState({ w: 0, h: 0 });
   useEffect(() => {
-    setWindowSize({ w: window.innerWidth, h: window.innerHeight });
+    setWindowSize({ w: window.innerWidth, h: window.innerHeight }); // eslint-disable-line react-hooks/set-state-in-effect
   }, []);
 
   const handleClick = (e: React.MouseEvent<HTMLButtonElement>, href: string) => {
@@ -61,7 +61,7 @@ export default function Sidebar() {
     // [Fix] 시각적 클리핑을 막기 위한 DEMO hover 폭 증가
     let targetWidthStr = isHovered ? (isDemoBtn ? "248px" : "220px") : (isDemoBtn ? "110px" : "140px");
     let targetLeftStr = originLeft;
-    let targetTopStr = isDemoBtn ? "-35px" : "-25px";
+    const targetTopStr = isDemoBtn ? "-35px" : "-25px";
     
     // [Fix] 외부 wrapper에는 scale과 translate만 남겨, Css3DFilmRoll의 내부 rotateY(690deg)와 충돌 차단
     let targetTransform = `scale(${baseScale})`;

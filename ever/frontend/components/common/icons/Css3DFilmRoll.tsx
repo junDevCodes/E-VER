@@ -18,9 +18,8 @@ export default function Css3DFilmRoll({
   isReversing = false,
 }: Css3DFilmRollProps) {
   const [mounted, setMounted] = useState(false);
-  
   useEffect(() => {
-    setMounted(true);
+    setMounted(true); // eslint-disable-line react-hooks/set-state-in-effect
   }, []);
 
   const count = 24;
