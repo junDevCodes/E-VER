@@ -210,6 +210,9 @@ pipeline {
                             mkdir -p \$HOST_PROJECT_DIR/monitoring/prometheus
                             cp -f monitoring/prometheus/prometheus.yml \$HOST_PROJECT_DIR/monitoring/prometheus/prometheus.yml
 
+                            # exporter 컨테이너 이름 충돌 방지 (이전 배포 잔여 컨테이너 제거)
+                            docker rm -f ever-redis-exporter ever-postgres-exporter 2>/dev/null || true
+
                             cd \$HOST_PROJECT_DIR && \
                             docker compose \
                                 -p ${COMPOSE_PROJECT} \
