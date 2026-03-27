@@ -1,11 +1,18 @@
 import { useEffect, useState } from "react";
 import { useEverStore } from "../store/useEverStore";
 
+export interface BodyMeasurerOptions {
+  wasmUrl?: string;
+  modelUrl?: string;
+}
+
 /**
  * Extracts silhouette, calculates body dimensions periodically (e.g. 1Hz).
  * Evaluates clothing fit.
+ *
+ * `wasmUrl` / `modelUrl` are reserved for future segmentation model integration.
  */
-export const useBodyMeasurer = () => {
+export const useBodyMeasurer = (_options?: BodyMeasurerOptions) => {
   const [dimensions, setDimensions] = useState<{ shoulder: number; chest: number; waist: number } | null>(null);
   const { setFitResult } = useEverStore();
 
