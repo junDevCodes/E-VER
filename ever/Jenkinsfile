@@ -214,6 +214,9 @@ pipeline {
                             mkdir -p \$HOST_PROJECT_DIR/monitoring/prometheus
                             cp -f monitoring/prometheus/prometheus.yml \$HOST_PROJECT_DIR/monitoring/prometheus/prometheus.yml
 
+                            # 이전 배포 실패로 남은 좀비 컨테이너 정리 (stateless만, DB/Redis 유지)
+                            docker rm -f ever-frontend ever-backend ever-nginx ever-redis-exporter ever-postgres-exporter 2>/dev/null || true
+
                             cd \$HOST_PROJECT_DIR && \
                             docker compose \
                                 -p ${COMPOSE_PROJECT} \
