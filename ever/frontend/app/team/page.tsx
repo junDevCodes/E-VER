@@ -5,6 +5,8 @@ import { useAuth } from "@/components/auth/AuthProvider";
 import { hasVendorAccess } from "@/lib/auth/rbac";
 import LoginModal from "@/components/team/LoginModal";
 import SignupModal from "@/components/team/SignupModal";
+import ApiKeyManager from "@/components/team/ApiKeyManager";
+import SdkInstallGuide from "@/components/team/SdkInstallGuide";
 
 type ModalView = "none" | "login" | "signup";
 
@@ -105,55 +107,12 @@ function UserView({ userName }: { userName: string }) {
   );
 }
 
-/* ── vendor 이상: 대시보드 진입점 ────────────────────────────── */
-function VendorView({ userName }: { userName: string }) {
+/* ── vendor 이상: API 키 관리 + SDK 가이드 ──────────────────── */
+function VendorView() {
   return (
-    <div className="flex flex-col gap-6 px-6 py-12">
-      <div>
-        <p className="text-sm font-semibold tracking-[0.28em] text-tertiary">
-          TEAM PORTAL
-        </p>
-        <h1 className="mt-2 text-3xl font-black text-ink-black">
-          {userName}님, 환영합니다
-        </h1>
-      </div>
-
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        {[
-          {
-            title: "API 키 관리",
-            desc: "SDK 키 생성, 재발급, 비활성화",
-            status: "준비 중",
-          },
-          {
-            title: "사용량 통계",
-            desc: "월간/일간 API 호출 현황",
-            status: "준비 중",
-          },
-          {
-            title: "의류 관리",
-            desc: "3D 에셋 업로드 및 카테고리 관리",
-            status: "준비 중",
-          },
-        ].map((item) => (
-          <div
-            key={item.title}
-            className="rounded-2xl border border-secondary/70 bg-white/90 p-6"
-          >
-            <h3 className="text-base font-bold text-ink-black">{item.title}</h3>
-            <p className="mt-1 text-sm leading-6 text-ink-black/55">
-              {item.desc}
-            </p>
-            <span className="mt-3 inline-block rounded-full bg-eggshell-white px-3 py-1 text-xs font-semibold text-ink-black/40">
-              {item.status}
-            </span>
-          </div>
-        ))}
-      </div>
-
-      <div className="rounded-2xl border border-secondary/70 bg-eggshell-white/80 px-5 py-4 text-sm leading-6 text-ink-black/65">
-        하단 탭 네비게이션으로 API 키 관리, 사용량, 의류 관리 페이지를 전환할 수 있습니다.
-      </div>
+    <div className="flex flex-col gap-6 px-6 py-12 pb-32">
+      <ApiKeyManager />
+      <SdkInstallGuide />
     </div>
   );
 }
@@ -182,9 +141,7 @@ export default function TeamPage() {
       {isAuthenticated && !isVendor && (
         <UserView userName={user?.name ?? "사용자"} />
       )}
-      {isAuthenticated && isVendor && (
-        <VendorView userName={user?.name ?? "파트너"} />
-      )}
+      {isAuthenticated && isVendor && <VendorView />}
 
       <LoginModal
         open={modal === "login"}
