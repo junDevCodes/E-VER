@@ -1,7 +1,8 @@
 'use client';
 
 import { createPortal } from 'react-dom';
-import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Leva } from 'leva';
 import { OrthographicCamera, Stats } from '@react-three/drei';
 import { Canvas } from '@react-three/fiber';
 import { MeasurementPanel } from '@/components/ar/measurement/MeasurementPanel';
@@ -73,10 +74,52 @@ function CanvasReadySignal({ onReady }: { onReady: () => void }) {
   return null;
 }
 
-export function ARScene({ enabled = true }: { enabled?: boolean }) {
+export function ARScene({
+  enabled = true,
+  enableBackgroundMeasurement = false,
+  showMeasurementPanel = false,
+}: {
+  enabled?: boolean;
+  enableBackgroundMeasurement?: boolean;
+  showMeasurementPanel?: boolean;
+}) {
   const e2eMockMode = isE2EMockMode();
   const { videoRef } = useWebcam({ width: 1280, height: 720, enabled });
   const hasInitializedRef = useRef(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [containerSize, setContainerSize] = useState({ width: 0, height: 0 });
+  const [debugBtnPos, setDebugBtnPos] = useState<{ bottom: number; right: number } | null>(null);
+
+  // 컨테이너 크기 + 화면 위치 추적 (가시 영역 필터링 + 디버그 버튼 위치)
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) {
+      return;
+    }
+
+    const updateLayout = (): void => {
+      const rect = el.getBoundingClientRect();
+      setContainerSize((prev) =>
+        prev.width === Math.round(rect.width) && prev.height === Math.round(rect.height)
+          ? prev
+          : { width: Math.round(rect.width), height: Math.round(rect.height) },
+      );
+      setDebugBtnPos({
+        bottom: Math.round(window.innerHeight - rect.bottom) + 10,
+        right: Math.round(window.innerWidth - rect.right) + 10,
+      });
+    };
+
+    const observer = new ResizeObserver(() => updateLayout());
+    observer.observe(el);
+    window.addEventListener('scroll', updateLayout, { passive: true });
+    updateLayout();
+
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('scroll', updateLayout);
+    };
+  }, []);
 
   // === 스토어 상태 ===
   const debugMode = useAppStore((s) => s.debugMode);
@@ -109,6 +152,9 @@ export function ARScene({ enabled = true }: { enabled?: boolean }) {
   const bodyPresetError = useAppStore((s) => s.bodyPresetError);
   const setBodyPresetSelection = useAppStore((s) => s.setBodyPresetSelection);
   const setBodyPresetError = useAppStore((s) => s.setBodyPresetError);
+  const measurementPanelVisible = showMeasurementPanel || measurementPanelOpen;
+  const measurementPipelineEnabled =
+    measurementPanelVisible || enableBackgroundMeasurement;
 
   // === 물리 파라미터 (leva GUI) ===
   const { params: physicsParams } = usePhysicsControls();
@@ -124,7 +170,9 @@ export function ARScene({ enabled = true }: { enabled?: boolean }) {
   } = usePoseTracker(videoRef, {
     enabled,
     modelComplexity: 'lite',
-    outputSegmentationMasks: measurementPanelOpen,
+    outputSegmentationMasks: measurementPipelineEnabled,
+    viewportWidth: containerSize.width,
+    viewportHeight: containerSize.height,
   });
 
   // === 신체 측정 ===
@@ -232,15 +280,15 @@ export function ARScene({ enabled = true }: { enabled?: boolean }) {
 
   // 측정 패널 열림 시 자동 측정 시작
   useEffect(() => {
-    if (!measurementPanelOpen || !canMeasure || measurements || isMeasuring) {
+    if (!measurementPanelVisible || !canMeasure || measurements || isMeasuring) {
       return;
     }
     startMeasurement();
-  }, [canMeasure, isMeasuring, measurementPanelOpen, measurements, startMeasurement]);
+  }, [canMeasure, isMeasuring, measurementPanelVisible, measurements, startMeasurement]);
 
   // 측정 중일 때 프레임마다 랜드마크 공급
   useEffect(() => {
-    if (!measurementPanelOpen || !isMeasuring || !storeLandmarks) {
+    if (!measurementPanelVisible || !isMeasuring || !storeLandmarks) {
       return;
     }
     measure(storeLandmarks, {
@@ -252,14 +300,21 @@ export function ARScene({ enabled = true }: { enabled?: boolean }) {
     isMeasuring,
     storeLandmarks,
     measure,
-    measurementPanelOpen,
+    measurementPanelVisible,
     poseFrameHeight,
     poseFrameWidth,
     silhouetteWidths,
   ]);
 
+  const handleToggleDebug = useCallback(() => {
+    useAppStore.getState().toggleDebug();
+  }, []);
+
   return (
-    <div className="relative h-full w-full">
+    <div ref={containerRef} className="relative h-full w-full">
+      {/* Leva 물리 컨트롤 패널 — 디버그 모드에서만 표시 */}
+      <Leva hidden={!debugMode} collapsed />
+
       {/* Three.js Canvas */}
       {e2eMockMode ? (
         <div
@@ -416,7 +471,7 @@ export function ARScene({ enabled = true }: { enabled?: boolean }) {
             />
 
             {/* 측정 패널 */}
-            {measurementPanelOpen && enabled && (
+            {measurementPanelVisible && enabled && (
               <div className="pointer-events-auto absolute inset-x-4 top-20 md:inset-x-auto md:right-6 md:bottom-28 md:top-auto">
                 <MeasurementPanel
                   measurements={measurements}
@@ -432,6 +487,39 @@ export function ARScene({ enabled = true }: { enabled?: boolean }) {
               </div>
             )}
           </div>,
+          document.body,
+        )}
+      {/* 디버그 모드 토글 — 별도 포탈로 최상위 z-index 보장 */}
+      {typeof document !== 'undefined' &&
+        debugBtnPos &&
+        createPortal(
+          <button
+            type="button"
+            onClick={handleToggleDebug}
+            style={{
+              position: 'fixed',
+              bottom: debugBtnPos.bottom,
+              right: debugBtnPos.right,
+              zIndex: 2147483647,
+              width: 28,
+              height: 28,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              borderRadius: 4,
+              border: 'none',
+              background: 'rgba(0,0,0,0.45)',
+              color: 'rgba(255,255,255,0.7)',
+              fontSize: 10,
+              fontWeight: 600,
+              cursor: 'pointer',
+              pointerEvents: 'auto',
+            }}
+            aria-label="디버그 모드 토글"
+            title="디버그 모드"
+          >
+            D
+          </button>,
           document.body,
         )}
     </div>

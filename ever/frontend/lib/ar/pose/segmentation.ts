@@ -11,6 +11,10 @@ export interface SegmentationMaskLike {
   getAsFloat32Array: () => Float32Array;
 }
 
+interface ClosableSegmentationMask {
+  close: () => void;
+}
+
 /** 알 수 없는 객체가 유효한 세그먼테이션 마스크인지 검증하고 타입을 좁힌다. */
 export function getSegmentationMaskData(mask: unknown): SegmentationMaskLike | null {
   if (!mask || typeof mask !== "object") {
@@ -28,6 +32,24 @@ export function getSegmentationMaskData(mask: unknown): SegmentationMaskLike | n
   }
 
   return candidate as SegmentationMaskLike;
+}
+
+/** MediaPipe 세그먼테이션 마스크 배열을 안전하게 해제한다. */
+export function closeSegmentationMasks(masks: readonly unknown[] | undefined): void {
+  if (!masks) {
+    return;
+  }
+
+  for (const mask of masks) {
+    if (
+      mask &&
+      typeof mask === "object" &&
+      "close" in mask &&
+      typeof (mask as ClosableSegmentationMask).close === "function"
+    ) {
+      (mask as ClosableSegmentationMask).close();
+    }
+  }
 }
 
 /** 마스크 좌표계의 실루엣 너비를 프레임 좌표계로 스케일링한다. */

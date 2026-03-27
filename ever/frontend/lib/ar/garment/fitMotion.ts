@@ -9,6 +9,11 @@ const MAX_BODY_YAW_RADIANS = 1.1;
 const MAX_GARMENT_ROLL_RADIANS = Math.PI / 6;
 const POSITION_EPSILON = 1e-4;
 const POSITION_EPSILON_SQUARED = POSITION_EPSILON * POSITION_EPSILON;
+// --- world landmark 블렌드 전환 구간 ---
+// 정면(yaw≈0)에서는 worldBasedWidth를 사용하지 않아 z-noise 영향을 제거하고,
+// 측면 회전이 시작되면 점진적으로 worldBasedWidth를 반영한다.
+const WORLD_BLEND_YAW_START = 0.35;
+const WORLD_BLEND_YAW_RANGE = 0.6;
 
 const tempShoulderMid = new THREE.Vector3();
 const tempHipMid = new THREE.Vector3();
@@ -46,7 +51,20 @@ export function computeFacingAwareShoulderWidth(
   return Math.max(widthFromYaw, torsoFallbackWidth, shoulderWidth);
 }
 
-/** world landmark 비율까지 반영해서 의류 폭을 안정적으로 계산한다. */
+/**
+ * world landmark 비율까지 반영해서 의류 폭을 안정적으로 계산한다.
+ *
+ * 핵심 원리: MediaPipe world landmark의 z좌표는 x/y 대비 정확도가 낮다
+ * (내부 가중치 0.2 vs 1.0). 이 z-noise가 카메라 거리에 따라 변동하면
+ * distance3D 기반 shoulderToTorsoRatio가 불안정해지고, Math.max가
+ * facingAwareWidth와 worldBasedWidth 사이를 flip-flop하여
+ * 거리별 스케일 점프가 발생한다.
+ *
+ * 해결: yaw 기반 가중 블렌드.
+ * - 정면(|yaw| < 0.3rad): worldBasedWidth 영향 0 → 2D 투영값만 사용
+ * - 측면(|yaw| > 0.7rad): worldBasedWidth 영향 1 → 3D 비율로 안정화
+ * - 전환 구간: 부드러운 선형 보간
+ */
 export function computeStableShoulderWidth({
   projectedShoulderWidth,
   projectedTorsoHeight,
@@ -67,7 +85,16 @@ export function computeStableShoulderWidth({
     return facingAwareWidth;
   }
 
-  return Math.max(facingAwareWidth, worldBasedWidth);
+  // 정면에서는 투영 기반 값을 신뢰하고, 측면에서만 world 보정을 적용한다.
+  const absYaw = Math.abs(bodyYaw);
+  const worldInfluence = clamp(
+    (absYaw - WORLD_BLEND_YAW_START) / WORLD_BLEND_YAW_RANGE,
+    0,
+    1,
+  );
+  const maxWidth = Math.max(facingAwareWidth, worldBasedWidth);
+
+  return facingAwareWidth + (maxWidth - facingAwareWidth) * worldInfluence;
 }
 
 /** 포즈 추적 결과에서 의류 그룹이 따라갈 기본 yaw를 계산한다. */

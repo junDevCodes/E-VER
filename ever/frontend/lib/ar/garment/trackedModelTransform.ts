@@ -16,16 +16,20 @@ const LANDMARK_VISIBILITY_THRESHOLD = 0.4;
 const MIN_BODY_HEIGHT_RATIO_TO_TORSO = 1.45;
 const BODY_HEIGHT_SCALE_BLEND_FACTOR = 0.35;
 const BODY_HEIGHT_SCALE_HOLD_FRAMES = 10;
-const ROOT_SCALE_BLEND_FACTOR = 0.22;
+// --- 깊이 비율 예측 + 속도 적응적 스무딩 상수 ---
+// One Euro Filter(INRIA, hal-00670496)에서 영감을 받은 접근:
+// 느린 변화 → 강한 스무딩(떨림 억제), 빠른 변화 → 약한 스무딩(지연 최소화).
+// 추가로, 프레임 간 안정 어깨 폭 변화 비율(depthRatio)로 깊이 변화를 예측하여
+// 스케일-위치 위상 지연을 제거한다.
+const SCALE_MIN_BLEND_FACTOR = 0.18;
+const SCALE_MAX_BLEND_FACTOR = 0.55;
+const SCALE_VELOCITY_GAIN = 6.0;
+const SCALE_VELOCITY_SMOOTHING = 0.3;
+// 토르소 높이는 어깨 폭보다 회전 영향이 작아 프레임 간 변화율이 낮다.
+// 과도한 클램핑은 깊이 예측을 무력화하므로 0.08로 조정.
+const DEPTH_RATIO_MAX_CHANGE = 0.08;
+const MIN_DEPTH_PROXY = 0.05;
 
-// --- 스케일 블렌딩 가중치 ---
-// bodyHeight가 없을 때: 어깨 폭 + 몸통 높이 블렌드
-const SHOULDER_SCALE_WEIGHT = 0.5;
-const TORSO_SCALE_WEIGHT = 0.5;
-// bodyHeight가 있을 때: 몸통 중심 + 어깨 + bodyHeight 블렌드
-const TORSO_PRIMARY_WEIGHT = 0.40;
-const SHOULDER_BODY_SCALE_WEIGHT = 0.30;
-const BODY_HEIGHT_SCALE_WEIGHT = 0.30;
 // bodyHeight가 torsoScale 대비 이 배율을 초과하면 클램프한다
 const MAX_BODY_TO_TORSO_SCALE_RATIO = 1.35;
 const MIN_BODY_TO_TORSO_SCALE_RATIO = 0.70;
@@ -65,6 +69,16 @@ export interface TrackedModelTransformScratch {
   smoothedGlobalScale: number;
   hasSmoothedGlobalScale: boolean;
   effectiveYaw: number;
+  /** 이전 프레임의 안정 어깨 폭 (깊이 비율 예측용) */
+  previousDepthProxy: number;
+  /** 스케일 변화 속도 (적응적 블렌딩 계수 결정용) */
+  scaleVelocity: number;
+  /** 스무딩된 체형 보정 비율 (어깨/토르소 비율 기반) */
+  smoothedXDeviation: number;
+  /** 스무딩된 앵커 위치 (landmark 노이즈에 의한 위치 떨림 방지) */
+  smoothedAnchor: THREE.Vector3;
+  /** 앵커 스무딩 초기화 여부 */
+  hasSmoothedAnchor: boolean;
 }
 
 export interface TrackedModelTransformOptions {
@@ -102,6 +116,11 @@ export function createTrackedModelTransformScratch(): TrackedModelTransformScrat
     smoothedGlobalScale: 1,
     hasSmoothedGlobalScale: false,
     effectiveYaw: 0,
+    previousDepthProxy: 0,
+    scaleVelocity: 0,
+    smoothedXDeviation: 1,
+    smoothedAnchor: new THREE.Vector3(),
+    hasSmoothedAnchor: false,
   };
 }
 
@@ -200,8 +219,6 @@ export function updateTrackedModelTransform(
     worldLandmarks: options.worldLandmarks,
   });
 
-  const widthScale =
-    trackedShoulderWidth / Math.max(fitProfile.referenceWidth, MIN_REFERENCE_SIZE);
   const torsoScale =
     trackedTorsoHeight / Math.max(fitProfile.referenceTorsoHeight, MIN_REFERENCE_SIZE);
   const trackedBodyHeight = resolveTrackedBodyHeight(
@@ -232,27 +249,81 @@ export function updateTrackedModelTransform(
         )
       : bodyHeightScale;
 
-  // 몸통 높이 중심 블렌딩: torso가 각도 변화에 가장 안정적이므로 주 기준으로 사용.
-  const baseScale = clamp(
-    constrainedBodyHeightScale !== null
-      ? torsoScale * TORSO_PRIMARY_WEIGHT
-          + widthScale * SHOULDER_BODY_SCALE_WEIGHT
-          + constrainedBodyHeightScale * BODY_HEIGHT_SCALE_WEIGHT
-      : widthScale * SHOULDER_SCALE_WEIGHT + torsoScale * TORSO_SCALE_WEIGHT,
-    MIN_BASE_SCALE,
-    MAX_BASE_SCALE,
+  // --- 토르소 앵커 스케일링 (Torso-Anchored Scaling) ---
+  //
+  // Google BlazePose가 PCK@0.2 정규화에 토르소 크기를 사용하는 것처럼,
+  // 토르소 높이(어깨-엉덩이 거리)는 인체에서 가장 안정적인 크기 기준이다:
+  // - 카메라 거리 변화에 선형 비례 (∝ 1/distance)
+  // - 좌우 회전에 강건 (수직 거리이므로 foreshortening 최소)
+  // - 체형 편차가 어깨 폭(σ≈4cm)보다 작음 (σ≈2.5cm)
+  //
+  // 어깨 폭은 사람마다 큰 편차가 있어 1차 스케일로 사용하면 정면에서
+  // 의류가 너무 크거나 작아진다. 대신 체형 보정(aspect correction)으로만
+  // ±10% 범위 내에서 미세 조정한다.
+  const heightScale = constrainedBodyHeightScale !== null
+    ? torsoScale * 0.55 + constrainedBodyHeightScale * 0.45
+    : torsoScale;
+
+  // 1차 스케일: 토르소 높이 기반 (위치·깊이 계산의 기준)
+  const primaryScale = clamp(heightScale, MIN_BASE_SCALE, MAX_BASE_SCALE);
+  const targetGlobalScale = primaryScale * (options.scaleMultiplier ?? 1);
+  const globalScale = resolveSmoothedGlobalScale(
+    targetGlobalScale,
+    scratch,
+    trackedTorsoHeight,
   );
-  const targetGlobalScale = baseScale * (options.scaleMultiplier ?? 1);
-  const globalScale = resolveSmoothedGlobalScale(targetGlobalScale, scratch);
+
+  // 체형 보정(aspect correction): 감지된 어깨/토르소 비율 vs GLB 어깨/토르소 비율.
+  // (trackedShoulderWidth / trackedTorsoHeight) / (referenceWidth / referenceTorsoHeight)
+  // 양쪽이 동일 프레임의 같은 좌표계 내 비율이므로 깊이·해상도에 완전 무관하다.
+  const MAX_ASPECT_CORRECTION = 0.10;
+  const glbAspectRatio = fitProfile.referenceWidth
+    / Math.max(fitProfile.referenceTorsoHeight, MIN_REFERENCE_SIZE);
+  const trackedAspectRatio = trackedTorsoHeight > MIN_REFERENCE_SIZE
+    ? trackedShoulderWidth / trackedTorsoHeight
+    : glbAspectRatio;
+  const rawAspectCorrection = glbAspectRatio > MIN_REFERENCE_SIZE
+    ? trackedAspectRatio / glbAspectRatio
+    : 1;
+  const clampedAspectCorrection = clamp(
+    rawAspectCorrection,
+    1 - MAX_ASPECT_CORRECTION,
+    1 + MAX_ASPECT_CORRECTION,
+  );
+
+  // 체형 보정은 거리·자세 무관의 신체 비율이므로 빠른 수렴이 적합하다.
+  const ASPECT_CORRECTION_SMOOTHING = 0.35;
+  scratch.smoothedXDeviation = THREE.MathUtils.lerp(
+    scratch.smoothedXDeviation,
+    clampedAspectCorrection,
+    ASPECT_CORRECTION_SMOOTHING,
+  );
 
   scratch.scale.set(
-    globalScale * (options.scaleX ?? 1),
+    globalScale * scratch.smoothedXDeviation * (options.scaleX ?? 1),
     globalScale * (options.scaleY ?? 1),
     globalScale * (options.scaleZ ?? 1),
   );
+  // 앵커 계산: 어깨·엉덩이 중심점에 EMA 스무딩을 적용한다.
+  // MediaPipe landmark 노이즈가 직접 위치로 전파되면 의류가 떨리므로,
+  // 본 회전(SLERP)과 동일하게 위치도 프레임 간 보간이 필수적이다.
   scratch.anchor.copy(scratch.shoulderCenter).add(scratch.hipCenter).multiplyScalar(0.5);
-  scratch.scaledAnchor.copy(fitProfile.anchor).multiply(scratch.scale);
-  scratch.position.copy(scratch.anchor).sub(scratch.scaledAnchor);
+  const ANCHOR_SMOOTHING = 0.4;
+  if (!scratch.hasSmoothedAnchor) {
+    scratch.smoothedAnchor.copy(scratch.anchor);
+    scratch.hasSmoothedAnchor = true;
+  } else {
+    scratch.smoothedAnchor.lerp(scratch.anchor, ANCHOR_SMOOTHING);
+  }
+
+  // 위치 계산은 균일 스케일(globalScale)로 수행하여 체형 보정(xDeviation)의
+  // 프레임 간 변동이 위치 떨림으로 전파되는 것을 방지한다.
+  scratch.scaledAnchor.set(
+    fitProfile.anchor.x * globalScale,
+    fitProfile.anchor.y * globalScale,
+    fitProfile.anchor.z * globalScale,
+  );
+  scratch.position.copy(scratch.smoothedAnchor).sub(scratch.scaledAnchor);
   scratch.position.z += options.depthOffset ?? 0;
 
   return true;
@@ -311,20 +382,66 @@ function resolveStabilizedBodyHeightScale(
   return scratch.stabilizedBodyHeightScale;
 }
 
+/**
+ * 깊이 비율 예측 + 속도 적응적 스무딩으로 스케일을 갱신한다.
+ *
+ * 핵심 원리 (삼각형 유사성 / 핀홀 카메라 모델):
+ *   projected_size ∝ real_size / depth
+ * depthProxy(안정 어깨 폭)가 프레임 간 R배 변하면 깊이가 1/R배 변한 것이므로,
+ * 스케일도 R배 즉시 예측할 수 있다. 예측 후 남은 잔차만 적응적 EMA로 스무딩하면
+ * 위치 추적과 스케일 사이의 위상 지연이 제거된다.
+ *
+ * @param depthProxy - 이미 yaw 보정된 안정 어깨 폭 (trackedShoulderWidth)
+ */
 function resolveSmoothedGlobalScale(
   targetGlobalScale: number,
   scratch: TrackedModelTransformScratch,
+  depthProxy: number,
 ): number {
   if (!scratch.hasSmoothedGlobalScale) {
     scratch.smoothedGlobalScale = targetGlobalScale;
+    scratch.previousDepthProxy = depthProxy;
+    scratch.scaleVelocity = 0;
     scratch.hasSmoothedGlobalScale = true;
     return targetGlobalScale;
   }
 
+  // 안정 어깨 폭 변화 비율로 깊이 변화를 추정한다.
+  const prev = scratch.previousDepthProxy;
+  let depthRatio = 1;
+  if (prev > MIN_DEPTH_PROXY && depthProxy > MIN_DEPTH_PROXY) {
+    depthRatio = clamp(
+      depthProxy / prev,
+      1 - DEPTH_RATIO_MAX_CHANGE,
+      1 + DEPTH_RATIO_MAX_CHANGE,
+    );
+  }
+  scratch.previousDepthProxy = depthProxy;
+
+  // 깊이 변화에 기반한 예측 스케일: 즉각적으로 깊이 변화를 반영한다.
+  const predictedScale = scratch.smoothedGlobalScale * depthRatio;
+
+  // 예측과 목표의 상대 잔차로 변화 속도를 추적한다.
+  const relativeResidual = predictedScale > 0
+    ? Math.abs(targetGlobalScale - predictedScale) / predictedScale
+    : 0;
+  scratch.scaleVelocity = THREE.MathUtils.lerp(
+    scratch.scaleVelocity,
+    relativeResidual,
+    SCALE_VELOCITY_SMOOTHING,
+  );
+
+  // 속도 적응적 블렌딩: 빠른 변화일수록 높은 alpha → 지연 최소화.
+  const alpha = clamp(
+    SCALE_MIN_BLEND_FACTOR + scratch.scaleVelocity * SCALE_VELOCITY_GAIN,
+    SCALE_MIN_BLEND_FACTOR,
+    SCALE_MAX_BLEND_FACTOR,
+  );
+
   scratch.smoothedGlobalScale = THREE.MathUtils.lerp(
-    scratch.smoothedGlobalScale,
+    predictedScale,
     targetGlobalScale,
-    ROOT_SCALE_BLEND_FACTOR,
+    alpha,
   );
 
   return scratch.smoothedGlobalScale;

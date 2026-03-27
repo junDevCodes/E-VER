@@ -28,39 +28,24 @@ import {
 } from "@/components/showcase/data";
 import VirtualFittingScene from "@/components/home/VirtualFittingScene";
 import { ProductArtwork } from "@/components/showcase/ShowcasePrimitives";
+import { useLiveFitRecommendation } from "@/hooks/showcase/useLiveFitRecommendation";
 import { resolveGarmentModelUrl } from "@/lib/ar/garmentAssetCatalog";
+import {
+  formatAccuracyGrade,
+  formatConfidenceScore,
+  formatMeasuredAt,
+  formatMeasurementMethod,
+} from "@/lib/ar/measurement/measurementMetadata";
 import { useAppStore } from "@/lib/ar/store";
-
-const FIT_SUMMARY = {
-  S: {
-    chestWidth: "56.0 cm",
-    shoulderWidth: "45.0 cm",
-    fitTone: "슬림 핏",
-    silhouette: "가볍게 여유로운 실루엣",
-    recommendation: "몸에 가깝게 떨어지는 깔끔한 정사이즈 핏입니다.",
-  },
-  M: {
-    chestWidth: "62.0 cm",
-    shoulderWidth: "48.5 cm",
-    fitTone: "표준 핏",
-    silhouette: "여유로운 실루엣",
-    recommendation: "일상 착용에서 가장 안정적인 밸런스로 추천됩니다.",
-  },
-  L: {
-    chestWidth: "65.0 cm",
-    shoulderWidth: "51.0 cm",
-    fitTone: "세미 오버핏",
-    silhouette: "어깨선이 살짝 내려오는 실루엣",
-    recommendation: "레이어드와 스트리트 스타일링에 편안한 핏입니다.",
-  },
-  XL: {
-    chestWidth: "68.0 cm",
-    shoulderWidth: "53.5 cm",
-    fitTone: "오버핏",
-    silhouette: "볼륨감이 강조되는 루즈한 실루엣",
-    recommendation: "더 강한 오버핏 무드를 원할 때 적합합니다.",
-  },
-} as const;
+import {
+  clampRecommendationSize,
+  compareSelectedSizeToRecommendation,
+  DEFAULT_SHOWCASE_REFERENCE_HEIGHT_CM,
+  formatMeasurementValue,
+  isShowcaseSupportedSize,
+  SHOWCASE_FIT_SUMMARY,
+  type ShowcaseSupportedSize,
+} from "@/lib/showcase/fitRecommendation";
 
 type FitTool = "profile" | "garment" | "zoom";
 
@@ -127,18 +112,54 @@ function StyledCard({ product }: { product: ShowcaseProduct }) {
   );
 }
 
-function FitAnalysisPanel({
+function FitRecommendationPanel({
   product,
   selectedSize,
+  referenceHeightCm,
+  onReferenceHeightChange,
+  weightKg,
+  onWeightChange,
+  measurements,
+  sizeRecommendation,
+  updatedAt,
+  stableProgress,
+  status,
+  statusLabel,
+  onApplyRecommendedSize,
   compact = false,
   onToggle,
 }: {
   product: ShowcaseProduct;
-  selectedSize: string;
+  selectedSize: ShowcaseSupportedSize;
+  referenceHeightCm: number;
+  onReferenceHeightChange: (heightCm: number) => void;
+  weightKg: number | null;
+  onWeightChange: (weightKg: number | null) => void;
+  measurements: ReturnType<typeof useLiveFitRecommendation>["measurements"];
+  sizeRecommendation: ReturnType<typeof useLiveFitRecommendation>["sizeRecommendation"];
+  updatedAt: string | null;
+  stableProgress: number;
+  status: ReturnType<typeof useLiveFitRecommendation>["status"];
+  statusLabel: string;
+  onApplyRecommendedSize?: () => void;
   compact?: boolean;
   onToggle?: () => void;
 }) {
-  const summary = FIT_SUMMARY[selectedSize as keyof typeof FIT_SUMMARY] ?? FIT_SUMMARY.M;
+  const summary = SHOWCASE_FIT_SUMMARY[selectedSize];
+  const recommendationDisplaySize = sizeRecommendation
+    ? clampRecommendationSize(sizeRecommendation.size)
+    : null;
+  const sizeComparison = recommendationDisplaySize
+    ? compareSelectedSizeToRecommendation(selectedSize, recommendationDisplaySize)
+    : null;
+  const isRecommendationClamped =
+    sizeRecommendation !== null &&
+    recommendationDisplaySize !== null &&
+    sizeRecommendation.size !== recommendationDisplaySize;
+  const canApplyRecommendation =
+    recommendationDisplaySize !== null &&
+    recommendationDisplaySize !== selectedSize &&
+    onApplyRecommendedSize;
 
   return (
     <aside
@@ -151,14 +172,14 @@ function FitAnalysisPanel({
       <section className="space-y-3">
         <div className="flex items-center justify-between">
           <h2 className="text-[12px] font-semibold tracking-[0.16em] text-[#6b7280]">
-            핏 분석
+            핏 추천
           </h2>
           {onToggle ? (
             <button
               type="button"
               onClick={onToggle}
               className="flex h-7 w-7 items-center justify-center border border-[#d7dce2] text-[#7e8794] transition hover:border-[#b8c0cb] hover:text-[#111]"
-              aria-label="핏 분석 숨기기"
+              aria-label="핏 추천 숨기기"
             >
               <PanelRightClose size={14} strokeWidth={1.8} />
             </button>
@@ -167,75 +188,197 @@ function FitAnalysisPanel({
           )}
         </div>
         <div className="border border-[#eceff3] bg-[#f7f8fa] px-6 py-6">
-          <p className="text-[11px] tracking-[0.12em] text-[#a1a8b3]">사이즈</p>
-          <div className="mt-3 flex items-end gap-3">
-            <span className="text-[48px] font-semibold tracking-[-0.08em] text-[#171a1f]">
-              {selectedSize}
-            </span>
-            <div className="pb-2 text-[11px] leading-5 text-[#8b93a0]">
-              <p>최적화된</p>
-              <p>핏</p>
+          <div className="flex items-start justify-between gap-4">
+            <div>
+              <p className="text-[11px] tracking-[0.12em] text-[#a1a8b3]">
+                LIVE RECOMMENDATION
+              </p>
+              <div className="mt-3 flex items-end gap-3">
+                <span className="text-[48px] font-semibold tracking-[-0.08em] text-[#171a1f]">
+                  {recommendationDisplaySize ?? "--"}
+                </span>
+                <div className="pb-2 text-[11px] leading-5 text-[#8b93a0]">
+                  <p>
+                    {sizeRecommendation ? sizeRecommendation.fitDescription : "대기 중"}
+                  </p>
+                  <p>추천 핏</p>
+                </div>
+              </div>
+            </div>
+            <div className="rounded-full border border-[#d7dde3] px-3 py-1 text-[10px] font-semibold tracking-[0.1em] text-[#6f7985]">
+              {formatConfidenceScore(sizeRecommendation?.confidence)}
             </div>
           </div>
+          <p className="mt-4 text-[12px] leading-6 text-[#6b7280]">{statusLabel}</p>
+          {status === "stabilizing" || status === "evaluating" ? (
+            <div className="mt-4 space-y-2">
+              <div className="flex items-center justify-between text-[10px] tracking-[0.12em] text-[#9aa2ad]">
+                <span>안정화 진행</span>
+                <span>{Math.round(stableProgress * 100)}%</span>
+              </div>
+              <div className="h-[3px] bg-[#e4e8ed]">
+                <div
+                  className="h-full bg-[#6d7683] transition-[width] duration-300"
+                  style={{ width: `${Math.round(stableProgress * 100)}%` }}
+                />
+              </div>
+            </div>
+          ) : null}
         </div>
       </section>
 
       <section className="space-y-5 text-[12px] text-[#4b5563]">
         <div className="border-b border-[#eceff3] pb-4">
-          <p className="mb-2 text-[10px] tracking-[0.12em] text-[#a0a7b2]">
-            어깨 너비
-          </p>
-          <div className="flex items-center justify-between">
-            <span>{summary.fitTone}</span>
-            <span className="text-[#111827]">{summary.shoulderWidth}</span>
+          <div className="mb-3 flex items-center justify-between">
+            <p className="text-[10px] tracking-[0.12em] text-[#a0a7b2]">입력 정보</p>
+            <span className="text-[10px] tracking-[0.12em] text-[#9aa2ad]">
+              실시간 측정 기준
+            </span>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <label className="text-[11px] text-[#7b8592]">
+              키 (cm)
+              <input
+                type="number"
+                inputMode="decimal"
+                min={100}
+                max={250}
+                value={referenceHeightCm}
+                onChange={(event) => {
+                  const nextValue = event.currentTarget.valueAsNumber;
+                  if (Number.isFinite(nextValue)) {
+                    onReferenceHeightChange(Math.max(100, Math.min(250, nextValue)));
+                  }
+                }}
+                className="mt-2 h-10 w-full border border-[#d7dde3] bg-white px-3 text-[12px] text-[#111827] outline-none transition focus:border-[#111]"
+              />
+            </label>
+            <label className="text-[11px] text-[#7b8592]">
+              체중 (kg)
+              <input
+                type="number"
+                inputMode="decimal"
+                min={20}
+                max={300}
+                value={weightKg ?? ""}
+                onChange={(event) => {
+                  const nextValue = event.currentTarget.valueAsNumber;
+                  onWeightChange(Number.isFinite(nextValue) ? nextValue : null);
+                }}
+                placeholder="선택 입력"
+                className="mt-2 h-10 w-full border border-[#d7dde3] bg-white px-3 text-[12px] text-[#111827] outline-none transition placeholder:text-[#b1b7c0] focus:border-[#111]"
+              />
+            </label>
           </div>
         </div>
         <div className="border-b border-[#eceff3] pb-4">
-          <p className="mb-2 text-[10px] tracking-[0.12em] text-[#a0a7b2]">
-            가슴 단면
+          <p className="mb-3 text-[10px] tracking-[0.12em] text-[#a0a7b2]">
+            라이브 신체 측정
           </p>
-          <div className="flex items-center justify-between">
-            <span>{summary.silhouette}</span>
-            <span className="text-[#111827]">{summary.chestWidth}</span>
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <span>어깨 너비</span>
+              <span className="text-[#111827]">
+                {formatMeasurementValue(measurements?.shoulderWidthCm ?? null)}
+              </span>
+            </div>
+            <div className="flex items-center justify-between">
+              <span>가슴 둘레</span>
+              <span className="text-[#111827]">
+                {formatMeasurementValue(measurements?.chestCircumferenceCm ?? null)}
+              </span>
+            </div>
+            <div className="flex items-center justify-between">
+              <span>허리 둘레</span>
+              <span className="text-[#111827]">
+                {formatMeasurementValue(measurements?.waistCircumferenceCm ?? null)}
+              </span>
+            </div>
+            <div className="flex items-center justify-between">
+              <span>팔 길이</span>
+              <span className="text-[#111827]">
+                {formatMeasurementValue(measurements?.armLengthCm ?? null)}
+              </span>
+            </div>
           </div>
         </div>
         <div className="border-b border-[#eceff3] pb-4">
-          <p className="mb-2 text-[10px] tracking-[0.12em] text-[#a0a7b2]">
-            권장 코멘트
-          </p>
-          <p className="leading-6 text-[#6b7280]">{summary.recommendation}</p>
+          <div className="mb-3 flex items-center justify-between">
+            <p className="text-[10px] tracking-[0.12em] text-[#a0a7b2]">
+              현재 선택 비교
+            </p>
+            {sizeComparison ? (
+              <span className="text-[10px] tracking-[0.12em] text-[#8f98a3]">
+                {sizeComparison.badge}
+              </span>
+            ) : null}
+          </div>
+          {sizeComparison ? (
+            <>
+              <p className="leading-6 text-[#6b7280]">{sizeComparison.description}</p>
+              {canApplyRecommendation ? (
+                <button
+                  type="button"
+                  onClick={onApplyRecommendedSize}
+                  className="mt-4 inline-flex h-10 items-center justify-center border border-[#111] px-4 text-[11px] font-semibold tracking-[0.08em] text-[#111]"
+                >
+                  추천 사이즈 적용
+                </button>
+              ) : null}
+            </>
+          ) : (
+            <p className="leading-6 text-[#6b7280]">
+              카메라가 안정되면 현재 선택과 추천 사이즈를 바로 비교해 드립니다.
+            </p>
+          )}
+          {isRecommendationClamped ? (
+            <p className="mt-3 text-[11px] leading-6 text-[#8d96a3]">
+              실측 추천은 2XL이지만 현재 쇼케이스 옵션에는 XL까지만 제공되어 XL로
+              안내합니다.
+            </p>
+          ) : null}
         </div>
-      </section>
-
-      <section className="space-y-5">
+        <div className="border-b border-[#eceff3] pb-4">
+          <p className="mb-3 text-[10px] tracking-[0.12em] text-[#a0a7b2]">
+            현재 선택 사이즈 정보
+          </p>
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <span>{summary.fitTone}</span>
+              <span className="text-[#111827]">{summary.shoulderWidthCm.toFixed(1)} cm</span>
+            </div>
+            <div className="flex items-center justify-between">
+              <span>{summary.silhouette}</span>
+              <span className="text-[#111827]">{summary.chestWidthCm.toFixed(1)} cm</span>
+            </div>
+          </div>
+          <p className="mt-3 leading-6 text-[#6b7280]">{summary.recommendation}</p>
+        </div>
         <div>
-          <h3 className="text-[12px] font-semibold tracking-[0.16em] text-[#6b7280]">
-            소재 가이드
-          </h3>
-          <div className="mt-5 space-y-4 text-[11px] text-[#9098a5]">
-            {[
-              { label: "구조감", value: 78 },
-              { label: "신축성", value: 22 },
-            ].map((item) => (
-              <div key={item.label} className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <span>{item.label}</span>
-                  <span>{item.value}%</span>
-                </div>
-                <div className="h-[2px] bg-[#e7ebf0]">
-                  <div
-                    className="h-full bg-[#6d7683]"
-                    style={{ width: `${item.value}%` }}
-                  />
-                </div>
-              </div>
-            ))}
+          <p className="mb-3 text-[10px] tracking-[0.12em] text-[#a0a7b2]">
+            측정 메타데이터
+          </p>
+          <div className="space-y-3 text-[11px] text-[#7b8592]">
+            <div className="flex items-center justify-between">
+              <span>정확도</span>
+              <span className="text-[#111827]">
+                {formatAccuracyGrade(measurements?.accuracyGrade)}
+              </span>
+            </div>
+            <div className="flex items-center justify-between">
+              <span>측정 방식</span>
+              <span className="text-[#111827]">
+                {formatMeasurementMethod(measurements?.measurementMethod)}
+              </span>
+            </div>
+            <div className="flex items-center justify-between">
+              <span>최근 갱신</span>
+              <span className="text-[#111827]">
+                {formatMeasuredAt(updatedAt ?? measurements?.measuredAt)}
+              </span>
+            </div>
           </div>
         </div>
-        <p className="text-[11px] leading-6 text-[#8d96a3]">
-          코튼 기반의 안정적인 조직감과 부드러운 표면감이 특징입니다. 실제 착용
-          시 어깨선과 상체 볼륨이 가장 자연스럽게 표현됩니다.
-        </p>
       </section>
 
       <Link
@@ -252,11 +395,16 @@ function FitAnalysisPanel({
 function FitCameraStage({
   product,
   selectedColor,
+  isCameraOn,
+  onToggleCamera,
+  onCameraFailure,
 }: {
   product: ShowcaseProduct;
   selectedColor: string;
+  isCameraOn: boolean;
+  onToggleCamera: () => void;
+  onCameraFailure: () => void;
 }) {
-  const [isCameraOn, setIsCameraOn] = useState(true);
   const [activeTool, setActiveTool] = useState<FitTool>("profile");
   const cameraError = useAppStore((state) => state.webcamError);
 
@@ -264,10 +412,10 @@ function FitCameraStage({
   useEffect(() => {
     return useAppStore.subscribe((state, prevState) => {
       if (state.webcamError && state.webcamError !== prevState.webcamError) {
-        setIsCameraOn(false);
+        onCameraFailure();
       }
     });
-  }, []);
+  }, [onCameraFailure]);
 
   const stageTools = [
     { id: "profile", icon: UserRound, label: "profile" },
@@ -286,7 +434,8 @@ function FitCameraStage({
         <VirtualFittingScene
           garmentUrlOverride={resolveGarmentModelUrl(product.slug)}
           enabled={isCameraOn}
-          className="absolute inset-0 z-0"
+          enableBackgroundMeasurement
+          className="absolute inset-0"
         />
       </div>
 
@@ -331,7 +480,7 @@ function FitCameraStage({
 
       <button
         type="button"
-        onClick={() => setIsCameraOn((current) => !current)}
+        onClick={onToggleCamera}
         className="absolute right-5 top-5 z-20 inline-flex h-11 items-center gap-2 bg-[#111] px-4 text-[11px] font-semibold tracking-[0.08em] text-white"
       >
         {isCameraOn ? <Camera size={15} /> : <CameraOff size={15} />}
@@ -378,11 +527,33 @@ export function ShowcaseFitPage({
   const searchParams = useSearchParams();
   const initialSize = searchParams.get("size");
   const initialColor = searchParams.get("color");
-  const defaultSize = initialSize && sizeOptions.includes(initialSize) ? initialSize : "M";
+  const defaultSize =
+    initialSize && isShowcaseSupportedSize(initialSize) ? initialSize : "M";
   const defaultColor = initialColor ?? product.color;
-  const [selectedSize, setSelectedSize] = useState(defaultSize);
+  const [selectedSize, setSelectedSize] = useState<ShowcaseSupportedSize>(defaultSize);
   const [selectedColor, setSelectedColor] = useState(defaultColor);
   const [isAnalysisHidden, setIsAnalysisHidden] = useState(compactSidebar);
+  const [referenceHeightCm, setReferenceHeightCm] = useState(
+    DEFAULT_SHOWCASE_REFERENCE_HEIGHT_CM,
+  );
+  const [weightKg, setWeightKg] = useState<number | null>(null);
+  const [isCameraOn, setIsCameraOn] = useState(true);
+
+  const {
+    measurements,
+    sizeRecommendation,
+    updatedAt,
+    stableProgress,
+    status,
+    statusLabel,
+  } = useLiveFitRecommendation({
+    enabled: isCameraOn,
+    referenceHeightCm,
+    weightKg,
+  });
+  const liveRecommendedSize = sizeRecommendation
+    ? clampRecommendationSize(sizeRecommendation.size)
+    : null;
 
   const fitHref = useMemo(
     () =>
@@ -469,7 +640,9 @@ export function ShowcaseFitPage({
                       SIZE
                     </p>
                     <span className="text-[10px] tracking-[0.12em] text-[#a1a8b3]">
-                      recommended {selectedSize}
+                      {liveRecommendedSize
+                        ? `AI recommend ${liveRecommendedSize}`
+                        : `selected ${selectedSize}`}
                     </span>
                   </div>
                   <div className="grid grid-cols-4 gap-2">
@@ -477,7 +650,7 @@ export function ShowcaseFitPage({
                       <button
                         key={size}
                         type="button"
-                        onClick={() => setSelectedSize(size)}
+                        onClick={() => setSelectedSize(size as ShowcaseSupportedSize)}
                         className={`h-11 border text-[12px] font-semibold transition ${
                           size === selectedSize
                             ? "border-[#111] bg-[#111] text-white"
@@ -529,7 +702,7 @@ export function ShowcaseFitPage({
                   type="button"
                   onClick={() => setIsAnalysisHidden(false)}
                   className="flex h-10 w-10 items-center justify-center border border-[#d6dce3] bg-white text-[#3b4450] transition hover:border-[#b8c0cb] hover:text-[#111]"
-                  aria-label="Show fit analysis"
+                  aria-label="Show fit recommendation"
                 >
                   <PanelRightOpen size={15} strokeWidth={1.8} />
                 </button>
@@ -537,14 +710,35 @@ export function ShowcaseFitPage({
             ) : null}
 
             <div className="flex justify-center xl:justify-start">
-              <FitCameraStage product={product} selectedColor={selectedColor} />
+              <FitCameraStage
+                product={product}
+                selectedColor={selectedColor}
+                isCameraOn={isCameraOn}
+                onToggleCamera={() => setIsCameraOn((current) => !current)}
+                onCameraFailure={() => setIsCameraOn(false)}
+              />
             </div>
           </section>
 
           {!isAnalysisHidden ? (
-            <FitAnalysisPanel
+            <FitRecommendationPanel
               product={product}
               selectedSize={selectedSize}
+              referenceHeightCm={referenceHeightCm}
+              onReferenceHeightChange={setReferenceHeightCm}
+              weightKg={weightKg}
+              onWeightChange={setWeightKg}
+              measurements={measurements}
+              sizeRecommendation={sizeRecommendation}
+              updatedAt={updatedAt}
+              stableProgress={stableProgress}
+              status={status}
+              statusLabel={statusLabel}
+              onApplyRecommendedSize={
+                liveRecommendedSize && liveRecommendedSize !== selectedSize
+                  ? () => setSelectedSize(liveRecommendedSize)
+                  : undefined
+              }
               onToggle={() => setIsAnalysisHidden(true)}
             />
           ) : null}

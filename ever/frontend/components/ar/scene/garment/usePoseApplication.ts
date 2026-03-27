@@ -21,8 +21,13 @@ import { getBoneRotation, normalizeBoneName } from '@/lib/ar/pose/boneMapping';
 import { DEFAULT_SMOOTHING, LANDMARK, type PoseRig } from '@/types/pose';
 import { BONE_VISIBILITY_MAP } from './constants';
 
-/** slerp 스무딩 속도 */
-const SLERP_SPEED = 6;
+/**
+ * slerp 스무딩 속도.
+ * 60fps 기준 slerpFactor = delta * SLERP_SPEED ≈ 0.2/frame.
+ * 90% 수렴까지 ~11프레임(0.18초). 충분히 빠르면서도 부드러운 추종.
+ * (이전 값 6은 90% 도달에 ~23프레임(0.38초)이 소요되어 영구적 지연 유발)
+ */
+const SLERP_SPEED = 12;
 
 const _tmpEuler = new THREE.Euler();
 const _tmpQuat = new THREE.Quaternion();

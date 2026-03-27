@@ -5,7 +5,6 @@ import type {
   GarmentFitProfile,
 } from '@/lib/ar/garment/garmentInstance';
 import {
-  applyTrackedModelTransform,
   createTrackedModelTransformScratch,
   updateTrackedModelTransform,
   type TrackedModelTransformScratch,
@@ -30,12 +29,19 @@ const PITCH_BLEND_RANGE = 0.175;
 const SIDE_YAW_BLEND_START = 1.396;
 const SIDE_YAW_BLEND_RANGE = 0.349;
 
+// --- 위치 스무딩 ---
+// 위치에 스무딩이 없으면 프레임마다 즉시 점프하지만 본 SLERP는 느리게 추종한다.
+// 이 위상 불일치가 "끌림/밀림" 느낌의 핵심 원인이므로 위치도 부드럽게 보간한다.
+const POSITION_BLEND_FACTOR = 0.35;
+
 export interface TrackedGarmentMotionState {
   transformScratch: TrackedModelTransformScratch;
   facingDetector: FacingDetector;
   yawFreezeController: YawFreezeController;
   displayYaw: number | null;
   lastFacingState: FacingState | null;
+  /** 첫 프레임에서는 위치를 즉시 적용하고, 이후부터 보간한다. */
+  hasInitialPosition: boolean;
 }
 
 export interface UpdateTrackedGarmentMotionParams {
@@ -95,6 +101,7 @@ export function createTrackedGarmentMotionState(): TrackedGarmentMotionState {
     yawFreezeController: new YawFreezeController(),
     displayYaw: null,
     lastFacingState: null,
+    hasInitialPosition: false,
   };
 }
 
@@ -106,6 +113,7 @@ export function resetTrackedGarmentMotionState(
   state.yawFreezeController.reset();
   state.displayYaw = null;
   state.lastFacingState = null;
+  state.hasInitialPosition = false;
 }
 
 export function updateTrackedGarmentMotion({
@@ -127,10 +135,10 @@ export function updateTrackedGarmentMotion({
   }
 
   const scratch = motionState.transformScratch;
-  const poseCoordinateSpace =
-    worldLandmarks && worldLandmarks.length >= 33 ? 'world' : 'normalized';
-  const poseLandmarks =
-    poseCoordinateSpace === 'world' ? worldLandmarks! : landmarks;
+
+  // 본 회전에는 항상 normalized 좌표를 사용한다.
+  // world landmark의 z축 노이즈(내부 가중치 0.2 vs x/y 1.0)가 본 회전 계산을
+  // 불안정하게 만들어 떨림을 유발하므로, worldLandmarks는 스케일 안정화에만 활용한다.
 
   updateTrackedModelTransform(
     fitProfile,
@@ -176,19 +184,32 @@ export function updateTrackedGarmentMotion({
   motionState.displayYaw = displayYaw;
   motionState.lastFacingState = facingState;
 
-  if (facingState.zone !== 'back' && !isYawFrozen) {
-    applyTrackedModelTransform(garmentRoot, scratch);
-  }
+  // back zone에서는 위치·회전 모두 동결한다 (마지막 안정 상태 유지).
+  if (facingState.zone !== 'back') {
+    if (!isYawFrozen) {
+      // scale은 trackedModelTransform에서 이미 스무딩되므로 직접 복사한다.
+      garmentRoot.scale.copy(scratch.scale);
 
-  garmentRoot.quaternion.setFromAxisAngle(Y_AXIS, displayYaw);
+      // position은 프레임 간 lerp로 보간한다.
+      // 스무딩 없이 즉시 복사하면 본 SLERP와의 위상 불일치로 "끌림" 현상이 발생한다.
+      if (!motionState.hasInitialPosition) {
+        garmentRoot.position.copy(scratch.position);
+        motionState.hasInitialPosition = true;
+      } else {
+        garmentRoot.position.lerp(scratch.position, POSITION_BLEND_FACTOR);
+      }
+    }
+
+    garmentRoot.quaternion.setFromAxisAngle(Y_AXIS, displayYaw);
+  }
 
   if (facingState.zone === 'front' && !isYawFrozen) {
     applyLandmarkPoseToGarment(
-      poseLandmarks,
+      landmarks,
       boneBindingMap,
       poseRefs,
       {
-        coordinateSpace: poseCoordinateSpace,
+        coordinateSpace: 'normalized',
         excludeBones: HAND_EXCLUDE,
       },
     );
@@ -208,11 +229,11 @@ export function updateTrackedGarmentMotion({
     }
   } else if (facingState.zone === 'side' && !isYawFrozen) {
     applyLandmarkPoseToGarment(
-      poseLandmarks,
+      landmarks,
       boneBindingMap,
       poseRefs,
       {
-        coordinateSpace: poseCoordinateSpace,
+        coordinateSpace: 'normalized',
         excludeBones: HAND_EXCLUDE,
       },
     );
@@ -229,6 +250,6 @@ export function updateTrackedGarmentMotion({
     facingState,
     displayYaw,
     isYawFrozen,
-    poseCoordinateSpace,
+    poseCoordinateSpace: 'normalized' as const,
   };
 }

@@ -95,14 +95,16 @@ describe('trackedGarmentMotion', () => {
 
     expect(result).not.toBeNull();
     expect(result?.facingState.zone).toBe('front');
-    // 안정 어깨 폭 보정(torso fallback) 반영: baseScale=1.22, position.y=-0.22
+    // 토르소 앵커 스케일링: globalScale = torsoScale = 1.0
+    // anchor(0,1,0) * globalScale = scaledAnchor → position = smoothedAnchor - scaledAnchor
+    // smoothedXDeviation = lerp(1, 1.1, 0.35) ≈ 1.035
     expect(root.position.x).toBeCloseTo(0);
-    expect(root.position.y).toBeCloseTo(-0.22);
-    expect(root.scale.x).toBeCloseTo(1.22);
-    expect(root.scale.y).toBeCloseTo(1.22);
+    expect(root.position.y).toBeCloseTo(0);
+    expect(root.scale.x).toBeCloseTo(1.035, 2);
+    expect(root.scale.y).toBeCloseTo(1.0);
   });
 
-  it('world landmark가 있으면 world 좌표계를 우선 사용해야 한다', () => {
+  it('world landmark가 있어도 본 회전에는 normalized 좌표를 사용해야 한다', () => {
     const result = updateTrackedGarmentMotion({
       fitProfile: createFitProfile(),
       garmentRoot: new THREE.Group(),
@@ -118,7 +120,9 @@ describe('trackedGarmentMotion', () => {
       delta: 1 / 60,
     });
 
-    expect(result?.poseCoordinateSpace).toBe('world');
+    // world landmark의 z-노이즈가 본 회전을 불안정하게 만들므로
+    // 스케일 계산에만 worldLandmarks를 활용하고 본 회전은 normalized를 사용한다
+    expect(result?.poseCoordinateSpace).toBe('normalized');
   });
 
   it('추적 데이터가 비면 마지막 루트 상태를 유지해야 한다', () => {

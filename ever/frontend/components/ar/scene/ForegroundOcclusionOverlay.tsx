@@ -5,14 +5,11 @@ import { useEffect, useRef, type RefObject } from 'react';
 
 import { useForegroundSegmentation } from '@/hooks/ar/useForegroundSegmentation';
 import {
-  drawHandForegroundClip,
   drawHeadForegroundClip,
   drawMirroredSource,
-  hasVisibleHandForeground,
   syncCanvasSize,
 } from '@/lib/ar/compositing/foregroundCanvas';
 import { computeHeadForegroundMask } from '@/lib/ar/compositing/headMask';
-import { computeHandForegroundMask } from '@/lib/ar/compositing/handMask';
 import type { ForegroundOcclusionProfile } from '@/lib/ar/compositing/occlusionProfile';
 import {
   buildForegroundMaskImageData,
@@ -141,18 +138,6 @@ export function ForegroundOcclusionOverlay({
         if (headMask) {
           context.save();
           drawHeadForegroundClip(context, headMask);
-          context.clip();
-          drawMirroredSource(context, video, coverRect, width);
-          context.restore();
-        }
-      }
-
-      if (profile.restoreHands) {
-        const handMask = computeHandForegroundMask(landmarks, coverRect, true);
-
-        if (hasVisibleHandForeground(handMask)) {
-          context.save();
-          drawHandForegroundClip(context, handMask);
           context.clip();
           drawMirroredSource(context, video, coverRect, width);
           context.restore();
