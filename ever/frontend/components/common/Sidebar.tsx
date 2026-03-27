@@ -1,13 +1,12 @@
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect } from "react";
 import Image from "next/image";
 import { LINKS } from "./constants";
 import { useFilmTransition } from "@/hooks/useFilmTransition";
 import Css3DFilmRoll from "@/components/common/icons/Css3DFilmRoll";
-import { useAuth } from "@/components/auth/AuthProvider";
 
-const BASE_NAV_CONFIG: Record<string, { main: string; hidden: string; slide: number }> = {
+const NAV_CONFIG: Record<string, { main: string; hidden: string; slide: number }> = {
   "/": { main: "HOME", hidden: "E-VER", slide: 74 },
   "/docs/sdk": { main: "DOCS", hidden: "READ", slide: 79 },
   "/team": { main: "TEAM", hidden: "JOIN", slide: 73 },
@@ -16,48 +15,14 @@ const BASE_NAV_CONFIG: Record<string, { main: string; hidden: string; slide: num
 
 const DEMO_CONFIG = { main: "DEMO", hidden: "ENTER", slide: 94 };
 
-const API_BASE =
-  process.env.NEXT_PUBLIC_EVER_API_BASE_URL?.replace(/\/+$/, "") ?? "";
-
 export default function Sidebar() {
   const { triggerTransition, isActive, targetHref, originRect, step } = useFilmTransition();
   const [hoveredPath, setHoveredPath] = useState<string | null>(null);
-  const { user } = useAuth();
-  const [brandLabel, setBrandLabel] = useState<string | null>(null);
 
   const [windowSize, setWindowSize] = useState({ w: 0, h: 0 });
   useEffect(() => {
     setWindowSize({ w: window.innerWidth, h: window.innerHeight }); // eslint-disable-line react-hooks/set-state-in-effect
   }, []);
-
-  useEffect(() => {
-    if (!user?.brand_id) {
-      setBrandLabel(null); // eslint-disable-line react-hooks/set-state-in-effect
-      return;
-    }
-    const controller = new AbortController();
-    (async () => {
-      try {
-        const res = await fetch(`${API_BASE}/brands/${user.brand_id}`, {
-          signal: controller.signal,
-        });
-        if (!res.ok) return;
-        const brand: { name: string } = await res.json();
-        setBrandLabel(brand.name.toUpperCase()); // eslint-disable-line react-hooks/set-state-in-effect
-      } catch {
-        /* 폴백: TEAM 유지 */
-      }
-    })();
-    return () => controller.abort();
-  }, [user?.brand_id]);
-
-  const NAV_CONFIG = useMemo(() => {
-    if (!brandLabel) return BASE_NAV_CONFIG;
-    return {
-      ...BASE_NAV_CONFIG,
-      "/team": { main: brandLabel, hidden: "JOIN", slide: Math.max(73, brandLabel.length * 11) },
-    };
-  }, [brandLabel]);
 
   const handleClick = (e: React.MouseEvent<HTMLButtonElement>, href: string) => {
     e.preventDefault();
