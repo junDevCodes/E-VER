@@ -143,6 +143,7 @@ pipeline {
                 ]) {
                     dir('ever') {
                         sh '''
+                            chmod u+w frontend/
                             cp "$FRONTEND_ENV_FILE" frontend/.env
 
                             docker build \
