@@ -205,22 +205,27 @@ pipeline {
             }
             steps {
                 catchError(buildResult: 'FAILURE', stageResult: 'FAILURE') {
-                    dir('ever') {
-                        sh """
-                            cp -f docker-compose.yml docker-compose.prod.yml \$HOST_PROJECT_DIR/
+                    withCredentials([
+                        file(credentialsId: 'backend-env', variable: 'BACKEND_ENV_FILE')
+                    ]) {
+                        dir('ever') {
+                            sh """
+                                cp -f docker-compose.yml docker-compose.prod.yml \$HOST_PROJECT_DIR/
+                                cp "\$BACKEND_ENV_FILE" \$HOST_PROJECT_DIR/backend.env
 
-                            # Prometheus 설정을 항상 동기화
-                            # → exporter 추가/변경 시 prometheus.yml도 함께 배포되도록 보장
-                            mkdir -p \$HOST_PROJECT_DIR/monitoring/prometheus
-                            cp -f monitoring/prometheus/prometheus.yml \$HOST_PROJECT_DIR/monitoring/prometheus/prometheus.yml
+                                # Prometheus 설정을 항상 동기화
+                                # → exporter 추가/변경 시 prometheus.yml도 함께 배포되도록 보장
+                                mkdir -p \$HOST_PROJECT_DIR/monitoring/prometheus
+                                cp -f monitoring/prometheus/prometheus.yml \$HOST_PROJECT_DIR/monitoring/prometheus/prometheus.yml
 
-                            cd \$HOST_PROJECT_DIR && \
-                            docker compose \
-                                -p ${COMPOSE_PROJECT} \
-                                -f docker-compose.yml \
-                                -f docker-compose.prod.yml \
-                                up -d --remove-orphans
-                        """
+                                cd \$HOST_PROJECT_DIR && \
+                                docker compose \
+                                    -p ${COMPOSE_PROJECT} \
+                                    -f docker-compose.yml \
+                                    -f docker-compose.prod.yml \
+                                    up -d --remove-orphans
+                            """
+                        }
                     }
                 }
             }
