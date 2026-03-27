@@ -269,7 +269,7 @@ pipeline {
                     script {
                         def targetsJson = sh(
                             script: '''
-                                curl -sf http://localhost:9090/api/v1/targets \
+                                docker exec ever-prometheus wget -qO- http://localhost:9090/api/v1/targets \
                                     | python3 -c "
 import sys, json
 data = json.load(sys.stdin)
