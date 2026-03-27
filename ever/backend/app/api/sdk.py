@@ -3,26 +3,33 @@
 from __future__ import annotations
 
 import uuid
+from datetime import datetime, timedelta, timezone
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request, Response, status
+from fastapi import APIRouter, Depends, Query, Request, Response, status
+from sqlalchemy import cast, func, select, Date
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.deps import require_vendor_access, verify_brand_access
-from app.core.exceptions import ForbiddenError, NotFoundError, ValidationError
+from app.core.exceptions import ForbiddenError, InternalError, NotFoundError, ValidationError
 from app.core.sdk_auth import (
     ApiKeyUnauthorizedError,
     reset_rate_limit_counter,
 )
 from app.database import get_db
+from app.models.brand import Brand
 from app.models.sdk_config import SdkConfig
+from app.models.sdk_request_log import SdkRequestLog
 from app.models.user import User
 from app.schemas.sdk import (
+    DailyUsageStat,
+    EndpointUsageStat,
     SdkConfigCreate,
     SdkConfigCreatedResponse,
     SdkConfigResponse,
     SdkConfigUpdate,
     SdkKeyRegenerateResponse,
+    SdkUsageResponse,
     SdkValidateResponse,
 )
 from app.services import sdk as sdk_service
@@ -221,10 +228,99 @@ async def validate_sdk_key(
     if not sdk_service.check_origin_allowed(config, origin):
         raise ForbiddenError(f"허용되지 않은 Origin입니다: {origin or '(없음)'}")
 
+    # Brand JOIN으로 brand_name 조회
+    brand = await db.get(Brand, config.brand_id)
+    if brand is None:
+        raise InternalError("SDK 설정에 연결된 브랜드를 찾을 수 없습니다.")
+
     return SdkValidateResponse(
         valid=True,
         brand_id=config.brand_id,
+        brand_name=brand.name,
         client_name=config.client_name,
         permissions=sdk_service.get_permissions(config),
         rate_limit=config.rate_limit,
+    )
+
+
+# ── 사용량 통계 ──────────────────────────────────────────────────
+
+_ALLOWED_RANGES = {"7d": 7, "30d": 30}
+
+
+@router.get("/usage", response_model=SdkUsageResponse)
+async def get_sdk_usage(
+    db: Annotated[AsyncSession, Depends(get_db)],
+    current_user: Annotated[User, Depends(require_vendor_access)],
+    range: str = Query(default="7d", description="조회 범위 (7d 또는 30d)"),
+) -> SdkUsageResponse:
+    """SDK 사용량을 일별 + 엔드포인트별로 집계한다.
+
+    - vendor: 자기 브랜드의 SDK 설정 기준
+    - manager/admin: 전체
+    """
+    days = _ALLOWED_RANGES.get(range)
+    if days is None:
+        raise ValidationError(f"range는 {', '.join(sorted(_ALLOWED_RANGES))} 중 하나여야 합니다.")
+
+    since = datetime.now(timezone.utc) - timedelta(days=days)
+
+    # brand scope: vendor는 자기 브랜드만
+    brand_filter = current_user.brand_id if current_user.is_vendor else None
+
+    # 해당 brand의 sdk_config_id 목록 조회
+    config_query = select(SdkConfig.id)
+    if brand_filter is not None:
+        config_query = config_query.where(SdkConfig.brand_id == brand_filter)
+    config_result = await db.execute(config_query)
+    config_ids = [row[0] for row in config_result.all()]
+
+    if not config_ids:
+        return SdkUsageResponse(
+            range=range, total_requests=0, daily=[], by_endpoint=[],
+        )
+
+    # 기본 필터
+    base_filter = [
+        SdkRequestLog.sdk_config_id.in_(config_ids),
+        SdkRequestLog.created_at >= since,
+    ]
+
+    # 일별 집계
+    daily_stmt = (
+        select(
+            cast(SdkRequestLog.created_at, Date).label("date"),
+            func.count().label("count"),
+        )
+        .where(*base_filter)
+        .group_by("date")
+        .order_by("date")
+    )
+    daily_result = await db.execute(daily_stmt)
+    daily = [DailyUsageStat(date=row.date, count=row.count) for row in daily_result.all()]
+
+    # 엔드포인트별 집계
+    endpoint_stmt = (
+        select(
+            SdkRequestLog.endpoint,
+            SdkRequestLog.method,
+            func.count().label("count"),
+        )
+        .where(*base_filter)
+        .group_by(SdkRequestLog.endpoint, SdkRequestLog.method)
+        .order_by(func.count().desc())
+    )
+    endpoint_result = await db.execute(endpoint_stmt)
+    by_endpoint = [
+        EndpointUsageStat(endpoint=row.endpoint, method=row.method, count=row.count)
+        for row in endpoint_result.all()
+    ]
+
+    total = sum(d.count for d in daily)
+
+    return SdkUsageResponse(
+        range=range,
+        total_requests=total,
+        daily=daily,
+        by_endpoint=by_endpoint,
     )

@@ -14,6 +14,7 @@ from app.models.garment_size import GarmentSize
 from app.models.garment_variant import GarmentVariant
 from app.models.refresh_token import RefreshToken
 from app.models.sdk_config import SdkConfig
+from app.models.sdk_request_log import SdkRequestLog
 from app.models.tag import Tag, garment_tags
 from app.models.user import User
 from app.models.user_body_profile import UserBodyProfile
@@ -35,6 +36,7 @@ __all__ = [
     "GarmentVariant",
     "RefreshToken",
     "SdkConfig",
+    "SdkRequestLog",
     "Tag",
     "garment_tags",
     "User",
