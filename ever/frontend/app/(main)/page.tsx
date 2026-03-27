@@ -1,49 +1,32 @@
-"use client";
-
-import { Suspense } from "react";
-import { Leva } from "leva";
-import AvatarPresetPanel from "@/components/home/AvatarPresetPanel";
-import ClothingList from "@/components/home/ClothingList";
-import VirtualFittingScene from "@/components/home/VirtualFittingScene";
-import { useAppStore } from "@/lib/ar/store";
-
 export default function Home() {
-  const debugMode = useAppStore((state) => state.debugMode);
-  const toggleDebug = useAppStore((state) => state.toggleDebug);
-
   return (
-    <div className="relative h-screen w-full overflow-hidden bg-[#06090d]">
-      <Suspense fallback={null}>
-        <VirtualFittingScene />
-      </Suspense>
-      <div className="pointer-events-none absolute inset-0 z-20 bg-[radial-gradient(circle_at_top,rgba(163,230,53,0.18),transparent_35%),radial-gradient(circle_at_bottom_right,rgba(34,197,94,0.16),transparent_28%)]" />
-      <AvatarPresetPanel />
-
-      <div className="relative z-10 h-full w-full pointer-events-none">
-        <div className="pointer-events-auto">
-          <ClothingList />
-        </div>
-
-        <button
-          type="button"
-          onClick={toggleDebug}
-          className={`pointer-events-auto absolute right-4 top-4 z-[100] rounded-full px-3 py-1.5 font-mono text-[10px] tracking-widest shadow-lg transition-colors ${
-            debugMode
-              ? "bg-amber-400 text-black"
-              : "border border-white/10 bg-black/30 text-white/70 backdrop-blur-sm hover:bg-black/50"
-          }`}
-        >
-          DEBUG
-        </button>
-
-        <div className="pointer-events-auto absolute right-16 top-4 z-[90]">
-          <Leva
-            hidden={!debugMode}
-            collapsed
-            titleBar={{ title: "가상 피팅 디버그" }}
-          />
+    <main className="h-full flex items-center justify-center p-8">
+      {/* 홍보 영상 프레임 컨테이너 */}
+      <div className="relative w-full max-w-5xl aspect-video bg-black rounded-2xl overflow-hidden shadow-2xl ring-1 ring-white/10">
+        <video
+          className="w-full h-full object-cover opacity-80"
+          src="https://storage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4"
+          autoPlay
+          muted
+          loop
+          playsInline
+        />
+        
+        {/* 오버레이 효과 (재생 버튼/텍스트) */}
+        <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/30 pointer-events-none">
+          <div className="w-20 h-20 rounded-full border-2 border-white/80 flex items-center justify-center backdrop-blur-sm mb-6">
+            <svg className="w-8 h-8 text-white ml-1" fill="currentColor" viewBox="0 0 24 24">
+              <path d="M8 5v14l11-7z" />
+            </svg>
+          </div>
+          <h1 className="text-white text-4xl font-bold tracking-widest font-pretendard">
+            COMING SOON
+          </h1>
+          <p className="text-white/70 mt-4 text-lg font-pretendard">
+            가상 피팅 서비스 홍보 영상이 들어갈 자리입니다.
+          </p>
         </div>
       </div>
-    </div>
+    </main>
   );
 }

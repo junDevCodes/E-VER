@@ -1,0 +1,61 @@
+import {
+  resolveForegroundOcclusionProfile,
+  type ForegroundOcclusionProfile,
+} from '@/lib/ar/compositing/occlusionProfile';
+
+export interface GarmentAsset {
+  slug: string;
+  name: string;
+  modelUrl: string;
+  scaleHint: number | null;
+  occlusionProfile: ForegroundOcclusionProfile;
+}
+
+const GARMENT_MODEL_BASE_PATH = '/models/garments';
+const DEFAULT_GARMENT_SLUG = 'oversized-logo-hoodie';
+const DEFAULT_GARMENT_NAME = 'Extreme sweat shirt';
+const DEFAULT_GARMENT_MODEL_URL = `${GARMENT_MODEL_BASE_PATH}/${DEFAULT_GARMENT_SLUG}.glb`;
+
+const SUPPORTED_SHOWCASE_GARMENT_SLUGS = new Set([
+  'oversized-logo-hoodie',
+  'extreme-sweatshirt-brown',
+  'extreme-sweatshirt-cream',
+  'extreme-sweatshirt-lavender',
+  'extreme-sweatshirt-sage',
+  'extreme-sweatshirt-blue',
+]);
+
+function createGarmentAsset(slug: string, name: string): GarmentAsset {
+  return {
+    slug,
+    name,
+    modelUrl: DEFAULT_GARMENT_MODEL_URL,
+    scaleHint: null,
+    occlusionProfile: resolveForegroundOcclusionProfile({
+      category: 'top',
+      occlusionHint: 'upper_body',
+      name,
+      description: 'showcase 피팅에서 공통으로 사용하는 의류 GLB입니다.',
+      assetUrl: DEFAULT_GARMENT_MODEL_URL,
+    }),
+  };
+}
+
+export const DEFAULT_GARMENT_ASSET: GarmentAsset = createGarmentAsset(
+  DEFAULT_GARMENT_SLUG,
+  DEFAULT_GARMENT_NAME,
+);
+
+export const SHOWCASE_GARMENT_ASSETS: GarmentAsset[] = [DEFAULT_GARMENT_ASSET];
+
+export function resolveGarmentAsset(slug?: string | null): GarmentAsset {
+  if (!slug || SUPPORTED_SHOWCASE_GARMENT_SLUGS.has(slug)) {
+    return DEFAULT_GARMENT_ASSET;
+  }
+
+  return DEFAULT_GARMENT_ASSET;
+}
+
+export function resolveGarmentModelUrl(slug?: string | null): string {
+  return resolveGarmentAsset(slug).modelUrl;
+}

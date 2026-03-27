@@ -51,6 +51,10 @@
 pipeline {
     agent { label 'ever' }
 
+    options {
+        disableConcurrentBuilds()
+    }
+
     environment {
         COMPOSE_PROJECT = 'ever-app'
         IMAGE_FRONTEND  = 'ever-frontend'
@@ -156,19 +160,30 @@ pipeline {
         }
 
         // ── 백엔드 이미지 빌드 ──
+        // Jenkins Secret file credential에서 백엔드 .env를 주입
+        // → COPY . . 시 .env 포함 → FastAPI가 기동 시 자동 로드
+        // → 이미지 레이어에 .env가 포함되므로 이미지 접근 관리 필요
         stage('Build Backend') {
             when {
                 expression { env.BACKEND_CHANGED == 'true' }
             }
             steps {
-                dir('ever') {
-                    sh """
-                        docker build \
-                            --target prod \
-                            --tag ${IMAGE_BACKEND}:latest \
-                            --tag ${IMAGE_BACKEND}:build-${BUILD_NUMBER} \
-                            ./backend
-                    """
+                withCredentials([
+                    file(credentialsId: 'backend-env', variable: 'BACKEND_ENV_FILE')
+                ]) {
+                    dir('ever') {
+                        sh '''
+                            cp "$BACKEND_ENV_FILE" backend/.env
+
+                            docker build \
+                                --target prod \
+                                --tag ever-backend:latest \
+                                --tag ever-backend:build-${BUILD_NUMBER} \
+                                ./backend
+
+                            rm -f backend/.env
+                        '''
+                    }
                 }
             }
         }
@@ -219,9 +234,6 @@ pipeline {
                                 -f docker-compose.yml \
                                 -f docker-compose.prod.yml \
                                 up -d --remove-orphans
-
-                            # Prometheus config 변경 반영 (bind mount이므로 restart 필요)
-                            docker restart ever-prometheus 2>/dev/null || true
                         """
                     }
                 }
@@ -243,15 +255,23 @@ pipeline {
                         cp -rf monitoring/ \$HOST_PROJECT_DIR/monitoring/
 
                         cd \$HOST_PROJECT_DIR && \
+
+                        # 이름 충돌 방어: compose 라벨 없는 좀비 컨테이너 정리
+                        # (named volume ever_prometheus_data는 rm -f로 삭제되지 않음)
+                        docker rm -f ever-prometheus 2>/dev/null || true
+
                         docker compose \
                             -p ever-mon \
                             -f docker-compose.monitoring.yml \
-                            up -d
+                            up -d --remove-orphans
 
-                        # Grafana: 기동 시에만 provisioning provider를 등록
-                        # Prometheus: bind mount 변경 시 config 자동 reload 안 함
-                        # → 파일 복사 후 둘 다 재시작 (exporter들은 stateless라 유지)
-                        docker restart ever-grafana ever-prometheus
+                        # Prometheus: SIGHUP으로 무중단 config reload
+                        # (config 오류 시 기존 설정 유지 — restart보다 안전)
+                        docker kill --signal=SIGHUP ever-prometheus 2>/dev/null || true
+
+                        # Grafana: provisioning은 기동 시에만 로드 → restart 필요
+                        docker restart ever-grafana 2>/dev/null \
+                            || echo '[WARN] Grafana restart failed - dashboard provisioning may be stale'
                     """
                 }
             }

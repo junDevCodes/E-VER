@@ -19,8 +19,8 @@ def _resolve_path_from_env(env_name: str, default: Path) -> Path:
     return Path(raw_path).expanduser() if raw_path else default
 
 
-UPLOAD_DIR = _resolve_path_from_env("UPLOAD_DIR", BASE_DIR / "uploads")
-ASSETS_DIR = _resolve_path_from_env("ASSETS_DIR", PROJECT_ROOT / "assets")
+UPLOAD_DIR = _resolve_path_from_env("UPLOAD_DIR", PROJECT_ROOT / "data" / "uploads")
+ASSETS_DIR = _resolve_path_from_env("ASSETS_DIR", PROJECT_ROOT / "data" / "assets")
 GLB_DIR = ASSETS_DIR / "glb"
 RIGGED_DIR = ASSETS_DIR / "rigged"
 GARMENTS_ASSETS_DIR = ASSETS_DIR / "garments"

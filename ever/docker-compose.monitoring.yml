@@ -1,8 +1,11 @@
 # ═══════════════════════════════════════════════════════════════════
 # docker-compose.monitoring.yml — 모니터링 서비스
 #
-# 사전 조건: ever_monitoring 네트워크가 존재해야 합니다
-#   docker network create --driver bridge ever_monitoring
+# 사전 조건:
+# 1) 앱 코어가 먼저 기동되어 ever_app_backend 네트워크가 존재해야 합니다
+#    docker compose up -d
+# 2) ever_monitoring 네트워크가 존재해야 합니다
+#    docker network create --driver bridge ever_monitoring
 # Jenkins 파이프라인: Ensure Networks 단계가 자동 생성합니다
 #
 # 실행: docker compose -f docker-compose.monitoring.yml up -d
@@ -46,10 +49,6 @@ services:
     image: prom/prometheus:v2.48.0
     container_name: ever-prometheus
 
-    # FastAPI 메트릭 스크랩: monitoring → host → app_frontend 네트워크 경유
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
-
     volumes:
       # ── [bind mount] Prometheus 설정 ──
       # 이미지 기본 설정을 완전히 대체 (의도적)
@@ -68,7 +67,43 @@ services:
 
     networks:
       - monitoring
+      - app_backend
 
+    restart: unless-stopped
+
+  # ─── PostgreSQL Exporter: DB 메트릭 수집 ───
+  # app_backend에서 DB에 접근하고 monitoring에서 Prometheus가 scrape
+  postgres-exporter:
+    image: prometheuscommunity/postgres-exporter:v0.16.0
+    container_name: ever-postgres-exporter
+    environment:
+      - DATA_SOURCE_NAME=postgresql://ever:${DB_PASSWORD}@db:5432/ever_db?sslmode=disable
+    networks:
+      - app_backend
+      - monitoring
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:9187/metrics"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+
+  # ─── Redis Exporter: 캐시/세션 메트릭 수집 ───
+  # app_backend에서 Redis에 접근하고 monitoring에서 Prometheus가 scrape
+  redis-exporter:
+    image: oliver006/redis_exporter:v1.67.0
+    container_name: ever-redis-exporter
+    environment:
+      - REDIS_ADDR=redis://redis:6379
+      - REDIS_PASSWORD=${REDIS_PASSWORD}
+    networks:
+      - app_backend
+      - monitoring
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:9121/metrics"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
     restart: unless-stopped
 
   # ── Node Exporter: 호스트 하드웨어/OS 메트릭 ──
@@ -174,6 +209,9 @@ networks:
   monitoring:
     external: true
     name: ever_monitoring
+  app_backend:
+    external: true
+    name: ever_app_backend
 
 volumes:
   prometheus_data:

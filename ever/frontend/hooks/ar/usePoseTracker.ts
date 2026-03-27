@@ -26,7 +26,11 @@ import {
   POSE_DETECTION_INTERVAL,
 } from "@/lib/ar/pose/landmarkerFactory";
 import type { ModelComplexity } from "@/lib/ar/pose/landmarkerFactory";
-import { getSegmentationMaskData, scaleSilhouetteWidths } from "@/lib/ar/pose/segmentation";
+import {
+  closeSegmentationMasks,
+  getSegmentationMaskData,
+  scaleSilhouetteWidths,
+} from "@/lib/ar/pose/segmentation";
 import { extractSilhouetteWidths } from "@/lib/ar/measurement/silhouetteExtractor";
 import {
   LandmarkSmoother,
@@ -52,9 +56,12 @@ import {
 } from "@/lib/ar/tracking/trackingStability";
 import {
   createPoseCandidates,
+  filterCandidatesByVisibleRegion,
   selectLockedPoseCandidate,
   toLockedPoseCandidate,
 } from "@/lib/ar/tracking/personLock";
+import { computeVisibleNormalizedRegion } from "@/lib/ar/compositing/videoCover";
+import type { VisibleNormalizedRegion } from "@/lib/ar/compositing/videoCover";
 import type { SilhouetteWidths } from "@/types/ar-measurement";
 import { DEFAULT_SMOOTHING } from "@/types/pose";
 import type { PoseRig, PoseState } from "@/types/pose";
@@ -67,6 +74,10 @@ interface UsePoseTrackerOptions {
   minDetectionConfidence?: number;
   minTrackingConfidence?: number;
   outputSegmentationMasks?: boolean;
+  /** 뷰포트(컨테이너) 픽셀 너비. 가시 영역 필터링에 사용. */
+  viewportWidth?: number;
+  /** 뷰포트(컨테이너) 픽셀 높이. 가시 영역 필터링에 사용. */
+  viewportHeight?: number;
 }
 
 interface PoseTrackerResult extends PoseState {
@@ -95,6 +106,8 @@ export function usePoseTracker(
     minDetectionConfidence = 0.5,
     minTrackingConfidence = 0.5,
     outputSegmentationMasks = true,
+    viewportWidth = 0,
+    viewportHeight = 0,
   } = options;
 
   // === Refs ===
@@ -107,6 +120,8 @@ export function usePoseTracker(
   const lastFrameSizeRef = useRef({ width: 0, height: 0 });
   const frameSkipCounterRef = useRef(0);
   const latestDetectedPoseRef = useRef<PoseFrameSnapshot | null>(null);
+  /** 마지막으로 발행한 (보간된) 스냅샷. 스킵 프레임에서 원시값 대신 재사용한다. */
+  const lastPublishedSnapshotRef = useRef<PoseFrameSnapshot | null>(null);
   const lastStablePoseSnapshotRef = useRef<PoseFrameSnapshot | null>(null);
   const lastTrackedAtRef = useRef<number | null>(null);
   const lockedPoseCandidateRef = useRef<ReturnType<typeof toLockedPoseCandidate> | null>(null);
@@ -114,6 +129,8 @@ export function usePoseTracker(
     createInitialTrackingRuntimeState(),
   );
   const fpsCounterRef = useRef({ frames: 0, lastMeasuredAt: 0 });
+  const visibleRegionRef = useRef<VisibleNormalizedRegion | null>(null);
+  const viewportSizeRef = useRef({ width: 0, height: 0 });
 
   // === State ===
   const [isInitialized, setIsInitialized] = useState(false);
@@ -163,6 +180,7 @@ export function usePoseTracker(
     lastFrameSizeRef.current = { width: 0, height: 0 };
     frameSkipCounterRef.current = 0;
     latestDetectedPoseRef.current = null;
+    lastPublishedSnapshotRef.current = null;
     lastStablePoseSnapshotRef.current = null;
     lastTrackedAtRef.current = null;
     lockedPoseCandidateRef.current = null;
@@ -291,6 +309,9 @@ export function usePoseTracker(
     resetPoseState,
   ]);
 
+  // 뷰포트 크기를 ref로 동기화 (감지 루프 재시작 없이 최신값 참조)
+  viewportSizeRef.current = { width: viewportWidth, height: viewportHeight };
+
   // === 프레임 감지 루프 ===
   useEffect(() => {
     if (e2eMockMode) {
@@ -331,6 +352,18 @@ export function usePoseTracker(
         });
       }
 
+      // 가시 영역 갱신 (뷰포트 또는 비디오 크기 변경 시)
+      const vp = viewportSizeRef.current;
+      visibleRegionRef.current =
+        vp.width > 0 && vp.height > 0
+          ? computeVisibleNormalizedRegion(
+              vp.width,
+              vp.height,
+              frameWidth,
+              frameHeight,
+            )
+          : null;
+
       const now = performance.now();
 
       try {
@@ -343,184 +376,199 @@ export function usePoseTracker(
 
         if (shouldDetect) {
           const result = landmarker.detectForVideo(video, now);
-          const detectedPersonCount = result.landmarks.length;
-          const poseCandidates = createPoseCandidates(
-            result.landmarks,
-            result.worldLandmarks,
-          );
-          const allowRelock = !shouldHoldTrackingSnapshot(lastTrackedAtRef.current, now);
-          const selectedCandidate = selectLockedPoseCandidate(poseCandidates, {
-            previousCandidate: lockedPoseCandidateRef.current,
-            allowRelock,
-          });
-          const rawLandmarks = selectedCandidate?.landmarks ?? null;
-          const rawWorldLandmarks = selectedCandidate?.worldLandmarks ?? null;
-          const lockedPersonId =
-            selectedCandidate || lockedPoseCandidateRef.current
-              ? DEFAULT_LOCKED_PERSON_ID
-              : null;
-          let nextSnapshot = createInitialPoseSnapshot();
-          let nextTrackingRuntimeState = createTrackingRuntimeState({
-            detectedPersonCount,
-            isTracking: false,
-            lockedPersonId,
-            frameWidth,
-            frameHeight,
-            updatedAt: now,
-          });
-          const heldSnapshot = shouldHoldTrackingSnapshot(lastTrackedAtRef.current, now)
-            ? createHeldTrackingSnapshot(lastStablePoseSnapshotRef.current)
-            : null;
-
-          if (!rawLandmarks) {
-            if (heldSnapshot) {
-              nextSnapshot = heldSnapshot;
-              nextTrackingRuntimeState = createTrackingLostRuntimeState(
-                detectedPersonCount,
-                now,
-                lockedPersonId,
-              );
-            } else {
-              smootherRef.current.reset();
-              prevPoseRigRef.current = null;
-              lastStablePoseSnapshotRef.current = null;
-              lastTrackedAtRef.current = null;
-              lockedPoseCandidateRef.current = null;
-              nextTrackingRuntimeState = createTrackingRuntimeState({
-                detectedPersonCount,
-                isTracking: false,
-                lockedPersonId: null,
-                frameWidth,
-                frameHeight,
-                updatedAt: now,
-              });
-            }
-          } else {
-            if (allowRelock && selectedCandidate) {
-              smootherRef.current.reset();
-              prevPoseRigRef.current = null;
-            }
-
-            const smoothedLandmarks = smootherRef.current.smooth(
-              normalizeLandmarks(rawLandmarks),
+          try {
+            const allCandidates = createPoseCandidates(
+              result.landmarks,
+              result.worldLandmarks,
             );
-            const worldLandmarks = rawWorldLandmarks
-              ? normalizeLandmarks(rawWorldLandmarks)
-              : null;
-            const solvedPose = solvePose(smoothedLandmarks, worldLandmarks);
-            const confidence =
-              smoothedLandmarks.reduce(
-                (sum, landmark) => sum + (landmark.visibility ?? 0),
-                0,
-              ) / smoothedLandmarks.length;
-            const poseRig =
-              confidence >= minTrackingConfidence
-                ? solvedPose
-                  ? smoothPoseRig(
-                      prevPoseRigRef.current,
-                      solvedPose,
-                      DEFAULT_SMOOTHING.rotationAlpha,
-                    )
-                  : prevPoseRigRef.current
+            // 화면에 보이는 영역 밖의 사람을 제외한다
+            const poseCandidates = filterCandidatesByVisibleRegion(
+              allCandidates,
+              visibleRegionRef.current,
+            );
+            // 가시 영역 내 인원 수를 기준으로 사용 (화면 밖 사람의 다중 인원 경고 방지)
+            const detectedPersonCount = poseCandidates.length;
+            const allowRelock = !shouldHoldTrackingSnapshot(lastTrackedAtRef.current, now);
+            const selectedCandidate = selectLockedPoseCandidate(poseCandidates, {
+              previousCandidate: lockedPoseCandidateRef.current,
+              allowRelock,
+            });
+            const rawLandmarks = selectedCandidate?.landmarks ?? null;
+            const rawWorldLandmarks = selectedCandidate?.worldLandmarks ?? null;
+            const lockedPersonId =
+              selectedCandidate || lockedPoseCandidateRef.current
+                ? DEFAULT_LOCKED_PERSON_ID
                 : null;
-            const isTracking = poseRig !== null;
-            let silhouetteWidths: SilhouetteWidths | null = null;
+            let nextSnapshot = createInitialPoseSnapshot();
+            let nextTrackingRuntimeState = createTrackingRuntimeState({
+              detectedPersonCount,
+              isTracking: false,
+              lockedPersonId,
+              frameWidth,
+              frameHeight,
+              updatedAt: now,
+            });
+            const heldSnapshot = shouldHoldTrackingSnapshot(lastTrackedAtRef.current, now)
+              ? createHeldTrackingSnapshot(lastStablePoseSnapshotRef.current)
+              : null;
 
-            lockedPoseCandidateRef.current = selectedCandidate
-              ? toLockedPoseCandidate(selectedCandidate)
-              : lockedPoseCandidateRef.current;
+            if (!rawLandmarks) {
+              if (heldSnapshot) {
+                nextSnapshot = heldSnapshot;
+                nextTrackingRuntimeState = createTrackingLostRuntimeState(
+                  detectedPersonCount,
+                  now,
+                  lockedPersonId,
+                );
+              } else {
+                smootherRef.current.reset();
+                prevPoseRigRef.current = null;
+                lastStablePoseSnapshotRef.current = null;
+                lastTrackedAtRef.current = null;
+                lockedPoseCandidateRef.current = null;
+                nextTrackingRuntimeState = createTrackingRuntimeState({
+                  detectedPersonCount,
+                  isTracking: false,
+                  lockedPersonId: null,
+                  frameWidth,
+                  frameHeight,
+                  updatedAt: now,
+                });
+              }
+            } else {
+              if (allowRelock && selectedCandidate) {
+                smootherRef.current.reset();
+                prevPoseRigRef.current = null;
+              }
 
-            if (outputSegmentationMasks) {
-              const segmentationMask = getSegmentationMaskData(
-                selectedCandidate
-                  ? result.segmentationMasks?.[selectedCandidate.poseIndex]
-                  : undefined,
+              const smoothedLandmarks = smootherRef.current.smooth(
+                normalizeLandmarks(rawLandmarks),
               );
+              const worldLandmarks = rawWorldLandmarks
+                ? normalizeLandmarks(rawWorldLandmarks)
+                : null;
+              const solvedPose = solvePose(smoothedLandmarks, worldLandmarks);
+              const confidence =
+                smoothedLandmarks.reduce(
+                  (sum, landmark) => sum + (landmark.visibility ?? 0),
+                  0,
+                ) / smoothedLandmarks.length;
+              const poseRig =
+                confidence >= minTrackingConfidence
+                  ? solvedPose
+                    ? smoothPoseRig(
+                        prevPoseRigRef.current,
+                        solvedPose,
+                        DEFAULT_SMOOTHING.rotationAlpha,
+                      )
+                    : prevPoseRigRef.current
+                  : null;
+              const isTracking = poseRig !== null;
+              let silhouetteWidths: SilhouetteWidths | null = null;
 
-              if (segmentationMask) {
-                const extractedSilhouetteWidths = extractSilhouetteWidths(
-                  segmentationMask.getAsFloat32Array(),
-                  segmentationMask.width,
-                  segmentationMask.height,
-                  smoothedLandmarks,
+              lockedPoseCandidateRef.current = selectedCandidate
+                ? toLockedPoseCandidate(selectedCandidate)
+                : lockedPoseCandidateRef.current;
+
+              if (outputSegmentationMasks) {
+                const segmentationMask = getSegmentationMaskData(
+                  selectedCandidate
+                    ? result.segmentationMasks?.[selectedCandidate.poseIndex]
+                    : undefined,
                 );
 
-                if (extractedSilhouetteWidths) {
-                  silhouetteWidths = scaleSilhouetteWidths(
-                    extractedSilhouetteWidths,
-                    frameWidth,
-                    segmentationMask.width,
+                if (segmentationMask) {
+                  const segmentationMaskPixels = new Float32Array(
+                    segmentationMask.getAsFloat32Array(),
                   );
+                  const extractedSilhouetteWidths = extractSilhouetteWidths(
+                    segmentationMaskPixels,
+                    segmentationMask.width,
+                    segmentationMask.height,
+                    smoothedLandmarks,
+                  );
+
+                  if (extractedSilhouetteWidths) {
+                    silhouetteWidths = scaleSilhouetteWidths(
+                      extractedSilhouetteWidths,
+                      frameWidth,
+                      segmentationMask.width,
+                    );
+                  }
                 }
+              }
+
+              if (isTracking && poseRig) {
+                prevPoseRigRef.current = poseRig;
+                nextSnapshot = {
+                  landmarks: smoothedLandmarks,
+                  worldLandmarks,
+                  poseRig,
+                  confidence,
+                  isTracking,
+                  silhouetteWidths,
+                };
+                lastStablePoseSnapshotRef.current = nextSnapshot;
+                lastTrackedAtRef.current = now;
+                nextTrackingRuntimeState = createTrackingRuntimeState({
+                  detectedPersonCount,
+                  isTracking,
+                  lockedPersonId: DEFAULT_LOCKED_PERSON_ID,
+                  meanVisibility: selectedCandidate?.meanVisibility ?? confidence,
+                  frameWidth,
+                  frameHeight,
+                  updatedAt: now,
+                });
+              } else if (heldSnapshot) {
+                nextSnapshot = heldSnapshot;
+                nextTrackingRuntimeState = createTrackingLostRuntimeState(
+                  detectedPersonCount,
+                  now,
+                  lockedPersonId,
+                );
+              } else {
+                prevPoseRigRef.current = null;
+                lastStablePoseSnapshotRef.current = null;
+                lastTrackedAtRef.current = null;
+                nextSnapshot = {
+                  landmarks: smoothedLandmarks,
+                  worldLandmarks,
+                  poseRig: null,
+                  confidence,
+                  isTracking: false,
+                  silhouetteWidths,
+                };
+                nextTrackingRuntimeState = createTrackingRuntimeState({
+                  detectedPersonCount,
+                  isTracking: false,
+                  lockedPersonId: selectedCandidate ? DEFAULT_LOCKED_PERSON_ID : null,
+                  meanVisibility: selectedCandidate?.meanVisibility ?? confidence,
+                  frameWidth,
+                  frameHeight,
+                  updatedAt: now,
+                });
               }
             }
 
-            if (isTracking && poseRig) {
-              prevPoseRigRef.current = poseRig;
-              nextSnapshot = {
-                landmarks: smoothedLandmarks,
-                worldLandmarks,
-                poseRig,
-                confidence,
-                isTracking,
-                silhouetteWidths,
-              };
-              lastStablePoseSnapshotRef.current = nextSnapshot;
-              lastTrackedAtRef.current = now;
-              nextTrackingRuntimeState = createTrackingRuntimeState({
-                detectedPersonCount,
-                isTracking,
-                lockedPersonId: DEFAULT_LOCKED_PERSON_ID,
-                meanVisibility: selectedCandidate?.meanVisibility ?? confidence,
-                frameWidth,
-                frameHeight,
-                updatedAt: now,
-              });
-            } else if (heldSnapshot) {
-              nextSnapshot = heldSnapshot;
-              nextTrackingRuntimeState = createTrackingLostRuntimeState(
-                detectedPersonCount,
-                now,
-                lockedPersonId,
-              );
-            } else {
-              prevPoseRigRef.current = null;
-              lastStablePoseSnapshotRef.current = null;
-              lastTrackedAtRef.current = null;
-              nextSnapshot = {
-                landmarks: smoothedLandmarks,
-                worldLandmarks,
-                poseRig: null,
-                confidence,
-                isTracking: false,
-                silhouetteWidths,
-              };
-              nextTrackingRuntimeState = createTrackingRuntimeState({
-                detectedPersonCount,
-                isTracking: false,
-                lockedPersonId: selectedCandidate ? DEFAULT_LOCKED_PERSON_ID : null,
-                meanVisibility: selectedCandidate?.meanVisibility ?? confidence,
-                frameWidth,
-                frameHeight,
-                updatedAt: now,
-              });
-            }
-          }
-
-          const previousSnapshot = latestDetectedPoseRef.current;
-          latestDetectedPoseRef.current = nextSnapshot;
-          latestTrackingRuntimeStateRef.current = nextTrackingRuntimeState;
-          publishPoseSnapshot(
-            interpolatePoseSnapshot(
+            const previousSnapshot = latestDetectedPoseRef.current;
+            latestDetectedPoseRef.current = nextSnapshot;
+            latestTrackingRuntimeStateRef.current = nextTrackingRuntimeState;
+            const publishedSnapshot = interpolatePoseSnapshot(
               previousSnapshot,
               nextSnapshot,
               INTERPOLATION_ALPHA,
-            ),
-            nextTrackingRuntimeState,
-          );
-        } else if (latestDetectedPoseRef.current) {
+            );
+            lastPublishedSnapshotRef.current = publishedSnapshot;
+            publishPoseSnapshot(publishedSnapshot, nextTrackingRuntimeState);
+          } finally {
+            closeSegmentationMasks(result.segmentationMasks);
+          }
+        } else if (lastPublishedSnapshotRef.current) {
+          // 스킵 프레임: 보간된 스냅샷을 재사용한다.
+          // 원시 감지값(latestDetectedPoseRef)을 발행하면
+          // 보간값↔원시값 진동이 발생하여 본 SLERP 타겟이 흔들린다.
           publishPoseSnapshot(
-            latestDetectedPoseRef.current,
+            lastPublishedSnapshotRef.current,
             latestTrackingRuntimeStateRef.current,
           );
         }

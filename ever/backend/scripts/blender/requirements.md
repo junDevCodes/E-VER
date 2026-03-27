@@ -3,8 +3,8 @@
 ## 필수 조건
 
 - Blender 4.0 이상이 필요하다.
-- 입력 GLB는 `assets/glb/` 아래에 두는 것을 기본 경로로 사용한다.
-- 결과 GLB는 `assets/rigged/` 아래에 저장한다.
+- 입력 GLB는 `data/assets/glb/` 아래에 두는 것을 기본 경로로 사용한다.
+- 결과 GLB는 `data/assets/rigged/` 아래에 저장한다.
 
 ## 단일 파일 실행
 
@@ -15,12 +15,12 @@ blender --background --python optimize_and_rig.py -- --input input.glb --output 
 예시:
 
 ```bash
-blender --background --python optimize_and_rig.py -- --input ../../../assets/glb/sample_garment.glb --output ../../../assets/rigged/sample_garment.glb --target-faces 5000
+blender --background --python optimize_and_rig.py -- --input ../../../data/assets/glb/sample_garment.glb --output ../../../data/assets/rigged/sample_garment.glb --target-faces 5000
 ```
 
 ## 배치 실행
 
-`backend/scripts/blender` 디렉터리에서 다음 명령으로 `assets/glb/*.glb` 전체를 처리한다.
+`backend/scripts/blender` 디렉터리에서 다음 명령으로 `data/assets/glb/*.glb` 전체를 처리한다.
 
 ```bash
 python batch_optimize.py
