@@ -203,8 +203,10 @@ export async function uploadGarmentImages(
   token: string,
   garmentId: string,
   files: File[],
+  imageType: string = "front",
 ): Promise<GarmentImage[]> {
   const formData = new FormData();
+  formData.append("image_type", imageType);
   for (const file of files) {
     formData.append("files", file);
   }

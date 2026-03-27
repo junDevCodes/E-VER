@@ -3,6 +3,7 @@
 import { useCallback, useState } from "react";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { hasVendorAccess } from "@/lib/auth/rbac";
+import { onboardVendorAccount } from "@/lib/api/auth";
 import LoginModal from "@/components/team/LoginModal";
 import SignupModal from "@/components/team/SignupModal";
 import ApiKeyManager from "@/components/team/ApiKeyManager";
@@ -69,8 +70,38 @@ function GuestView({ onLogin }: { onLogin: () => void }) {
   );
 }
 
-/* ── 로그인(일반 user): 업체 등록 안내 ───────────────────────── */
-function UserView({ userName }: { userName: string }) {
+/* ── 로그인(일반 user): 업체 등록 ───────────────────────── */
+function UserView({
+  userName,
+  accessToken,
+  onSuccess,
+}: {
+  userName: string;
+  accessToken: string | null;
+  onSuccess: () => void;
+}) {
+  const [brandName, setBrandName] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const handleSubmit = async () => {
+    const trimmed = brandName.trim();
+    if (!trimmed || !accessToken) return;
+
+    setLoading(true);
+    setError(null);
+    try {
+      await onboardVendorAccount({ brand_name: trimmed }, accessToken);
+      onSuccess();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "업체 등록에 실패했습니다.",
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
   return (
     <div className="flex flex-col items-center justify-center gap-6 px-6 py-20 text-center">
       <p className="text-sm font-semibold tracking-[0.28em] text-tertiary">
@@ -82,27 +113,42 @@ function UserView({ userName }: { userName: string }) {
       <p className="max-w-md text-base leading-7 text-ink-black/60">
         아직 업체 등록이 되어 있지 않습니다.
         <br />
-        업체 등록을 완료하면 API 키 발급과 의류 관리 기능을 사용할 수 있습니다.
+        브랜드명을 입력하고 업체 등록을 완료하면 API 키 발급과 의류 관리 기능을
+        사용할 수 있습니다.
       </p>
 
-      <div className="w-full max-w-sm rounded-2xl border border-secondary/70 bg-eggshell-white/80 p-6 text-left">
-        <h3 className="text-sm font-bold text-ink-black">
-          업체 등록 절차
-        </h3>
-        <ol className="mt-3 list-inside list-decimal space-y-2 text-sm leading-6 text-ink-black/65">
-          <li>브랜드명 및 사업자 정보 입력</li>
-          <li>관리자 승인 대기 (1~2 영업일)</li>
-          <li>승인 완료 후 API 키 발급 가능</li>
-        </ol>
-      </div>
+      <div className="w-full max-w-sm space-y-4">
+        <div className="rounded-2xl border border-secondary/70 bg-eggshell-white/80 p-6 text-left">
+          <label
+            htmlFor="brand-name"
+            className="text-sm font-bold text-ink-black"
+          >
+            브랜드명
+          </label>
+          <input
+            id="brand-name"
+            type="text"
+            value={brandName}
+            onChange={(e) => setBrandName(e.target.value)}
+            placeholder="예: My Fashion Brand"
+            maxLength={100}
+            className="mt-2 w-full rounded-xl border border-secondary bg-white px-4 py-3 text-sm text-ink-black outline-none focus:border-primary focus:ring-1 focus:ring-primary"
+          />
+        </div>
 
-      <button
-        type="button"
-        disabled
-        className="rounded-2xl bg-secondary px-8 py-4 text-base font-bold text-ink-black/50 cursor-not-allowed"
-      >
-        업체 등록 (준비 중)
-      </button>
+        {error && (
+          <p className="text-sm text-red-600">{error}</p>
+        )}
+
+        <button
+          type="button"
+          disabled={!brandName.trim() || loading}
+          onClick={handleSubmit}
+          className="w-full rounded-2xl bg-primary px-8 py-4 text-base font-bold text-ink-black transition-colors hover:bg-tertiary hover:text-white disabled:cursor-not-allowed disabled:bg-secondary disabled:text-ink-black/50"
+        >
+          {loading ? "등록 중..." : "업체 등록"}
+        </button>
+      </div>
     </div>
   );
 }
@@ -119,13 +165,16 @@ function VendorView() {
 
 /* ── 페이지 루트 ─────────────────────────────────────────────── */
 export default function TeamPage() {
-  const { user, isAuthenticated, isReady } = useAuth();
+  const { user, accessToken, isAuthenticated, isReady, refresh } = useAuth();
   const [modal, setModal] = useState<ModalView>("none");
   const isVendor = hasVendorAccess(user);
 
   const openLogin = useCallback(() => setModal("login"), []);
   const openSignup = useCallback(() => setModal("signup"), []);
   const closeModal = useCallback(() => setModal("none"), []);
+  const handleOnboardSuccess = useCallback(() => {
+    void refresh();
+  }, [refresh]);
 
   if (!isReady) {
     return (
@@ -139,7 +188,11 @@ export default function TeamPage() {
     <>
       {!isAuthenticated && <GuestView onLogin={openLogin} />}
       {isAuthenticated && !isVendor && (
-        <UserView userName={user?.name ?? "사용자"} />
+        <UserView
+          userName={user?.name ?? "사용자"}
+          accessToken={accessToken}
+          onSuccess={handleOnboardSuccess}
+        />
       )}
       {isAuthenticated && isVendor && <VendorView />}
 
