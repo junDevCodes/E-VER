@@ -13,6 +13,7 @@ export interface BodyMeasurerOptions {
  * `wasmUrl` / `modelUrl` are reserved for future segmentation model integration.
  */
 export const useBodyMeasurer = (_options?: BodyMeasurerOptions) => {
+  void _options; // 향후 세그멘테이션 모델 통합 시 사용 예정
   const [dimensions, setDimensions] = useState<{ shoulder: number; chest: number; waist: number } | null>(null);
   const { setFitResult } = useEverStore();
 
