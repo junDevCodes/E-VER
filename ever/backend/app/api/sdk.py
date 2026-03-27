@@ -268,21 +268,14 @@ async def get_sdk_usage(
     # brand scope: vendor는 자기 브랜드만
     brand_filter = current_user.brand_id if current_user.is_vendor else None
 
-    # 해당 brand의 sdk_config_id 목록 조회
-    config_query = select(SdkConfig.id)
+    # 해당 brand의 sdk_config_id 서브쿼리 (메모리 로드 없이 DB에서 직접 필터)
+    config_subq = select(SdkConfig.id)
     if brand_filter is not None:
-        config_query = config_query.where(SdkConfig.brand_id == brand_filter)
-    config_result = await db.execute(config_query)
-    config_ids = [row[0] for row in config_result.all()]
-
-    if not config_ids:
-        return SdkUsageResponse(
-            range=range, total_requests=0, daily=[], by_endpoint=[],
-        )
+        config_subq = config_subq.where(SdkConfig.brand_id == brand_filter)
 
     # 기본 필터
     base_filter = [
-        SdkRequestLog.sdk_config_id.in_(config_ids),
+        SdkRequestLog.sdk_config_id.in_(config_subq),
         SdkRequestLog.created_at >= since,
     ]
 

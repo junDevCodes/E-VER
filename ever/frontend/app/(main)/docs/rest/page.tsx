@@ -59,6 +59,8 @@ export default function RestDocsPage() {
 
   const sdkListApi = useApiTester();
 
+  const sdkGetApi = useApiTester();
+
   const sdkRegenerateApi = useApiTester();
 
   const sdkDeactivateApi = useApiTester();
@@ -254,6 +256,21 @@ export default function RestDocsPage() {
             }
           >
             <JsonBody value={sdkListApi.jsonBody} onChange={sdkListApi.setJsonBody} />
+          </ApiEndpointBlock>
+
+          <ApiEndpointBlock
+            method="GET"
+            path="/v1/sdk/configs/{config_id}"
+            description="SDK 설정 단건을 조회합니다. vendor는 자기 브랜드의 설정만 조회 가능합니다."
+            headers={{ Authorization: "Bearer {access_token}" }}
+            loading={sdkGetApi.loading}
+            response={sdkGetApi.response}
+            error={sdkGetApi.error}
+            onExecute={() =>
+              sdkGetApi.execute("GET", "/v1/sdk/configs/{config_id}", { Authorization: "Bearer {access_token}" }, "json")
+            }
+          >
+            <JsonBody value={sdkGetApi.jsonBody} onChange={sdkGetApi.setJsonBody} />
           </ApiEndpointBlock>
 
           <ApiEndpointBlock
