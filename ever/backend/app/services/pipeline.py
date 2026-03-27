@@ -2,6 +2,7 @@
 
 선형 파이프라인: Trellis → UniRig → Masking
 동시성 제어, 재시도 로직, 백그라운드 스캐너를 포함한다.
+pipeline_jobs 테이블로 세밀한 단계별 상태를 추적한다.
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ from app.core.config import GLB_DIR, RIGGED_DIR, get_settings
 from app.core.paths import resolve_mesh_path
 from app.schemas.garment import PipelineStage
 from app.services import garment as garment_service
+from app.services import pipeline_job as job_service
 
 logger = logging.getLogger(__name__)
 _background_tasks: set[asyncio.Task[object]] = set()
@@ -126,6 +128,8 @@ async def run_asset_pipeline(
     garment_id: str,
     input_glb_path: Path,
     category: str = "dress",
+    *,
+    job_id: uuid.UUID | None = None,
 ) -> Path:
     """원본 GLB를 UniRig으로 리깅하고 Masking을 적용하여 최종 경로를 반환한다."""
     from app.services.masking import run_masking_pipeline
@@ -135,6 +139,20 @@ async def run_asset_pipeline(
     source_path = input_glb_path.expanduser().resolve()
     output_path = (RIGGED_DIR / f"{garment_id}.glb").resolve()
     ready_url = _build_rigged_url(output_path.name)
+
+    # pipeline_job 생성 (호출자가 제공하지 않은 경우)
+    if job_id is None:
+        async with database.async_session_factory() as db:
+            job = await job_service.create_job(
+                db,
+                subject_type="garment",
+                subject_id=garment_uuid,
+                pipeline_kind="catalog_3d",
+                current_stage="unirig",
+                input_manifest={"glb_path": str(input_glb_path)},
+            )
+            job_id = job.id
+            await db.commit()
 
     await _update_pipeline_state(
         garment_uuid,
@@ -150,6 +168,7 @@ async def run_asset_pipeline(
             PipelineStage.RIGGING_FAILED,
             asset_error_message=message,
         )
+        await _fail_job(job_id, message)
         raise FileNotFoundError(message)
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -163,9 +182,11 @@ async def run_asset_pipeline(
             PipelineStage.RIGGING_FAILED,
             asset_error_message=message,
         )
+        await _fail_job(job_id, message)
         raise RuntimeError(message)
 
     await _update_pipeline_state(garment_uuid, PipelineStage.RIGGING_IN_PROGRESS)
+    await _advance_job(job_id, "unirig", "running")
 
     try:
         success = await run_unirig_pipeline(source_path, output_path)
@@ -179,6 +200,7 @@ async def run_asset_pipeline(
             asset_error_message=message,
         )
         await _increment_pipeline_retry_count(garment_uuid)
+        await _fail_job(job_id, message)
         raise RuntimeError(message) from exc
 
     if not (success and output_path.exists() and output_path.stat().st_size > 0):
@@ -191,6 +213,7 @@ async def run_asset_pipeline(
             asset_error_message=message,
         )
         await _increment_pipeline_retry_count(garment_uuid)
+        await _fail_job(job_id, message)
         raise RuntimeError(message)
 
     logger.info("UniRig 리깅 완료: garment_id=%s", garment_id)
@@ -199,14 +222,15 @@ async def run_asset_pipeline(
         PipelineStage.RIGGING_COMPLETE,
         asset_error_message=None,
     )
+    await _advance_job(job_id, "unirig", "completed")
 
     # ── Masking 단계 (fail-closed) ──
-    # 디버깅용 rigged artifact 보존
     rigged_backup = output_path.parent / f"{garment_id}.rigged.glb"
     shutil.copy2(output_path, rigged_backup)
 
     masked_path = output_path.parent / f"{garment_id}_masked.glb"
     logger.info("Masking 시작 (fail-closed): garment_id=%s", garment_id)
+    await _advance_job(job_id, "masking", "running")
 
     try:
         mask_ok = await run_masking_pipeline(output_path, masked_path)
@@ -220,6 +244,7 @@ async def run_asset_pipeline(
             asset_error_message=message,
         )
         await _increment_pipeline_retry_count(garment_uuid)
+        await _fail_job(job_id, message)
         raise RuntimeError(message) from exc
 
     if mask_ok and masked_path.exists():
@@ -231,6 +256,7 @@ async def run_asset_pipeline(
             model_url=ready_url,
             asset_error_message=None,
         )
+        await _complete_job(job_id, {"model_url": ready_url})
         return output_path
 
     # Masking 실패 = fail-closed
@@ -243,6 +269,7 @@ async def run_asset_pipeline(
         asset_error_message=message,
     )
     await _increment_pipeline_retry_count(garment_uuid)
+    await _fail_job(job_id, message)
     raise RuntimeError(message)
 
 
@@ -261,6 +288,7 @@ async def run_full_pipeline(
 
     VTON 전신 이미지가 있으면 Trellis로 3D GLB를 생성한 뒤 리깅한다.
     이미지 없이 GLB만 있으면 리깅만 실행한다.
+    pipeline_jobs 테이블에 세밀한 단계별 상태를 기록한다.
     """
     from app.services import trellis as trellis_service
 
@@ -268,6 +296,23 @@ async def run_full_pipeline(
     garment_uuid = uuid.UUID(garment_id)
     lock = await get_garment_lock(garment_uuid)
     resolved_front = front_path or image_path
+
+    # pipeline_job 생성
+    async with database.async_session_factory() as db:
+        first_stage = "trellis" if resolved_front else "unirig"
+        job = await job_service.create_job(
+            db,
+            subject_type="garment",
+            subject_id=garment_uuid,
+            pipeline_kind="catalog_3d",
+            current_stage=first_stage,
+            input_manifest={
+                "image_path": str(resolved_front) if resolved_front else None,
+                "glb_path": str(input_glb_path),
+            },
+        )
+        job_id = job.id
+        await db.commit()
 
     async with lock:
         if resolved_front is not None:
@@ -279,6 +324,7 @@ async def run_full_pipeline(
                     PipelineStage.RIGGING_FAILED,
                     asset_error_message=message,
                 )
+                await _fail_job(job_id, message)
                 raise RuntimeError(message)
 
             await _update_pipeline_state(
@@ -286,6 +332,7 @@ async def run_full_pipeline(
                 PipelineStage.TRELLIS_PENDING,
                 asset_error_message=None,
             )
+            await _advance_job(job_id, "trellis", "running")
 
             # ── Trellis 단계 (재시도) ──
             trellis_max = settings.trellis_max_retries
@@ -322,12 +369,14 @@ async def run_full_pipeline(
                     asset_error_message=message,
                 )
                 await _increment_pipeline_retry_count(garment_uuid)
+                await _fail_job(job_id, message)
                 raise RuntimeError(message)
 
             await _update_pipeline_state(
                 garment_uuid,
                 PipelineStage.TRELLIS_COMPLETE,
             )
+            await _advance_job(job_id, "trellis", "completed")
 
         elif not input_glb_path.exists():
             message = "파이프라인 입력이 없습니다 (이미지도 GLB도 없음)."
@@ -336,10 +385,57 @@ async def run_full_pipeline(
                 PipelineStage.RIGGING_FAILED,
                 asset_error_message=message,
             )
+            await _fail_job(job_id, message)
             raise RuntimeError(message)
 
         # ── 리깅 단계 ──
-        return await run_asset_pipeline(garment_id, input_glb_path, category=category)
+        return await run_asset_pipeline(
+            garment_id, input_glb_path, category=category, job_id=job_id,
+        )
+
+
+# ── pipeline_job 헬퍼 ─────────────────────────────────────────────
+
+
+async def _advance_job(
+    job_id: uuid.UUID,
+    stage: str,
+    stage_status: str,
+) -> None:
+    """별도 세션으로 pipeline_job 단계를 전진시킨다."""
+    try:
+        async with database.async_session_factory() as db:
+            await job_service.advance_stage(
+                db, job_id, stage=stage, stage_status=stage_status,
+            )
+            await db.commit()
+    except Exception:
+        logger.debug("pipeline_job advance 실패 (무시): job_id=%s", job_id, exc_info=True)
+
+
+async def _fail_job(job_id: uuid.UUID, error_detail: str) -> None:
+    """별도 세션으로 pipeline_job을 실패 처리한다."""
+    try:
+        async with database.async_session_factory() as db:
+            await job_service.fail_job(db, job_id, error_detail=error_detail)
+            await db.commit()
+    except Exception:
+        logger.debug("pipeline_job fail 실패 (무시): job_id=%s", job_id, exc_info=True)
+
+
+async def _complete_job(
+    job_id: uuid.UUID,
+    output_manifest: dict | None = None,
+) -> None:
+    """별도 세션으로 pipeline_job을 완료 처리한다."""
+    try:
+        async with database.async_session_factory() as db:
+            await job_service.complete_job(
+                db, job_id, output_manifest=output_manifest,
+            )
+            await db.commit()
+    except Exception:
+        logger.debug("pipeline_job complete 실패 (무시): job_id=%s", job_id, exc_info=True)
 
 
 # ── 백그라운드 스캐너 ────────────────────────────────────────────

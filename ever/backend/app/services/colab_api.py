@@ -56,7 +56,10 @@ async def check_health(
     except httpx.HTTPError as exc:
         raise RuntimeError(f"서비스 health check 실패: {base_url} — {exc}") from exc
 
-    if not data.get("model_ready", False):
+    # model_ready 필드가 명시적으로 false인 경우만 거부.
+    # 필드가 없으면 status=="ok"로 판단한다 (레거시 호환).
+    model_ready = data.get("model_ready")
+    if model_ready is False:
         raise RuntimeError(
             f"서비스 모델 로딩 미완료: {base_url} (status={data.get('status')})"
         )
