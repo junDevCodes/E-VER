@@ -1,0 +1,76 @@
+# ============================================================
+# handoff.yaml -- Grafana 모니터링 미작동 수정 핸드오프
+#
+# 회의일시: 2026-03-27
+# 회의록: docs/meetings/meeting_20260327_233500_grafana_monitoring_fix.md
+# 브랜치: feat/monitoring-dashboard-integration
+# ============================================================
+
+meeting:
+  date: "2026-03-27"
+  topic: "Grafana 모니터링 미작동 -- 메트릭 수집 및 통합 대시보드 구성"
+  minutes_path: "docs/meetings/meeting_20260327_233500_grafana_monitoring_fix.md"
+  consensus: conditional  # 비판가(우준) CONDITIONAL_AGREE
+  consensus_rate: 100
+
+branch: "feat/monitoring-dashboard-integration"
+
+conclusion:
+  - "Grafana 'No data'의 근본 원인은 Prometheus 컨테이너 미실행 또는 scrape target 네트워크 미도달 -- depends_on에 healthcheck 부재"
+  - "즉시 수정 가능한 항목 6개를 하나의 브랜치에서 처리"
+  - "사용자가 서버에 이미 설치한 수집기 목록 확인 후 추가 반영 필요"
+
+conditional_requirements:
+  - id: CR-1
+    description: "배포 전에 사용자에게 서버 기존 수집기 목록 확인"
+    status: pending
+  - id: CR-2
+    description: "Jenkins 배포 로그에서 Prometheus target health 확인"
+    status: pending
+  - id: CR-3
+    description: "Prometheus v2.54.1 포함"
+    status: pending
+    linked_spec: "001-prometheus-upgrade.md"
+
+specs:
+  - id: 1
+    file: "specs/001-prometheus-upgrade.md"
+    title: "Prometheus v2.54.1 업그레이드"
+    target: "ever/docker-compose.monitoring.yml"
+    priority: P0
+    status: complete
+
+  - id: 2
+    file: "specs/002-prometheus-healthcheck.md"
+    title: "Prometheus healthcheck 추가"
+    target: "ever/docker-compose.monitoring.yml"
+    priority: P0
+    status: complete
+
+  - id: 3
+    file: "specs/003-grafana-depends-on-condition.md"
+    title: "Grafana depends_on condition 추가"
+    target: "ever/docker-compose.monitoring.yml"
+    priority: P0
+    status: complete
+
+  - id: 4
+    file: "specs/004-web-enable-lifecycle.md"
+    title: "--web.enable-lifecycle 플래그 추가"
+    target: "ever/docker-compose.monitoring.yml"
+    priority: P0
+    status: complete
+
+  - id: 5
+    file: "specs/005-integrated-dashboard.md"
+    title: "통합 대시보드 확충 (Host/DB/Cache/Process)"
+    target: "ever/monitoring/grafana/dashboards/ever-overview.json"
+    priority: P0
+    status: complete
+
+  - id: 6
+    file: "specs/006-jenkins-target-health.md"
+    title: "Jenkins target health 검증 추가"
+    target: "ever/Jenkinsfile"
+    priority: P1
+    status: complete

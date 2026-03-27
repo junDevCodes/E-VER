@@ -1,0 +1,58 @@
+schema_version: "1.0.0"
+
+handoff:
+  meta:
+    meeting_date: "2026-03-28"
+    meeting_file: "docs/meetings/meeting_20260328_prometheus_exporter_audit.md"
+    topic: "Prometheus Exporter 연결 상태 및 대시보드 활용도 감사"
+    generated_by: "meeting/phase3"
+    generated_at: "2026-03-28T00:00:00"
+
+  conclusions:
+    - "6개 Prometheus exporter 모두 정상 연결 + 대시보드 사용 중. prometheus 자체만 직접 패널 부재(KPI strip 추가 예정)."
+    - "대시보드에 4쌍 16패널 중복이 존재하며, 중복 row의 job 필터 누락 + NaN 방어 부재가 실질적 기술 부채. 2단계 작업으로 36패널 -> 약 20패널로 축소 가능."
+    - "서비스명/container_name 네이밍 불일치는 기능적 문제 없으므로 현 상태 유지."
+
+  conditions:
+    - "중복 row 삭제 시 유니크 패널(Open FDs, pg_stat_activity_count) 반드시 상위 row로 이동할 것"
+    - "서비스명 통일은 이번에 하지 않을 것 (TSDB 시계열 분리 리스크)"
+    - "JSON 수정은 atomic write(mv) + uid 유지 + git 백업 후 수행할 것"
+    - "NaN 방어는 or vector(0)가 아닌 > 0 분모 가드 방식을 사용할 것"
+
+  actions:
+    - id: 1
+      summary: "NaN 방어 패치 — rate() 분모에 > 0 가드 추가 (5패널)"
+      priority: "P0"
+      spec_file: "specs/01_nan_guard_patch.md"
+      target_files:
+        - "ever/monitoring/grafana/dashboards/ever-overview.json"
+    - id: 2
+      summary: "중복 row 삭제 + 유니크 패널 병합 (Host/Database/Cache/Process 4개 row)"
+      priority: "P1"
+      spec_file: "specs/02_duplicate_row_removal.md"
+      target_files:
+        - "ever/monitoring/grafana/dashboards/ever-overview.json"
+    - id: 3
+      summary: "KPI strip 상단 stat 패널 행 추가"
+      priority: "P1"
+      spec_file: "specs/03_kpi_strip.md"
+      target_files:
+        - "ever/monitoring/grafana/dashboards/ever-overview.json"
+    - id: 4
+      summary: "Prometheus self-monitoring health 패널 추가"
+      priority: "P1"
+      spec_file: "specs/04_prometheus_health_panel.md"
+      target_files:
+        - "ever/monitoring/grafana/dashboards/ever-overview.json"
+    - id: 5
+      summary: "PromQL job 필터 lint 스크립트 신규 생성 (CI용)"
+      priority: "P2"
+      spec_file: "specs/05_promql_job_filter_lint.md"
+      target_files:
+        - "scripts/lint-promql-job-filter.sh"
+    - id: 6
+      summary: "Alerting rules 설정 검토 — rule_files 섹션 추가"
+      priority: "P2"
+      spec_file: "specs/06_alerting_rules_review.md"
+      target_files:
+        - "ever/monitoring/prometheus/prometheus.yml"

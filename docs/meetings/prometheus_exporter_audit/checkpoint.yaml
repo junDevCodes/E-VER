@@ -1,0 +1,57 @@
+schema_version: "1.0.0"
+
+meta:
+  handoff_path: "docs/meetings/prometheus_exporter_audit/handoff.yaml"
+  started_at: "2026-03-28T00:00:00"
+  updated_at: "2026-03-28T00:00:00"
+
+progress:
+  last_completed_layer: 3
+  total_layers: 4
+  actions:
+    - action_id: 1
+      status: "completed"
+      gate1: "PASS"
+      gate2: "PASS"
+      gate3: "PASS"
+      modified_files:
+        - "ever/monitoring/grafana/dashboards/ever-overview.json"
+    - action_id: 2
+      status: "completed"
+      gate1: "PASS"
+      gate2: "PASS"
+      gate3: "PASS"
+      modified_files:
+        - "ever/monitoring/grafana/dashboards/ever-overview.json"
+    - action_id: 3
+      status: "completed"
+      gate1: "PASS"
+      gate2: "PASS"
+      gate3: "PASS"
+      modified_files:
+        - "ever/monitoring/grafana/dashboards/ever-overview.json"
+    - action_id: 4
+      status: "completed"
+      gate1: "PASS"
+      gate2: "PASS"
+      gate3: "PASS"
+      modified_files:
+        - "ever/monitoring/grafana/dashboards/ever-overview.json"
+    - action_id: 5
+      status: "completed"
+      gate1: "PASS"
+      gate2: "PASS"
+      gate3: "PASS"
+      modified_files:
+        - "scripts/lint-promql-job-filter.sh"
+
+change_summary: |
+  Layer 0 완료:
+  - action #1: NaN 방어 패치 — 6개 rate 나눗셈 expr에 > 0 분모 가드 추가 → ever-overview.json (6줄)
+  - action #5: PromQL job 필터 lint 스크립트 생성 → scripts/lint-promql-job-filter.sh (신규 104줄)
+  Layer 1 완료:
+  - action #2: 중복 row 4개(Host/Database/Cache/Process) 삭제 + 유니크 패널 2개 이동 → ever-overview.json (20항목 삭제)
+  Layer 2 완료:
+  - action #3: KPI strip row + 5개 stat 패널 추가, 기존 패널 gridPos.y +4 시프트 → ever-overview.json
+  Layer 3 완료:
+  - action #4: Prometheus UP + Exporter Health stat 패널 2개를 KPI strip에 추가 → ever-overview.json
