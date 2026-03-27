@@ -57,6 +57,36 @@
 
 ---
 
+## AI 에셋 파이프라인 (GPU — Colab A100)
+
+아래 AI 파이프라인 스테이지는 Google Colab A100 환경에서 실행되며, 결과 GLB를 서버에 업로드한다. 서버 자체에는 GPU가 필요하지 않다.
+
+| 스테이지 | 역할 | 입력 | 출력 | Colab 노트북 |
+|----------|------|------|------|--------------|
+| **Trellis** (TRELLIS.2 4B) | 이미지 -> 3D 메쉬 생성 | 의류 정면 RGBA 이미지 | static textured GLB | `colab/trellis2/` |
+| **UniRig** | 자동 리깅 (52-joint skeleton + skinning) | static GLB (Trellis 출력) | rigged GLB (JOINTS_0 + WEIGHTS_0) | `colab/unirig/` |
+| **Masking** | 피부/배경 영역 제거 | rigged GLB (UniRig 출력) | masked rigged GLB (의류만 표시) | backend masking service |
+
+```
+의류 사진 (정면 RGBA)
+    |
+    v
+[Trellis] image -> 3D GLB (textured, static)
+    |
+    v
+[UniRig] static GLB -> rigged GLB (52-joint humanoid skeleton)
+    |
+    v
+[Masking] rigged GLB -> masked rigged GLB (clothing-only alpha)
+    |
+    v
+[서버 업로드] -> CDN 배포 -> 브라우저 WebAR 런타임
+```
+
+> **참고**: 이전에 검토되었던 SAM3D Body (126-joint), Blender 수작업 리깅, FLUX 이미지 생성 파이프라인은 폐기되었다. 현재 활성 경로는 위 3단계(Trellis -> UniRig -> Masking)이다.
+
+---
+
 ## 0. 사전 준비 (공통)
 
 ### 필수 소프트웨어

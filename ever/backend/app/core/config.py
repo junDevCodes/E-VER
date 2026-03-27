@@ -24,11 +24,9 @@ ASSETS_DIR = _resolve_path_from_env("ASSETS_DIR", PROJECT_ROOT / "data" / "asset
 GLB_DIR = ASSETS_DIR / "glb"
 RIGGED_DIR = ASSETS_DIR / "rigged"
 GARMENTS_ASSETS_DIR = ASSETS_DIR / "garments"
-BODY_PRESET_ASSETS_DIR = ASSETS_DIR / "body-presets"
 THUMBNAIL_ASSETS_DIR = ASSETS_DIR / "thumbnails"
 MEASUREMENT_DIR = PROJECT_ROOT / "measurement"
-AVATAR_ASSETS_DIR = ASSETS_DIR / "avatars"
-AVATAR_SOURCE_DIR = PROJECT_ROOT / "data" / "avatar-sources"
+BODY_PRESET_ASSETS_DIR = ASSETS_DIR / "body-presets"
 
 # 내부 에셋 랩 — /data/assets 밖에 격리
 INTERNAL_ASSET_LAB_DIR = _resolve_path_from_env(
@@ -45,10 +43,8 @@ def ensure_directories() -> None:
         GLB_DIR,
         RIGGED_DIR,
         GARMENTS_ASSETS_DIR,
-        BODY_PRESET_ASSETS_DIR,
         THUMBNAIL_ASSETS_DIR,
-        AVATAR_ASSETS_DIR,
-        AVATAR_SOURCE_DIR,
+        BODY_PRESET_ASSETS_DIR,
         INTERNAL_ASSET_LAB_DIR,
         INTERNAL_ASSET_LAB_JOBS_DIR,
     ):
@@ -98,52 +94,52 @@ class Settings(BaseSettings):
     google_oauth_userinfo_url: str = "https://openidconnect.googleapis.com/v1/userinfo"
     google_oauth_scope: str = "openid email profile"
 
-    # TRELLIS API 설정 (외부 GPU 서버 Image-to-3D)
-    trellis_api_url: str = ""
-    trellis_api_key: str = ""
-    trellis_timeout_seconds: int = 300
-    trellis_poll_interval_seconds: int = 5
+    # --- 3D 생성 파이프라인: Trellis → UniRig → Masking ---
     internal_generate_3d_enabled: bool = False
 
-    # TRELLIS provider 설정 ("" = disabled, "bearer" = 기존 job API, "gradio" = Colab Gradio)
-    trellis_provider: str = ""
-    trellis_gradio_url: str = ""
-    trellis_gradio_timeout_seconds: int = 300
-    trellis_gradio_download_timeout_seconds: int = 300
-
-    # flux2-tpose 설정 (Colab Gradio T-pose 정규화)
-    flux_tpose_api_url: str = ""
-    flux_tpose_timeout_seconds: int = 120
-
-    # 리깅 파이프라인 설정
-    rigging_provider: str = "blender"  # "blender" | "unirig"
-    blender_path: str = ""
-    rigging_scan_interval_seconds: int = 60
-    rigging_max_retries: int = 3
-    rigging_retry_face_reduction: float = 0.7
-    rigging_target_face_count: int = 5000
-
-    # UniRig 설정 (Colab Gradio auto-rigging)
-    unirig_gradio_url: str = ""
-    unirig_gradio_timeout_seconds: int = 900
-    unirig_gradio_download_timeout_seconds: int = 900
-    unirig_concurrency_limit: int = 1
-
-    # Clothing Masking 설정 (Gradio 의류 마스킹)
-    masking_gradio_url: str = ""
-    masking_gradio_timeout_seconds: int = 120
-
-    # TRELLIS 재시도 설정
+    # TRELLIS 설정 (FastAPI+ngrok 우선, Gradio fallback)
+    trellis_api_url: str = ""
+    trellis_api_key: str = ""
+    trellis_gradio_url: str = ""  # deprecated: trellis_api_url 사용 권장
+    trellis_submit_timeout_seconds: int = 30
+    trellis_poll_interval_seconds: int = 5
+    trellis_task_timeout_seconds: int = 300
+    trellis_download_timeout_seconds: int = 300
     trellis_max_retries: int = 3
     trellis_retry_backoff_base_seconds: int = 5
 
-    # 전체 파이프라인 최대 재시도 횟수 (백그라운드 스캐너 복구 시)
-    pipeline_max_retries: int = 3
+    # UniRig 설정 (FastAPI+ngrok 우선, Gradio fallback)
+    unirig_api_url: str = ""
+    unirig_api_key: str = ""
+    unirig_gradio_url: str = ""  # deprecated: unirig_api_url 사용 권장
+    unirig_submit_timeout_seconds: int = 30
+    unirig_poll_interval_seconds: int = 10
+    unirig_task_timeout_seconds: int = 900
+    unirig_download_timeout_seconds: int = 900
+    unirig_concurrency_limit: int = 1
 
-    # body-avatar
-    body_avatar_enabled: bool = False
-    sam3d_api_url: str = ""
-    sam3d_timeout_seconds: int = 180
+    # Clothing Masking 설정 (FastAPI+ngrok 우선, Gradio fallback)
+    masking_api_url: str = ""
+    masking_api_key: str = ""
+    masking_gradio_url: str = ""  # deprecated: masking_api_url 사용 권장
+    masking_submit_timeout_seconds: int = 30
+    masking_poll_interval_seconds: int = 5
+    masking_task_timeout_seconds: int = 120
+    masking_download_timeout_seconds: int = 120
+    masking_concurrency_limit: int = 2
+
+    # VTON FLUX 설정 (FastAPI+ngrok)
+    vton_flux_api_url: str = ""
+    vton_flux_api_key: str = ""
+    vton_flux_analyze_timeout_seconds: int = 60
+    vton_flux_submit_timeout_seconds: int = 30
+    vton_flux_poll_interval_seconds: int = 5
+    vton_flux_task_timeout_seconds: int = 120
+    vton_flux_download_timeout_seconds: int = 60
+
+    # 파이프라인 스캐너/재시도 설정
+    rigging_scan_interval_seconds: int = 60
+    pipeline_max_retries: int = 3
 
     # --- 내부 에셋 랩 ---
     internal_asset_lab_enabled: bool = False
@@ -164,44 +160,12 @@ class Settings(BaseSettings):
     # E2E 전용: register 응답에 이메일 인증 토큰 노출 (기본: 비활성)
     e2e_expose_verify_token: bool = False
 
-    @field_validator("trellis_provider")
+    @field_validator("unirig_concurrency_limit", "masking_concurrency_limit")
     @classmethod
-    def validate_trellis_provider(cls, value: str) -> str:
-        """TRELLIS_PROVIDER는 빈 문자열, bearer, gradio만 허용한다."""
-        allowed = {"", "bearer", "gradio"}
-        if value not in allowed:
-            raise ValueError(
-                f"TRELLIS_PROVIDER는 {allowed} 중 하나여야 합니다. "
-                f"현재 값: '{value}'"
-            )
-        return value
-
-    @field_validator("rigging_provider")
-    @classmethod
-    def validate_rigging_provider(cls, value: str) -> str:
-        """RIGGING_PROVIDER는 blender 또는 unirig만 허용한다."""
-        allowed = {"blender", "unirig"}
-        if value not in allowed:
-            raise ValueError(
-                f"RIGGING_PROVIDER는 {allowed} 중 하나여야 합니다. "
-                f"현재 값: '{value}'"
-            )
-        return value
-
-    @field_validator("unirig_concurrency_limit")
-    @classmethod
-    def validate_unirig_concurrency_limit(cls, value: int) -> int:
-        """UNIRIG_CONCURRENCY_LIMIT는 양수여야 한다."""
+    def validate_concurrency_limit(cls, value: int) -> int:
+        """동시성 제한 값은 양수여야 한다."""
         if value <= 0:
-            raise ValueError("UNIRIG_CONCURRENCY_LIMIT는 양수여야 합니다.")
-        return value
-
-    @field_validator("rigging_target_face_count")
-    @classmethod
-    def validate_target_face_count(cls, value: int) -> int:
-        """RIGGING_TARGET_FACE_COUNT는 양수여야 한다."""
-        if value <= 0:
-            raise ValueError("RIGGING_TARGET_FACE_COUNT는 양수여야 합니다.")
+            raise ValueError("동시성 제한 값은 양수여야 합니다.")
         return value
 
     @property

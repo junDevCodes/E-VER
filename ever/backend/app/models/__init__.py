@@ -7,7 +7,6 @@ from app.models.brand import Brand
 from app.models.favorite import favorites
 from app.models.fit_evaluation import FitEvaluation
 from app.models.fitting_session import FittingSession
-from app.models.generated_avatar import GeneratedAvatar
 from app.models.garment import Garment
 from app.models.garment_image import GarmentImage
 from app.models.garment_size import GarmentSize
@@ -28,7 +27,6 @@ __all__ = [
     "favorites",
     "FitEvaluation",
     "FittingSession",
-    "GeneratedAvatar",
     "Garment",
     "GarmentImage",
     "GarmentSize",

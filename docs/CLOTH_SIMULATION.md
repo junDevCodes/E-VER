@@ -21,8 +21,8 @@
 │                                                             │
 │  P0 (MVP): SkinnedMesh 본 바인딩 + LBS + Spring 보정          │
 │    → PoseMapper 본 회전으로 의류 SkinnedMesh 변형              │
-│    → MHR 126본 스켈레톤에 의류 바인딩                          │
-│    → 사이즈별(S~3XL) 독립 GLB 자동 선택                       │
+│    → UniRig 52-joint 리깅 스켈레톤에 의류 바인딩               │
+│    → 마스킹 처리된 리깅 GLB 로드                              │
 │    → 소매/밑단 Spring 보정으로 관성·흔들림 표현                │
 │                                                             │
 │  P0.5 (텍스처 디테일): Normal Map Animation                  │
@@ -56,8 +56,8 @@ MVP 필수로 포함한다. VAT(P2)는 특정 모션 시퀀스에 대한 고품�
 런타임 물리(LBS + Spring 보정)는 P0에 포함한다. Normal Map Animation은 P0.5이다.
 
 > **본 조작 규칙**: 본 스켈레톤 조작은 회전(rotation)만 허용한다. 본 스케일(scale) 및 위치(position) 변경은 금지한다. (root 본의 위치 이동만 예외)
-> **피팅 원칙**: 본 문서의 의류 변형은 body-first fitting 구조를 전제로 한다. 즉, 먼저 body preset 선택과 body mesh coarse morph를 수행하고, 그 결과 바디 위에 garment mesh를 사이즈(S~3XL) 기준으로 미세 조정한다. 목표는 가상 공간 연출이 아니라 실시간 영상에서 실제로 입은 것처럼 보이는 시각적 사실성이다.
-> **로드맵**: Level 2에서는 body morph + garment adjustment의 책임을 분리해 안정화를 우선한다. 이후 Level 3에서는 garment deformation 품질도 함께 끌어올려 신체 사실성과 의류 사실성을 동시에 높인다.
+> **피팅 원칙**: 본 문서의 의류 변형은 garment-first 구조를 전제로 한다. 에셋 파이프라인(Trellis -> UniRig -> Masking)이 생성한 마스킹 리깅 GLB를 런타임에서 직접 로드하여, 스켈레톤 포즈 드라이브만으로 의류를 변형한다. 별도 body mesh/body morph/body preset 단계는 없다.
+> **로드맵**: Level 2에서는 garment deformation 안정화를 우선한다. 이후 Level 3에서는 고급 deformation(VAT/garment-specific sim)과 occlusion/lighting을 강화한다.
 > **품질 목표**: 고사양 데스크톱의 상의 중심 캐주얼 룩에서는 P0+P0.5(+선택적 P2 VAT) 조합으로 거의 실사급에 근접한 라이브 피팅을 지향한다. 모바일은 같은 구조를 유지하되 품질 저감 폴백을 허용한다.
 > **적용 범위**: 초기 high-realism 보장 범위는 캐주얼 상의/상하의, 정면~3-쿼터 시점, 단일 사용자, 실내 조명 조건으로 한정한다.
 > **Level 3 우선순위 해석**: 의류 변형 고도화는 중요하지만, high-realism 인상에 더 큰 영향을 주는 `occlusion`과 `lighting`을 먼저 해결한 뒤 고급 deformation(VAT/garment-specific sim)을 강화한다.
@@ -68,16 +68,18 @@ MVP 필수로 포함한다. VAT(P2)는 특정 모션 시퀀스에 대한 고품�
 
 ### 2.1 개요
 
-MHR(Meta Human Rig) 126본 스켈레톤에 의류 glTF 메쉬를 바인딩하여,
-아바타 포즈 변경 시 의류가 자동으로 따라가도록 한다.
+UniRig 52-joint 스켈레톤으로 리깅된 의류 GLB를 로드하여,
+포즈 변경 시 의류가 자동으로 따라가도록 한다.
 LBS + Spring 보정으로 의류 변형을 구현하며,
 모든 디바이스에서 안정적인 성능을 보장한다.
 
-### 2.2 MHR 스켈레톤 → 의류 바인딩
+> **에셋 전제**: 런타임에 로드되는 GLB는 이미 Trellis -> UniRig -> Masking 파이프라인을 거쳐 리깅 + 마스킹이 완료된 상태이다.
 
-의류 메쉬는 MHR 126본 스켈레톤과 동일한 계층 구조를 공유한다.
-의류 glTF를 제작할 때 rigged_avatar.glb의 MHR 스켈레톤 기준으로 본 가중치를 설정하면,
-런타임에는 스켈레톤 참조만 교체하면 된다.
+### 2.2 UniRig 스켈레톤 → 의류 바인딩
+
+의류 메쉬는 UniRig 52-joint 스켈레톤 구조를 내장하고 있다.
+UniRig가 자동 생성한 스켈레톤과 per-vertex skinning weights가 GLB에 포함되어 있으므로,
+런타임에서는 GLB를 로드하면 바로 포즈 드라이브가 가능하다.
 
 ```typescript
 // 초기 바인딩 (GLB 최초 로드 시 1회)
@@ -100,44 +102,39 @@ function rebindGarmentSkeleton(
 }
 ```
 
-### 2.2b MHR 스켈레톤-의류 본 매핑 가이드
+### 2.2b UniRig 스켈레톤-의류 본 매핑 가이드
 
-의류 glTF의 본 이름은 MHR(Meta Human Rig) 본 이름과 일치해야 한다:
+UniRig가 자동 생성하는 52-joint 스켈레톤의 주요 본은 MediaPipe 랜드마크와 다음과 같이 매핑된다:
 
-| MHR 본 | 용도 | MediaPipe 매핑 소스 | 단계 |
-|--------|------|-------------------|------|
-| root | 전체 위치/회전 루트 | 23+24 중점 | MVP ✅ |
-| c_spine0~3 | 상체 기울기 | 11+12 중점 | MVP ✅ |
-| l_clavicle / l_uparm | 왼쪽 어깨 | 11 L shoulder | MVP ✅ |
-| l_lowarm | 왼쪽 팔꿈치 | 13 L elbow | MVP ✅ |
-| l_wrist | 왼쪽 손목 | 15 L wrist | MVP ✅ |
-| r_clavicle / r_uparm | 오른쪽 어깨 | 12 R shoulder | MVP ✅ |
-| r_lowarm | 오른쪽 팔꿈치 | 14 R elbow | MVP ✅ |
-| r_wrist | 오른쪽 손목 | 16 R wrist | MVP ✅ |
-| l_upleg | 왼쪽 힙 | 23 L hip | MVP ✅ |
-| l_lowleg | 왼쪽 무릎 | 25 L knee | MVP ✅ |
-| r_upleg | 오른쪽 힙 | 24 R hip | MVP ✅ |
-| r_lowleg | 오른쪽 무릎 | 26 R knee | MVP ✅ |
-| c_head | 머리 | 0 nose→head | MVP ✅ |
-| twist 본 44개 | 팔/몸통 회전 시 의류 변형 | (부모 본에서 보간) | MVP ✅ |
-| face 본 14개 | 향후 확장 | — | P2 |
+| UniRig Joint | 용도 | MediaPipe 매핑 소스 | 단계 |
+|--------------|------|-------------------|------|
+| root | 전체 위치/회전 루트 | 23+24 중점 | MVP |
+| spine (chain) | 상체 기울기 | 11+12 중점 | MVP |
+| l_shoulder / l_arm | 왼쪽 어깨 | 11 L shoulder | MVP |
+| l_forearm | 왼쪽 팔꿈치 | 13 L elbow | MVP |
+| l_hand | 왼쪽 손목 | 15 L wrist | MVP |
+| r_shoulder / r_arm | 오른쪽 어깨 | 12 R shoulder | MVP |
+| r_forearm | 오른쪽 팔꿈치 | 14 R elbow | MVP |
+| r_hand | 오른쪽 손목 | 16 R wrist | MVP |
+| l_upleg | 왼쪽 힙 | 23 L hip | MVP |
+| l_leg | 왼쪽 무릎 | 25 L knee | MVP |
+| r_upleg | 오른쪽 힙 | 24 R hip | MVP |
+| r_leg | 오른쪽 무릎 | 26 R knee | MVP |
+| head | 머리 | 0 nose→head | MVP |
 
-Blender에서 의류를 리깅할 때, rigged_avatar.glb의 MHR 아마추어를 임포트하여
-Weight Transfer(POLYINTERP_NEAREST)로 본 가중치를 전사한다.
+> UniRig는 입력 GLB에 대해 자동으로 스켈레톤과 skinning weights를 생성하므로, 별도 수작업 리깅이나 Weight Transfer가 불필요하다.
 
-### 2.3 본 가중치 전이 (Bone Weight Transfer)
+### 2.3 본 가중치 (UniRig 자동 생성)
 
-의류 메쉬에 본 가중치를 부여하는 두 가지 방법:
+UniRig의 Point Transformer V3 skinning 스테이지가 per-vertex bone weights를 자동 생성한다.
 
-**방법 1: 오프라인 가중치 전이 (권장)**
-- Blender에서 아바타 메쉬 → 의류 메쉬로 "Transfer Weights" 수행
-- 의류 glTF에 가중치가 포함된 상태로 내보내기
-- 런타임 비용 제로
-
-**방법 2: 런타임 가중치 계산**
-- 의류 버텍스에서 가장 가까운 아바타 버텍스의 가중치를 복사
-- 초기 로드 시 1회만 수행
-- 범용성은 높으나 로드 시간 증가
+**파이프라인 경로 (오프라인, Colab A100)**
+- Trellis가 생성한 static GLB를 UniRig에 입력
+- UniRig Stage 1: OPT-125M이 52-joint skeleton 예측
+- UniRig Stage 2: Point Transformer V3가 skinning weights 예측
+- UniRig Stage 3: bpy가 skeleton + weights를 원본 GLB에 merge
+- 결과: rigged GLB (JOINTS_0 + WEIGHTS_0 내장, UV/텍스처 보존)
+- 런타임 비용 제로 (오프라인에서 완료)
 
 ```typescript
 interface GarmentAsset {
@@ -146,17 +143,15 @@ interface GarmentAsset {
   garmentType: 'top' | 'bottom' | 'dress' | 'outer' | 'accessory'; // 치마는 bottom에 포함
 }
 
-// 의류 로드 및 MHR 아바타 바인딩
-async function loadAndBindGarment(
+// 리깅 완료된 의류 GLB 로드 (UniRig 스켈레톤 내장)
+async function loadRiggedGarment(
   garmentUrl: string,
-  avatarRoot: THREE.Object3D,
-  mhrSkeleton: THREE.Skeleton
+  avatarRoot: THREE.Object3D
 ): Promise<GarmentAsset> {
   const gltf = await loader.loadAsync(garmentUrl);
   const garmentMesh = gltf.scene.children[0] as THREE.SkinnedMesh;
 
-  // MHR 스켈레톤에 바인딩
-  bindGarmentToAvatar(garmentMesh, mhrSkeleton);
+  // UniRig 리깅 GLB는 스켈레톤이 내장되어 있으므로 별도 바인딩 불필요
 
   // 씬에 추가 (아바타는 visible=false, skeleton만 구동)
   avatarRoot.add(garmentMesh);
@@ -189,7 +184,7 @@ async function loadAndBindGarment(
 
 ### 2.5b Stage A 검증 기준 (상의 단독)
 
-초기 검증은 상의 단독 피팅으로 제한한다. 목적은 cloth simulation 자체보다 `body morph + garment adjustment + PoseMapper` 정합 문제를 먼저 제거하는 것이다.
+초기 검증은 상의 단독 피팅으로 제한한다. 목적은 cloth simulation 자체보다 `UniRig 리깅 GLB + PoseMapper` 정합 문제를 먼저 검증하는 것이다.
 
 | 카테고리 | 우선순위 | 주요 확인 항목 |
 |---------|---------|----------------|
@@ -243,62 +238,40 @@ Stage B는 상의+하의 동시 피팅에서 waist/hip 연결부와 2벌 동시 
 
 > 위 게이트를 통과하면 재킷/아우터, 원피스/스커트, robustness test로 확장한다.
 
-### 2.6 사이즈별 독립 GLB 및 시뮬레이션 파라미터
+### 2.6 마스킹 리깅 GLB
 
-> FitType 3-variant(slim/regular/oversize) 시스템을 폐기하고,
-> 사이즈별(S~3XL) 독립 GLB를 사용한다. 각 사이즈는 Lattice Modifier(6×4×4)로
-> rigged_avatar.glb 기준 비균일 변형하여 생성한다. 본 스케일링은 근본적으로
-> 부정확하므로 채택하지 않는다. (archive.md §12 참조)
+> Per-size 독립 GLB(S~3XL) 및 FitType 3-variant 시스템은 폐기되었다.
+> 현재 에셋 파이프라인은 의류 사진 1장에서 단일 마스킹 리깅 GLB를 생성한다.
+> 파이프라인: Trellis (3D 생성) -> UniRig (52-joint 리깅) -> Masking (피부/배경 제거)
 
-#### 사이즈별 GLB 선택 로직
-
-사용자의 신체 측정 결과에 따라 사이즈 매칭 알고리즘(archive.md §13)이
-최적 사이즈를 결정하고, 해당 사이즈의 독립 GLB를 로드한다.
+#### 마스킹 리깅 GLB 로드
 
 ```typescript
-type SizeLabel = 'S' | 'M' | 'L' | 'XL' | '2XL' | '3XL';
-
-interface SizeGLBConfig {
-  sizeLabel: SizeLabel;
-  modelUrl: string;           // 사이즈별 독립 GLB URL
-  normalMapIntensity: number; // 노멀맵 강도 (0~1)
-}
-
-async function loadSizeGLB(
-  sizeLabel: SizeLabel,
-  garmentId: string,
-  mhrSkeleton: THREE.Skeleton
+async function loadMaskedRiggedGLB(
+  garmentId: string
 ): Promise<GarmentAsset> {
-  const modelUrl = `/assets/garments/${garmentId}/${sizeLabel}.glb`;
+  const modelUrl = `/assets/garments/${garmentId}/masked_rigged.glb`;
   const gltf = await loader.loadAsync(modelUrl);
   const garmentMesh = gltf.scene.children[0] as THREE.SkinnedMesh;
 
-  // MHR 스켈레톤에 바인딩
-  garmentMesh.bind(mhrSkeleton);
+  // UniRig 리깅 GLB는 스켈레톤이 내장되어 있으므로 별도 바인딩 불필요
 
   return {
     mesh: garmentMesh,
-    sizeLabel,
     pinBones: gltf.userData.pinBones ?? [],
     garmentType: gltf.userData.garmentType ?? 'top',
   };
 }
 ```
 
-#### 사이즈별 GLB 특성
+#### 에셋 특성
 
-| 사이즈 | Lattice 변형 | 노멀맵 강도 | 설명 |
-|--------|-------------|-----------|------|
-| S | 기준 대비 축소 | 0.8 | 작은 사이즈, 의류-바디 간격 좁음 → 주름 강조 |
-| M | 기준 (rigged_avatar 기준) | 0.6 | 기준 사이즈 (Lattice 원본) |
-| L | 기준 대비 확대 | 0.5 | 의류-바디 간격 약간 넓음 |
-| XL | 기준 대비 확대 | 0.4 | 의류-바디 간격 넓음 |
-| 2XL | 기준 대비 확대 + 허용 오차 확장 | 0.3 | 의류-바디 간격 넓음, 허용 오차 확장 |
-| 3XL | 기준 대비 확대 + 허용 오차 확장 | 0.3 | 최대 사이즈, 의류-바디 간격 가장 넓음 |
-
-> **참고**: 각 사이즈 GLB는 Blender Lattice Modifier(6×4×4)로 비균일 변형되어
-> 어깨/가슴/허리/힙 비율이 사이즈별로 독립적으로 조정된다.
-> 2XL/3XL은 사이즈 차트 기반 역산 허용 오차가 확장된다 (archive.md §13 참조).
+| 속성 | 값 | 비고 |
+|------|---|------|
+| 스켈레톤 | UniRig 52-joint | 자동 생성, humanoid 구조 |
+| Skinning | JOINTS_0 + WEIGHTS_0 내장 | per-vertex weights |
+| 마스킹 | 피부/배경 제거 (alpha) | Masking 파이프라인 |
+| UV/텍스처 | 보존 | UniRig merge stage |
 
 ---
 
@@ -504,17 +477,17 @@ interface SpringNode {
   damping: number;         // 감쇠 계수 (0~1)
 }
 
-// MHR 스켈레톤에서 Spring 보정 대상 본 조회
+// UniRig 스켈레톤에서 Spring 보정 대상 본 조회
 function createSpringNodes(
-  mhrSkeleton: THREE.Skeleton,
+  unirigSkeleton: THREE.Skeleton,
   garmentType: GarmentAsset['garmentType']
 ): SpringNode[] {
   const freeZoneBones = FREE_ZONE_BONES[garmentType]; // 소매 끝단, 밑단 등
   return freeZoneBones.map(boneName => {
-    const bone = mhrSkeleton.getBoneByName(boneName);
+    const bone = unirigSkeleton.getBoneByName(boneName);
     if (!bone) return null;
     return {
-      boneIndex: mhrSkeleton.bones.indexOf(bone),
+      boneIndex: unirigSkeleton.bones.indexOf(bone),
       restOffset: new THREE.Vector3(),
       velocity: new THREE.Vector3(),
       stiffness: 0.3,
@@ -812,8 +785,8 @@ P0(실측 + 실시간 + 물리) 위에 텍스처 디테일을 추가하기 위�
 
 > **MVP 제작 전략**:
 > - Stage A 착수 시점에는 의류 타입별 generic 노멀맵 1세트를 최소 기준으로 준비한다.
-> - Launch 전 품질 고정 단계에서 우선 의류 5벌에 대해 2~4장 preset 세트로 확장한다.
-> - 베이킹 자동화 일정이 밀릴 경우, Launch 합격 기준은 `generic preset + 사이즈별 강도 조절` 조합으로 먼저 맞추고 이후 per-garment 세트를 보강한다.
+> - Launch 전 품질 고정 단계에서 우선 의류 5벌에 대해 2~4장 노멀맵 세트로 확장한다.
+> - 베이킹 자동화 일정이 밀릴 경우, Launch 합격 기준은 `generic 노멀맵 + 강도 조절` 조합으로 먼저 맞추고 이후 per-garment 세트를 보강한다.
 
 | 의류 타입 | 노멀맵 수 | 변화 영역 | 설명 |
 |----------|----------|----------|------|
@@ -1184,7 +1157,7 @@ class PhysicsScheduler {
 
 | 리소스 | 예상 크기 | 관리 전략 |
 |--------|----------|----------|
-| MHR 아바타 (rigged_avatar.glb) | 5~15MB | 초기 1회 로드, 캐시. visible=false (skeleton만 구동) |
+| 마스킹 리깅 의류 GLB | 1~5MB | Draco 압축, 온디맨드 로드. UniRig 52-joint 스켈레톤 내장 |
 | 의류 메쉬 (사이즈별 GLB) | 1~5MB | Draco 압축, 온디맨드 로드 |
 | VAT 텍스처 | 2~10MB/모션 | KTX2 압축, 필요 모션만 로드 |
 | 노멀맵 프리셋 | 0.5~1MB/장 | KTX2 압축, 의류 로드 시 함께 |

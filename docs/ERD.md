@@ -1,16 +1,34 @@
 # 데이터베이스 스키마 설계 (ERD)
 
 > Ever v2 WebAR — PostgreSQL 16 데이터베이스 스키마
-> **문서 버전**: 3.5
-> **최종 갱신**: 2026-03-17
-> **변경 사유**: v3.4 + GPU 파이프라인 에셋 저장 지원 (generated_avatars 테이블 추가, garment_images T-Pose 타입 확장, fitting_sessions AI 아바타 FK 추가)
-> **스키마 권위 문서**: Launch MVP 기준 DB 단일 진실원본 + Post-MVP 2D 이미지 시착 확장
+> **문서 버전**: 4.0
+> **최종 갱신**: 2026-03-27
+> **변경 사유**: v3.5 → v4.0 Full-Body VTON 파이프라인 정합 (generated_avatars 테이블 삭제, body_presets taxonomy 재정의, garment_images VTON 타입 통합, fitting_sessions body_preset_id/body_profile_id/measurement_id FK 유지, body_measurements/fit_evaluations ORM 활성, 2D 이미지 시착 테이블 아카이브)
+> **스키마 권위 문서**: Launch MVP 기준 DB 단일 진실원본
 
 ---
 
 ## 0. 변경 이력
 
-### v3.4 → v3.5 변경 이력
+### v3.5 → v4.0 변경 이력 (Full-Body VTON 파이프라인 정합)
+
+| 항목 | v3.5 (이전) | v4.0 (현재) | 사유 |
+|------|------------|------------|------|
+| generated_avatars | 테이블 존재 (user_id UNIQUE, 1:1) | **삭제** | Full-Body VTON 파이프라인에서 개인화 아바타 불필요 — 3D 메쉬 생성을 Trellis/UniRig로 대체하여 사용자별 아바타를 DB에 보존할 이유 없음 |
+| body_presets | 테이블 존재 (gender+size 단순 격자) | **ACTIVE (taxonomy 재정의)** | taxonomy 기반 시드 프리셋(preset_id, base_gender, size_band, upper_body_silhouette, torso_or_pelvis_profile + 12 측정 차원)으로 재정의. 피팅 세션에서 body_preset_id FK로 참조 |
+| body_measurements | Core MVP 테이블 | **ACTIVE** | 세션 기반 신체 측정 저장. ORM 및 API 라우터 구현됨 |
+| fit_evaluations | Core MVP 테이블 | **ACTIVE (ORM only)** | ORM 활성 상태이나 전용 API 라우터 미구현. 향후 사이즈 추천 확장 시 API 추가 예정 |
+| fitting_sessions.body_preset_id | FK → body_presets(id) | **유지** | taxonomy 프리셋 기반 피팅 세션 연결 |
+| fitting_sessions.generated_avatar_id | FK → generated_avatars(id) | **삭제** | generated_avatars 테이블 삭제에 따른 FK 제거 |
+| fitting_sessions.measurement_id | FK → body_measurements(id) | **유지** | 세션별 신체 측정 연결 (use_alter=True) |
+| fitting_sessions.body_profile_id | FK → user_body_profiles(id) | **유지** | 저장된 신체 프로필 기반 피팅 세션 |
+| garment_images.image_type | `tpose_front`, `tpose_back` 포함 | `tpose_front`/`tpose_back` 제거, **`vton_fullbody`** 추가 | T-Pose 분리 이미지 대신 Full-Body VTON 합성 결과를 내부 타입으로 사용 |
+| image_fitting_sessions | Post-MVP 테이블 | **Archived** | 2D 이미지 시착 경로가 Full-Body VTON으로 통합되어 별도 테이블 불필요 |
+| image_fit_analyses | Post-MVP 테이블 | **Archived** | image_fitting_sessions 아카이브에 따라 함께 아카이브 |
+| garment_attributes | Post-MVP 테이블 | **Archived** | Fashionpedia 속성 캐싱이 VTON 파이프라인에서 불필요 |
+| garments.image_fit_status | `none/available/disabled` | **삭제** | 2D 이미지 시착 아카이브에 따라 제거 |
+
+### v3.4 → v3.5 변경 이력 (참고용 — v4.0에서 대부분 삭제/변경됨)
 
 | 항목 | v3.4 (이전) | v3.5 (현재) | 사유 |
 |------|------------|------------|------|
@@ -47,15 +65,15 @@
 | 문서 상태 | 마이그레이션 순서 섹션에 merge conflict 흔적 존재 | 충돌 제거 및 최종 순서 확정 | 구현 계약 문서 신뢰성 회복 |
 | 문서 운영 | 암묵적 권위 문서 | Launch MVP DB 단일 진실원본 명시 | API/설계 문서와의 역할 구분 명확화 |
 
-### ⚠️ 백엔드 ORM 구현 현황 (2026-03-11 기준)
+### ⚠️ 백엔드 ORM 구현 현황 (2026-03-27 기준)
 
-> **ERD v3에 정의된 16개 테이블 중 3개만 ORM 구현 완료** (users, garments, measurements).
-> 나머지 13개 테이블 미구현. PK 타입도 ORM `int` vs ERD `UUID`로 불일치.
+> **ERD v4.0 Core MVP 15개 테이블 중 3개만 ORM 구현 완료** (users, garments, garment_sizes — v1 수준).
+> 나머지 12개 Core MVP 테이블 미구현. PK 타입도 ORM `int` vs ERD `UUID`로 불일치.
 > Alembic 마이그레이션 생성 시 아래 우선순위로 진행:
 > 1. users (UUID PK + role/brand_id 추가) → 2. user_credentials → 3. brands
-> → 4. garments (brand_id FK) → 5. garment_sizes → 6. garment_variants
-> → 7. body_measurements (좌우 분리 + method/confidence) → 8. fitting_sessions
-> → 9. fit_evaluations → 10. 나머지 (favorites, body_presets, sdk_configs, refresh_tokens 등)
+> → 4. garments (brand_id FK, image_fit_status 삭제) → 5. garment_images (vton_fullbody) → 6. garment_sizes → 7. garment_variants
+> → 8. fitting_sessions (간소화) → 9. 나머지 (favorites, sdk_configs, refresh_tokens 등)
+> body_presets는 ACTIVE (taxonomy 재정의), body_measurements/fit_evaluations는 ACTIVE, generated_avatars는 삭제.
 
 ### v3.0 → v3.1 변경 이력
 
@@ -82,7 +100,7 @@
 |------|----------|----------|------|
 | garment_variants 치수 | 치수 8개 컬럼 직접 포함 | `garment_sizes` 테이블 분리 (2NF 정규화) | 같은 사이즈·핏이면 색상과 무관하게 치수 동일 — 중복 제거 |
 | asset_status 상태값 | 6개 (pending/generating/rigging/optimizing/ready/failed) | 4개 (pending/processing/ready/failed) | Launch 카탈로그 온보딩은 공개 상태값 4개만 사용하고 세부 phase는 내부 trace로 분리 |
-| body_presets 구조 | gender+size 단순 격자 | SAM3DBody shape_params 사용자별 캐시 (archive.md §14) | 정적 12종 → 개인화 SAM3DBody 45차원 캐시 |
+| body_presets 구조 | gender+size 단순 격자 | taxonomy 기반 시드 프리셋 (preset_id, base_gender, size_band, upper_body_silhouette, torso_or_pelvis_profile) | 12종 taxonomy anchor + 9 측정 차원으로 재설계 |
 | garments 필드 | 기본 필드만 | `material`, `price`, `external_url` 추가 | FR-003-04 가격·소재, 쇼핑몰 딥링크 반영 |
 | 태그 검색 | 미지원 | `tags`, `garment_tags` 테이블 추가 | FR-003-05 태그 기반 검색 반영 |
 | users 필드 | 기본 필드만 | `last_login_at` 추가 | FR-006-04 대시보드 마지막 접속 조회 반영 |
@@ -97,12 +115,6 @@
 brands ──< garments ──< garment_images
                │
                ├──< garment_sizes ──< garment_variants     (3D 전용)
-               │         │
-               │         ├──< fit_evaluations               (3D 핏 평가)
-               │         │
-               │         └──< image_fit_analyses             (2D 핏 분석) ★ Post-MVP
-               │
-               ├──< garment_attributes                       ★ Post-MVP (1:1, Fashionpedia 속성)
                │
                └──< garment_tags >── tags
 
@@ -114,28 +126,26 @@ users ──< user_credentials (이메일/비밀번호 인증)
   │
   ├──< favorites >── garments
   │
-  ├──< fitting_sessions >── garment_variants                 (3D AR 세션)
-  │         │
-  │         ├── body_presets (참조)
-  │         ├── user_body_profiles (참조, 선택)
-  │         │
-  │         └──< body_measurements ──< fit_evaluations
-  │
-  ├──< image_fitting_sessions ──< image_fit_analyses         ★ Post-MVP (2D 시착 세션)
-  │         │
-  │         └──> garments
-  │
-  ├──< generated_avatars (1:0..1)                             ★ v3.5 신규
+  ├──< fitting_sessions >── garment_variants                 (3D AR / VTON 세션)
   │
   └──< refresh_tokens
 
 brands ──< sdk_configs ──< fitting_sessions (선택)
+
+body_presets ──< fitting_sessions (body_preset_id FK)
+
+fitting_sessions ──< body_measurements ──< fit_evaluations
+
+─── Archived ──────────────────────────────────────────────
+image_fitting_sessions, image_fit_analyses, garment_attributes
+generated_avatars
 ```
 
 ### 관계 설명
 
+**Core MVP (v4.0)**:
 - `brands` → `garments` (1:N) — 브랜드가 의류를 등록
-- `garments` → `garment_images` (1:N) — 의류 다각도 이미지
+- `garments` → `garment_images` (1:N) — 의류 다각도 이미지 + VTON 합성 결과
 - `garments` → `garment_sizes` (1:N) — 의류별 사이즈·핏 치수 (**정규화 핵심**)
 - `garment_sizes` → `garment_variants` (1:N) — 같은 사이즈에 색상·패턴 변형 (**Composite FK**: 같은 garment 소속 강제)
 - `garments` → `garment_tags` → `tags` (N:M) — 의류 태그
@@ -143,27 +153,24 @@ brands ──< sdk_configs ──< fitting_sessions (선택)
 - `users` → `user_oauth_accounts` (1:N) — OAuth 공급자별 계정 연동 (Google 등)
 - `users` → `user_body_profiles` (1:N) — 사용자 신체 프로필 (다중 프로필 지원)
 - `users` ↔ `garments` via `favorites` (N:M) — 즐겨찾기
-- `users` → `fitting_sessions` (1:N) — 피팅 세션
-- `fitting_sessions` → `body_measurements` (1:N) — 신체 측정
-- `body_measurements` + `garment_sizes` → `fit_evaluations` — 핏 평가
+- `users` → `fitting_sessions` (1:N) — 피팅 세션 (3D AR / VTON)
 - `users` → `refresh_tokens` (1:N) — JWT 토큰 관리
 - `brands` → `sdk_configs` (1:N) — SDK 클라이언트 설정
-- `garments` → `garment_attributes` (1:0..1) — Fashionpedia 속성 캐싱 (**Post-MVP**)
-- `users` → `image_fitting_sessions` (1:N) — 2D 이미지 시착 세션 (**Post-MVP**)
-- `image_fitting_sessions` → `image_fit_analyses` (1:N) — Ease 기반 핏 분석 결과 (**Post-MVP**)
-- `image_fit_analyses` → `garment_sizes` — 분석 대상 사이즈 참조 (기존 테이블 공유)
-- `users` → `generated_avatars` (1:0..1) — SAM 3D Body 개인화 아바타 (v3.5 신규, user_id UNIQUE)
 
-> **공유 에셋 원칙**: `garment_images`는 3D `asset_status` 파이프라인과 2D `image_fit_status` 파이프라인이 함께 사용하는 canonical source asset이다.
-> 같은 업로드 이미지를 3D 에셋 생성/검수, 2D 속성 인식, 프론트엔드 2D 보조 화면에서 공용 사용하고, 두 경로의 가용 상태만 별도로 관리한다.
+**Active (body/measurement/evaluation)**:
+- `body_presets` → `fitting_sessions` (1:N) — taxonomy 프리셋 기반 피팅
+- `fitting_sessions` → `body_measurements` (1:N) — 세션 기반 신체 측정
+- `body_measurements` + `garment_sizes` → `fit_evaluations` — 핏 평가 (ORM 활성, API 라우터 미구현)
+
+**Archived (v4.0에서 삭제)**:
+- ~~`users` → `generated_avatars` (1:0..1)~~ — 삭제 (Full-Body VTON으로 대체)
+- ~~`users` → `image_fitting_sessions` (1:N)~~ — 아카이브 (2D 시착이 VTON으로 통합)
+- ~~`image_fitting_sessions` → `image_fit_analyses` (1:N)~~ — 아카이브
+- ~~`garments` → `garment_attributes` (1:0..1)~~ — 아카이브
 
 > **교차 무결성 (Composite FK)**: v3.1에서 추가. 같은 부모 소속을 강제한다.
 > - `garment_variants.(garment_id, garment_size_id)` → `garment_sizes.(garment_id, id)` — 같은 garment 소속 강제
 > - `fitting_sessions.(garment_id, variant_id)` → `garment_variants.(garment_id, id)` — 같은 garment 소속 강제
-> - `fitting_sessions.(user_id, body_profile_id)` → `user_body_profiles.(user_id, id)` — 같은 user 소속 강제
-> - `fitting_sessions.(id, measurement_id)` → `body_measurements.(session_id, id)` — 같은 session 소속 강제
-> - `image_fit_analyses.(session_id, garment_id)` → `image_fitting_sessions.(id, garment_id)` — 같은 image fitting session의 garment 강제
-> - `image_fit_analyses.(garment_id, garment_size_id)` → `garment_sizes.(garment_id, id)` — 같은 garment 소속 size 강제
 
 > **게스트(비로그인) 사용자**: DB에 user 레코드를 생성하지 않는다.
 > `fitting_sessions.user_id = NULL`로 세션을 생성하며, 피팅/측정은 가능하지만
@@ -361,7 +368,6 @@ CREATE TABLE refresh_tokens (
 | model_url | VARCHAR(500) | - | 기본 3D 모델 URL (glTF/GLB, 에셋 생성 완료 후 설정) |
 | asset_status | VARCHAR(20) | NOT NULL, DEFAULT 'pending', CHECK | 3D 에셋 생성 상태 |
 | asset_error_message | TEXT | - | 3D 에셋 생성 실패 사유 |
-| image_fit_status | VARCHAR(20) | NOT NULL, DEFAULT 'none', CHECK | 2D 이미지 시착 지원 상태 (Post-MVP) |
 | is_active | BOOLEAN | NOT NULL, DEFAULT TRUE | 활성화 여부 (소프트 삭제용) |
 | created_at | TIMESTAMPTZ | DEFAULT NOW() | 생성 일시 |
 | updated_at | TIMESTAMPTZ | DEFAULT NOW() | 수정 일시 |
@@ -371,11 +377,6 @@ CREATE TABLE refresh_tokens (
 - `processing`: 에셋 처리 중
 - `ready`: 3D 에셋 준비 완료
 - `failed`: 생성 실패 (asset_error_message에 원인 저장)
-
-`image_fit_status` 상태 (Post-MVP 2D 이미지 시착):
-- `none`: 2D 시착 미지원 (속성 미인식 또는 사이즈 차트 없음)
-- `available`: 2D 시착 가능 (Fashionpedia 속성 인식 완료 + 사이즈 차트 존재)
-- `disabled`: 관리자가 수동 비활성화
 
 ```sql
 CREATE TABLE garments (
@@ -395,9 +396,6 @@ CREATE TABLE garments (
         asset_status IN ('pending', 'processing', 'ready', 'failed')
     ),
     asset_error_message TEXT,
-    image_fit_status VARCHAR(20) NOT NULL DEFAULT 'none' CHECK (
-        image_fit_status IN ('none', 'available', 'disabled')
-    ),
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
     created_at TIMESTAMPTZ DEFAULT NOW(),
     updated_at TIMESTAMPTZ DEFAULT NOW(),
@@ -409,8 +407,8 @@ CREATE TABLE garments (
 
 ### garment_images — 상품 이미지 (다각도)
 
-> `garment_images`는 **3D/2D 공용 원본 에셋**이다.
-> 같은 업로드 이미지를 3D GLB 생성/검수, 2D Fashionpedia 속성 인식, 2D 보조 시착 프롬프트 참조 이미지로 함께 사용한다.
+> `garment_images`는 **3D 파이프라인 공용 원본 에셋**이다.
+> 같은 업로드 이미지를 3D GLB 생성/검수, Full-Body VTON 합성 결과 저장, 프론트엔드 2D 보조 화면에서 공용 사용한다.
 
 | 컬럼 | 타입 | 제약조건 | 설명 |
 |------|------|----------|------|
@@ -429,7 +427,7 @@ CREATE TABLE garment_images (
     garment_id UUID NOT NULL REFERENCES garments(id) ON DELETE CASCADE,
     image_url VARCHAR(500) NOT NULL,
     image_type VARCHAR(30) NOT NULL CHECK (
-        image_type IN ('front', 'back', 'side_left', 'side_right', 'detail', 'multi_angle', 'flat_lay', 'tpose_front', 'tpose_back')
+        image_type IN ('front', 'back', 'side_left', 'side_right', 'detail', 'multi_angle', 'flat_lay', 'vton_fullbody')
     ),
     sort_order INTEGER NOT NULL DEFAULT 0 CHECK (sort_order >= 0),
     is_primary BOOLEAN NOT NULL DEFAULT FALSE,
@@ -602,54 +600,33 @@ CREATE TABLE favorites (
 
 ---
 
-### body_presets — 바디 프리셋 (SAM3DBody shape_params 캐시)
+### body_presets — taxonomy 기반 시드 프리셋 (ACTIVE)
 
-> 정적 12종 프리셋 → SAM3DBody shape_params 사용자별 캐시.
-> 이전 taxonomy 기반 12종(gender x silhouette x profile)은 폐기하고,
-> SAM3DBody shape_params(45차원)를 사용자별로 캐싱한다.
-> 용도: 개인화 바디 메쉬 재생성 시 GPU 재추론 없이 즉시 복원.
+> taxonomy 기반 시스템 공통 프리셋이다 (사용자 FK 없음).
+> base_gender + size_band + upper_body_silhouette + torso_or_pelvis_profile 조합으로 고유 식별한다.
+> 9개 측정 차원(height_cm, chest_cm, waist_cm, hip_cm, shoulder_width_cm, arm_length_cm, inseam_cm, torso_length_cm, neck_to_hip_cm)을 포함한다.
+> fitting_sessions.body_preset_id FK로 참조된다.
 
 | 컬럼 | 타입 | 제약조건 | 설명 |
 |------|------|----------|------|
 | id | UUID | PK, DEFAULT gen_random_uuid() | 프리셋 고유 ID |
-| user_id | UUID | FK → users(id) ON DELETE CASCADE, NOT NULL | 사용자 ID (캐시 소유자) |
-| source | VARCHAR(20) | NOT NULL, DEFAULT 'sam3d_body', CHECK | 소스 (sam3d_body/default) |
-| base_gender | VARCHAR(10) | NOT NULL, CHECK | 기본 성별 (male/female) |
-| shape_params | JSONB | NOT NULL | SAM3DBody 45-dimension shape parameters |
-| model_url | VARCHAR(500) | NOT NULL | 3D 바디 모델 URL (.glb) |
+| preset_id | VARCHAR(80) | UNIQUE, NOT NULL | 프리셋 식별자 (taxonomy slug) |
+| base_gender | VARCHAR(10) | NOT NULL, CHECK (male/female) | 기본 성별 |
+| size_band | VARCHAR(10) | NOT NULL, CHECK (XS/S/M/L/XL/XXL) | 사이즈 밴드 |
+| upper_body_silhouette | VARCHAR(20) | NOT NULL, CHECK (narrow/balanced/broad) | 상체 실루엣 |
+| torso_or_pelvis_profile | VARCHAR(20) | NOT NULL, CHECK (tapered/balanced/full) | 몸통/골반 프로필 |
+| model_url | VARCHAR(500) | NOT NULL | GLB 모델 URL |
 | height_cm | NUMERIC(5,1) | NOT NULL | 키 (cm) |
-| chest_circumference_cm | NUMERIC(5,1) | NOT NULL | 가슴둘레 (cm) |
-| waist_circumference_cm | NUMERIC(5,1) | NOT NULL | 허리 둘레 (cm) |
-| hip_circumference_cm | NUMERIC(5,1) | NOT NULL | 엉덩이 둘레 (cm) |
-| shoulder_width_cm | NUMERIC(5,1) | NOT NULL | 어깨 너비 (cm) |
-| arm_length_cm | NUMERIC(5,1) | NOT NULL | 팔길이 (cm) |
-| inseam_cm | NUMERIC(5,1) | NOT NULL | 다리안쪽 길이 (cm) |
+| chest_cm | NUMERIC(5,1) | NOT NULL | 가슴둘레 (cm) |
+| waist_cm | NUMERIC(5,1) | NOT NULL | 허리둘레 (cm) |
+| hip_cm | NUMERIC(5,1) | NOT NULL | 힙둘레 (cm) |
+| shoulder_width_cm | NUMERIC(5,1) | NOT NULL | 어깨너비 (cm) |
+| arm_length_cm | NUMERIC(5,1) | NOT NULL | 팔 길이 (cm) |
+| inseam_cm | NUMERIC(5,1) | NOT NULL | 인심 (cm) |
 | torso_length_cm | NUMERIC(5,1) | NOT NULL | 몸통 길이 (cm) |
 | neck_to_hip_cm | NUMERIC(5,1) | NOT NULL | 목-힙 길이 (cm) |
 | created_at | TIMESTAMPTZ | DEFAULT NOW() | 생성 일시 |
 | updated_at | TIMESTAMPTZ | DEFAULT NOW() | 수정 일시 |
-
-```sql
-CREATE TABLE body_presets (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    source VARCHAR(20) NOT NULL DEFAULT 'sam3d_body' CHECK (source IN ('sam3d_body', 'default')),
-    base_gender VARCHAR(10) NOT NULL CHECK (base_gender IN ('male', 'female')),
-    shape_params JSONB NOT NULL,
-    model_url VARCHAR(500) NOT NULL,
-    height_cm NUMERIC(5,1) NOT NULL,
-    chest_circumference_cm NUMERIC(5,1) NOT NULL,
-    waist_circumference_cm NUMERIC(5,1) NOT NULL,
-    hip_circumference_cm NUMERIC(5,1) NOT NULL,
-    shoulder_width_cm NUMERIC(5,1) NOT NULL,
-    arm_length_cm NUMERIC(5,1) NOT NULL,
-    inseam_cm NUMERIC(5,1) NOT NULL,
-    torso_length_cm NUMERIC(5,1) NOT NULL,
-    neck_to_hip_cm NUMERIC(5,1) NOT NULL,
-    created_at TIMESTAMPTZ DEFAULT NOW(),
-    updated_at TIMESTAMPTZ DEFAULT NOW()
-);
-```
 
 ---
 
@@ -660,7 +637,7 @@ CREATE TABLE body_presets (
 > 한 사용자가 여러 프로필을 보유할 수 있으며(예: 시기별 측정), `is_default`로 기본 프로필을 지정한다.
 > 모든 길이 단위는 **cm**, 체중은 **kg**이다.
 > 향후 측정 항목 추가 시 컬럼을 확장한다 (NULL 허용 설계).
-> **Launch 범위 메모**: 테이블은 선행 설계에 포함하지만, 별도 `user_body_profiles` CRUD API는 Launch MVP에 포함하지 않는다. Launch에서는 `body_measurements`와 `body_preset_id` 중심으로 동작하고, `body_profile_id`는 Post-MVP 확장용 reserved FK로 둔다.
+> **현황**: user_body_profiles ORM 및 CRUD API가 활성 상태이다. fitting_sessions.body_profile_id FK가 유지되어 저장된 신체 프로필 기반 피팅 세션을 지원한다.
 
 | 컬럼 | 타입 | 제약조건 | 설명 |
 |------|------|----------|------|
@@ -716,55 +693,11 @@ CREATE UNIQUE INDEX uq_user_body_profiles_default ON user_body_profiles(user_id)
 
 ---
 
-### generated_avatars — AI 개인화 아바타 (SAM 3D Body)
+### ~~generated_avatars~~ — 삭제됨 (v4.0)
 
-> SAM 3D Body 기반으로 사용자 전신 사진에서 생성한 개인화 리깅 GLB 아바타.
-> 유저당 최대 1개 (`user_id UNIQUE`). 재생성 시 기존 레코드를 UPDATE한다.
-> `shape_params`(JSONB, 45차원)를 보존하여 사진 재업로드 없이 아바타 재생성이 가능하다.
-> Post-Launch/internal 경로에서 사용하며, Launch MVP에서는 정적 `body_presets`를 우선한다.
-
-| 컬럼 | 타입 | 제약조건 | 설명 |
-|------|------|----------|------|
-| id | UUID | PK, DEFAULT gen_random_uuid() | 아바타 고유 ID |
-| user_id | UUID | FK → users(id) ON DELETE CASCADE, UNIQUE, NOT NULL | 소속 사용자 (유저당 1개) |
-| source_photo_url | VARCHAR(500) | NOT NULL | 입력 전신 사진 경로 |
-| avatar_url | VARCHAR(500) | - | 생성된 GLB 파일 경로 |
-| status | VARCHAR(20) | NOT NULL, DEFAULT 'pending', CHECK | 생성 상태 (pending/processing/ready/failed) |
-| method | VARCHAR(20) | CHECK | 생성 방식 (personalized/stock) |
-| shape_params | JSONB | - | SAM 3D Body 45차원 shape 파라미터 (재생성용) |
-| vertices | INTEGER | - | 메쉬 정점 수 |
-| joints | INTEGER | - | 관절 수 |
-| skinning_verified | BOOLEAN | - | 스키닝 검증 통과 여부 |
-| file_size_kb | INTEGER | - | GLB 파일 크기 (KB) |
-| elapsed_seconds | FLOAT | - | 생성 소요 시간 (초) |
-| error_message | TEXT | - | 실패 시 사유 |
-| created_at | TIMESTAMPTZ | DEFAULT NOW() | 생성 일시 |
-| updated_at | TIMESTAMPTZ | DEFAULT NOW() | 수정 일시 |
-
-```sql
-CREATE TABLE generated_avatars (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    user_id UUID NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
-    source_photo_url VARCHAR(500) NOT NULL,
-    avatar_url VARCHAR(500),
-    status VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (
-        status IN ('pending', 'processing', 'ready', 'failed')
-    ),
-    method VARCHAR(20) CHECK (
-        method IS NULL OR method IN ('personalized', 'stock')
-    ),
-    shape_params JSONB,
-    vertices INTEGER,
-    joints INTEGER,
-    skinning_verified BOOLEAN,
-    file_size_kb INTEGER,
-    elapsed_seconds FLOAT,
-    error_message TEXT,
-    created_at TIMESTAMPTZ DEFAULT NOW(),
-    updated_at TIMESTAMPTZ DEFAULT NOW(),
-    CONSTRAINT chk_avatar_failed_error CHECK (status <> 'failed' OR error_message IS NOT NULL)
-);
-```
+> **v4.0에서 삭제**. Full-Body VTON 파이프라인에서 개인화 아바타를 DB에 보존할 필요가 없어졌다.
+> 3D 메쉬 생성은 Trellis/UniRig 파이프라인이 의류 단위로 처리하며, 사용자별 아바타 개념이 제거되었다.
+> 이전 정의는 v3.5 문서를 참조한다.
 
 ---
 
@@ -813,22 +746,20 @@ CREATE TABLE sdk_configs (
 | sdk_config_id | UUID | FK → sdk_configs(id) ON DELETE SET NULL | SDK 설정 ID (SDK 경유 시) |
 | garment_id | UUID | FK → garments(id) ON DELETE SET NULL | 피팅한 의류 ID |
 | variant_id | UUID | FK → garment_variants(id) ON DELETE SET NULL | 선택한 변형 ID |
-| body_preset_id | UUID | FK → body_presets(id) ON DELETE SET NULL | 바디 프리셋 ID (정적 12종) |
-| generated_avatar_id | UUID | FK → generated_avatars(id) ON DELETE SET NULL | AI 개인화 아바타 ID (SAM 3D Body) |
-| body_profile_id | UUID | FK → user_body_profiles(id) ON DELETE SET NULL | 사용자 신체 프로필 ID (로그인 사용자) |
-| measurement_id | UUID | FK → body_measurements(id) ON DELETE SET NULL | 최종 신체 측정 ID (역정규화 — 성능 최적화) |
-| depth_distance_m | FLOAT | CHECK (> 0) | 카메라-사용자 거리 (m, 세션 레벨 스냅샷) |
-| body_data_consent | BOOLEAN | NOT NULL, DEFAULT FALSE | 신체 측정/핏 평가 서버 저장 동의 여부 |
-| body_data_consented_at | TIMESTAMPTZ | - | 동의 시각 |
+| body_preset_id | UUID | FK → body_presets(id) ON DELETE SET NULL | 바디 프리셋 ID |
+| body_profile_id | UUID | FK → user_body_profiles(id) ON DELETE SET NULL | 사용자 신체 프로필 ID |
+| measurement_id | UUID | FK → body_measurements(id) ON DELETE SET NULL (use_alter) | 신체 측정 ID |
+| depth_distance_m | FLOAT | CHECK (> 0) | 카메라-사용자 거리 (m) |
 | duration_seconds | INTEGER | CHECK (>= 0) | 피팅 소요 시간 (초) |
 | screenshot_url | VARCHAR(500) | - | 스크린샷 URL (Post-MVP private storage 전용, Launch 미지원) |
+| body_data_consent | BOOLEAN | NOT NULL, DEFAULT FALSE | 신체 데이터 서버 저장 동의 |
+| body_data_consented_at | TIMESTAMPTZ | - | 동의 일시 |
 | created_at | TIMESTAMPTZ | DEFAULT NOW() | 세션 생성 일시 |
 | updated_at | TIMESTAMPTZ | DEFAULT NOW() | 수정 일시 |
 
-> `measurement_id`는 순환 참조(fitting_sessions ↔ body_measurements)를 형성하나,
-> "해당 세션에서 사용된 최종 측정"을 O(1)로 조회하기 위한 의도적 역정규화이다.
-> 마이그레이션에서 FK를 후순위로 추가하여 순환을 해결한다. DEFERRABLE INITIALLY DEFERRED 권장.
-> `body_data_consent = true`는 로그인 사용자 세션에서만 허용하며, `body_measurements`/`fit_evaluations` 저장 API는 이 플래그를 검사한다.
+> **v4.0 현황**: body_preset_id, body_profile_id, measurement_id FK가 유지된다.
+> generated_avatar_id FK만 삭제되었다 (generated_avatars 테이블 삭제에 따름).
+> body_data_consent/body_data_consented_at/depth_distance_m 컬럼도 유지된다.
 
 ```sql
 CREATE TABLE fitting_sessions (
@@ -838,28 +769,27 @@ CREATE TABLE fitting_sessions (
     garment_id UUID REFERENCES garments(id) ON DELETE SET NULL,
     variant_id UUID REFERENCES garment_variants(id) ON DELETE SET NULL,
     body_preset_id UUID REFERENCES body_presets(id) ON DELETE SET NULL,
-    generated_avatar_id UUID REFERENCES generated_avatars(id) ON DELETE SET NULL,
     body_profile_id UUID REFERENCES user_body_profiles(id) ON DELETE SET NULL,
-    -- measurement_id FK는 body_measurements 생성 후 ALTER TABLE로 추가
-    measurement_id UUID,
+    measurement_id UUID REFERENCES body_measurements(id) ON DELETE SET NULL,
     depth_distance_m FLOAT CHECK (depth_distance_m IS NULL OR depth_distance_m > 0),
-    body_data_consent BOOLEAN NOT NULL DEFAULT FALSE,
-    body_data_consented_at TIMESTAMPTZ,
     duration_seconds INTEGER CHECK (duration_seconds IS NULL OR duration_seconds >= 0),
     screenshot_url VARCHAR(500),
+    body_data_consent BOOLEAN NOT NULL DEFAULT FALSE,
+    body_data_consented_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ DEFAULT NOW(),
     updated_at TIMESTAMPTZ DEFAULT NOW(),
     CONSTRAINT chk_fitting_variant_garment CHECK (variant_id IS NULL OR garment_id IS NOT NULL),
-    CONSTRAINT chk_fitting_profile_user CHECK (body_profile_id IS NULL OR user_id IS NOT NULL),
-    CONSTRAINT chk_fitting_avatar_exclusive CHECK (NOT (body_preset_id IS NOT NULL AND generated_avatar_id IS NOT NULL)),
-    CONSTRAINT chk_fitting_consent_user CHECK (body_data_consent = FALSE OR user_id IS NOT NULL),
-    CONSTRAINT chk_fitting_consented_at CHECK (body_data_consented_at IS NULL OR body_data_consent = TRUE)
+    CONSTRAINT chk_fitting_consent_needs_user CHECK (body_data_consent = false OR user_id IS NOT NULL),
+    CONSTRAINT chk_fitting_consent_at_needs_consent CHECK (body_data_consented_at IS NULL OR body_data_consent = true),
+    CONSTRAINT chk_fitting_profile_needs_user CHECK (body_profile_id IS NULL OR user_id IS NOT NULL)
 );
 ```
 
 ---
 
-### body_measurements — 신체 측정
+### body_measurements — 신체 측정 (ACTIVE)
+
+> **ACTIVE**: 세션 기반 신체 측정 저장. ORM 모델 및 API 라우터(`POST /api/v1/body-measurements`, `GET /api/v1/body-measurements/{id}`, `GET /api/v1/fitting-sessions/{session_id}/measurements`)가 구현되어 있다.
 
 | 컬럼 | 타입 | 제약조건 | 설명 |
 |------|------|----------|------|
@@ -914,32 +844,22 @@ CREATE TABLE body_measurements (
     CONSTRAINT chk_depth_camera_required CHECK (measurement_method <> 'silhouette_depth' OR camera_distance_m IS NOT NULL)
 );
 
--- 순환 참조 해결: body_measurements 생성 후 fitting_sessions에 FK 추가
-ALTER TABLE fitting_sessions
-    ADD CONSTRAINT fk_fitting_sessions_measurement
-    FOREIGN KEY (measurement_id) REFERENCES body_measurements(id) ON DELETE SET NULL;
+-- v4.0: generated_avatar_id FK 삭제됨. body_preset_id, body_profile_id, measurement_id FK는 fitting_sessions에 유지됨.
 
--- 교차 무결성: 같은 garment 소속 강제
+-- 교차 무결성: 같은 garment 소속 강제 (fitting_sessions에 적용)
 ALTER TABLE fitting_sessions
     ADD CONSTRAINT fk_fitting_sessions_variant_same_garment
     FOREIGN KEY (garment_id, variant_id) REFERENCES garment_variants(garment_id, id);
-
--- 교차 무결성: 같은 user 소속 강제
-ALTER TABLE fitting_sessions
-    ADD CONSTRAINT fk_fitting_sessions_profile_same_user
-    FOREIGN KEY (user_id, body_profile_id) REFERENCES user_body_profiles(user_id, id);
-
--- 교차 무결성: 같은 session 소속 강제
-ALTER TABLE fitting_sessions
-    ADD CONSTRAINT fk_fitting_sessions_measurement_same_session
-    FOREIGN KEY (id, measurement_id) REFERENCES body_measurements(session_id, id);
 ```
 
-> (session_id, id) 복합 유니크: fitting_sessions Composite FK 참조 대상
+> (session_id, id) 복합 유니크: P3 재도입 시 fitting_sessions Composite FK 참조 대상으로 사용 예정
 
 ---
 
-### fit_evaluations — 핏 평가
+### fit_evaluations — 핏 평가 (ACTIVE ORM, API pending)
+
+> **ACTIVE (ORM only)**: ORM 모델이 활성 상태이나 전용 API 라우터는 아직 구현되지 않았다.
+> 향후 사이즈 추천 기능 확장 시 dedicated API 라우터를 추가할 예정이다.
 
 > 기존 suitability % 기반 핏 평가는 폐기. 4부위 가중 사이즈 매칭(어깨 0.35, 가슴 0.35, 소매 0.15, 총장 0.15)으로 대체. 응답에 recommended_size(S~3XL) + confidence를 포함한다.
 
@@ -984,10 +904,10 @@ CREATE TABLE fit_evaluations (
 
 ---
 
-### garment_attributes — Fashionpedia 속성 캐싱 (Post-MVP)
+### ~~garment_attributes~~ — Fashionpedia 속성 캐싱 (Archived v4.0)
 
-> **Post-MVP 2D 이미지 시착 트랙**. 의류 등록 시 Qwen2.5-VL-3B가 자동 인식한 Fashionpedia 속성을 캐싱한다.
-> 매 요청마다 VLM을 호출하지 않기 위한 사전 적재 테이블. garments와 1:1 관계.
+> **Archived (v4.0)**: 2D 이미지 시착 경로가 Full-Body VTON으로 통합되면서 Fashionpedia 속성 캐싱이 불필요해졌다.
+> Launch MVP 마이그레이션에 포함하지 않는다. 이전 정의는 참고용으로 보존한다.
 > 상세 기획: `IMAGE_FITTING_SUPPLEMENT.md` 12.3절
 
 | 컬럼 | 타입 | 제약조건 | 설명 |
@@ -1051,10 +971,10 @@ CREATE INDEX idx_garment_attributes_body_region ON garment_attributes(body_regio
 
 ---
 
-### image_fitting_sessions — 2D 이미지 시착 세션 (Post-MVP)
+### ~~image_fitting_sessions~~ — 2D 이미지 시착 세션 (Archived v4.0)
 
-> **Post-MVP 2D 이미지 시착 트랙**. 사용자의 2D 이미지 시착 요청 1건을 기록한다.
-> 3D `fitting_sessions`와 처리 방식·저장 데이터·프라이버시 정책이 상이하여 분리.
+> **Archived (v4.0)**: 2D 이미지 시착 경로가 Full-Body VTON으로 통합되었다.
+> Launch MVP 마이그레이션에 포함하지 않는다. 이전 정의는 참고용으로 보존한다.
 > 상세 기획: `IMAGE_FITTING_SUPPLEMENT.md` 12.4절
 > 사용자 전신 사진과 생성 결과는 공개 `/assets/*`가 아니라 **private storage object key/메타데이터**로 저장하고,
 > API 응답 시점에만 단기 서명 URL을 재발급한다.
@@ -1128,10 +1048,10 @@ CREATE INDEX idx_image_fitting_sessions_created_at ON image_fitting_sessions(cre
 
 ---
 
-### image_fit_analyses — Ease 기반 핏 분석 결과 (Post-MVP)
+### ~~image_fit_analyses~~ — Ease 기반 핏 분석 결과 (Archived v4.0)
 
-> **Post-MVP 2D 이미지 시착 트랙**. 2D 시착 세션에서 수행된 부위별 Ease 기반 핏 분석 결과를 저장한다.
-> 3D `fit_evaluations`(suitability_pct 기반)와 분석 방식이 상이하므로 분리.
+> **Archived (v4.0)**: image_fitting_sessions 아카이브에 따라 함께 아카이브되었다.
+> Launch MVP 마이그레이션에 포함하지 않는다. 이전 정의는 참고용으로 보존한다.
 > 상세 기획: `IMAGE_FITTING_SUPPLEMENT.md` 12.5절
 > `garment_id`는 중복 저장 컬럼이지만, 세션과 분석 대상 사이즈가 반드시 같은 garment를 가리키도록 강제하기 위해 유지한다.
 
@@ -1214,9 +1134,6 @@ CREATE INDEX idx_garments_category ON garments(category);
 -- 3D 에셋 생성 상태별 조회 (관리 대시보드용)
 CREATE INDEX idx_garments_asset_status ON garments(asset_status);
 
--- 2D 이미지 시착 가용 상태별 조회 (카탈로그/보조 패널 노출 제어)
-CREATE INDEX idx_garments_image_fit_status ON garments(image_fit_status);
-
 -- 활성 의류 필터링 (가장 빈번한 조건)
 CREATE INDEX idx_garments_is_active ON garments(is_active) WHERE is_active;
 
@@ -1282,14 +1199,8 @@ CREATE INDEX idx_fitting_sessions_garment_id ON fitting_sessions(garment_id);
 -- 최신 세션 우선 정렬
 CREATE INDEX idx_fitting_sessions_created_at ON fitting_sessions(created_at DESC);
 
--- 세션의 측정 참조
-CREATE INDEX idx_fitting_sessions_measurement_id ON fitting_sessions(measurement_id);
-
--- 신체 프로필 기반 세션 조회
-CREATE INDEX idx_fitting_sessions_body_profile_id ON fitting_sessions(body_profile_id);
-
 -- ============================================================
--- 신체 측정
+-- 신체 측정 (ACTIVE)
 -- ============================================================
 
 -- 세션별 신체 측정 조회 (최신 우선)
@@ -1297,7 +1208,7 @@ CREATE INDEX idx_body_measurements_session_created
     ON body_measurements(session_id, created_at DESC);
 
 -- ============================================================
--- 핏 평가
+-- 핏 평가 (ACTIVE ORM, API pending)
 -- ============================================================
 
 -- 측정별 핏 평가 조회
@@ -1409,7 +1320,7 @@ BEGIN
     FOR tbl IN SELECT unnest(ARRAY[
         'brands', 'users', 'user_credentials', 'user_oauth_accounts',
         'garments', 'garment_images', 'garment_sizes', 'garment_variants',
-        'body_presets', 'user_body_profiles', 'fitting_sessions', 'sdk_configs'
+        'user_body_profiles', 'fitting_sessions', 'sdk_configs'
     ])
     LOOP
         EXECUTE format(
@@ -1440,39 +1351,9 @@ INSERT INTO brands (name, logo_url, website_url, contact_email) VALUES
     ('스타일랩', '/assets/brands/stylelab_logo.png', 'https://stylelab.kr', 'partner@stylelab.kr');
 
 -- ============================================================
--- 바디 프리셋 (SAM3DBody shape_params 캐시)
--- ⚠️ 아래 시드 데이터는 이전 taxonomy 기반 12종 스키마 기준이며,
--- SAM3DBody 캐시 스키마(user_id, source, shape_params)로 마이그레이션 시 교체 예정.
+-- 바디 프리셋 시드 데이터 (taxonomy 기반, app/seed.py에서 관리)
+-- body_presets 테이블은 ACTIVE 상태이며 taxonomy 시드로 초기화된다.
 -- ============================================================
-INSERT INTO body_presets (
-    preset_id,
-    base_gender,
-    size_band,
-    upper_body_silhouette,
-    torso_or_pelvis_profile,
-    model_url,
-    height_cm,
-    chest_circumference_cm,
-    waist_circumference_cm,
-    hip_circumference_cm,
-    shoulder_width_cm,
-    arm_length_cm,
-    inseam_cm,
-    torso_length_cm,
-    neck_to_hip_cm
-) VALUES
-    ('male_xs_narrow_balanced',    'male',   'XS',  'narrow',   'balanced', '/assets/body-presets/body_male_xs_narrow_balanced.glb',    165.0,  86.0, 72.0,  90.0, 40.0, 57.0, 75.0, 44.0, 52.0),
-    ('male_s_narrow_tapered',      'male',   'S',   'narrow',   'tapered',  '/assets/body-presets/body_male_s_narrow_tapered.glb',      170.0,  88.0, 74.0,  92.0, 41.5, 58.0, 76.0, 44.5, 53.0),
-    ('male_m_balanced_balanced',   'male',   'M',   'balanced', 'balanced', '/assets/body-presets/body_male_m_balanced_balanced.glb',   175.0,  92.0, 80.0,  96.0, 44.0, 60.0, 78.0, 46.5, 55.0),
-    ('male_m_broad_balanced',      'male',   'M',   'broad',    'balanced', '/assets/body-presets/body_male_m_broad_balanced.glb',      176.0,  95.0, 81.0,  97.0, 46.0, 60.5, 78.0, 46.5, 55.0),
-    ('male_l_broad_full',          'male',   'L',   'broad',    'full',     '/assets/body-presets/body_male_l_broad_full.glb',          179.0, 100.0, 88.0, 102.0, 47.5, 62.0, 80.0, 47.5, 56.0),
-    ('male_2xl_balanced_full',     'male',   '2XL', 'balanced', 'full',     '/assets/body-presets/body_male_2xl_balanced_full.glb',     183.0, 110.0, 98.0, 108.0, 49.0, 64.0, 82.0, 49.0, 58.0),
-    ('female_xs_narrow_balanced',  'female', 'XS',  'narrow',   'balanced', '/assets/body-presets/body_female_xs_narrow_balanced.glb',  155.0,  78.0, 60.0,  84.0, 36.0, 54.0, 72.0, 40.0, 48.0),
-    ('female_s_narrow_tapered',    'female', 'S',   'narrow',   'tapered',  '/assets/body-presets/body_female_s_narrow_tapered.glb',    158.0,  82.0, 64.0,  88.0, 38.0, 55.0, 73.0, 41.0, 49.0),
-    ('female_m_balanced_balanced', 'female', 'M',   'balanced', 'balanced', '/assets/body-presets/body_female_m_balanced_balanced.glb', 163.0,  86.0, 68.0,  92.0, 40.0, 57.0, 75.0, 42.5, 50.5),
-    ('female_m_broad_balanced',    'female', 'M',   'broad',    'balanced', '/assets/body-presets/body_female_m_broad_balanced.glb',    164.0,  88.0, 69.0,  93.0, 42.0, 57.5, 75.0, 42.5, 50.5),
-    ('female_l_broad_full',        'female', 'L',   'broad',    'full',     '/assets/body-presets/body_female_l_broad_full.glb',        167.0,  94.0, 76.0,  98.0, 43.0, 58.5, 76.0, 43.0, 51.0),
-    ('female_2xl_balanced_full',   'female', '2XL', 'balanced', 'full',     '/assets/body-presets/body_female_2xl_balanced_full.glb',   170.0, 104.0, 86.0, 104.0, 44.5, 60.0, 78.0, 44.5, 53.0);
 
 -- ============================================================
 -- 관리자 계정
@@ -1570,7 +1451,6 @@ erDiagram
         VARCHAR model_url
         VARCHAR asset_status "NOT NULL DEFAULT 'pending'"
         TEXT asset_error_message
-        VARCHAR image_fit_status "NOT NULL DEFAULT 'none' (Post-MVP)"
         BOOLEAN is_active "NOT NULL DEFAULT TRUE"
         TIMESTAMPTZ created_at
         TIMESTAMPTZ updated_at
@@ -1635,26 +1515,6 @@ erDiagram
         TIMESTAMPTZ created_at
     }
 
-    body_presets {
-        UUID id PK
-        UUID user_id FK "NOT NULL (캐시 소유자)"
-        VARCHAR source "NOT NULL sam3d_body/default"
-        VARCHAR base_gender "NOT NULL"
-        JSONB shape_params "NOT NULL SAM3DBody 45-dim"
-        VARCHAR model_url "NOT NULL"
-        NUMERIC height_cm "NOT NULL"
-        NUMERIC chest_circumference_cm "NOT NULL"
-        NUMERIC waist_circumference_cm "NOT NULL"
-        NUMERIC hip_circumference_cm "NOT NULL"
-        NUMERIC shoulder_width_cm "NOT NULL"
-        NUMERIC arm_length_cm "NOT NULL"
-        NUMERIC inseam_cm "NOT NULL"
-        NUMERIC torso_length_cm "NOT NULL"
-        NUMERIC neck_to_hip_cm "NOT NULL"
-        TIMESTAMPTZ created_at
-        TIMESTAMPTZ updated_at
-    }
-
     user_body_profiles {
         UUID id PK
         UUID user_id FK "NOT NULL"
@@ -1698,12 +1558,12 @@ erDiagram
         UUID variant_id FK
         UUID body_preset_id FK
         UUID body_profile_id FK
-        UUID measurement_id FK "역정규화"
+        UUID measurement_id FK
         FLOAT depth_distance_m
-        BOOLEAN body_data_consent "NOT NULL DEFAULT FALSE"
-        TIMESTAMPTZ body_data_consented_at
         INTEGER duration_seconds
         VARCHAR screenshot_url
+        BOOLEAN body_data_consent "NOT NULL DEFAULT FALSE"
+        TIMESTAMPTZ body_data_consented_at
         TIMESTAMPTZ created_at
         TIMESTAMPTZ updated_at
     }
@@ -1831,25 +1691,6 @@ erDiagram
     users ||--o{ user_oauth_accounts : "OAuth 연동"
     users ||--o{ user_body_profiles : "신체 프로필"
 
-    generated_avatars {
-        UUID id PK
-        UUID user_id FK "NOT NULL UNIQUE"
-        VARCHAR source_photo_url "NOT NULL"
-        VARCHAR avatar_url
-        VARCHAR status "NOT NULL DEFAULT pending"
-        VARCHAR method
-        JSONB shape_params
-        INTEGER vertices
-        INTEGER joints
-        BOOLEAN skinning_verified
-        INTEGER file_size_kb
-        FLOAT elapsed_seconds
-        TEXT error_message
-        TIMESTAMPTZ created_at
-        TIMESTAMPTZ updated_at
-    }
-
-    users ||--o| generated_avatars : "AI 아바타 (1:0..1)"
     users ||--o{ favorites : "즐겨찾기"
     garments ||--o{ favorites : "즐겨찾기 대상"
 
@@ -1859,19 +1700,17 @@ erDiagram
     users ||--o{ fitting_sessions : "피팅 수행"
     garments ||--o{ fitting_sessions : "피팅 대상"
     garment_variants ||--o{ fitting_sessions : "변형 선택"
-    body_presets ||--o{ fitting_sessions : "체형 적용"
-    user_body_profiles ||--o{ fitting_sessions : "프로필 적용"
-
+    body_presets ||--o{ fitting_sessions : "프리셋 기반 피팅"
     fitting_sessions ||--o{ body_measurements : "측정 수행"
     body_measurements ||--o{ fit_evaluations : "핏 평가"
     garment_sizes ||--o{ fit_evaluations : "치수 비교 대상"
 
-    %% Post-MVP 2D 이미지 시착
-    garments ||--o| garment_attributes : "Fashionpedia 속성"
-    users ||--o{ image_fitting_sessions : "2D 시착"
-    garments ||--o{ image_fitting_sessions : "2D 시착 대상"
-    image_fitting_sessions ||--o{ image_fit_analyses : "핏 분석"
-    garment_sizes ||--o{ image_fit_analyses : "치수 비교 대상"
+    %% Archived (v4.0)
+    %% garments ||--o| garment_attributes : "Fashionpedia 속성"
+    %% users ||--o{ image_fitting_sessions : "2D 시착"
+    %% garments ||--o{ image_fitting_sessions : "2D 시착 대상"
+    %% image_fitting_sessions ||--o{ image_fit_analyses : "핏 분석"
+    %% garment_sizes ||--o{ image_fit_analyses : "치수 비교 대상"
 ```
 
 ---
@@ -1897,16 +1736,18 @@ erDiagram
 
 ### 의도적 역정규화 (문서화)
 
-| 테이블 | 컬럼 | 사유 |
-|--------|------|------|
-| fitting_sessions | measurement_id | 세션의 최종 측정을 O(1)로 조회. 정규화 시 JOIN + ORDER BY + LIMIT 1 필요 |
-| fitting_sessions | depth_distance_m | body_measurements.camera_distance_m의 세션 레벨 스냅샷. 세션 생성 시점의 거리를 독립 보존 |
+> fitting_sessions에 measurement_id, depth_distance_m 역정규화 컬럼이 유지된다.
+
+| 테이블 | 컬럼 | 사유 | 상태 |
+|--------|------|------|------|
+| fitting_sessions | measurement_id | 세션의 최종 측정을 O(1)로 조회 | ACTIVE |
+| fitting_sessions | depth_distance_m | body_measurements.camera_distance_m의 세션 레벨 스냅샷 | ACTIVE |
 
 ---
 
 ## 8. 마이그레이션 순서
 
-Alembic 마이그레이션 실행 순서:
+Alembic 마이그레이션 실행 순서 (v4.0 기준):
 
 1. `001_extensions` — pg_trgm 확장 생성
 2. `002_create_brands` — brands 테이블 생성 + CI 유니크 인덱스 (uq_brands_name_active_ci)
@@ -1914,33 +1755,38 @@ Alembic 마이그레이션 실행 순서:
 4. `004_create_user_credentials` — user_credentials 테이블 생성 (이메일/비밀번호 인증)
 5. `005_create_user_oauth_accounts` — user_oauth_accounts 테이블 생성 (Google OAuth 등)
 6. `006_create_refresh_tokens` — refresh_tokens 테이블 생성 (CHECK 보강)
-7. `007_create_garments` — garments 테이블 생성 (CHECK 보강: failed→error 필수)
-8. `008_create_garment_images` — garment_images 테이블 생성 (CHECK: sort_order >= 0)
+7. `007_create_garments` — garments 테이블 생성 (CHECK 보강: failed→error 필수, image_fit_status 삭제)
+8. `008_create_garment_images` — garment_images 테이블 생성 (CHECK: sort_order >= 0, image_type에 vton_fullbody 포함)
 9. `009_create_garment_sizes` — garment_sizes 테이블 생성 (**정규화 핵심**, 복합 유니크 포함)
 10. `010_create_garment_variants` — garment_variants 테이블 생성 (복합 유니크 + Composite FK: 같은 garment 소속 강제)
 11. `011_create_tags` — tags 테이블 생성 + CI 유니크 인덱스 (uq_tags_name_ci)
 12. `012_create_garment_tags` — garment_tags 테이블 생성
 13. `013_create_favorites` — favorites 테이블 생성
-14. `014_create_body_presets` — body_presets 테이블 생성 (SAM3DBody shape_params 캐시)
-15. `015_create_user_body_profiles` — user_body_profiles 테이블 생성 (복합 유니크 포함)
-16. `016_create_sdk_configs` — sdk_configs 테이블 생성 (CHECK 보강: JSONB 배열 검증)
-17. `017_create_fitting_sessions` — fitting_sessions 테이블 생성 (CHECK 보강, measurement_id FK 제외)
-18. `018_create_body_measurements` — body_measurements 테이블 생성 (복합 유니크 + CHECK 보강)
-19. `019_create_fit_evaluations` — fit_evaluations 테이블 생성 (garment_size_id FK)
-20. `020_add_measurement_fk_and_composite_fks` — fitting_sessions에 measurement_id FK + Composite FK 3종 추가 (순환 참조 해결, 교차 무결성)
-21. `021_create_indexes` — 인덱스/부분 유니크 인덱스 생성
-22. `022_create_triggers` — updated_at 트리거 생성
-23. `023_seed_brands` — 브랜드 시드 데이터
-24. `024_seed_body_presets` — 바디 프리셋 시드 데이터 (SAM3DBody 기본 프리셋)
-25. `025_seed_admin_user` — 관리자 계정 + user_credentials 시드 데이터
-26. `026_seed_tags` — 기본 태그 시드 데이터
+14. `014_create_user_body_profiles` — user_body_profiles 테이블 생성 (복합 유니크 포함)
+15. `015_create_sdk_configs` — sdk_configs 테이블 생성 (CHECK 보강: JSONB 배열 검증)
+16. `016_create_fitting_sessions` — fitting_sessions 테이블 생성 (body_preset_id/body_profile_id/measurement_id FK 유지, generated_avatar_id 삭제)
+17. `017_add_composite_fks` — fitting_sessions에 variant_same_garment Composite FK 추가
+18. `018_create_indexes` — 인덱스/부분 유니크 인덱스 생성
+19. `019_create_triggers` — updated_at 트리거 생성
+20. `020_seed_brands` — 브랜드 시드 데이터
+21. `021_seed_admin_user` — 관리자 계정 + user_credentials 시드 데이터
+22. `022_seed_tags` — 기본 태그 시드 데이터
 
-**Post-MVP 2D 이미지 시착 마이그레이션** (Launch MVP 완료 후 실행):
+> **v4.0에서 삭제된 마이그레이션**: generated_avatars 생성
 
-27. `027_create_garment_attributes` — garment_attributes 테이블 생성 (garments 의존)
-28. `028_alter_garments_add_image_fit_status` — garments에 image_fit_status 컬럼 추가
-29. `029_create_image_fitting_sessions` — image_fitting_sessions 테이블 생성 (users, garments 의존)
-30. `030_create_image_fit_analyses` — image_fit_analyses 테이블 생성 (image_fitting_sessions, garment_sizes 의존)
+**Active 마이그레이션** (body_presets, body_measurements, fit_evaluations):
+
+23. `create_body_presets` — body_presets 테이블 생성 + taxonomy 시드
+24. `create_body_measurements` — body_measurements 테이블 생성 (복합 유니크 + CHECK 보강)
+25. `create_fit_evaluations` — fit_evaluations 테이블 생성 (garment_size_id FK)
+26. fitting_sessions에 body_preset_id, body_profile_id, measurement_id FK 포함 (초기 스키마에 통합)
+
+**Archived 마이그레이션** (v4.0에서 아카이브, 실행하지 않음):
+
+~~`027_create_garment_attributes`~~ — garment_attributes (Archived)
+~~`028_alter_garments_add_image_fit_status`~~ — garments.image_fit_status (Archived)
+~~`029_create_image_fitting_sessions`~~ — image_fitting_sessions (Archived)
+~~`030_create_image_fit_analyses`~~ — image_fit_analyses (Archived)
 
 ---
 
@@ -1985,10 +1831,10 @@ ORDER BY gs.size_label;
 
 ## 8. 현재 ORM 구현 상태 (2026-03-10 기준)
 
-> **ERD v3는 목표 설계이며, 백엔드 ORM은 v1 수준의 초기 스캐폴딩 상태이다.**
-> 아래 표는 ERD v3 테이블과 실제 ORM 모델(`backend/app/models/`)의 괴리를 정리한다.
+> **ERD v4.0은 목표 설계이며, 백엔드 ORM은 v1 수준의 초기 스캐폴딩 상태이다.**
+> 아래 표는 ERD v4.0 Core MVP 테이블과 실제 ORM 모델(`backend/app/models/`)의 괴리를 정리한다.
 
-| ERD v3 테이블 | ORM 파일 | 구현 상태 | 주요 차이 |
+| ERD v4.0 테이블 | ORM 파일 | 구현 상태 | 주요 차이 |
 |--------------|---------|----------|----------|
 | users | user.py `User` | ⚠️ v1 | `int` PK (ERD: UUID), `hashed_password` 직접 포함 (ERD: user_credentials 분리), role/brand_id/is_active 없음 |
 | user_credentials | — | ❌ 미구현 | ERD v3에서 추가된 인증 분리 테이블 |
@@ -1996,30 +1842,32 @@ ORDER BY gs.size_label;
 | user_body_profiles | — | ❌ 미구현 | 사용자 신체 프로필 (좌우 분리 치수 포함) |
 | brands | — | ❌ 미구현 | garments.brand가 VARCHAR(100), FK 관계 아님 |
 | garments | garment.py `Garment` | ⚠️ v1 | `int` PK, `brand` VARCHAR, material/price/asset_status/is_active 없음 |
-| garment_images | — | ❌ 미구현 | 상품 이미지 다각도 |
+| garment_images | — | ❌ 미구현 | 상품 이미지 다각도 (vton_fullbody 타입 포함) |
 | garment_sizes | garment.py `GarmentSize` | ⚠️ v1 | `label` vs ERD `size_label`, fit_type DEPRECATED, sleeve_length/inseam/rise/thigh/hem 없음 |
 | garment_variants | — | ❌ 미구현 | 색상·패턴·3D 모델 변형 |
 | tags, garment_tags | — | ❌ 미구현 | 태그 시스템 |
 | favorites | — | ❌ 미구현 | 즐겨찾기 |
-| body_presets | — | ❌ 미구현 | SAM3DBody shape_params 사용자별 캐시 |
-| body_measurements | measurement.py `Measurement` | ⚠️ v1 | 테이블명 `measurements` (ERD: `body_measurements`), session_id 없음, 좌우 분리 없음, measurement_method/confidence 없음 |
-| fit_evaluations | — | ❌ 미구현 | 핏 평가 |
-| fitting_sessions | — | ❌ 미구현 | 피팅 세션 |
+| fitting_sessions | — | ❌ 미구현 | 피팅 세션 (v4.0 간소화) |
 | refresh_tokens | — | ❌ 미구현 | JWT 리프레시 토큰 |
 | sdk_configs | — | ❌ 미구현 | SDK 설정 |
-| garment_attributes | — | ❌ 미구현 (Post-MVP) | Fashionpedia 속성 캐싱 (2D 이미지 시착) |
-| image_fitting_sessions | — | ❌ 미구현 (Post-MVP) | 2D 이미지 시착 세션 |
-| image_fit_analyses | — | ❌ 미구현 (Post-MVP) | Ease 기반 핏 분석 결과 |
+| body_presets | body_preset.py `BodyPreset` | ✅ ACTIVE | taxonomy 기반 시드 프리셋 (preset_id, base_gender, size_band, upper_body_silhouette, torso_or_pelvis_profile + 9 측정 차원) |
+| body_measurements | body_measurement.py `BodyMeasurement` | ✅ ACTIVE | 세션 기반 신체 측정 저장. API 라우터 구현됨 |
+| fit_evaluations | ORM 활성 | ✅ ACTIVE (ORM only) | ORM 활성 상태이나 전용 API 라우터 미구현 |
+| ~~generated_avatars~~ | — | 삭제 (v4.0) | Full-Body VTON으로 대체 |
+| ~~garment_attributes~~ | — | Archived (v4.0) | 2D 시착이 VTON으로 통합 |
+| ~~image_fitting_sessions~~ | — | Archived (v4.0) | 2D 시착이 VTON으로 통합 |
+| ~~image_fit_analyses~~ | — | Archived (v4.0) | 2D 시착이 VTON으로 통합 |
 
 ### 구현 현황 요약
 
-- **구현 완료**: 3개 테이블 (users, garments, garment_sizes) — v1 수준 최소 스텁
-- **미구현**: 15개 테이블 (Launch MVP, v3.5 generated_avatars 포함) + 3개 테이블 (Post-MVP 2D 이미지 시착)
+- **Core MVP 테이블**: 18개 (users, user_credentials, user_oauth_accounts, brands, garments, garment_images, garment_sizes, garment_variants, tags, garment_tags, favorites, user_body_profiles, body_presets, fitting_sessions, body_measurements, fit_evaluations, refresh_tokens, sdk_configs)
+- **Archived 테이블**: 4개 (generated_avatars, garment_attributes, image_fitting_sessions, image_fit_analyses)
 - **PK 타입 불일치**: ORM `int` → ERD `UUID` 전환 필요 (초기 단계에서 진행 시 비용 최소)
 
 ### 마이그레이션 권장 순서
 
 1. `users` (UUID PK + user_credentials 분리) → `brands`
-2. `garments` (brand_id FK + asset_status) → `garment_sizes` (size_label primary, fit_type DEPRECATED) → `garment_variants`
-3. `fitting_sessions` → `body_measurements` (테이블명 변경 + 좌우 분리) → `fit_evaluations`
-4. 나머지: refresh_tokens, user_body_profiles, garment_images, tags, favorites, body_presets, sdk_configs
+2. `garments` (brand_id FK + asset_status, image_fit_status 삭제) → `garment_sizes` (size_label primary, fit_type DEPRECATED) → `garment_variants`
+3. `body_presets` (taxonomy 시드) → `fitting_sessions` (body_preset_id/body_profile_id/measurement_id FK 유지)
+4. `body_measurements` → `fit_evaluations`
+5. 나머지: refresh_tokens, user_body_profiles, garment_images (vton_fullbody), tags, favorites, sdk_configs

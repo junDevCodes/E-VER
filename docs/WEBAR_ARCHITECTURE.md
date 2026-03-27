@@ -1,8 +1,9 @@
 # WebAR v2 아키텍처 설계 문서
 
 > E-VER — 브라우저 기반 가상 피팅 시스템 아키텍처
-> **문서 버전**: 1.2 | **최종 갱신**: 2026-03-18
+> **문서 버전**: 2.0 | **최종 갱신**: 2026-03-27
 > **문서 역할**: 엔지니어링 설계 문서. Launch 범위/계약 판단은 `FINAL_PLANNING_DOCUMENT.md`, `REQUIREMENTS_SPECIFICATION.md`, `API_SPECIFICATION.md`, `ERD.md`를 우선한다.
+> **파이프라인 v2**: External VTON → Trellis.2 → UniRig → Masking AI → masked-rigged GLB → WebAR overlay
 
 ## 1. 개요
 
@@ -39,31 +40,20 @@ E-VER는 기존 PySide6 네이티브 파이프라인을 **WebAR 기반 브라우
 │  │ (WASM)    │  └──────┬───────────┘  └──────┬───────┘         │
 │  └─────┬────┘         │                   │                   │
 │        │               │                │                      │
-│  ── 측정 경로 (1Hz) ──│─────────────────│                      │
-│        │               │                │                      │
 │        ▼               │                │                      │
 │  ┌─────────────────┐   │                │                      │
-│  │ PersonTracker    │   │  (실루엣 추출)│                      │
-│  │ QualityGate      │   │  (품질 검증)  │                      │
+│  │ PersonTracker    │   │  (포즈 추적)  │                      │
+│  │ PoseMapper       │   │               │                      │
 │  └────────┬────────┘   │                │                      │
 │           ▼            ▼                │                      │
-│  ┌──────────────────────────┐           │                      │
-│  │  Body Measurer           │           │                      │
-│  │  (3-Path 신체 치수 계산)  │           │                      │
-│  └────────────┬─────────────┘           │                      │
-│               ▼                          │                      │
-│  ┌──────────────────────────┐            │                      │
-│  │  Fit Evaluation Engine   │            │                      │
-│  │  (핏 타입/적합도/정확도)    │            │                      │
-│  └──────────────────────────┘            │                      │
-│               │                          │                      │
-│  ┌────────────┴──────────────────────────┘                      │
-│  │  Three.js 렌더러 (WebGL 2.0) + 핏 평가 오버레이                 │
+│  ┌──────────────────────────────────────┘                      │
+│  │  Three.js 렌더러 (WebGL 2.0)                                │
+│  │  masked-rigged GLB (UniRig 52-joint) overlay                │
 │  └──────────────────────────────────────────────┘               │
 │                                                                 │
 │  ┌──────────────────────────────────────────────┐              │
 │  │  SDK Layer (@e-ver/*, 계획)                 │              │
-│  │  코어 / 바디트래커 / 핏평가 / 렌더러 / UI     │              │
+│  │  코어 / 바디트래커 / 렌더러 / UI              │              │
 │  └──────────────────────────────────────────────┘              │
 │               │                         │                      │
 │         카메라 피드                  사용자 인터랙션             │
@@ -122,10 +112,9 @@ frontend/
 │   │   ├── BodyTracker.ts
 │   │   ├── PersonTracker.ts
 │   │   ├── LightEstimator.ts
-│   │   ├── PoseMapper.ts
-│   │   ├── BodyMeshManager.ts
+│   │   ├── PoseMapper.ts       # MediaPipe → UniRig 52-joint 매핑
 │   │   ├── ClothSimulator.ts
-│   │   └── GarmentLoader.ts
+│   │   └── GarmentLoader.ts   # masked-rigged GLB 로더
 │   ├── scene/                  # Three.js 씬
 │   │   ├── TryOnScene.tsx
 │   │   ├── CameraFeed.tsx
@@ -147,8 +136,7 @@ frontend/
 │   │   └── mutations/
 │   ├── stores/
 │   │   ├── tryOnStore.ts
-│   │   ├── catalogStore.ts
-│   │   └── evaluationStore.ts
+│   │   └── catalogStore.ts
 │   ├── utils/
 │   └── assets/
 ├── public/
@@ -183,7 +171,6 @@ MediaPipe Pose (WASM)   Depth Anything V2 (ONNX)
     PersonTracker (기준 사용자 선택)
                │
                ├── primary person landmarks
-               ├── silhouette widths (실루엣 너비)
                ├── persons_detected, person_locked
                │
                ▼
@@ -192,26 +179,20 @@ MediaPipe Pose (WASM)   Depth Anything V2 (ONNX)
     ┌──────────┤
     │          │
     ▼          ▼
-LightEstimator  Body Measurer (신체 치수 계산)
+LightEstimator  PoseMapper (랜드마크 → UniRig 52-joint 본 회전)
 (1Hz)           │
-    │           ├── 11개 신체 치수 (cm)
-    │           │
-    │           ▼
-    │   Fit Evaluation Engine
-    │           │
-    │           ├── 핏 타입 / 적합도% / accuracy_grade (premium·standard·estimate)
+    │           ├── MediaPipe 33 키포인트 → UniRig 52-joint 쿼터니언
     │           │
     ▼           ▼
-DirectionalLight  포즈 변환 (랜드마크 → 바디 본 회전)
+DirectionalLight  Three.js 씬 업데이트
 AmbientLight       │
 (Tier 2: LightProbe)  │
     │              ▼
-    └────────▶ Three.js 씬 업데이트
+    └────────▶ Three.js SkinnedMesh 본 업데이트
                    │
-                   ├── 의류 메쉬: 사이즈별 독립 GLB(S~3XL) 스키닝 + MHR 126본 LBS
+                   ├── 의류 메쉬: masked-rigged GLB (UniRig 52-joint) 스키닝
                    ├── 카메라 피드: 배경 텍스처
-                   ├── 조명: LightEstimator 출력 반영
-                   └── 핏 평가 오버레이: 사이드바 UI
+                   └── 조명: LightEstimator 출력 반영
                    │
                    ▼
     WebGL 2.0 렌더링 (30fps+)
@@ -220,17 +201,17 @@ AmbientLight       │
     Canvas 출력
 ```
 
-> **서비스 흐름 보정**:
-> - 신체 측정 단계: `MediaPipe Pose -> PersonTracker -> QualityGate -> BodyMeasurement`
-> - body 선택 단계: `SAM3DBody shape_params 동적 캐시 → BodyMorphController` 정적 PresetSelector 12종 → SAM3DBody shape_params 동적 캐시
-> - 렌더링 단계: `GarmentAdjustment -> PoseMapper -> Three.js`
-> - 즉 `PoseMapper`는 측정기라기보다 포즈를 body/garment 본 회전에 반영하는 렌더링 직전 단계다.
+> **서비스 흐름 보정 (v2 파이프라인)**:
+> - 에셋 생성 단계 (Colab): `External VTON → Trellis.2 → UniRig (52-joint) → Masking AI → masked-rigged GLB`
+> - 트래킹 단계 (브라우저): `MediaPipe Pose → PersonTracker → 1-Euro Filter → PoseMapper`
+> - 렌더링 단계 (브라우저): `PoseMapper → UniRig skeleton bone update → Three.js overlay`
+> - 즉 `PoseMapper`는 MediaPipe 랜드마크를 UniRig 52-joint 스켈레톤의 본 회전에 반영하는 렌더링 직전 단계다.
 
-> **실제 영상 합성 메커니즘**:
+> **실제 영상 합성 메커니즘 (v2)**:
 > - 카메라 영상은 배경 레이어로 유지한다.
-> - morphed body는 의류 배치의 기준 바디로 사용한다.
-> - 의류는 MHR 126-본 스켈레톤(`rigged_avatar.glb`, SAM3DBody 기반)에 바인딩된 SkinnedMesh로 렌더링한다. GLTFLoader 직접 사용. Weight Transfer: POLYINTERP_NEAREST. 렌더링은 AR 오버레이 전용(아바타 비표시).
-> - 최종 화면은 `실사 배경 + body 기준 위 garment 3D 오버레이 + 핏 UI`의 합성 결과다.
+> - 의류는 UniRig 52-joint 스켈레톤으로 사전 리깅되고 Masking AI로 배경이 제거된 masked-rigged GLB를 사용한다.
+> - masked-rigged GLB는 Three.js `GLTFLoader`로 직접 로드하며, MediaPipe 포즈 → UniRig skeleton 매핑으로 실시간 구동한다.
+> - 최종 화면은 `실사 배경 + masked-rigged GLB 3D 오버레이`의 합성 결과다.
 > - 따라서 현재 설계의 사실성은 `배경 위 3D 의류 정합도`에 의해 결정되며, 디지털 트윈 수준 body 복제를 전제로 하지 않는다.
 
 > **품질 기대치**:
@@ -281,38 +262,27 @@ MediaPipe Pose는 브라우저에서 WASM으로 실행되며, 33개 신체 랜�
 
 ```text
 카메라 입력
-  -> Pose / Person Lock / QualityGate
-  -> BodyMeasurement / BodyShapeProfile
-  -> PresetSelector
-  -> BodyMorphController
-  -> GarmentAdjustment
-  -> Three.js 합성 렌더링
+  -> Pose / Person Lock
+  -> PoseMapper (MediaPipe → UniRig 52-joint)
+  -> Three.js 합성 렌더링 (masked-rigged GLB overlay)
 ```
 
 | 단계 | 1차 소유 | 입력 | 출력 |
 |------|---------|------|------|
-| Pose / Person Lock / QualityGate | 임베디드 비전 | 카메라 프레임 | 정제된 landmark, silhouette, 품질 상태 |
-| BodyMeasurement / BodyShapeProfile | 임베디드 비전 | landmark, silhouette, optional depth | `BodyMeasurement`, `BodyShapeProfile` |
-| ~~PresetSelector~~ SAM3DBody ShapeCache | 데이터 | 측정치, shape profile | SAM3DBody `shape_params` 동적 캐시. 정적 preset DB 12종 → SAM3DBody shape_params 동적 생성/캐시 |
-| BodyMorphController | 데이터 | preset + 측정치 + shape profile | `BodyMorphResult` |
-| GarmentAdjustment | 백엔드+데이터 | garment metadata + morph result + size(S~3XL) | `GarmentAdjustmentInput` / adjustment params. fit_type 파라미터 제거 → Per-size 독립 GLB 로드 |
-| 세션/API/메타데이터 서빙 | 백엔드 | fitting result, preset data, garment data | API 응답, 저장 데이터 |
+| Pose / Person Lock | 임베디드 비전 | 카메라 프레임 | 정제된 landmark, 품질 상태 |
+| PoseMapper | 임베디드 비전 | landmark (33 keypoints) | UniRig 52-joint 쿼터니언 회전값 |
+| 의류 GLB 로드 + 본 업데이트 | 프론트엔드 | masked-rigged GLB + PoseMapper 출력 | Three.js SkinnedMesh 렌더링 |
+| 세션/API/메타데이터 서빙 | 백엔드 | fitting result, garment data | API 응답, 저장 데이터 |
 
 #### 3-5b. 고정 계약
 
 병렬 개발을 위해 아래 계약은 우선 고정한다.
 
-- `BodyMeasurement`: 11개 치수 + `accuracy_grade` + `confidence_score`
-- `BodyShapeProfile`: `shoulder_slope`, `torso_profile`, `pelvis_profile`, `posture_class`
-- ~~`PresetSelectorOutput`: `preset_id`, `preset_score`, `size_band`~~ 정적 PresetSelector 제거 → SAM3DBody shape_params 동적 캐시. size_band는 Size Matching Algorithm에서 직접 결정
-- `BodyMorphResult`: torso/chest/waist/hip/shoulder/posture 보정값
-- `GarmentAdjustmentInput`: `garment_id`, `size`(S~3XL, 독립 GLB), `BodyMorphResult`. `fit_type` 파라미터 제거, `preset_id` 제거 (SAM3DBody shape_params 동적 캐시로 대체)
+- **MediaPipe → UniRig 52-joint 매핑 계약**: PoseMapper가 MediaPipe 33 키포인트를 UniRig 52-joint 스켈레톤의 쿼터니언으로 변환하는 매핑 테이블을 고정한다.
+- **masked-rigged GLB 포맷 계약**: Colab 파이프라인에서 생성되는 GLB는 UniRig 52-joint 스켈레톤 + 배경 마스킹 제거 상태로 서빙된다.
+- **의류 GLB 로드 계약**: `garment_id` → variant별 masked-rigged GLB URL 조회 → Three.js GLTFLoader 로드 → UniRig skeleton 본 업데이트.
 
-> **실무 원칙**: 임베디드 비전은 `BodyMeasurement`와 `BodyShapeProfile` 계약이 안정적이면 계속 개선 가능하고, 백엔드/데이터는 mock 입력만으로도 preset/morph/garment adjustment 파이프라인을 병렬 개발할 수 있다.
-> **장기 원칙**: `preset_id`는 Level 2와 초기 Level 3에서 초기 body 선택을 위한 과도기 키로 사용한다. 이후 실측 기반 body morph가 충분히 정교해지면, preset taxonomy 의존도는 낮추고 `BodyMorphResult`와 연속 파라미터 계층이 중심이 된다.
-> **Level 2 taxonomy 원칙**: preset taxonomy는 `base_gender(2: female/male)`를 기본 분기축으로 두고, 여기에 최소 3축(`size_band`, `upper_body_silhouette`, `torso_or_pelvis_profile`)을 곱한 구조로 운영한다. posture와 extreme 체형은 taxonomy 확장보다 residual morph로 우선 처리한다.
-> **초기 제작 원칙**: preset asset은 `female/male` 각각의 대표 조합부터 우선 제작하고, 전체 조합은 데이터 축적과 morph 안정화 이후 단계적으로 확장한다.
-> ~~**초기 권장 수량**: `female 6 + male 6 = 총 12개`를 기준 시작점으로 사용한다.~~ 정적 바디 프리셋 12종 → SAM3DBody shape_params 동적 캐시로 전환. 고정 anchor가 불필요해지며, shape_params로 연속적인 체형 표현 가능.
+> **실무 원칙**: 임베디드 비전은 PoseMapper의 MediaPipe → UniRig 매핑 계약이 안정적이면 계속 개선 가능하고, 백엔드/데이터는 mock GLB 에셋만으로도 카탈로그/세션 파이프라인을 병렬 개발할 수 있다.
 > **검증 우선순위**: 서비스 범위는 범용형으로 유지하되, 내부 테스트는 남성 캐주얼 의류를 우선하고 여성은 캐주얼 룩 중심으로 검증한다.
 
 ---
@@ -360,20 +330,15 @@ backend/
 │   │   ├── garment.py          # Garment ORM
 │   │   ├── garment_image.py    # GarmentImage ORM
 │   │   ├── garment_variant.py  # GarmentVariant ORM
-│   │   ├── body_preset.py      # BodyPreset ORM — 정적 preset → SAM3DBody shape_params 동적 캐시로 대체 예정
-│   │   ├── body_measurement.py # BodyMeasurement ORM
 │   │   ├── fitting_session.py  # FittingSession ORM
-│   │   ├── fit_evaluation.py   # DEPRECATED (P3) — FitEvaluation ORM
 │   │   └── sdk_config.py       # SDKConfig ORM
 │   ├── schemas/
 │   │   ├── auth.py             # 인증 요청/응답
 │   │   ├── garment.py          # 의류 요청/응답
-│   │   ├── body_preset.py      # 바디 프리셋 응답 — SAM3DBody shape_params 캐시 스키마로 전환 예정
 │   │   └── fitting_session.py  # 피팅 세션 요청/응답
 │   ├── api/v1/
 │   │   ├── auth.py             # 인증 라우터
 │   │   ├── garments.py         # 의류 라우터
-│   │   ├── body_presets.py     # 바디 프리셋 라우터 — SAM3DBody shape_params 캐시 API로 전환 예정
 │   │   ├── fitting_sessions.py # 피팅 세션 라우터
 │   │   ├── assets.py           # 에셋 업로드 라우터
 │   │   └── stats.py            # 통계 라우터
@@ -465,23 +430,16 @@ Next.js UI ← 의류 목록 렌더링
 Launch에서는 이 경로를 노출하지 않고, 카탈로그 의류는 사전 등록된 GLB를 사용한다.
 - Post-Launch/internal `generate-3d`는 GPU gateway + async job/status 인프라를 전제로 한다
 - 공개 `asset_status`는 `pending`/`processing`/`ready`/`failed` 4단계만 사용한다
-- T-Pose, TRELLIS.2, rigging, optimize는 내부 trace 단계로만 관리한다
+- External VTON, Trellis.2, UniRig, Masking AI, optimize는 내부 trace 단계로만 관리한다
 
-### 6-5. 신체 측정 + 핏 평가
+### 6-5. AR 오버레이 렌더링
 
 ```
-1. 카메라 프레임 → MediaPipe Pose + Depth Anything V2 (병렬 추론)
-2. 키포인트 33개 + segmentation mask + depth map → Body Measurer
-   │  3-Path 측정:
-   │    Path 1 (Premium ±1cm): 실루엣 너비 + depth → Ramanujan II 타원 둘레
-   │    Path 2 (Standard ±2cm): 실루엣 너비 + BMI 연속 보간 depth ratio
-   │    Path 3 (Estimate ±5cm): 키포인트 간 거리 + 고정 depth ratio
-   │  11개 신체 치수 산출 (어깨너비/가슴둘레/허리둘레/힙둘레/키/좌·우 팔길이/좌·우 인심/몸통길이/목-엉덩이)
-3. 신체 치수 + 의류 실측 치수 → Fit Evaluation Engine
-   │  항목별 여유량 계산 → Size Matching Algorithm (최적 사이즈 추천)
-   │  accuracy_grade (premium·standard·estimate) 산출. Size Matching Algorithm 기반. 적합도(suitability_pct)는 P3 연기
-4. 평가 결과 → evaluationStore (Zustand) → UI 오버레이 갱신
-5. 로그인 + 동의 세션일 때만 서버 저장 → POST /api/v1/body-measurements + POST /api/v1/fit-evaluations
+1. 카메라 프레임 → MediaPipe Pose (WASM, 30-60Hz)
+2. 키포인트 33개 → 1-Euro Filter 스무딩
+3. PoseMapper: MediaPipe 33 키포인트 → UniRig 52-joint 쿼터니언 매핑
+4. Three.js SkinnedMesh 본 업데이트 (masked-rigged GLB)
+5. WebGL 2.0 렌더링: 카메라 배경 + masked-rigged GLB 오버레이
 ```
 
 ---
@@ -571,10 +529,10 @@ Launch에서는 이 경로를 노출하지 않고, 카탈로그 의류는 사전
 
 ---
 
-## 9. SDK Architecture (P0)
+## 9. SDK Architecture (P3)
 
-> E-VER = SDK (P0). 독립 웹앱이 아니라 외부 쇼핑몰에 임베드되는 SDK 형태가 기본 제품 형태이다.
-> 오프라인 지원은 여전히 Post-MVP(P3)이지만, SDK 모듈 구조 자체는 P0에서 설계한다.
+> E-VER SDK(외부 쇼핑몰 임베드) 모듈화는 P3 목표이다. 현재는 frontend/ 단일 앱으로 운영한다.
+> 오프라인 지원도 P3 범위이며, SDK 모듈 구조 설계는 P3에서 착수한다.
 
 ### 9-1. 모듈 구조
 
@@ -586,19 +544,14 @@ Launch에서는 이 경로를 노출하지 않고, 카탈로그 의류는 사전
 │   └── events.ts          # 이벤트 시스템
 ├── body-tracker/      # MediaPipe + Depth Anything V2 통합
 │   ├── BodyTracker.ts     # 통합 트래킹 매니저
+│   ├── PoseMapper.ts      # MediaPipe → UniRig 52-joint 매핑
 │   ├── DepthSensor.ts     # Depth 모델 래퍼 (P2 계획, 현재 미구현)
 │   └── PoseEstimator.ts   # MediaPipe 래퍼
-├── fit-evaluator/     # 신체 측정 + 핏 평가
-│   ├── BodyMeasurer.ts    # depth+키포인트 → 신체 치수
-│   ├── FitEvaluator.ts    # 신체 vs 의류 치수 비교
-│   └── types.ts           # 핏 타입, 측정 결과 타입
 ├── renderer/          # Three.js 렌더링
 │   ├── SceneManager.ts    # 3D 씬 관리
-│   ├── GarmentLoader.ts   # 의류 GLB 로더
-│   └── FitOverlay.ts      # 핏 평가 오버레이 렌더러
+│   └── GarmentLoader.ts   # masked-rigged GLB 로더 (UniRig skeleton)
 └── ui/                # 선택적 UI 컴포넌트
-    ├── TryOnWidget.tsx    # 시착 위젯
-    └── FitPanel.tsx       # 핏 평가 패널
+    └── TryOnWidget.tsx    # 시착 위젯
 ```
 
 ### 9-2. SDK 초기화 예시
@@ -610,7 +563,6 @@ const sdk = new EVerSDK({
   apiKey: 'af_live_abc123...',
   container: document.getElementById('try-on'),
   enableDepth: true,         // Depth Anything V2 활성화
-  enableFitEvaluation: false, // P3 기능 — 기본 비활성 (Size Matching만 P0)
   offline: {
     enabled: true,           // 오프라인 모드 지원
     cacheModels: true,       // ONNX 모델 캐시
@@ -619,19 +571,16 @@ const sdk = new EVerSDK({
 });
 
 await sdk.initialize();
-await sdk.loadGarment('garment-id-123');
+await sdk.loadGarment('garment-id-123');  // masked-rigged GLB (UniRig 52-joint)
 sdk.startTryOn();
 
-// 핏 평가 결과 이벤트
-sdk.on('sizeMatch', (result) => {
-  console.log(result.recommendedSize);  // 'M'
-  console.log(result.accuracyGrade);    // 'premium' | 'standard' | 'estimate'
-  // fitType/suitabilityPct는 P3으로 연기, Size Matching Algorithm으로 대체
+// 의류 로드 완료 이벤트
+sdk.on('garmentLoaded', (result) => {
+  console.log(result.garmentId);      // 'garment-id-123'
+  console.log(result.skeletonType);   // 'unirig-52'
 });
 
 > SDK 내부 타입은 camelCase를 사용하고, API 저장 시 snake_case로 매핑한다.
-> - `recommendedSize` → `recommended_size`
-> - `accuracyGrade` → `accuracy_grade`
 ```
 
 ### 9-3. 오프라인 지원 (Post-MVP)
@@ -651,15 +600,10 @@ sdk.on('sizeMatch', (result) => {
 
 기존 webcam-baseline (Vanilla JS + Python) 구현에서 아래 자산을 Next.js+TypeScript 아키텍처로 포팅한다.
 
-| 자산 | 원본 위치 | 포팅 대상 | 입력 타입 | 출력 타입 | 검증 기준 |
-|------|----------|----------|---------|---------|----------|
-| BMI 보정 팩터 (`_lerp_bmi_factor`) | `contract_api/service.py` | `src/ar/BodyMeasurer.ts` | `bmi: number` | `factor: number` | Python↔TS 수치 ±0.01cm |
-| 타원 둘레 근사 (Ramanujan II) | `contract_api/service.py` | `src/ar/BodyMeasurer.ts` | `a: number, b: number` (반축, cm) | `circumference: number` (cm) | Python↔TS 수치 ±0.01cm |
-| Depth ratio 상수 | `contract_api/service.py` | `src/ar/BodyMeasurer.ts` | — (상수) | `Record<BodyPart, number>` | 상수 동일성 |
-| 3-Path 스케일 캘리브레이션 | `contract_api/service.py` | `src/ar/BodyMeasurer.ts` | `BodyMeasureInput` (silhouettePx?, depthM?, keypointPx, bmi) | `BodyMeasureResult` (cm, grade) | Python↔TS 수치 ±0.01cm |
-| 품질 게이트 임계값 | `contract_api/contracts.py` | `src/ar/QualityGate.ts` | `BodyMeasureResult` | `QualityGateResult` (pass/fail, grade) | 임계값 동일성 |
-| IoU ROI 추적 | `webcam-baseline/app.js:1032-1050` | `src/ar/PersonTracker.ts` | `BoundingBox[]` (현재 프레임) | `lockedBox: BoundingBox` | IoU 결과 동일성 — **❌ 미포팅** (PersonLock 기능 미구현, 실루엣 추출만 완료) |
-| Luma/Blur 측정 | `webcam-baseline/app.js:901-965` | `src/ar/LightEstimator.ts` | `ImageData` (ROI) | `{ luma: number, blur: number, isBacklit: boolean }` | 값 동일성 — **❌ 미포팅** (현재 `throw Error` 셸, 전체 미구현) |
+| 자산 | 원본 위치 | 포팅 대상 | 검증 기준 |
+|------|----------|----------|----------|
+| IoU ROI 추적 | `webcam-baseline/app.js:1032-1050` | `src/ar/PersonTracker.ts` | IoU 결과 동일성 |
+| Luma/Blur 측정 | `webcam-baseline/app.js:901-965` | `src/ar/LightEstimator.ts` | 값 동일성 |
 
 ### 10.2 아키텍처 전환 경로
 
@@ -668,51 +612,7 @@ Vanilla JS (webcam-baseline/app.js)     Next.js + TypeScript (frontend/src/)
 ──────────────────────────────          ──────────────────────────────────
 단일 파일, 글로벌 상태               →  모듈별 분리, Zustand 상태관리
 직접 DOM 조작                       →  Next.js 컴포넌트 + R3F 씬 그래프
-Python 측정 로직 (service.py)       →  TypeScript 포팅 (BodyMeasurer.ts)
 YOLO ROI 추적 (app.js)             →  PersonTracker.ts (IoU 로직 재활용)
 Luma/Blur 측정 (app.js)            →  LightEstimator.ts (방향 추정 확장)
-```
-
-### 10.3 측정 로직 포팅 검증 기준
-
-- Python 서비스와 TypeScript 구현 간 동일 입력에 대해 **±0.01cm 이내** 수치 동일성 보장
-- 단위 테스트: 6명 GT 데이터셋 기준 MAE 비교
-- 상수 값(depth ratio, BMI factor 등) 동일성 자동 검증 스크립트 제공
-
-### 10.4 교차 검증 방법론
-
-Python baseline과 TypeScript 포팅 간 동일성을 보장하기 위해 아래 3-레이어 검증을 적용한다.
-
-#### 레이어 1: 상수 동일성 검증
-
-```typescript
-// scripts/verify_constants.ts
-import { DEPTH_RATIOS_SILHOUETTE, DEFAULT_BMI_FACTOR } from '../src/ar/BodyMeasurer';
-import pythonConstants from './python_constants.json'; // Python service.py에서 추출
-
-assert(DEPTH_RATIOS_SILHOUETTE.shoulder === pythonConstants.shoulder, 'shoulder ratio mismatch');
-assert(DEPTH_RATIOS_SILHOUETTE.waist   === pythonConstants.waist,    'waist ratio mismatch');
-assert(DEFAULT_BMI_FACTOR              === pythonConstants.bmi_factor,'BMI factor mismatch');
-```
-
-#### 레이어 2: 수치 동일성 검증 (입력 고정)
-
-동일 입력 벡터에 대해 Python `service.py`와 TypeScript `BodyMeasurer.ts` 출력이 ±0.01cm 이내인지 확인한다.
-
-| 검증 대상 | 입력 픽스처 | 허용 오차 |
-|---------|-----------|---------|
-| `_lerp_bmi_factor` | BMI 18.0 / 22.0 / 27.0 / 32.0 | ±1e-6 |
-| 타원 둘레 Ramanujan II | a=20, b=13 / a=25, b=16 | ±0.01cm |
-| 3-Path 캘리브레이션 (Path 1) | silhouettePx=320, depthM=0.18 | ±0.01cm |
-| 3-Path 캘리브레이션 (Path 2) | silhouettePx=280, bmi=22.5 | ±0.01cm |
-| 3-Path 캘리브레이션 (Path 3) | keypointPx=260 | ±0.01cm |
-
-#### 레이어 3: GT 데이터셋 회귀 검증
-
-6명 GT 데이터셋(`docs/benchmark/gt-reports/`)을 기준으로 TypeScript 포팅 전후 MAE가 동일 범위 내인지 확인한다.
-
-```bash
-# 검증 스크립트 (포팅 완료 후 실행)
-python scripts/gt_benchmark.py --mode ts-ported --grade premium
-# 기대: MAE ≤ Python baseline MAE + 0.1cm
+masked-rigged GLB 로드              →  GarmentLoader.ts (UniRig 52-joint skeleton)
 ```

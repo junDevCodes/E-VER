@@ -50,7 +50,7 @@ from app.schemas.garment import (
     PipelineStage,
 )
 from app.schemas.measurement import MeasurementInput, MeasurementResult
-from app.schemas.pipeline import PipelineStatus, RigRequest, RigResponse, TryOnConfig
+from app.schemas.pipeline import PipelineStatus
 
 __all__ = [
     "ErrorResponse",
@@ -84,10 +84,7 @@ __all__ = [
     "Generate3DAssetStatus",
     "Generate3DRequest",
     "Generate3DStatusResponse",
-    "RigRequest",
-    "RigResponse",
     "TokenResponse",
-    "TryOnConfig",
     "UserBodyProfileCreate",
     "UserBodyProfileResponse",
     "UserBodyProfileUpdate",

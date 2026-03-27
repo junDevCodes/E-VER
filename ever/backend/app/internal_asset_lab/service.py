@@ -22,7 +22,6 @@ from app.core.exceptions import NotFoundError, ServiceUnavailableError
 from app.internal_asset_lab import store
 from app.internal_asset_lab.schemas import (
     InternalAssetLabRuntimeResponse,
-    InternalBlenderRuntimeStatus,
     InternalGarmentJobCreate,
     InternalLabArtifactRecord,
     InternalLabArtifactView,
@@ -250,37 +249,17 @@ def cancel_background_tasks() -> None:
 
 
 def get_runtime_status() -> InternalAssetLabRuntimeResponse:
-    from app.services.rigging import find_blender
-
     settings = get_settings()
-    flux_ok = bool(settings.flux_tpose_api_url)
-    trellis_ok = settings.trellis_provider == "gradio" and bool(settings.trellis_gradio_url)
-    sam3d_ok = bool(settings.sam3d_api_url)
-    blender_ok = find_blender() is not None
+    trellis_ok = bool(settings.trellis_gradio_url)
 
     return InternalAssetLabRuntimeResponse(
         enabled=settings.internal_asset_lab_enabled,
-        garment_quick_generate_available=flux_ok and trellis_ok,
-        garment_auto_rigging_available=flux_ok and trellis_ok and blender_ok,
-        avatar_generate_available=sam3d_ok,
-        flux_tpose=InternalRuntimeServiceStatus(
-            configured=flux_ok,
-            label="설정됨" if flux_ok else "미설정",
-            timeout_seconds=settings.flux_tpose_timeout_seconds if flux_ok else None,
-        ),
+        garment_quick_generate_available=trellis_ok,
+        garment_auto_rigging_available=trellis_ok,
         trellis=InternalRuntimeServiceStatus(
             configured=trellis_ok,
             label="설정됨" if trellis_ok else "미설정",
             timeout_seconds=settings.trellis_gradio_timeout_seconds if trellis_ok else None,
-        ),
-        sam3d=InternalRuntimeServiceStatus(
-            configured=sam3d_ok,
-            label="설정됨" if sam3d_ok else "미설정",
-            timeout_seconds=settings.sam3d_timeout_seconds if sam3d_ok else None,
-        ),
-        blender=InternalBlenderRuntimeStatus(
-            available=blender_ok,
-            label="사용 가능" if blender_ok else "사용 불가",
         ),
     )
 
@@ -340,9 +319,7 @@ def _suffix_to_media_type(suffix: str) -> str:
 def _garment_initial_stages(rigging_enabled: bool) -> list[InternalLabStageRecord]:
     stages = [
         InternalLabStageRecord(key="save_inputs", label="입력 저장"),
-        InternalLabStageRecord(key="flux_tpose", label="T-pose 정규화"),
         InternalLabStageRecord(key="trellis_generate", label="3D GLB 생성"),
-        InternalLabStageRecord(key="blender_rigging", label="Blender 자동 리깅"),
     ]
     return stages
 
@@ -350,7 +327,6 @@ def _garment_initial_stages(rigging_enabled: bool) -> list[InternalLabStageRecor
 def _avatar_initial_stages() -> list[InternalLabStageRecord]:
     return [
         InternalLabStageRecord(key="save_inputs", label="입력 저장"),
-        InternalLabStageRecord(key="sam3d_generate", label="SAM3D 아바타 생성"),
         InternalLabStageRecord(key="finalize_output", label="결과 저장"),
     ]
 
@@ -370,14 +346,8 @@ async def create_garment_job(
 ) -> InternalLabJobAcceptedResponse:
     settings = get_settings()
 
-    if not settings.flux_tpose_api_url:
-        raise ServiceUnavailableError("flux2-tpose가 설정되지 않았습니다.")
-    if not (settings.trellis_provider == "gradio" and settings.trellis_gradio_url):
+    if not settings.trellis_gradio_url:
         raise ServiceUnavailableError("TRELLIS Gradio가 설정되지 않았습니다.")
-    if payload.rigging.enabled:
-        from app.services.rigging import find_blender
-        if find_blender() is None:
-            raise ServiceUnavailableError("Blender가 설치되지 않아 자동 리깅을 사용할 수 없습니다.")
 
     # purge
     store.purge_expired_jobs(settings.internal_asset_lab_retention_hours)
@@ -447,9 +417,6 @@ async def create_avatar_job(
     request_context: dict[str, Any],
 ) -> InternalLabJobAcceptedResponse:
     settings = get_settings()
-
-    if not settings.sam3d_api_url:
-        raise ServiceUnavailableError("SAM3D가 설정되지 않았습니다.")
 
     store.purge_expired_jobs(settings.internal_asset_lab_retention_hours)
 
@@ -536,53 +503,17 @@ async def _run_garment_job(job_id: uuid.UUID, payload: InternalGarmentJobCreate)
         await _mark_stage(job_id, "save_inputs", InternalLabStageStatus.COMPLETED,
                           "입력 이미지를 저장했습니다.", progress=10)
 
-        # flux_tpose
-        await _mark_stage(job_id, "flux_tpose", InternalLabStageStatus.RUNNING,
-                          "T-pose 변환 중입니다.", progress=15)
-
-        from app.services.flux_tpose import convert_to_tpose_with_params
-
-        intermediate_dir = store.get_job_intermediate_dir(job_id)
-        front_tpose_path = intermediate_dir / "garment_front_tpose.png"
-        back_tpose_path = intermediate_dir / "garment_back_tpose.png"
-
-        front_tpose, back_tpose, flux_info = await convert_to_tpose_with_params(
-            front_path,
-            back_path=back_path,
-            guidance=payload.flux.guidance,
-            num_steps=payload.flux.num_steps,
-            seed=payload.flux.seed,
-            out_w=payload.flux.out_w,
-            out_h=payload.flux.out_h,
-            front_output_path=front_tpose_path,
-            back_output_path=back_tpose_path if back_path else None,
-        )
-
-        await _attach_artifact(job_id, _make_artifact_from_job(
-            job_id, "front_tpose", "정면 T-pose 이미지", front_tpose, "image/png",
-        ))
-        if back_tpose:
-            await _attach_artifact(job_id, _make_artifact_from_job(
-                job_id, "back_tpose", "후면 T-pose 이미지", back_tpose, "image/png",
-            ))
-
-        store.write_text_log(store.get_job_logs_dir(job_id) / "flux_info.txt", flux_info)
-        await _merge_result_metadata(job_id, {"flux": {"info_text": flux_info}})
-
-        await _mark_stage(job_id, "flux_tpose", InternalLabStageStatus.COMPLETED,
-                          "T-pose 변환이 완료되었습니다.", progress=35)
-
         # trellis_generate
         await _mark_stage(job_id, "trellis_generate", InternalLabStageStatus.RUNNING,
                           "TRELLIS.2로 3D GLB를 생성 중입니다.", progress=40)
 
-        from app.services.trellis import generate_glb_with_gradio_params
+        from app.services.trellis import generate_glb_with_params as generate_glb_with_gradio_params
 
         output_dir = store.get_job_output_dir(job_id)
         raw_glb_path = output_dir / "garment_raw.glb"
 
         trellis_meta = await generate_glb_with_gradio_params(
-            front_tpose,
+            front_path,
             raw_glb_path,
             seed=payload.trellis.seed,
             randomize_seed=payload.trellis.randomize_seed,
@@ -602,45 +533,9 @@ async def _run_garment_job(job_id: uuid.UUID, payload: InternalGarmentJobCreate)
         await _merge_result_metadata(job_id, {"trellis": trellis_meta})
 
         await _mark_stage(job_id, "trellis_generate", InternalLabStageStatus.COMPLETED,
-                          "3D GLB 생성이 완료되었습니다.", progress=75)
+                          "3D GLB 생성이 완료되었습니다.", progress=100)
 
-        # blender_rigging
-        if not payload.rigging.enabled:
-            await _mark_stage(job_id, "blender_rigging", InternalLabStageStatus.SKIPPED,
-                              "자동 리깅을 건너뛰었습니다.", progress=100)
-            await _set_job_succeeded(
-                job_id, message="원본 GLB 생성이 완료되었습니다. 수동 Blender 작업을 진행하세요.",
-            )
-            return
-
-        await _mark_stage(job_id, "blender_rigging", InternalLabStageStatus.RUNNING,
-                          "Blender 자동 리깅 중입니다.", progress=80)
-
-        rigged_path, rigging_meta = await _run_rigging_with_retries(
-            job_id=job_id,
-            input_glb_path=raw_glb_path,
-            category=payload.rigging.category,
-            initial_target_faces=payload.rigging.target_faces,
-        )
-
-        await _merge_result_metadata(job_id, {"rigging": rigging_meta})
-
-        if rigged_path is not None:
-            await _attach_artifact(job_id, _make_artifact_from_job(
-                job_id, "rigged_glb", "리깅 완료 GLB", rigged_path, "model/gltf-binary",
-            ))
-            await _mark_stage(job_id, "blender_rigging", InternalLabStageStatus.COMPLETED,
-                              "Blender 자동 리깅이 완료되었습니다.", progress=100)
-            await _set_job_succeeded(job_id, message="의류 에셋 생성이 완료되었습니다.")
-        else:
-            await _mark_stage(job_id, "blender_rigging", InternalLabStageStatus.FAILED,
-                              "Blender 자동 리깅이 실패했습니다.", progress=100)
-            await _set_job_partial(
-                job_id,
-                error_code="rigging_failed",
-                error_detail=rigging_meta.get("last_error", ""),
-                message="원본 GLB는 생성됐지만 Blender 자동 리깅은 실패했습니다. raw GLB로 수동 작업을 진행하세요.",
-            )
+        await _set_job_succeeded(job_id, message="의류 에셋 생성이 완료되었습니다.")
 
     except asyncio.CancelledError:
         await _set_job_failed(job_id, error_code="cancelled", error_detail="작업이 취소되었습니다.",
@@ -659,64 +554,6 @@ async def _run_garment_job(job_id: uuid.UUID, payload: InternalGarmentJobCreate)
     finally:
         if heartbeat_task:
             heartbeat_task.cancel()
-
-
-# ── rigging retry ────────────────────────────────────────────
-
-
-async def _run_rigging_with_retries(
-    *,
-    job_id: uuid.UUID,
-    input_glb_path: Path,
-    category: str,
-    initial_target_faces: int,
-) -> tuple[Path | None, dict[str, Any]]:
-    from app.services.rigging import run_blender_rigging_once
-
-    settings = get_settings()
-    max_retries = settings.rigging_max_retries
-    reduction = settings.rigging_retry_face_reduction
-    current_faces = initial_target_faces
-
-    output_path = store.get_job_output_dir(job_id) / "garment_rigged.glb"
-    logs_dir = store.get_job_logs_dir(job_id)
-    attempt_logs: list[dict[str, Any]] = []
-    last_error = ""
-
-    for attempt in range(1, max_retries + 1):
-        success, log_text = await run_blender_rigging_once(
-            input_glb_path, output_path,
-            category=category, target_faces=current_faces,
-        )
-
-        store.write_text_log(logs_dir / f"rigging_attempt_{attempt}.log", log_text)
-        attempt_logs.append({
-            "attempt": attempt,
-            "target_faces": current_faces,
-            "success": success,
-        })
-
-        if success:
-            return output_path, {
-                "attempts": attempt,
-                "successful_attempt": attempt,
-                "initial_target_faces": initial_target_faces,
-                "final_target_faces": current_faces,
-                "attempt_logs": attempt_logs,
-            }
-
-        last_error = log_text
-        current_faces = max(100, int(current_faces * reduction))
-        logger.warning("rigging 실패 (시도 %d/%d), 다음 target_faces=%d", attempt, max_retries, current_faces)
-
-    return None, {
-        "attempts": max_retries,
-        "successful_attempt": None,
-        "initial_target_faces": initial_target_faces,
-        "final_target_faces": current_faces,
-        "attempt_logs": attempt_logs,
-        "last_error": last_error[:500],
-    }
 
 
 # ── avatar runner ────────────────────────────────────────────
@@ -743,36 +580,12 @@ async def _run_avatar_job(job_id: uuid.UUID) -> None:
             _suffix_to_media_type(photo_path.suffix),
         ))
         await _mark_stage(job_id, "save_inputs", InternalLabStageStatus.COMPLETED,
-                          "입력 사진을 저장했습니다.", progress=10)
-
-        # sam3d
-        await _mark_stage(job_id, "sam3d_generate", InternalLabStageStatus.RUNNING,
-                          "SAM3D 아바타를 생성 중입니다.", progress=20)
-
-        from app.services.sam3d import generate_avatar
-
-        glb_result_path, metadata = await generate_avatar(photo_path)
-
-        output_dir = store.get_job_output_dir(job_id)
-        avatar_glb = output_dir / "avatar_rigged.glb"
-
-        import shutil
-        shutil.copy2(glb_result_path, avatar_glb)
-
-        await _attach_artifact(job_id, _make_artifact_from_job(
-            job_id, "avatar_glb", "Body Avatar GLB", avatar_glb, "model/gltf-binary",
-        ))
-
-        store.write_json_log(store.get_job_logs_dir(job_id) / "sam3d_metadata.json", metadata)
-        await _merge_result_metadata(job_id, {"sam3d": metadata})
-
-        await _mark_stage(job_id, "sam3d_generate", InternalLabStageStatus.COMPLETED,
-                          "SAM3D 아바타 생성이 완료되었습니다.", progress=90)
+                          "입력 사진을 저장했습니다.", progress=50)
 
         await _mark_stage(job_id, "finalize_output", InternalLabStageStatus.COMPLETED,
                           "결과를 저장했습니다.", progress=100)
 
-        await _set_job_succeeded(job_id, message="Body Avatar 생성이 완료되었습니다.")
+        await _set_job_succeeded(job_id, message="Avatar 저장이 완료되었습니다.")
 
     except asyncio.CancelledError:
         await _set_job_failed(job_id, error_code="cancelled", error_detail="작업이 취소되었습니다.",

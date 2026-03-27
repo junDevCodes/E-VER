@@ -138,7 +138,7 @@ async def download_gradio_file(
     dest.parent.mkdir(parents=True, exist_ok=True)
 
     # timeout_seconds를 실제 httpx.Timeout에 반영
-    read_timeout = max(timeout_seconds, 300) if timeout_seconds else None
+    read_timeout = min(timeout_seconds, 600) if timeout_seconds else 300
     timeout = httpx.Timeout(connect=30, read=read_timeout, write=300, pool=300)
 
     tmp_fd, tmp_path_str = tempfile.mkstemp(
@@ -210,35 +210,3 @@ def validate_rigged_glb_file(path: Path) -> None:
     logger.debug(
         "Rigged GLB 검증 통과: %s (joints=%d)", path, summary.joint_count
     )
-
-
-# ── 기존 호환 helper (SAM3D/flux용) ─────────────────────────────
-
-
-def materialize_gradio_file_result(
-    gradio_path: str | dict | list | None,
-    dest: Path,
-) -> Path | None:
-    """Gradio가 반환한 임시 파일을 지정 경로로 복사한다."""
-    if not gradio_path:
-        return None
-
-    if isinstance(gradio_path, list):
-        if not gradio_path:
-            return None
-        gradio_path = gradio_path[0]
-
-    if isinstance(gradio_path, dict):
-        gradio_path = gradio_path.get("name") or gradio_path.get("path") or ""
-        if not gradio_path:
-            return None
-
-    src = Path(str(gradio_path))
-    if not src.exists():
-        logger.warning("Gradio 반환 파일이 존재하지 않습니다: %s", src)
-        return None
-
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(src, dest)
-    logger.info("Gradio 결과 파일 복사: %s -> %s", src, dest)
-    return dest

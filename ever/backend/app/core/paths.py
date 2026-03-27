@@ -24,12 +24,12 @@ def _is_within_allowed_root(path: Path) -> bool:
     import sys
     mod = sys.modules[__name__]
     allowed = (
-        mod.BODY_PRESET_ASSETS_DIR,
         mod.THUMBNAIL_ASSETS_DIR,
         mod.GARMENTS_ASSETS_DIR,
         mod.RIGGED_DIR,
         mod.GLB_DIR,
         mod.UPLOAD_DIR,
+        mod.BODY_PRESET_ASSETS_DIR,
     )
     try:
         resolved = path.resolve()
@@ -41,9 +41,7 @@ def _is_within_allowed_root(path: Path) -> bool:
 def resolve_asset_path(asset_url: str) -> Path | None:
     """정적 에셋 URL을 실제 파일 경로로 변환한다."""
     result: Path | None = None
-    if asset_url.startswith("/assets/body-presets/"):
-        result = BODY_PRESET_ASSETS_DIR / asset_url.removeprefix("/assets/body-presets/")
-    elif asset_url.startswith("/assets/thumbnails/"):
+    if asset_url.startswith("/assets/thumbnails/"):
         result = THUMBNAIL_ASSETS_DIR / asset_url.removeprefix("/assets/thumbnails/")
     elif asset_url.startswith("/assets/garments/"):
         result = GARMENTS_ASSETS_DIR / asset_url.removeprefix("/assets/garments/")
@@ -53,6 +51,8 @@ def resolve_asset_path(asset_url: str) -> Path | None:
         result = GLB_DIR / asset_url.removeprefix("/static/glb/")
     elif asset_url.startswith("/static/garments/"):
         result = GARMENTS_ASSETS_DIR / asset_url.removeprefix("/static/garments/")
+    elif asset_url.startswith("/assets/body-presets/"):
+        result = BODY_PRESET_ASSETS_DIR / asset_url.removeprefix("/assets/body-presets/")
     elif asset_url.startswith("/static/uploads/"):
         result = UPLOAD_DIR / asset_url.removeprefix("/static/uploads/")
 

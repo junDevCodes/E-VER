@@ -87,12 +87,22 @@ Input GLB (textured, static, self-contained)
 4. [Browser] Three.js webcam sync (pending)
 ```
 
+## Pipeline Position
+
+UniRig is the canonical rigging stage in the 3-stage asset pipeline:
+
+| Direction | Stage | Contract |
+|-----------|-------|----------|
+| **Upstream** | Trellis 2 | Provides static textured GLB (no skeleton). Self-contained with embedded textures. |
+| **This stage** | UniRig | Static GLB -> rigged GLB with 52-joint humanoid skeleton + per-vertex skinning weights |
+| **Downstream** | Masking | Expects rigged GLB with JOINTS_0/WEIGHTS_0. Applies clothing-only alpha mask. |
+
 ## Key Findings
 - Trellis mesh has 83% duplicate vertices (same position, different UV for per-face UV islands)
 - Vertex welding by position alone breaks UV seams → must weld by (position + UV) key
 - Phase 1 Laplacian weight smoothing breaks co-located vertex sync → causes fragmentation
 - Original UniRig weights already sync co-located vertices → no post-smoothing needed
-- Weight transfer from SAM3D Body (126-joint) to clothing failed due to arm alignment mismatch
+- ~~Weight transfer from SAM3D Body (126-joint) to clothing failed due to arm alignment mismatch~~ (historical -- SAM3D approach abandoned in favor of UniRig end-to-end rigging)
 - MHA shim must use Wq/Wkv/out_proj parameter names (not nn.MultiheadAttention) to match checkpoint
 
 ## Status: WORKING (Colab A100 verified)

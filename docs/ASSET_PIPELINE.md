@@ -1,78 +1,55 @@
 # 에셋 파이프라인 설계 문서
 
 > Ever v2 WebAR — 3D 의류 에셋 생성부터 런타임 배포까지
-> **문서 버전**: 1.3 | **최종 갱신**: 2026-03-17
+> **문서 버전**: 2.0 | **최종 갱신**: 2026-03-27
 
 ## 1. 개요
 
-Ever v2의 3D 에셋 문서는 세 경로를 함께 다룬다.
+Ever v2의 3D 에셋 파이프라인은 외부 VTON(Virtual Try-On) 서비스 콜백에서 시작하는 선형 파이프라인이다.
 업로드된 `garment_images`는 3D 전용 자산이 아니라, 2D 이미지 시착(`image_fit_status`) 경로와 프론트 보조 패널이 함께 사용하는 공용 원본 에셋이다.
 
 - **Launch 경로**: 사전 제작/검수된 GLB를 업로드해 카탈로그에 연결
-- **Post-Launch/internal 의류 경로**: T-Pose + TRELLIS 기반 의류 3D 자동 생성 파이프라인
-- **Post-Launch/internal 아바타 경로**: SAM 3D Body 기반 개인화 리깅 아바타 자동 생성 파이프라인
+- **자동 생성 경로**: External VTON → Trellis.2 → UniRig → Masking AI → masked rigged GLB → WebAR overlay
 
-아래 도식은 내부 GPU 파이프라인을 설명하며, Launch 공식 사용자 경로는 이 파이프라인에 의존하지 않는다.
+아래 도식은 자동 생성 파이프라인을 설명하며, Launch 공식 사용자 경로는 이 파이프라인에 의존하지 않는다.
 
 ```
-운영자 내부 에셋 생성 파이프라인 (Post-Launch/internal)
+자동 생성 에셋 파이프라인 (선형)
     │ Launch 카탈로그는 이 파이프라인 결과 또는 사전 제작 GLB를 사용
     ↓
 업체 상품 등록 (관리 대시보드)
     │ 상품 사진 업로드 (정면 필수 / 후면 선택, 디테일 선택)
     │ 사이즈별 실측 치수 입력
-    │ 사이즈별(S~3XL) 독립 GLB 변형 생성 (Lattice Modifier)
     ↓
-T-Pose 정규화 (FLUX.2 Klein 9B + Qwen2.5-VL, Google Colab + Gradio)
-    │ VLM 자동 분석 (캡셔닝 + 방향 감지 + 로고 감지)
-    │ In-context conditioned generation으로 T-Pose 변환
-    │ 출력: 정면/후면 T-Pose 이미지 (1536×1024 PNG, 흰색 배경)
+External VTON (외부 가상 시착 서비스)
+    │ 외부 VTON API 호출 → 콜백으로 시착 이미지 수신
+    │ 출력: 전신 시착 이미지 (의류가 착용된 상태)
     ↓
 Image-to-3D 생성 (TRELLIS.2 4B, Google Colab + Gradio)
-    │ 입력: 정면 T-Pose 이미지 1장(주 shape 입력) + 후면 이미지 참조
+    │ 입력: VTON 시착 이미지 1장 (주 shape 입력) + 후면 이미지 참조
     │ 출력: GLB with PBR (Albedo + Normal + Roughness + Metallic)
     │ [폴백] Hunyuan3D-2mini-Turbo — OBJ 형상만 출력 (품질 열위)
     ↓
-후처리 자동화 (Blender 헤드리스 + Python)
-    │ Quad Remesher / Instant Meshes 리메쉬 (모바일 3k~8k / 데스크톱 8k~15k tri)
-    │ Robust Weight Transfer (MHR 아바타 rigged_avatar.glb → 의류 본 웨이트 전사)
-    │ 사이즈 검증: 메쉬 치수 vs 입력 치수 ±2cm 이내
-    │ 사이즈 변형 생성: Lattice Modifier(6×4×4) S~3XL
+자동 리깅 (UniRig, SIGGRAPH 2025)
+    │ 52-joint 스켈레톤 자동 생성 + 스키닝 웨이트 할당
+    │ 입력: TRELLIS.2 출력 GLB (unrigged)
+    │ 출력: rigged GLB (52 joints + skin weights)
+    ↓
+Masking AI (상반신 마스킹)
+    │ 의류 영역만 보존, 비의류 영역(피부, 배경) 제거
+    │ 출력: masked rigged GLB (의류 메쉬만 포함)
+    │ QA: 마스킹 커버리지 ≥ 90%, 아티팩트 검사
     ↓
 gltf-transform (자동화)
     │ Draco 압축 + KTX2 텍스처 + 최적화
     ↓
-최종 GLB → CDN 서빙 → 브라우저 로드
-
-
-바디 아바타 생성 파이프라인 (Post-Launch/internal)
-    │
-    ▼
-사용자/운영자 전신 사진 업로드
-    │ 정면, 서 있는 자세, 좋은 조명
-    ↓
-SAM 3D Body 추론 (Google Colab + Gradio)
-    │ Meta SAM 3D Body DINOv3로 체형 파라미터 추출
-    │ MHR TorchScript로 T-Pose 정점 생성
-    ↓
-Blender 헤드리스 리깅 + GLB 익스포트 (Colab 내)
-    │ LOD FBX 정점 오버라이드 + 스켈레톤/스키닝 보존
-    │ pygltflib 스키닝 검증
-    ↓
-리깅 GLB 아바타 → 에셋 스토리지 or 브라우저 직접 사용
+최종 masked rigged GLB → CDN 서빙 → WebAR overlay
 ```
 
 **의류 에셋:**
 - **입력**: 업체가 업로드한 실제 상품 사진 (정면 필수 / 후면 선택, 디테일 선택, 단일 의류 사진만 허용)
-- **출력**: Draco 압축된 GLB + KTX2 텍스처
-- **목표**: 모바일 기기에서 60fps 렌더링 가능한 경량 에셋
-
-**바디 아바타:**
-- **입력**: 사용자 전신 사진 1장 (정면, 서 있는 자세)
-- **출력**: 리깅된 GLB 아바타 (스켈레톤 + 스키닝 웨이트, 50~200KB)
-- **목표**: 사용자 체형이 반영된 개인화 아바타로 피팅 정확도 향상
-
-> **바디 아바타 상세 설계**: `docs/AI_VTON_PROTOTYPE.md` Section 4 참조
+- **출력**: Draco 압축된 masked rigged GLB + KTX2 텍스처
+- **목표**: 모바일 기기에서 60fps 렌더링 가능한 경량 에셋, WebAR 오버레이로 사용자 위에 합성
 
 > 상태 분리 원칙:
 > - `asset_status`: 3D GLB 가용 상태
@@ -95,16 +72,15 @@ Blender 헤드리스 리깅 + GLB 익스포트 (Colab 내)
 | 구분 | 이미지 타입 | 설명 |
 |------|-----------|------|
 | 필수 | 정면(front) | 1장 이상. 사람 착용샷 불가, 단일 의류 사진만 허용 |
-| 선택 | 후면(back) | 후면 이미지. 있으면 T-Pose 및 텍스처 품질 향상 |
+| 선택 | 후면(back) | 후면 이미지. 있으면 텍스처 품질 향상 |
 | 선택 | 디테일(detail) | 로고, 버튼, 지퍼, 프린트, 스티치 등 특징 부위 클로즈업 |
 
 > 동일한 업로드 이미지는 다음 세 경로에서 공용 사용한다:
-> 1. 3D GLB 생성/검수 입력
-> 2. 2D Fashionpedia 속성 인식 및 FLUX 참조 이미지
+> 1. 3D GLB 생성/검수 입력 (External VTON + Trellis.2)
+> 2. 2D Fashionpedia 속성 인식
 > 3. 프론트엔드 상품 상세/2D 보조 패널 미리보기
 
 **촬영 방식 권장:**
-- 상의는 소매를 좌우로 최대한 펼친 **T-pose 유사 실루엣**으로 배치
 - 플랫레이 또는 행거샷 기준, 의류가 프레임의 70% 이상을 차지하도록 촬영
 - 측면/다각도 이미지는 현재 공식 최소 입력 요구사항이 아니며, 품질 보조용 선택 입력으로만 취급
 
@@ -120,27 +96,19 @@ Blender 헤드리스 리깅 + GLB 익스포트 (Colab 내)
 
 **사이즈**: XS, S, M, L, XL, 2XL, FREE
 
-### Step 0.5: T-Pose 정규화 (FLUX.2 Klein 9B, Post-Launch/internal)
+### Step 0.5: External VTON (가상 시착 이미지 생성)
 
-> **런타임**: Google Colab 또는 전용 GPU gateway (Post-Launch/internal)
+> **런타임**: 외부 VTON API 콜백 기반
 
-업체가 업로드한 단일 의류 사진(플랫레이, 행거샷 등)을 **T-Pose 정규화 이미지**로 변환하는 전처리 단계이다.
-
-**T-Pose 정규화가 필요한 이유:**
-- 소매가 접히거나 몸통에 붙은 사진은 TRELLIS.2가 소매와 몸통을 하나의 덩어리로 인식하여 **소매가 몸통에 붙은 메쉬**를 생성한다
-- 소매가 몸통에 붙은 메쉬는 리깅 시 **소매 본에 독립적인 웨이트를 할당할 수 없어** 팔 움직임이 몸통과 함께 뭉개진다
-- T-Pose(양팔 수평 펼침)로 정규화하면 소매와 몸통이 분리된 메쉬가 생성되어, MHR 126본 구조(T-Pose 기준)와 일치하는 **정상적인 리깅이 가능**해진다
+업체가 업로드한 의류 이미지를 외부 VTON(Virtual Try-On) 서비스에 전달하여 **전신 시착 이미지**를 생성하는 전처리 단계이다.
+이전의 FLUX.2 Klein 9B + Qwen2.5-VL 기반 T-Pose 정규화 단계를 대체한다.
 
 | 항목 | 설명 |
 |------|------|
-| 목적 | 다양한 촬영 조건의 의류 사진 → 표준 T-Pose 이미지 정규화 |
-| 생성 모델 | FLUX.2 Klein 9B (Black Forest Labs, 증류 모델) |
-| VLM 분석 모델 | Qwen2.5-VL-3B-Instruct (의류 캡셔닝 + 방향 감지 + 로고 감지) |
-| 입력 | 단일 의류 사진 정면(front) 필수, 후면(back) 선택. 상의는 소매를 최대한 펼친 T-pose 유사 배치 권장 |
-| 출력 | T-Pose 정규화 이미지 2장 (정면 + 후면), 1536×1024 PNG, 흰색 배경 |
-| 처리 방식 | In-context conditioned generation (8 스텝, bfloat16) |
-| GPU 요구 | VRAM 35GB+ (FLUX.2 9B: ~29GB + Qwen2.5-VL: ~6GB) |
-| 소요 시간 | 이미지 1장당 약 10~15초 (Blackwell 기준) |
+| 목적 | 의류 사진 → 전신 시착 이미지 생성 (Trellis.2 3D 변환 입력용) |
+| 처리 방식 | 외부 VTON API 호출 → 콜백으로 결과 수신 |
+| 입력 | 단일 의류 사진 정면(front) 필수, 후면(back) 선택 |
+| 출력 | 전신 시착 이미지 (의류 착용 상태) |
 | 상태 추적 | 공개 상태값은 `pending` → `processing` → `ready` / `failed` 4단계만 사용. 세부 단계는 내부 trace로 관리 |
 
 **파이프라인 흐름:**
@@ -149,27 +117,15 @@ Blender 헤드리스 리깅 + GLB 익스포트 (Colab 내)
 의류 원본 사진 (정면/후면)
     │
     ▼
-[Phase 1] VLM 분석 (Qwen2.5-VL-3B-Instruct)
-    │ ├── caption_garment() → "a black long-sleeve hooded jacket"
-    │ ├── detect_orientation() → "front" / "back"
-    │ └── detect_logo() → true / false
+[Phase 1] External VTON API 호출
+    │ └── 의류 이미지 + 모델 이미지 전송
     │
     ▼
-[Phase 2] 전처리
-    │ └── 1536×1024 흰색 캔버스에 70% 채움 비율로 중앙 배치
+[Phase 2] VTON 콜백 수신
+    │ └── 전신 시착 이미지 수신 + 품질 검증
     │
     ▼
-[Phase 3] 조건부 프롬프트 생성 (Anchor-Delta 패턴)
-    │ ├── 4분기: (정면/후면) × (로고 유/무)
-    │ ├── 반소매 → T-Pose 변환 스킵 (패스스루)
-    │ └── 후드 정규화: "laid flat behind neckline"
-    │
-    ▼
-[Phase 4] In-Context Conditioned Generation (FLUX.2 Klein 9B)
-    │ └── pipe(prompt=..., image=[preprocessed], steps=8, guidance=2.5)
-    │
-    ▼
-T-Pose 정규화 이미지 (정면 + 후면, 1536×1024 PNG)
+전신 시착 이미지 (VTON 결과물)
     │
     ▼
 [다음 단계] → Step 1: Image-to-3D + PBR 생성 (TRELLIS.2)
@@ -177,36 +133,9 @@ T-Pose 정규화 이미지 (정면 + 후면, 1536×1024 PNG)
 
 **핵심 기술 결정사항:**
 
-1. **In-context conditioning**: 기존 img2img (strength 파라미터)가 아닌, 입력 이미지를 시각적 토큰으로 전달하는 방식. `image=[preprocessed_img]`로 참조 이미지를 전달하고 텍스트 프롬프트로 변환 지시
-2. **Anchor-Delta 프롬프트 패턴**: BFL 권장 패턴 — 변경하지 않을 속성(직물, 색상, 넥라인, 비율)을 앵커링한 후, 변경할 속성(양팔 수평 펼침)을 지시
-3. **조건부 로고 프롬프트**: 로고 없는 의류에 "keep same logos" 프롬프트 사용 시 모델이 로고를 환각(hallucinate)하므로, 로고 감지 결과에 따라 프롬프트 분기
-4. **독립 정면/후면 생성**: 정면 T-Pose를 후면 생성의 형태 템플릿으로 사용하는 2단계 방식 시도 후, 색상/소재 손실로 인해 독립 생성으로 확정
-5. **반소매 패스스루**: 반소매 의류는 소매 수평 확장이 불필요하므로 T-Pose 변환을 건너뜀
-
-> **VLM 교체 이력**: Florence-2 → Qwen2.5-VL-3B 교체. transformers 5.x에서 Florence-2의 `lm_head` 가중치 연결 버그로 캡션 품질 저하 발생.
-
-> **알려진 제한사항**: 후드 상태를 프롬프트로 제어 불가 (in-context 시각 조건이 텍스트 지시를 오버라이드). 정면/후면 후드 불일치가 하류 3D 메쉬 생성에 영향을 줄 수 있음.
-
-**서빙 인터페이스 (Post-Launch/internal 참고):**
-
-| 항목 | 설계 |
-|------|------|
-| 서빙 방식 | Google Colab Gradio endpoint 또는 내부 GPU gateway |
-| 입력 | 정면 이미지 1장 필수 + 후면 이미지 1장 선택 |
-| 반환 | 정면 T-Pose 이미지 + 후면 T-Pose 이미지 + 처리 로그 |
-| 호출 구조 | 운영자 트리거 또는 async job으로 실행 후 결과 파일 저장 |
-
-**모델 상세:**
-
-| 항목 | FLUX.2 Klein 9B | Qwen2.5-VL-3B-Instruct |
-|------|----------------|------------------------|
-| 제공처 | Black Forest Labs | Alibaba Qwen |
-| 파라미터 | 9B (증류) | 3B |
-| HuggingFace | `black-forest-labs/FLUX.2-klein-9B` | `Qwen/Qwen2.5-VL-3B-Instruct` |
-| 파이프라인 | `Flux2KleinPipeline` (diffusers git HEAD) | `Qwen2_5_VLForConditionalGeneration` |
-| 정밀도 | bfloat16 | bfloat16 |
-| VRAM | ~29GB | ~6GB |
-| 라이선스 | 확인 필요 | Apache 2.0 |
+1. **외부 VTON 위임**: 자체 T-Pose 정규화(FLUX.2) 대신 외부 VTON 서비스에 시착 이미지 생성을 위임하여 파이프라인 복잡도를 절감한다
+2. **콜백 기반 비동기 통합**: VTON API는 비동기 콜백으로 결과를 반환하며, 백엔드가 콜백을 수신하여 다음 파이프라인 단계를 트리거한다
+3. **풀바디 시착 이미지**: VTON 출력은 전신(full-body) 시착 이미지이므로, 이후 Masking AI 단계에서 의류 영역만 분리한다
 
 ---
 
@@ -214,8 +143,8 @@ T-Pose 정규화 이미지 (정면 + 후면, 1536×1024 PNG)
 
 | 항목 | 설명 |
 |------|------|
-| 생성 방식 | Post-Launch/internal GPU pipeline 기반 TRELLIS.2 Image-to-3D |
-| 입력 | cutout/RGBA 단일 이미지 1장. MVP에서는 **Step 0.5의 정면 T-Pose 이미지**를 주 shape 입력으로 사용하고, 후면 이미지는 texture/QA 참조로 유지 |
+| 생성 방식 | GPU pipeline 기반 TRELLIS.2 Image-to-3D |
+| 입력 | cutout/RGBA 단일 이미지 1장. **Step 0.5의 VTON 시착 이미지**를 주 shape 입력으로 사용하고, 후면 이미지는 texture/QA 참조로 유지 |
 | 출력 포맷 | GLB with PBR (Albedo + Normal + Roughness + Metallic). 폴백 경로에서는 OBJ 메쉬 형상만 허용 |
 | 처리 방식 | Launch 공식 사용자 경로에는 미노출. Post-Launch/internal async job 또는 운영자 트리거 파이프라인 |
 | 상태 추적 | 공개 상태값은 `processing` → `ready` / `failed`만 사용 |
@@ -254,12 +183,11 @@ T-Pose 정규화 이미지 (정면 + 후면, 1536×1024 PNG)
 
 **실측 치수 연동:**
 - 의류 실측 치수(어깨너비, 가슴단면, 총장 등)는 **TRELLIS.2 직접 입력값이 아니다**
-- 실측 치수는 Step 2의 Blender 후처리에서 메쉬 스케일 보정과 QA 리포트 기준으로 사용된다
-- 사이즈별(S~3XL) 독립 GLB 변형은 Blender Lattice Modifier(6×4×4)로 M 기준 메쉬에서 비균일 변형하여 생성한다 (archive.md §12, §15-8)
+- 실측 치수는 Step 2의 후처리에서 메쉬 스케일 보정과 QA 리포트 기준으로 사용된다
 
-### Step 2: Blender 후처리 (Image-to-3D 결과물 가공)
+### Step 2: UniRig 자동 리깅 + Masking AI (TRELLIS.2 결과물 가공)
 
-Blender 3.6+ 기준으로 Image-to-3D 결과물에 대해 다음 작업을 순차 수행한다.
+TRELLIS.2 출력 GLB에 대해 UniRig 자동 리깅과 Masking AI를 순차 수행한다.
 
 #### 2-1. 데시메이션 (고폴리 → 저폴리)
 
@@ -269,225 +197,94 @@ Blender 3.6+ 기준으로 Image-to-3D 결과물에 대해 다음 작업을 순�
 
 **후처리**: Open3D Laplacian smoothing (3 iterations, lambda=0.5) — 데시메이션 후 표면 정리
 
-#### 2-2. UV 언랩 + 텍스처/PBR 폴백 생성
+#### 2-2. PBR 텍스처 처리
 
-> 기존 계획(Fabric Diffusion)에서 변경됨. Fabric Diffusion은 원본 로고/프린트를 질감 노이즈로 흡수하여 로고 보존 품질이 떨어져 폐기했다.
 > TRELLIS.2는 direct PBR 경로를 가지므로 기본 경로에서는 이 단계를 최소화하고,
 > Hunyuan3D 등 형상 전용 폴백에서만 별도 텍스처 파이프라인을 적용한다.
-
-**UV 언랩**: xatlas (`xa.parametrize(verts, faces)`)
-- 자동 UV 생성 → UV 좌표 [0,1] 정규화
-- **핵심**: xatlas 전에 Open3D Laplacian smoothing 선행 (UV seam 정점 분리 방지)
-- 폴백: 정면 뷰 기준 평면 프로젝션 (XY plane)
 
 **기본 경로 (TRELLIS.2 direct PBR 사용)**:
 - TRELLIS.2 출력 GLB의 BaseColor / Normal / Roughness / Metallic을 그대로 유지
 - 필요 시 KTX2 변환과 채널 정리만 수행
 
-**폴백 경로 (형상 전용 모델용 별도 텍스처 생성)**:
-- 전처리: `preprocess_garment.py`
-  - `rembg` 배경 제거
-  - LAB 색공간 기반 로고/프린트 마스크 검출
-  - `cv2.inpaint`로 로고 영역을 메워 **형상 생성 입력**을 깨끗하게 정리
-- Tier 1 PBR: `test_tier1_texture.py`
-  - FashionCLIP / `open_clip` 기반 소재 분류
-  - ambientCG 또는 로컬 PBR 텍스처 라이브러리 lookup
-  - 의류 사진의 지배 색상 추출 후 diffuse/basecolor 색상 이동
-- Tier 2 PBR: `test_tier2_texture.py`
-  - StableMaterials 기반 custom PBR map 생성
-  - 소재 프롬프트 생성 후 basecolor/normal/roughness/height/metallic 생성
-  - 지배 색상 기준으로 basecolor 색상 이동
-- 최종 선택: Tier 2 결과가 있으면 우선 사용, 없으면 Tier 1 사용
-
-**로고 프로젝션** (`test_composite_texture.py`):
-- rembg 배경 제거 → LAB 색공간 → 중앙값 대비 색차(threshold 30.0) → 로고 영역 검출
-- 정면 3D → 2D 매핑으로 UV 공간에 로고를 투영하여 베이스 텍스처에 합성
-- 최종 텍스처: 4096×4096
-
 **PBR 머티리얼**: `metallicFactor=0.0`, `roughnessFactor=0.85`, 노멀맵은 UV 아일랜드 경계 아티팩트 방지를 위해 선택적 적용
 
-#### 2-2b. 관절 주름 노멀맵 베이킹 (**P0.5** Normal Map Animation용)
+#### 2-3. 자동 리깅 (UniRig — 정식 경로)
 
-> CLOTH_SIMULATION.md P0.5와 연동. 의류 타입별 관절 각도 구간에 따른 주름 노멀맵 프리셋을 사전 베이킹한다.
+> **[블로커]** 리깅 실패는 런타임 본 바인딩 전체를 무효화한다. 아래 프로세스와 검증 체크리스트를 반드시 준수한다.
 
-| 관절 | 각도 구간 | 노멀맵 | 설명 |
-|------|----------|--------|------|
-| 팔꿈치 | 0°~30° | A | 주름 없음 (펴진 소매) |
-| 팔꿈치 | 30°~90° | B | 약한 주름 |
-| 팔꿈치 | 90°~150° | C | 강한 주름 |
-| 무릎 | 0°~20° | A | 펴진 바지 |
-| 무릎 | 20°~70° | B | 약한 주름 |
-| 무릎 | 70°~120° | C | 강한 주름 |
-| 허리 | 0°~30° | A | 펴진 상태 |
-| 허리 | 30°~90° | B | 최대 주름 |
+UniRig(MIT, SIGGRAPH 2025)를 정식 리깅 도구로 사용하여 TRELLIS.2 출력 메쉬에 52-joint 스켈레톤과 스키닝 웨이트를 자동 생성한다.
 
-- **생성 방법**: Blender Cloth Sim으로 각 관절 포즈를 설정 → 안정화 → 노멀맵 베이킹
-- **출력 경로**: `assets/optimized/wrinkle-maps/{garment_type}/`
-- **포맷**: KTX2 (UASTC), 1024×1024 (모바일) / 2048×2048 (데스크톱)
-- **의류 타입별 수량**: T셔츠 3장, 셔츠 4장, 바지 3장, 치마 2장, 재킷 4장
+| 항목 | 설명 |
+|------|------|
+| 도구 | UniRig (MIT, SIGGRAPH 2025) |
+| 입력 | TRELLIS.2 출력 GLB (unrigged mesh + PBR) |
+| 출력 | rigged GLB (52 joints + skin weights) |
+| 스켈레톤 | 52-joint 범용 스켈레톤 (인체 주요 관절 포함) |
+| 실행 환경 | GPU 서버 (Colab 또는 전용 GPU gateway) |
+| 라이선스 | MIT |
 
-#### 2-3. 자동 리깅 (Robust Weight Transfer)
-
-> **[블로커]** 리깅 실패는 런타임 본 바인딩 전체를 무효화한다. 아래 4-단계 프로세스와 검증 체크리스트를 반드시 준수한다.
-
-- **Weight Transfer** (POLYINTERP_NEAREST) 방식으로 rigged_avatar.glb(MHR 126본)의 본 웨이트를 의류 메쉬에 자동 전사한다 (archive.md §15-7 참조)
-- 2단계 알고리즘:
-  1. **고신뢰 전사**: MHR 바디 메쉬(rigged_avatar.glb)와 의류 메쉬 간 최근접점 대응으로 신뢰도 높은 영역의 웨이트를 직접 복사
-  2. **라플라시안 인페인팅**: 나머지 영역(겨드랑이, 사타구니 등 전사 실패 구간)을 라플라시안 스무딩으로 자동 보간
-- GitHub: `https://github.com/sentfromspacevr/robust-weight-transfer`
-- 의존성: numpy, scipy, libigl
-- Blender 헤드리스에서 Python 스크립트로 완전 자동 실행
-
-##### 4-단계 리깅 프로세스
+**리깅 프로세스:**
 
 | 단계 | 작업 | 자동화 수준 | 확인 기준 |
 |-----|------|-----------|---------|
-| **Step 1** | Robust Weight Transfer 실행 | 완전 자동 (CLI) | 종료 코드 0 + 경고 없음 |
-| **Step 2** | 5-포즈 시각 검증 (아래 참조) | 반자동 (Blender 렌더) | 각 포즈 클리핑 없음 |
-| **Step 3** | 폴백 트리거 판정 (Step 2 실패 시) | 자동 판정 + 수동 확인 | 폴백 적용 후 Step 2 재수행 |
-| **Step 4** | GLB 익스포트 + 런타임 검증 | 반자동 | GLTFLoader T-포즈 로딩 확인 |
+| **Step 1** | UniRig 실행 (스켈레톤 + 스키닝) | 완전 자동 (CLI) | 종료 코드 0 + joint count == 52 |
+| **Step 2** | 5-포즈 시각 검증 | 자동 렌더 + QA | 각 포즈 클리핑 없음 |
+| **Step 3** | GLB 익스포트 + 런타임 검증 | 자동 | GLTFLoader 로딩 확인 |
 
-##### 5-포즈 검증 체크리스트
+**5-포즈 검증 체크리스트:**
 
-- [ ] **T-pose**: 팔 수평 — 겨드랑이 클리핑 없음
-- [ ] **A-pose**: 팔 약 45° 하향 — 어깨 봉합선 유지
-- [ ] **팔 굽힘 90°**: 팔꿈치 주름 자연스러움 — 역전 없음
-- [ ] **앉기 포즈**: 엉덩이/무릎 굽힘 — 하의 클리핑 없음
-- [ ] **걷기 스트라이드**: 다리 30° 벌림 — 허벅지 내측 클리핑 없음
+- [ ] **T-pose**: 팔 수평 -- 겨드랑이 클리핑 없음
+- [ ] **A-pose**: 팔 약 45도 하향 -- 어깨 봉합선 유지
+- [ ] **팔 굽힘 90도**: 팔꿈치 주름 자연스러움 -- 역전 없음
+- [ ] **앉기 포즈**: 엉덩이/무릎 굽힘 -- 하의 클리핑 없음
+- [ ] **걷기 스트라이드**: 다리 30도 벌림 -- 허벅지 내측 클리핑 없음
 
-##### 폴백 결정 트리
+**폴백:**
 
 ```
-Robust Weight Transfer 실행
+UniRig 실행
       │
       ├─ 성공 → 5-포즈 검증
-      │           ├─ 전체 통과 → GLB 익스포트 ✓
-      │           └─ 1개 이상 실패
-      │                   ├─ 폴백 1: Armature Deform with Automatic Weights
-      │                   │          → 5-포즈 재검증 → 통과 → GLB 익스포트 ✓
-      │                   ├─ 폴백 2: UniRig (MIT, SIGGRAPH 2025) + MHR 본 리매핑
-      │                   │          → 5-포즈 재검증 → 통과 → GLB 익스포트 ✓
-      │                   └─ 폴백 3: CLO3D/Marvelous Designer 소스 파일 존재 시
-      │                              → CLO3D FBX 익스포트 → Blender 재임포트
-      │                              → Robust Weight Transfer 재시도
-      └─ 실패 (의존성 오류) → 폴백 1 즉시 적용
+      │           ├─ 전체 통과 → Masking AI 단계로 진행 ✓
+      │           └─ 1개 이상 실패 → 수동 검토 큐 등록
+      │
+      └─ 실패 (추론 오류 / GPU OOM)
+                  └─ 재시도 (최대 2회) → 재실패 시 수동 검토 큐
 ```
 
-> **CLO3D/MD 폴백 조건**: 의류 원본 소스 파일(.zprj/.zpac)이 존재하고, CLO3D FBX 익스포트 시 UV/솔기 정보가 보존되는 경우에만 적용. 소스 파일 없으면 폴백 1/2로만 처리.
+**라이선스**: MIT
 
-**폴백별 라이선스 정보**:
+#### 2-4. Masking AI (상반신 마스킹)
 
-| 폴백 | 도구 | 라이선스 | 비용 | 비고 |
-|------|------|---------|------|------|
-| 기본 | Robust Weight Transfer | GPL-3.0 | 무료 | 서버 측 헤드리스 실행, 배포 이슈 없음 |
-| 폴백 1 | Blender Auto Weights | GPL-2+ | 무료 | Blender 내장 |
-| 폴백 2 | UniRig | MIT | 무료 | SIGGRAPH 2025, 범용 리깅 |
-| 폴백 3 | CLO3D/Marvelous Designer | 상업용 | 유료 (구독) | 소스 파일 필수, 선택적 |
+> VTON 시착 이미지 기반 3D 변환 결과에는 피부, 배경, 비의류 영역이 포함될 수 있다.
+> Masking AI는 의류 영역만 분리하여 WebAR 오버레이에 적합한 masked GLB를 생성한다.
 
-- 의류 타입별 필수 본 구성 (MHR 본 이름 기준, **126본 전체 사용**):
+| 항목 | 설명 |
+|------|------|
+| 목적 | rigged GLB에서 비의류 영역(피부, 배경, 머리카락 등) 제거 |
+| 입력 | UniRig 출력 rigged GLB (52 joints) |
+| 출력 | masked rigged GLB (의류 메쉬만 포함, 스켈레톤 보존) |
+| 처리 방식 | 세그멘테이션 기반 메쉬 마스킹 (vertex/face 단위 필터링) |
+| 실행 환경 | GPU 서버 (Colab 또는 전용 GPU gateway) |
 
-| 의류 타입 | MVP 필수 본 | P1 확장 본 | P2 확장 본 |
-|----------|-----------|----------|----------|
-| **상의 (반소매)** | c_spine0~3, **c_neck**, l_clavicle, r_clavicle, l_uparm, r_uparm | c_head | — |
-| **상의 (긴소매)** | 위 + l_lowarm, r_lowarm | c_head, l_wrist, r_wrist | — |
-| **하의** | root, l_upleg, r_upleg, l_lowleg, r_lowleg | — | l_foot, r_foot |
-| **원피스** | 상의(긴소매) + 하의 전체 | 상의 + 하의 P1 | 하의 P2 |
-| **아우터** | 상의(긴소매)와 동일 | c_head (레이어링) | — |
+**마스킹 QA 기준:**
 
-> **주의**: `c_neck` 본은 상의/원피스/아우터의 네크라인 고정점으로 **MVP 필수**이다. 누락 시 카라/넥라인이 본 추종하지 않음.
+| 검증 항목 | 기준 | 실패 시 처리 |
+|----------|------|------------|
+| 마스킹 커버리지 | 의류 영역 >= 90% 보존 | 임계값 조정 후 재시도 |
+| 아티팩트 검사 | 부유 정점/고립 면 없음 | 자동 정리 (isolated vertex removal) |
+| 스켈레톤 무결성 | 마스킹 후 joint count 보존 | 마스킹 실패 — 수동 검토 |
+| 바운딩 박스 | 의류 영역이 원본의 30~100% 범위 | 마스킹 비율 이상 — 수동 검토 |
 
-#### 2-4. 물리 시뮬레이션 설정 (VAT 베이킹용)
-- Cloth 시뮬레이션으로 자연스러운 주름 생성
-- VAT(Vertex Animation Texture)로 베이킹하여 런타임 재생
-- 프레임 수: 30~60 프레임 (걷기/회전 동작)
+**실패 처리:**
+- 마스킹 커버리지 미달 (< 90%): 임계값 완화 후 1회 재시도 → 재실패 시 수동 검토 큐
+- 스켈레톤 손상: 마스킹 전 GLB로 롤백 + 수동 마스킹 큐 등록
+- 전체 실패 시 `asset_status` = `failed` + 운영자 알림
 
-#### 2-5. 사이즈 검증 + 사이즈별 GLB 변형 생성
-
-**사이즈 검증:**
-Blender에서 후처리된 메쉬의 실제 치수를 측정하여 입력 실측 치수와 비교한다.
-
-```python
-# scripts/validate_garment_size.py
-import bpy
-import mathutils
-
-def measure_garment_dimensions(obj):
-    """의류 메쉬의 실제 치수를 측정한다."""
-    bbox = [obj.matrix_world @ mathutils.Vector(corner) for corner in obj.bound_box]
-
-    width = max(v.x for v in bbox) - min(v.x for v in bbox)   # 어깨너비 방향
-    height = max(v.z for v in bbox) - min(v.z for v in bbox)   # 총장 방향
-    depth = max(v.y for v in bbox) - min(v.y for v in bbox)    # 가슴둘레 방향
-
-    # ⚠️ 제한사항: 바운딩 박스 기반 검증은 어깨너비, 총장 등 직선 치수에는 유효하나,
-    # 가슴둘레/허리둘레 같은 둘레(circumference) 치수는 깊이 축 정보가 필요하므로
-    # 바운딩 박스만으로는 정확한 비교가 불가능하다. 둘레 치수는 참고값으로만 사용한다.
-    return {
-        'width_cm': width * 100,    # Blender 단위(m) → cm
-        'height_cm': height * 100,
-        'depth_cm': depth * 100,
-    }
-
-def validate_against_spec(measured, spec, tolerance_cm=2.0):
-    """측정 치수와 입력 스펙 비교. ±tolerance_cm 이내면 통과."""
-    results = {}
-    for key in spec:
-        if key in measured:
-            diff = abs(measured[key] - spec[key])
-            results[key] = {
-                'measured': measured[key],
-                'spec': spec[key],
-                'diff_cm': diff,
-                'pass': diff <= tolerance_cm,
-            }
-    return results
-```
-
-**사이즈별 GLB 변형 생성:**
-
-> FitType 3-variant(slim/regular/oversize) 시스템은 폐기되었다.
-> 사이즈별(S~3XL) 독립 GLB를 Lattice Modifier(6×4×4)로 비균일 변형하여 생성한다.
-> 본 스케일링은 근본적으로 부정확하므로 채택하지 않는다.
-
-rigged_avatar.glb 기준 M사이즈 GLB에서 Lattice Modifier(6×4×4)로 S~3XL 변형을 생성한다. 각 사이즈는 사이즈 차트 역산 데이터를 기반으로 어깨/가슴/허리/힙 비율을 독립 조정한다.
-
-```python
-# 사이즈별 Lattice Modifier 적용 (archive.md §15-8)
-# 실제 변형은 Blender Lattice (6×4×4)로 비균일 수행
-SIZE_LABELS = ['S', 'M', 'L', 'XL', '2XL', '3XL']
-# M = 기준, 나머지는 사이즈 차트 역산 데이터 기반 비균일 변형
-
-def generate_size_variants(base_obj, output_dir, size_chart_data):
-    """M 기준 메쉬에서 S~3XL 사이즈 변형을 Lattice로 생성한다."""
-    for size_label in SIZE_LABELS:
-        variant = base_obj.copy()
-        variant.data = base_obj.data.copy()
-        bpy.context.collection.objects.link(variant)
-        # Lattice Modifier (6×4×4) 적용 — 비균일 변형
-        lattice = create_lattice(variant, resolution=(6, 4, 4))
-        apply_size_deformation(lattice, size_chart_data[size_label])
-        # GLB 내보내기
-        export_path = f"{output_dir}/{base_obj.name}_{size_label}.glb"
-        # ... 내보내기 로직
-```
-
-#### 2-6. Blender Python 자동화 스크립트
-```python
-# scripts/blender_export.py
-# Blender에서 --background 모드로 실행
-# 사용법: blender --background --python scripts/blender_export.py -- input.fbx output.glb
-```
-
-주요 자동화 항목:
-- GLB/OBJ 임포트 (TRELLIS.2 GLB / Hunyuan3D 폴백 OBJ) → 스케일/축 보정
-- Quad Remesher / Instant Meshes 리메쉬 (모바일 3k~8k / 데스크톱 8k~15k tri)
-- MHR 아바타(rigged_avatar.glb) 로드 + Robust Weight Transfer 실행
-- rigged_avatar.glb 기준 의류 적합도 검증
-- 머티리얼을 glTF PBR로 변환
-- LOD(Level of Detail) 자동 생성
-- GLB 내보내기 (Draco 미적용 — 다음 단계에서 처리)
-
-> **자산 설계 원칙**: extreme 체형 대응을 위해 preset coverage를 확장하되, preset 개수 증가만으로 해결하지 않는다. 런타임에서 body mesh coarse morph를 수행할 수 있도록 의류는 기준 바디 대비 residual adjustment가 가능한 구조를 유지한다.
+**저장 규칙:**
+- 마스킹 전 rigged GLB: `assets/intermediate/{garment_id}/rigged.glb` (디버깅용 보존)
+- 마스킹 후 최종 GLB: `assets/optimized/garments/{garment_id}/{variant_id}.glb`
+- 마스킹 메타데이터: QA 결과, 커버리지 비율, 처리 시간을 내부 trace에 기록
 
 ### Step 3: 에셋 최적화
 
@@ -535,12 +332,14 @@ npx gltf-transform inspect output.glb
 
 | 단계 | 실패 유형 | 공개 asset_status | 복구 전략 | 재시도 |
 |------|----------|-------------------|----------|--------|
-| Step 1 (TRELLIS.2) | GPU OOM / 추론 실패 | `failed` | 해상도 512³로 다운그레이드 재시도 → 재실패 시 수동 검토 | 최대 2회 |
-| Step 1 (TRELLIS.2) | 입력 이미지 품질 부족 | `failed` | 업체에 재업로드 요청 (구체적 가이드라인 안내) | — |
+| Step 0.5 (VTON) | VTON API 오류 / 타임아웃 | `failed` | VTON API 재호출 → 재실패 시 수동 검토 | 최대 2회 |
+| Step 1 (TRELLIS.2) | GPU OOM / 추론 실패 | `failed` | 해상도 512^3로 다운그레이드 재시도 → 재실패 시 수동 검토 | 최대 2회 |
+| Step 1 (TRELLIS.2) | 입력 이미지 품질 부족 | `failed` | 업체에 재업로드 요청 (구체적 가이드라인 안내) | -- |
 | Step 2 (리토폴로지) | 메쉬 방향 오류 | `processing` | `Recalculate Outside` 자동 적용 후 재시도 | 자동 1회 |
-| Step 2 (리깅) | RWT 실패 | `processing` | 폴백 결정 트리 자동 진행 (폴백 1→2→3) | 자동 3단계 |
-| Step 2 (사이즈 검증) | ±2cm 초과 | `processing` | Blender 스케일 자동 보정 후 동일 단계에서 재검증 | 자동 1회 |
-| Step 3 (압축) | gltf-transform 오류 | `processing` | 압축 없이 원본 GLB 서빙 (임시) + 수동 재처리 큐 | — |
+| Step 2 (UniRig 리깅) | UniRig 추론 실패 | `processing` | 재시도 (최대 2회) → 재실패 시 수동 검토 큐 | 최대 2회 |
+| Step 2 (Masking AI) | 마스킹 커버리지 미달 | `processing` | 임계값 완화 후 재시도 → 재실패 시 수동 검토 큐 | 자동 1회 |
+| Step 2 (Masking AI) | 스켈레톤 손상 | `processing` | 마스킹 전 GLB로 롤백 + 수동 마스킹 큐 등록 | -- |
+| Step 3 (압축) | gltf-transform 오류 | `processing` | 압축 없이 원본 GLB 서빙 (임시) + 수동 재처리 큐 | -- |
 | 전체 | 30분 타임아웃 | `failed` | 운영자 알림 + 수동 재시도 버튼 | 수동 |
 
 > **공개 상태 전이**: `pending` → `processing` → `ready` | `failed`
@@ -555,7 +354,7 @@ npx gltf-transform inspect output.glb
 | 상의/아우터 (데스크톱) | 6,000~10,000 | 2048x2048 | S~3XL 독립 GLB | < 5MB |
 | 하의/원피스 (모바일) | 5,000~8,000 | 1024x1024 | S~3XL 독립 GLB | < 2MB |
 | 하의/원피스 (데스크톱) | 6,000~10,000 | 2048x2048 | S~3XL 독립 GLB | < 5MB |
-| MHR 아바타 (rigged_avatar.glb) | 19,455 vertices, 126 joints | — | 해당 없음 | ~35MB (IndexedDB 캐시) |
+| UniRig rigged 의류 GLB | 5,000~10,000 tri, 52 joints | — | 해당 없음 | < 5MB |
 | 액세서리 | 1,000~3,000 | 512x512 | 해당 없음 | < 1MB |
 
 **LOD 전략 (선택사항):**
@@ -633,45 +432,23 @@ assets/optimized/garments/<garment_id>/<variant_id>.glb
 
 ---
 
-## 6. 바디 메쉬 (MHR 아바타 + SAM3DBody 프리셋 캐시)
+## 6. 리깅 기준
 
-### 리깅 기준 아바타
+### UniRig 52-joint 스켈레톤
 
-- **rigged_avatar.glb** (MHR 126본): Weight Transfer 소스 및 런타임 렌더링 기준 아바타
-- 경로: `assets/optimized/rigged_avatar.glb`
-- 사양: 19,455 vertices, 126 joints, ~35MB (IndexedDB 캐시)
+UniRig가 생성하는 52-joint 범용 스켈레톤이 파이프라인의 표준 스켈레톤이다.
 
-### 바디 프리셋 (SAM3DBody shape_params 캐시)
+| 항목 | 값 |
+|------|-----|
+| 스켈레톤 | UniRig 52-joint (인체 주요 관절) |
+| 리깅 도구 | UniRig (MIT, SIGGRAPH 2025) |
+| 입력 | TRELLIS.2 출력 unrigged GLB |
+| 출력 | rigged GLB (52 joints + skin weights) |
 
-> 정적 12종 바디 프리셋은 폐기.
-> SAM3DBody shape_params(45차원)를 사용자별로 캐싱하여 개인화 바디 메쉬를 생성한다.
-> DB 테이블: `body_presets` (user_id별 캐시) + `user_body_profiles` (신체 치수 저장)
-
-- **소스**: SAM3DBody 45-dimension shape parameters
-- **캐시 저장**: `body_presets` 테이블 (사용자별, `source='sam3d_body'`)
-- **생성 흐름**: 사용자 전신 사진 → SAM3DBody 추론 → shape_params + 치수 추출 → DB 캐시 저장
-- **폴백**: `source='default'` — 측정 데이터만으로 근사 바디 생성
-
-### AI 개인화 바디 아바타 (SAM 3D Body, Post-Launch/internal)
-
-정적 프리셋 12종을 보완하는 경로로, 사용자 전신 사진 1장으로 개인화된 체형의 리깅 GLB 아바타를 자동 생성한다.
-
-| 항목 | 설명 |
-|------|------|
-| 생성 방식 | SAM 3D Body DINOv3 (`facebook/sam-3d-body-dinov3`) + MHR TorchScript |
-| 입력 | 전신 사진 1장 (정면, 서 있는 자세) |
-| 출력 | 리깅 GLB (스켈레톤 + 스키닝 웨이트, 50~200KB) |
-| 서빙 형태 | Google Colab + Gradio endpoint |
-| 장점 | 사용자 고유 체형(45차원 shape params) 반영, 정적 프리셋 대비 피팅 정확도 향상 |
-| 폴백 | 인물 미검출/추론 실패 시 정적 프리셋으로 폴백 |
-
-> **상세 기술 설계**: `docs/AI_VTON_PROTOTYPE.md` Section 4 참조
-
-### 바디 메쉬 사양
+### 의류 메쉬 사양
 - 폴리곤: 기본값 5,000 (RIGGING_TARGET_FACE_COUNT 환경변수로 설정 가능), 최대 10,000 삼각형
-- 리깅: MHR 126본 아마추어 (rigged_avatar.glb 기준)
-- 체형 조절: SAM3DBody shape_params 기반 모핑
-- T-포즈 기준 내보내기
+- 리깅: UniRig 52-joint 스켈레톤
+- Masking AI 후 의류 영역만 보존
 
 ---
 
@@ -764,8 +541,6 @@ Image-to-3D 입력 품질을 높이기 위한 상품 이미지 촬영 가이드�
 
 > 현재 공식 최소 입력 요구사항은 **정면(front) 1장 필수 / 후면(back) 선택**, `detail` 선택이다.
 > 사람 착용샷은 제외하고, 단일 의류만 촬영한다.
-> `tpose_front`, `tpose_back`는 flux2-tpose가 자동 생성하는 내부 artifact이며, 업로드 API에서 직접 지정할 수 없다.
-> 상의는 소매를 좌우로 최대한 펼친 **T-pose 유사 배치**를 권장한다.
 
 | 항목 | 권장 사항 |
 |------|----------|
@@ -775,7 +550,6 @@ Image-to-3D 입력 품질을 높이기 위한 상품 이미지 촬영 가이드�
 | 구도 | 상품이 화면의 70% 이상 차지 |
 | 필수 컷 | 정면 1장 필수 / 후면 1장 선택 |
 | 선택 컷 | detail (로고, 버튼, 지퍼, 프린트, 스티치 등) |
-| 팔/소매 배치 | 상의는 소매를 좌우로 최대한 펼쳐 T-pose 유사 실루엣 확보 |
 | 파일 형식 | JPEG / PNG |
 | 파일 크기 | 최대 10MB/장 |
 
@@ -795,17 +569,19 @@ Image-to-3D 입력 품질을 높이기 위한 상품 이미지 촬영 가이드�
 
 | # | 검증 항목 | 기준 | 검증 방법 |
 |---|----------|------|----------|
-| 1 | 메쉬 바운딩 박스 치수 | 입력 치수 ±2cm | Blender Python 스크립트 자동 측정 |
+| 1 | 메쉬 바운딩 박스 치수 | 입력 치수 +/-2cm | Python 스크립트 자동 측정 (trimesh/Open3D) |
 | 2 | 사이즈별 메쉬 크기 차이 | S < M < L < XL < 2XL < 3XL | 사이즈별 GLB 바운딩 박스 비교 |
 | 3 | 본 가중치 유효성 | 모든 버텍스에 가중치 할당됨 | 가중치 합 > 0 검증 |
-| 4 | UV 겹침 없음 | UV 아일랜드 겹침 0% | Blender UV 검증 도구 |
-| 5 | 법선 방향 | 외부 방향 일관성 | Blender Recalculate Outside 후 검증 |
+| 4 | UV 겹침 없음 | UV 아일랜드 겹침 0% | UV 검증 스크립트 |
+| 5 | 법선 방향 | 외부 방향 일관성 | Recalculate Outside 후 검증 |
+| 6 | 마스킹 커버리지 | 의류 영역 >= 90% 보존 | Masking AI QA 자동 검증 |
+| 7 | 스켈레톤 무결성 | 마스킹 후 52 joints 보존 | joint count 자동 검증 |
 
 ### 수동 검증 항목 (QA)
 
 | # | 검증 항목 | 기준 | 검증 방법 |
 |---|----------|------|----------|
-| 1 | 시각적 비례감 | 자연스러운 의류 비율 | MHR 아바타에 착용 후 목시 검수 |
+| 1 | 시각적 비례감 | 자연스러운 의류 비율 | WebAR 오버레이 착용 후 목시 검수 |
 | 2 | 사이즈별 실루엣 | S~3XL 각 사이즈 비례감 자연스러움 | 사이즈별 GLB 나란히 비교 |
 | 3 | 관절 변형 | 팔/다리 굽힘 시 메쉬 깨짐 없음 | 포즈 변경 테스트 |
 | 4 | 텍스처 정합 | 솔기/패턴 일치 | 텍스처 맵핑 시각 검수 |
@@ -817,21 +593,20 @@ Image-to-3D 입력 품질을 높이기 위한 상품 이미지 촬영 가이드�
 ```
 assets/
 ├── raw/                        # Image-to-3D 원본 출력 (OBJ/GLB) — Git 미추적
-├── blender/                    # Blender 프로젝트/템플릿/스크립트
+├── intermediate/               # 중간 산출물 (UniRig rigged GLB 등) — 디버깅용
+│   └── {garment_id}/
+│       └── rigged.glb          # 마스킹 전 rigged GLB
 ├── optimized/                  # 최종 런타임 에셋 (압축 GLB — Git 추적)
-│   ├── garments/               # 의류 GLB ({garment_id}/{variant_id}.glb)
-│   ├── body-presets/           # 바디 프리셋 GLB (SAM3DBody shape_params 캐시)
+│   ├── garments/               # masked rigged 의류 GLB ({garment_id}/{variant_id}.glb)
 │   ├── textures/               # 공유 텍스처 (KTX2)
 │   ├── wrinkle-maps/           # P0.5 관절 주름 노멀맵 프리셋 (KTX2)
 │   │   ├── {garment_type}/     #   e.g., tshirt/, jacket/, pants/
-│   │   │   ├── elbow_A.ktx2    #   팔꿈치 0°~30° (주름 없음)
-│   │   │   ├── elbow_B.ktx2    #   팔꿈치 30°~90° (약한 주름)
-│   │   │   └── elbow_C.ktx2    #   팔꿈치 90°~150° (강한 주름)
+│   │   │   ├── elbow_A.ktx2    #   팔꿈치 0~30도 (주름 없음)
+│   │   │   ├── elbow_B.ktx2    #   팔꿈치 30~90도 (약한 주름)
+│   │   │   └── elbow_C.ktx2    #   팔꿈치 90~150도 (강한 주름)
 │   │   └── ...
 │   └── vat/                    # VAT 베이킹 데이터 (P2)
 └── scripts/                    # 변환/검증 자동화 스크립트
-    ├── blender_rig_tpose.py       # Proxy Body 자동 리깅 (Blender 헤드리스)
-    ├── auto_rigger.py             # KD-Tree 웨이트 전사 (Python 단독)
 ```
 
 > 런타임에서는 정적 서빙 경로를 `/assets/*`로 통일하고,

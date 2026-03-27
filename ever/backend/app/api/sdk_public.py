@@ -74,13 +74,15 @@ async def sdk_get_garment(
 
     variants = [_build_variant_response(v) for v in garment.variants]
     sizes = [GarmentSizeResponse.model_validate(s) for s in garment.sizes]
-    physics = resolve_fabric_physics(garment.material, garment.category)
     response = GarmentDetailResponse.model_validate(garment)
     response.variants = variants
     response.sizes = sizes
+
+    # 직물 물리 파라미터 산출
+    physics = resolve_fabric_physics(garment.material, garment.category or "top")
     response.fabric_physics = FabricPhysicsResponse(**to_dict(physics))
 
-    # internal 이미지(tpose_*) 숨김 — source-only 목록으로 명시적 덮어쓰기
+    # 내부 이미지(vton_fullbody 등) 숨김
     public_images = await garment_service.list_public_garment_images(db, garment_id)
     response.images = [
         GarmentImageResponse.model_validate(img) for img in public_images

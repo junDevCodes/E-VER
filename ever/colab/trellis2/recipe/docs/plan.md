@@ -33,7 +33,7 @@ Core inference bring-up (single image -> 3D latent/mesh)을 최우선 목표로 
 1. **GPU/VRAM check** - A100 필수 명시, T4/L4는 VRAM 부족
 2. **Clone upstream** at pinned commit SHA
 3. **Colab compat patches** - lazy import (cumesh, flex_gemm, nvdiffrast, o_voxel), latent-only run() 경로
-4. **Base deps install** - Colab native torch 활용, ATTN_BACKEND=xformers, SPARSE_CONV_BACKEND=spconv
+4. **Base deps install** - Colab native torch 활용, ATTN_BACKEND=xformers, SPARSE_CONV_BACKEND=flex_gemm
 5. **Staged native ext install** - 각각 독립 try/except, 실패 허용
 6. **Pipeline load + inference** - preprocess_image=False, RGBA 입력
 

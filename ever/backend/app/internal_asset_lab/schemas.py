@@ -174,17 +174,8 @@ class InternalRuntimeServiceStatus(BaseModel):
     timeout_seconds: int | None = None
 
 
-class InternalBlenderRuntimeStatus(BaseModel):
-    available: bool
-    label: str
-
-
 class InternalAssetLabRuntimeResponse(BaseModel):
     enabled: bool
     garment_quick_generate_available: bool
     garment_auto_rigging_available: bool
-    avatar_generate_available: bool
-    flux_tpose: InternalRuntimeServiceStatus
     trellis: InternalRuntimeServiceStatus
-    sam3d: InternalRuntimeServiceStatus
-    blender: InternalBlenderRuntimeStatus

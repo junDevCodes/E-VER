@@ -1,16 +1,17 @@
 # MVP 기획 확정본
 
 > 문서 목적: 현재까지 확정된 핵심 기획 결정을 한 곳에 압축 정리한 운영 기준 문서
-> 기준 일자: 2026-03-18
-> 적용 범위: WebAR 실시간 3D 가상 피팅 MVP/P1 중심
-> 단, 카탈로그/에셋 계약은 후속 2D 보조 시착과 공유되므로 `image_fit_status`, 공용 `garment_images`, `try_on_support` 메타데이터를 함께 고려한다.
+> 기준 일자: 2026-03-27
+> 적용 범위: WebAR 실시간 3D 가상 피팅 MVP
+> 파이프라인: 외부 VTON → Trellis.2 → UniRig → Masking AI → WebAR 오버레이
 
 ---
 
 ## 1. 제품 목표
 
-- 목표는 가상 공간 연출이 아니라, 실시간 영상 위에서 사용자가 실제로 옷을 입은 것처럼 보이는 3D 피팅 경험이다.
-- 품질 목표는 모든 기기에서 완전한 실사를 보장하는 것이 아니라, 고사양 데스크톱의 공식 범위 안에서 거의 실사급에 근접한 라이브 피팅을 우선 달성하는 것이다.
+- 목표는 사용자가 실시간 웹캠 영상 위에서 옷을 입은 것처럼 보이는 3D AR 가상 피팅 경험이다.
+- 외부 VTON 서비스가 생성한 전신 착장 이미지를 3D 메시로 변환하고, 자동 리깅 + 마스킹을 거쳐 WebAR에 오버레이한다.
+- 품질 목표는 고사양 데스크톱의 공식 범위 안에서 거의 실사급에 근접한 라이브 피팅을 우선 달성하는 것이다.
 - 모바일은 동일 품질을 강제하지 않고, 설득력 있는 실시간 피팅과 graceful fallback을 목표로 한다.
 
 ---
@@ -40,122 +41,59 @@
 
 ## 3. 서비스 흐름
 
-### 3.1 1단계: 사용자 신체 측정
+### 3.1 핵심 파이프라인
 
-- MediaPipe Pose + PersonTracker + QualityGate로 신체 데이터를 산출한다.
-- 산출물은 `BodyMeasurement`, `BodyShapeProfile`, `accuracy_grade`, `confidence_score`이다.
-- MVP 모델 전략은 Lite 단일 추적이다.
-- P1에서는 상시 추적은 Lite로 유지하고, 측정 캡처 구간에서만 Heavy를 선택적으로 사용한다.
-- YOLO detector 전환은 운영 경로에 포함하지 않고, 기존 자산은 IoU 후보 선택 로직 재활용 범위로 제한한다.
+```
+1. 사용자가 의류를 선택한다
+2. 외부 VTON 서비스가 사용자 사진 + 선택 의류로 착장 전신 이미지를 생성한다
+3. 착장 이미지가 백엔드 API로 전달된다
+4. Trellis.2가 착장 이미지 → 3D GLB 메시를 생성한다
+5. UniRig가 정적 GLB → 리깅된 GLB (스켈레톤 바인딩)를 수행한다
+6. Masking AI가 상의 의류 외 모든 부분을 투명화한다
+7. 최종 마스킹된 리깅 GLB를 WebAR 프론트엔드에 서빙한다
+8. 프론트엔드가 MediaPipe 포즈 트래킹으로 웹캠 위에 오버레이한다
+```
 
-### 3.2 2단계: SAM3DBody shape_params 기반 동적 바디 생성
+### 3.2 VTON 입력 계약
 
-> 정적 바디 프리셋 12종 → SAM3DBody shape_params 동적 캐시로 전환.
+- 외부 VTON 서비스가 제공하는 착장 전신 이미지를 `vton_fullbody` 내부 이미지 타입으로 저장한다.
+- 공개 카탈로그 이미지(front/back 등)와 분리하여 관리한다.
+- VTON 이미지가 없는 경우 front 이미지를 폴백으로 사용할 수 있다.
 
-- 측정치 기반으로 SAM3DBody shape_params를 계산하고 동적으로 바디 메시를 생성/캐시한다.
-- `BodyShapeProfile`과 morph coefficient를 적용해 신체 메시를 생성한다.
-- Level 2는 `SAM3DBody shape_params + coarse morph` 구조다.
-- Level 3로 갈수록 연속적인 body parameter와 morph coefficient 정밀도가 향상된다.
+### 3.3 파이프라인 상태 머신
 
-### 3.3 3단계: 의류 적용 + 포즈 반영 + 실사 합성
+```
+uploaded → trellis_pending → trellis_complete → rigging_pending →
+rigging_in_progress → rigging_complete → ready
+                                ↓ (실패 시)
+                          rigging_failed → (재시도 예산 내 자동 복구)
+```
 
-- 의류는 body-first fitting 구조를 따른다.
-- 순서: `SAM3DBody shape_params → body mesh 동적 생성 → 사이즈별 독립 GLB 로드 → PoseMapper(자체 쿼터니언 솔버) → Three.js AR 오버레이 합성`
-- PoseMapper는 측정 단계가 아니라, 사용자 포즈를 바디/의류 본 회전에 반영하는 렌더링 직전 단계다.
-- 최종 화면은 `실사 배경 + body 기준 위 garment 3D 오버레이 + 핏 UI`다.
+### 3.4 WebAR 렌더링
 
-### 3.4 Two-Phase Hybrid Fitting
-
-**Two-Phase Hybrid Fitting**: Phase 1(즉시) -- 비전 측정 -> 사이즈 매칭 -> 해당 사이즈 GLB 로드. Phase 2(선택, 10-30초 후) -- SAM3DBody shape_params로 정밀 보강, 교차검증 후 사이즈 재판정. (archive §6 참조)
-
-- Phase 1은 즉시 반응을 제공하여 UX 연속성을 확보한다.
-- Phase 2는 사용자 선택(옵트인) 또는 자동 백그라운드 보강으로, 정밀도가 향상되면 사이즈를 재추천한다.
-
-### 3.5 5단계: 핏 평가 + 세션 저장
-
-- 실시간으로 Size Matching Algorithm 기반 추천 사이즈와 accuracy grade를 계산한다. fit type/suitability_pct → P3 연기, Size Matching Algorithm으로 대체.
-- fitting session과 측정 결과를 저장한다.
+- MediaPipe Pose Landmarker (33 키포인트, 30-60fps)로 사용자 포즈를 추적한다.
+- UniRig 52-joint 스켈레톤을 MediaPipe 키포인트에 매핑한다.
+- 마스킹된 GLB를 Three.js로 실시간 렌더링하여 웹캠 영상 위에 합성한다.
 
 ---
 
-## 4. 측정 정책
+## 4. 기술 스택 요약
 
-### 4.1 측정 방법
-
-- `silhouette_depth`: premium, P2 이후
-- `silhouette_bmi`: standard, MVP/P1 우선 경로
-- `keypoint`: estimate, MVP fallback
-- `user_input`: MVP fallback
-
-### 4.2 accuracy grade
-
-- `premium`: +/-1cm, silhouette + depth
-- `standard`: +/-2cm, silhouette 또는 구조화된 user input
-- `estimate`: +/-5cm, keypoint only
-
-### 4.3 Person Continuity
-
-- P0: IoU 기반 Person Lock
-- P1: 체형 특징 + 상반신 의류 색상 히스토그램 기반 ReID
-- P2 이후: 얼굴 기하/임베딩은 정책 확정 후 별도 검토
+| 계층 | 기술 |
+|------|------|
+| 프론트엔드 | Next.js + React + Three.js + MediaPipe |
+| 백엔드 | FastAPI + PostgreSQL + Redis |
+| 3D 생성 | Trellis.2 (Colab Gradio) |
+| 자동 리깅 | UniRig (Colab Gradio) |
+| 의류 마스킹 | Masking AI (Colab Gradio) |
+| 외부 VTON | 외부 API (착장 전신 이미지 제공) |
+| 인프라 | Docker Compose + Nginx + Jenkins + Prometheus/Grafana |
 
 ---
 
-## 5. 바디 가상화 로드맵
+## 5. 검증 단계
 
-### 5.1 Level 2
-
-> body preset 12종 → SAM3DBody shape_params 동적 캐시. FitType → Per-size 독립 GLB(S~3XL).
-
-- 1차 목표
-- 11개 신체 치수 + `BodyShapeProfile` 기반
-- SAM3DBody shape_params 동적 바디 생성 + 사이즈별 독립 GLB(S~3XL) 로드
-- 목표는 실시간 영상에서 높은 시각적 설득력을 갖는 피팅 경험
-
-### 5.2 Level 3
-
-- Level 2의 비보장 범위를 줄이는 확장 단계
-- depth-derived body parameter, compositing, 조명, garment refinement를 순차적으로 고도화
-
-### 5.3 Level 3 우선순위
-
-1. `occlusion / compositing`
-2. `lighting / contact shadow`
-3. `body refinement`
-4. `garment deformation refinement`
-
-이유:
-- near-photoreal 인상은 먼저 합성 티 제거에서 결정된다.
-- 그 다음 몸 실루엣 정합이 중요하다.
-- 의류 거동 고도화는 그 이후 추가 품질 향상 단계다.
-
----
-
-## 6. preset 전략
-
-### 6.1 SAM3DBody shape_params 기반 동적 바디 생성
-
-> 정적 바디 프리셋 12종 taxonomy → SAM3DBody shape_params 동적 캐시로 전환.
-> 고정 anchor가 불필요해지며, shape_params로 연속적인 체형 표현이 가능하다.
-
-- 기본 구조: 측정치 + BodyShapeProfile → SAM3DBody shape_params 계산 → 동적 바디 메시 생성/캐시
-- posture와 extreme 체형도 shape_params 연속 공간에서 표현 가능
-
-### 6.2 ~~초기 preset 세트~~ (폐기)
-
-> 정적 preset 12종 제작 계획은 SAM3DBody shape_params 동적 캐시로 대체되어 폐기됨.
-> shape_params는 측정치에서 실시간 계산되므로 사전 제작 anchor가 불필요하다.
-
-### 6.3 shape_params의 장기 역할
-
-- Level 2에서는 측정치 기반 shape_params 계산으로 바디 메시 생성
-- Level 3로 갈수록 shape_params 정밀도 향상과 morph coefficient 연동으로 개인화 강화
-
----
-
-## 7. 검증 단계
-
-### 7.1 Stage A: 상의 단독
+### 5.1 Stage A: 상의 단독
 
 - 우선 의류:
   - 남성 반팔 티셔츠
@@ -164,7 +102,9 @@
   - 여성 캐주얼 티셔츠
   - 여성 캐주얼 셔츠/맨투맨
 - 목적:
-  - body morph, preset, garment adjustment, PoseMapper 정합 문제를 먼저 제거
+  - 파이프라인 전 단계 안정성 검증 (Trellis → UniRig → Masking)
+  - 마스킹 품질 검증 (상의 외 영역 투명화 정확도)
+  - WebAR 오버레이 정합 검증 (어깨/목/밑단)
 - 데스크톱 합격 기준 요약:
   - 평균 FPS >= 50
   - P95 FPS >= 45
@@ -173,61 +113,52 @@
   - 관통 < 2% frames
   - 내부 사실성 평가 평균 >= 4.0/5
 
-### 7.2 Stage B: 상의+하의 동시
+### 5.2 Stage B: 상의+하의 동시
 
 - 우선 조합:
   - 남성 티셔츠 + 스트레이트 팬츠
   - 남성 맨투맨/후드 + 조거/와이드 팬츠
-  - 남성 셔츠 + 슬랙스/데님
   - 여성 티셔츠 + 스트레이트 팬츠
-  - 여성 맨투맨/셔츠 + 캐주얼 팬츠
 - 목적:
-  - waist/hip 정합, 상하의 경계, 골반/인심, 2벌 동시 성능 검증
+  - 상하의 동시 마스킹 품질 검증
+  - 2벌 동시 파이프라인 성능 검증
 - 데스크톱 합격 기준 요약:
   - 평균 FPS >= 45
   - P95 FPS >= 40
   - 허리선/밑단 정합 <= 3cm equivalent
-  - 하의 길이/인심 정합 <= 4cm equivalent
   - 상하의 간섭/관통 < 3% frames
   - 내부 사실성 평가 평균 >= 3.8/5
 
 ---
 
-## 8. 협업 경계
+## 6. 협업 경계
 
-### 8.1 임베디드 비전
+### 6.1 프론트엔드
 
-- 책임 범위: `카메라 입력 -> Pose/Person Lock/QualityGate -> BodyMeasurement/BodyShapeProfile 산출`
+- 책임 범위: MediaPipe 포즈 트래킹, Three.js AR 렌더링, 웹캠 합성, UI/UX
 
-### 8.2 데이터
+### 6.2 백엔드
 
-- 책임 범위: SAM3DBody shape_params 설계, BodyMorphResult, morph coefficient 설계. preset taxonomy/PresetSelector → SAM3DBody shape_params 동적 캐시
+- 책임 범위: VTON 이미지 수신/저장, 파이프라인 오케스트레이션 (Trellis → UniRig → Masking), 에셋 서빙, 세션 관리
 
-### 8.3 백엔드
+### 6.3 AI/GPU (Colab)
 
-- 책임 범위: fitting session, preset/garment metadata API, `asset_status`/`image_fit_status`/`try_on_support` 전달, 저장/오케스트레이션
-
-### 8.4 공동 계약
-
-- `BodyMeasurement`
-- `BodyShapeProfile`
-- ~~`PresetSelectorOutput`~~ 제거 — SAM3DBody shape_params 동적 캐시로 대체
-- `BodyMorphResult`
-- `GarmentAdjustmentInput`
+- 책임 범위: Trellis.2 노트북 운영, UniRig 노트북 운영, Masking AI 노트북 운영
 
 ---
 
-## 9. 핵심 비범위
+## 7. 핵심 비범위
 
 - 모든 기기에서 동일한 near-photoreal 보장
 - 디지털 트윈 수준의 완전 body reconstruction
 - 런타임 cloth physics 기반 범용 드레이프
 - 완전한 self-occlusion
 - coat/dress/skirt 중심 초기 검증
+- 서버 측 신체 측정 및 사이즈 추천 (MVP에서 제외)
+- 개인화 avatar 생성 (외부 VTON으로 대체). body_presets는 택소노미 프리셋(성별/체형 분류)으로 활용 가능
 
 ---
 
-## 10. 한 줄 기준
+## 8. 한 줄 기준
 
-이 MVP는 `고사양 데스크톱의 캐주얼 상의/상하의 범위에서 거의 실사급에 근접한 라이브 피팅`을 우선 달성하고, 모바일은 `설득력 있는 실시간 피팅 + graceful fallback`을 제공하는 방향으로 확정한다.
-graceful fallback에는 카탈로그 폴백과, `image_fit_status='available'`인 상품의 2D 보조 시착 진입점이 포함된다.
+이 MVP는 `외부 VTON 착장 이미지 → AI 3D 파이프라인 → 마스킹된 리깅 GLB → WebAR 실시간 오버레이`로, 고사양 데스크톱의 캐주얼 상의/상하의 범위에서 거의 실사급에 근접한 라이브 피팅을 우선 달성한다.

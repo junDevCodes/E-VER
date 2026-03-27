@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -43,17 +43,11 @@ _PROCESSING_STATUSES = frozenset(
 _FAILED_STATUSES = frozenset(
     {
         AssetStatus.RIGGING_FAILED.value,
-        AssetStatus.RIGGING_FALLBACK.value,
     }
 )
 
-
-@dataclass(frozen=True)
-class Generate3DImageSources:
-    """generate-3d 입력 이미지 경로 묶음이다."""
-
-    front_path: Path
-    back_path: Path | None = None
+# VTON 전신 이미지를 저장하는 내부 이미지 타입
+VTON_IMAGE_TYPE = "vton_fullbody"
 
 
 @dataclass(frozen=True)
@@ -62,11 +56,7 @@ class Generate3DPipelineCommand:
 
     garment_id: uuid.UUID
     image_path: Path
-    front_path: Path
-    back_path: Path | None = None
     category: str = "dress"
-    include_measurements: bool = False
-    target_fit_types: list[str] = field(default_factory=lambda: ["regular"])
 
 
 def _now() -> datetime:
@@ -88,12 +78,7 @@ def ensure_generate_3d_enabled() -> None:
 
 
 def ensure_generate_3d_runtime_ready() -> None:
-    """generate-3d 런타임이 준비되지 않으면 503을 발생시킨다.
-
-    이 함수는 prepare_generate_3d_request()의 첫 줄에서 호출한다.
-    feature disabled 상태는 기존 404 흐름을 유지하고,
-    feature enabled인데 runtime not ready이면 503을 발생시킨다.
-    """
+    """generate-3d 런타임이 준비되지 않으면 503을 발생시킨다."""
     if not is_generate_3d_enabled():
         raise NotFoundError(
             "현재 환경에서는 내부 generate-3d 기능이 비활성화되어 있습니다."
@@ -182,16 +167,38 @@ def _resolve_existing_image_path(image: GarmentImage) -> Path | None:
     return resolved
 
 
-async def get_generate_3d_image_sources(
+async def get_generate_3d_source_image(
     db: AsyncSession,
     garment_id: uuid.UUID,
-) -> Generate3DImageSources:
-    """generate-3d에 사용할 정면 이미지 경로를 반환한다. 후면은 선택이다."""
-    front_candidates = await _get_image_candidates(db, garment_id, image_type="front")
+) -> Path:
+    """generate-3d에 사용할 VTON 전신 이미지 경로를 반환한다.
 
+    VTON 전신 이미지(vton_fullbody)를 우선 찾고,
+    없으면 공개 정면(front) 이미지를 폴백으로 사용한다.
+    """
+    # 우선: vton_fullbody 내부 이미지
+    vton_candidates = await _get_image_candidates(
+        db, garment_id, image_type=VTON_IMAGE_TYPE
+    )
+    if vton_candidates:
+        vton_path = next(
+            (
+                path
+                for image in vton_candidates
+                if (path := _resolve_existing_image_path(image)) is not None
+            ),
+            None,
+        )
+        if vton_path is not None:
+            return vton_path
+
+    # 폴백: 공개 front 이미지
+    front_candidates = await _get_image_candidates(
+        db, garment_id, image_type="front"
+    )
     if not front_candidates:
         raise ValidationError(
-            "generate-3d 요청에는 정면(front) 이미지가 최소 1장 필요합니다."
+            "generate-3d 요청에는 VTON 전신 이미지 또는 정면(front) 이미지가 필요합니다."
         )
 
     front_path = next(
@@ -205,23 +212,10 @@ async def get_generate_3d_image_sources(
 
     if front_path is None:
         raise ConflictError(
-            "정면(front) 이미지 파일을 찾을 수 없습니다. 업로드 상태를 확인해 주세요."
+            "이미지 파일을 찾을 수 없습니다. 업로드 상태를 확인해 주세요."
         )
 
-    # back은 선택
-    back_candidates = await _get_image_candidates(db, garment_id, image_type="back")
-    back_path: Path | None = None
-    if back_candidates:
-        back_path = next(
-            (
-                path
-                for image in back_candidates
-                if (path := _resolve_existing_image_path(image)) is not None
-            ),
-            None,
-        )
-
-    return Generate3DImageSources(front_path=front_path, back_path=back_path)
+    return front_path
 
 
 def _ensure_requestable(garment: Garment) -> None:
@@ -235,11 +229,7 @@ async def prepare_generate_3d_request(
     garment: Garment,
     request: Generate3DRequest,
 ) -> tuple[Generate3DPipelineCommand, Generate3DStatusResponse]:
-    """generate-3d 요청을 검증하고 상태를 processing으로 전환한다.
-
-    하드룰 #1: 상태 mutation 전에 runtime ready를 강제한다.
-    """
-    # ── 하드룰 #1: runtime ready 강제 ──
+    """generate-3d 요청을 검증하고 상태를 processing으로 전환한다."""
     ensure_generate_3d_runtime_ready()
 
     _ensure_requestable(garment)
@@ -248,22 +238,17 @@ async def prepare_generate_3d_request(
     if lock.locked():
         raise ConflictError("이미 동일 의류의 generate-3d 파이프라인이 실행 중입니다.")
 
-    sources = await get_generate_3d_image_sources(db, garment.id)
+    source_image = await get_generate_3d_source_image(db, garment.id)
 
     garment.asset_status = AssetStatus.TRELLIS_PENDING.value
     garment.asset_error_message = None
-    garment.pipeline_mode = "fullbody_uppermask"  # generate-3d는 full-body 경로
     garment.updated_at = _now()
     await db.flush()
 
     command = Generate3DPipelineCommand(
         garment_id=garment.id,
-        image_path=sources.front_path,
-        front_path=sources.front_path,
-        back_path=sources.back_path,
+        image_path=source_image,
         category=garment.category or "dress",
-        include_measurements=request.include_measurements,
-        target_fit_types=list(request.target_fit_types),
     )
     return command, build_generate_3d_status_response(garment)
 
@@ -272,27 +257,16 @@ def start_generate_3d_pipeline(
     garment_id: uuid.UUID,
     *,
     image_path: Path,
-    front_path: Path | None = None,
-    back_path: Path | None = None,
     category: str,
-    include_measurements: bool,
-    target_fit_types: list[str],
 ) -> None:
     """내부 generate-3d 백그라운드 파이프라인을 시작한다."""
-    resolved_front = front_path or image_path
-    logger.info(
-        "내부 generate-3d 요청 수락: garment_id=%s, include_measurements=%s, target_fit_types=%s",
-        garment_id,
-        include_measurements,
-        ",".join(target_fit_types),
-    )
+    logger.info("내부 generate-3d 요청 수락: garment_id=%s", garment_id)
     pipeline_service.start_full_pipeline(
         str(garment_id),
         pipeline_service.build_input_glb_path(str(garment_id)),
         category=category,
-        image_path=resolved_front,
-        front_path=resolved_front,
-        back_path=back_path,
+        image_path=image_path,
+        front_path=image_path,
     )
 
 

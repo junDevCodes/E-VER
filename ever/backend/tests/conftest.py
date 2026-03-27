@@ -35,8 +35,6 @@ from sqlalchemy.pool import StaticPool
 
 import app.services.pipeline as pipeline_service
 from app.core.config import (
-    AVATAR_ASSETS_DIR,
-    AVATAR_SOURCE_DIR,
     BODY_PRESET_ASSETS_DIR,
     GARMENTS_ASSETS_DIR,
     GLB_DIR,
@@ -251,16 +249,6 @@ def cleanup_files() -> Iterator[None]:
             p.name for p in GARMENTS_ASSETS_DIR.iterdir() if p.is_dir()
         }
 
-    # avatar 디렉토리의 기존 하위 디렉토리/파일 목록 기록
-    avatar_dirs_with_existing: dict[Path, set[str]] = {}
-    for avatar_dir in (AVATAR_ASSETS_DIR, AVATAR_SOURCE_DIR):
-        if avatar_dir.exists():
-            avatar_dirs_with_existing[avatar_dir] = {
-                p.name for p in avatar_dir.iterdir()
-            }
-        else:
-            avatar_dirs_with_existing[avatar_dir] = set()
-
     yield
 
     for directory, original_names in existing_files.items():
@@ -274,17 +262,6 @@ def cleanup_files() -> Iterator[None]:
             if path.is_dir() and path.name not in garments_existing_dirs:
                 shutil.rmtree(path, ignore_errors=True)
 
-    # 테스트 중 생성된 avatar 디렉토리/파일 정리
-    for avatar_dir, original_names in avatar_dirs_with_existing.items():
-        if not avatar_dir.exists():
-            continue
-        for path in avatar_dir.iterdir():
-            if path.name in original_names:
-                continue
-            if path.is_dir():
-                shutil.rmtree(path, ignore_errors=True)
-            else:
-                path.unlink(missing_ok=True)
 
 
 @pytest.fixture(autouse=True)

@@ -1,7 +1,7 @@
-# 기술 스택 및 아키텍처 결정 근거 문서 (v2.2 — WebAR)
+# 기술 스택 및 아키텍처 결정 근거 문서 (v2.3 — WebAR)
 
-> **문서 버전**: 2.2
-> **최종 갱신**: 2026-03-11
+> **문서 버전**: 2.3
+> **최종 갱신**: 2026-03-27
 > **작성 기준**: 순수 엔지니어링 관점 — 라이선스, 성능, 생태계, 팀 역량
 > **문서 역할**: 구현 근거 문서. Launch 범위/계약 판단은 `FINAL_PLANNING_DOCUMENT.md`, `REQUIREMENTS_SPECIFICATION.md`, `API_SPECIFICATION.md`, `ERD.md`를 우선한다.
 
@@ -187,11 +187,11 @@ TensorRT, CUDA-GL interop, Warp XPBD 등 네이티브 GPU 스택에 의존하여
 ### 2.3 포즈→본 매핑: PoseMapper (Kalidokit 대체)
 
 **선정 근거**:
-- MediaPipe Pose Landmarker v2 (`@mediapipe/tasks-vision`) 33 키포인트 → MHR 126본 회전값(쿼터니언) 직접 변환
-- MHR 126본 직접 매핑: rigged_avatar.glb 스켈레톤 기반 (twist 본 44개 + face 본 14개 전체 유지) — PoseMapper.ts BONE_MAP 기준, 포즈 드라이브 본은 Hips, Spine, Chest, Neck, Head, UpperArm L/R, LowerArm L/R, UpperLeg L/R, LowerLeg L/R 등 핵심 본 중심
+- MediaPipe Pose Landmarker v2 (`@mediapipe/tasks-vision`) 33 키포인트 → UniRig 52-joint 스켈레톤 회전값(쿼터니언) 직접 변환
+- UniRig 52-joint 매핑: UniRig가 자동 생성한 스켈레톤 기반 — PoseMapper.ts BONE_MAP 기준, 포즈 드라이브 본은 Hips, Spine, Chest, Neck, Head, UpperArm L/R, LowerArm L/R, UpperLeg L/R, LowerLeg L/R 등 핵심 본 중심
 - P1 확장 3본: UpperChest(shoulder twist 활용), Hand L/R — 총 16본
 - P2 확장 2본: Foot L/R — 총 18본
-- **126본 계층 설명**: PoseMapper는 MediaPipe 랜드마크에서 직접 구동하는 **주요 ~18본**을 매핑한다. 나머지 **108본**(twist 44 + finger 30 + face 14 + 기타)은 부모 본에서 보간되는 **패시브 계층**이다. 전체 MHR 스켈레톤은 126본이며 PoseMapper가 구동하는 본만으로도 의류 변형에 충분하다.
+- **52-joint 계층 설명**: PoseMapper는 MediaPipe 랜드마크에서 직접 구동하는 **주요 ~18본**을 매핑한다. 나머지 joint들은 부모 본에서 보간되는 **패시브 계층**이다. UniRig 52-joint 스켈레톤에서 PoseMapper가 구동하는 본만으로도 의류 변형에 충분하다.
 - 본별 1-Euro 필터 적용으로 시각적 지터 최소화
 - 의존성 제로, 자체 구현으로 v2 API와 완전 호환
 
@@ -232,9 +232,9 @@ TensorRT, CUDA-GL interop, Warp XPBD 등 네이티브 GPU 스택에 의존하여
 
 | 우선순위 | 방식 | 설명 |
 |---------|------|------|
-| **P0 (MVP)** | SkinnedMesh 본 바인딩 | PoseMapper → MHR 126본 회전으로 의류 SkinnedMesh 변형, rigged_avatar.glb 기반 의류 바인딩 |
+| **P0 (MVP)** | SkinnedMesh 본 바인딩 | PoseMapper → UniRig 52-joint 회전으로 의류 SkinnedMesh 변형, UniRig rigged GLB 기반 의류 바인딩 |
 | **P0.5 (텍스처 디테일)** | Normal Map Animation | 관절 각도 → 주름 노멀맵 블렌딩, LBS 한계 보완. GPU 비용 < 0.5ms |
-| **P2** | VAT 프리베이크 | Blender cloth sim → glTF VAT, 물리 연산 제로 |
+| **P2** | VAT 프리베이크 | cloth sim → glTF VAT, 물리 연산 제로 |
 | **P0 (핵심)** | 런타임 물리 (LBS + Spring 보정) | SkinnedMesh LBS + 소매/밑단 Spring 보정, 실시간 의류 변형 기본 물리 |
 
 **선정 근거**:
@@ -270,31 +270,44 @@ TensorRT, CUDA-GL interop, Warp XPBD 등 네이티브 GPU 스택에 의존하여
 
 ---
 
-### 2.6 아바타: MHR 126본 스켈레톤 (rigged_avatar.glb)
+### 2.6 리깅: UniRig 52-joint 스켈레톤 (정식 리깅 경로)
 
-**아바타 사양 (archive.md §5, §12)**:
-- **MHR(Meta Human Rig) 126본 직접 사용** — SAM3DBody GLB 네이밍, twist 본 44개 + face 본 14개 전체 유지
-- @pixiv/three-vrm 미사용 — VRM 13본은 MHR 126본으로 대체
-- rigged_avatar.glb: 35.6MB, 19,455 vertices, 126 joints, 1 skin
-- visible=false로 GPU 비용 0, 126본 갱신 < 0.1ms/frame
+**스켈레톤 사양:**
+- **UniRig 52-joint 범용 스켈레톤** — TRELLIS.2 출력 메쉬에 UniRig가 자동 생성
+- @pixiv/three-vrm 미사용 — GLTFLoader 직접 로딩
+- 의류 리깅: UniRig 자동 리깅 (스켈레톤 생성 + 스키닝 웨이트 동시 할당)
+- UniRig 출력 GLB는 Masking AI 처리 후 WebAR 오버레이에 사용
 - IndexedDB 캐시로 재방문 시 즉시 사용
-- 의류 리깅: Weight Transfer(POLYINTERP_NEAREST) from rigged_avatar.glb
 
-**라이선스**: MIT (자체 구현)
+**UniRig 선정 근거:**
+- MIT 라이선스, SIGGRAPH 2025 발표
+- 범용 3D 메쉬에 대해 스켈레톤 + 스키닝을 동시에 자동 생성
+- 별도 reference avatar(rigged_avatar.glb) 없이 독립 동작
+- GPU 서버에서 CLI 기반 완전 자동 실행 가능
+
+**라이선스**: MIT
 
 ---
 
-### 2.6b Fit Evaluation Engine
+### 2.6b Masking AI (상반신 마스킹)
 
-**개요**: 사용자의 실측 신체 치수와 의류 실측 치수를 비교하여 핏 타입(슬림핏/레귤러핏/오버핏)을 자동 분류하고, 적합도(%) 및 정확도(%)를 실시간 산출하는 엔진이다.
+**개요**: VTON 기반 전신 시착 이미지에서 생성된 3D 메쉬에서 비의류 영역(피부, 배경, 머리카락 등)을 제거하여 WebAR 오버레이에 적합한 masked GLB를 생성하는 후처리 단계이다.
 
-**핏 타입 정의**:
+**기술 선택:**
 
-| 코드 | 한국어 | 기준 (의류 치수 - 신체 치수) |
-|------|--------|---------------------------|
-| `slim` | 슬림핏 | 여유량 < 3cm |
-| `regular` | 레귤러핏(적정핏) | 여유량 3~8cm |
-| `oversize` | 오버핏 | 여유량 > 8cm |
+| 항목 | 선택 | 근거 |
+|------|------|------|
+| 마스킹 방식 | 세그멘테이션 기반 메쉬 마스킹 | vertex/face 단위 필터링으로 정밀 영역 분리 |
+| 실행 환경 | GPU 서버 (Colab / 전용 gateway) | 추론 성능 확보 |
+| 입력 | UniRig 출력 rigged GLB (52 joints) | 리깅 보존 상태에서 마스킹 수행 |
+| 출력 | masked rigged GLB (의류 메쉬만, 스켈레톤 보존) | WebAR 오버레이 직접 사용 가능 |
+
+**실패 처리:**
+- 마스킹 커버리지 < 90%: 임계값 완화 후 1회 재시도 → 재실패 시 수동 검토 큐
+- 스켈레톤 손상 감지 시: 마스킹 전 GLB로 롤백 + 수동 마스킹 큐 등록
+- 전체 실패: `asset_status` = `failed` + 운영자 알림 (fail-closed 원칙)
+
+### 2.6c Body Measurement (신체 측정)
 
 **측정 항목** (기획 11개, 실루엣/랜드마크 양 경로 공통):
 
@@ -321,10 +334,10 @@ TensorRT, CUDA-GL interop, Warp XPBD 등 네이티브 GPU 스택에 의존하여
 
 ---
 
-### 2.6c SDK Architecture
+### 2.6d SDK Architecture
 
-> **P0 재정의**: E-VER은 SDK(외부 쇼핑몰 임베드)로 재정의되었다 (archive.md §2 참조).
-> SDK 모듈화(@e-ver/* 패키지 분리)는 P0 핵심 목표이며, 현재 frontend/ 단일 앱에서 점진적으로 분리한다.
+> **P3 계획**: E-VER SDK(외부 쇼핑몰 임베드) 모듈화(@e-ver/* 패키지 분리)는 P3 목표이다.
+> 현재는 frontend/ 단일 앱으로 운영하며, P3에서 점진적으로 분리한다.
 
 **개요**: E-VER 가상 시착 기능을 외부 쇼핑몰에 통합할 수 있도록 모듈러 ES module SDK로 확장하는 경우의 설계 방향이다.
 
@@ -334,8 +347,7 @@ TensorRT, CUDA-GL interop, Warp XPBD 등 네이티브 GPU 스택에 의존하여
 |------|------|
 | `@e-ver/core` | 초기화, 설정, 라이프사이클 관리 |
 | `@e-ver/body-tracker` | MediaPipe + Depth Anything V2 통합 바디 트래킹 |
-| `@e-ver/fit-evaluator` | 신체 측정 + 핏 평가 엔진 |
-| `@e-ver/renderer` | Three.js + R3F 기반 3D 렌더링 |
+| `@e-ver/renderer` | Three.js + R3F 기반 3D 렌더링 (masked rigged GLB 오버레이) |
 | `@e-ver/ui` | 시착 UI 컴포넌트 (선택적) |
 
 **오프라인 지원 방향**: Service Worker + IndexedDB로 ONNX 모델과 GLB 에셋을 로컬 캐시하는 방식을 검토하되, Launch MVP에서는 미구현으로 둔다.
@@ -375,7 +387,7 @@ NFR-001-10 "카탈로그 < 500KB, 피팅 추가 < 2.5MB" 요구사항 달성을 
 |--------|----------|-------------|
 | Three.js | 0.172.0 | R3F 8.18 호환 ✓ |
 | @react-three/fiber | 8.18.x | Three.js 0.172 호환 ✓ |
-| GLTFLoader (Three.js 내장) | Three.js 0.172 내장 | MHR 126본 GLB 직접 로딩 |
+| GLTFLoader (Three.js 내장) | Three.js 0.172 내장 | UniRig 52-joint GLB 직접 로딩 |
 | @mediapipe/tasks-vision | 설치 확인 필요 | v2 API 사용 |
 | Next.js | **15.x** | App Router, Turbopack dev mode |
 | Zustand | **5.x** | `create()` API 변경, persist middleware 호환 확인 |
@@ -412,7 +424,7 @@ NFR-001-10 "카탈로그 < 500KB, 피팅 추가 < 2.5MB" 요구사항 달성을 
 | 메쉬 | glTF 2.0 / GLB | 웹 3D 표준, Three.js 네이티브 지원 |
 | 압축 | Draco | 메쉬 크기 80~90% 감소 |
 | 텍스처 | KTX2 (Basis Universal) | GPU 직접 디코딩, 메모리 75% 절약 |
-| 리깅 | glTF 스킨 + 본 | 표준 리깅, MHR 126본 스켈레톤 호환 |
+| 리깅 | glTF 스킨 + 본 | 표준 리깅, UniRig 52-joint 스켈레톤 |
 
 #### 에셋 로딩 및 캐싱 전략
 
@@ -484,17 +496,16 @@ NFR-001-10 "카탈로그 < 500KB, 피팅 추가 < 2.5MB" 요구사항 달성을 
 │  │ 1-Euro Filter │       │       │ PersonTracker  │                  │
 │  │      ↓        │       │       │ (실루엣 추출)  │                  │
 │  │ PoseMapper    │       │       │      ↓         │                  │
-│  │(126본 쿼터니언)│       │       │ Body Measurer  │                  │
+│  │(52-joint 쿼터니언)│    │       │ Body Measurer  │                  │
 │  │      ↓        │       │       │ (11 항목, cm)  │                  │
-│  │ MHR 본 업데이트│       │       │      ↓         │                  │
-│  │      ↓        │       │       │ Fit Evaluation │                  │
-│  │ SkinnedMesh   │       │       │ (적합도/핏타입)│                  │
-│  │+NormalMap(P0.5)│       │       │      ↓         │                  │
+│  │ UniRig 본 업데이트│    │       │      ↓         │                  │
 │  │      ↓        │       │       │ UI 오버레이    │                  │
-│  │ Three.js 렌더 │       │       └───────────────┘                  │
-│  └───────────────┘       │                                          │
-│                          │                                          │
-│                          ▼                                          │
+│  │ SkinnedMesh   │       │       │                │                  │
+│  │+NormalMap(P0.5)│       │       └───────────────┘                  │
+│  │      ↓        │                                                   │
+│  │ Three.js 렌더 │                                                   │
+│  └───────────────┘                                                   │
+│                                                                      │
 │  ┌──────────────────────────────┐                                   │
 │  │ Depth Anything V2 (P2, 비동기)│                                   │
 │  │ Web Worker, 1-2Hz            │──▶ Body Measurer (premium 보정)   │
@@ -526,7 +537,7 @@ NFR-001-10 "카탈로그 < 500KB, 피팅 추가 < 2.5MB" 요구사항 달성을 
 └─────────────────────────────────────────────────────────────────────┘
 ```
 
-> **도식 핵심 변경**: (1) PersonTracker 단계 추가, (2) 렌더링 경로(30-60Hz)와 측정 경로(1Hz)를 **병렬 분기**로 표현, (3) SDK Layer를 점선(계획)으로 변경, (4) Depth를 비동기 P2 경로로 분리
+> **도식 핵심 변경**: (1) UniRig 52-joint 스켈레톤 기반으로 전환 (MHR 126본 제거), (2) 렌더링 경로(30-60Hz)와 측정 경로(1Hz)를 **병렬 분기**로 표현, (3) SDK Layer를 점선(P3 계획)으로 변경, (4) Depth를 비동기 P2 경로로 분리, (5) Fit Evaluation: ORM 활성, API 라우터 미구현(pending)
 
 ### 3.2 렌더링 파이프라인 상세
 
@@ -543,13 +554,13 @@ NFR-001-10 "카탈로그 < 500KB, 피팅 추가 < 2.5MB" 요구사항 달성을 
    │
 3. 1-Euro Filter 적응형 스무딩
    │
-4. PoseMapper 포즈→본 매핑 (MHR 126본 쿼터니언)
+4. PoseMapper 포즈→본 매핑 (UniRig 52-joint 쿼터니언)
    │
-5. MHR 아바타 본 업데이트 (GLTFLoader 직접 로딩)
+5. UniRig 스켈레톤 본 업데이트 (GLTFLoader 직접 로딩)
    │
 6. 의류 SkinnedMesh 본 바인딩 + LBS+Spring (P0) + Normal Map 블렌딩 (P0.5)
    │
-7. R3F 렌더 (WebGL) + 핏 평가 UI 오버레이
+7. R3F 렌더 (WebGL) + masked rigged GLB WebAR 오버레이
 
 
 ═══════════════════════════════════════════════════════════════
@@ -564,9 +575,7 @@ NFR-001-10 "카탈로그 < 500KB, 피팅 추가 < 2.5MB" 요구사항 달성을 
    │  ├── 실루엣 경로: 세그멘테이션 마스크 너비 기반
    │  └── 키포인트 경로: 관절 중심 기반 (폴백)
    │
-4. Fit Evaluation: 핏 타입 분류 + 적합도% 산출
-   │
-5. UI 오버레이 갱신
+4. UI 오버레이 갱신
 
 
 ═══════════════════════════════════════════════════════════════
@@ -631,29 +640,23 @@ function detectRenderTier(): 'full' | 'skinned-normalmap' | 'skinned-only' {
 ## 5. 에셋 생성 기술 스택 (GPU 서버 사이드, Post-Launch/internal)
 
 > **런타임 환경**: Google Colab (NVIDIA Blackwell 102GB / A100 80GB)
-> **서빙 구조**: T-Pose / TRELLIS.2 각각 Gradio endpoint 제공
-> **호출 방식**: Launch 공식 사용자 경로에는 미노출. Post-Launch/internal 파이프라인에서 async job 또는 운영자 트리거 방식으로 사용한다.
+> **서빙 구조**: TRELLIS.2 / UniRig / Masking AI 각각 Gradio endpoint 제공
+> **호출 방식**: Launch 공식 사용자 경로에는 미노출. 파이프라인에서 VTON 콜백 → async job 또는 운영자 트리거 방식으로 사용한다.
 
 에셋 생성 파이프라인에 적용하는 외부 GPU 런타임용 AI 모델 및 라이브러리이다.
 이들은 클라이언트(브라우저)가 아닌 **Colab / 외부 GPU 런타임**에서 실행된다.
 Launch 카탈로그 시착은 사전 등록된 3D 에셋을 사용하며, 본 절은 Post-Launch/internal `generate-3d` 파이프라인의 참고 기술 스택이다.
 
-### 5.1 T-Pose 정규화 모델
+### 5.1 파이프라인 구성 (External VTON → Trellis.2 → UniRig → Masking AI)
 
-| 항목 | 선택 | 근거 |
+| 단계 | 도구 | 근거 |
 |------|------|------|
-| 이미지 생성 | FLUX.2 Klein 9B (Black Forest Labs) | 9B 증류 모델, 4~8 스텝 생성, in-context conditioning으로 참조 이미지 기반 변환 |
-| VLM 분석 | Qwen2.5-VL-3B-Instruct (Alibaba) | 의류 캡셔닝 + 방향 감지 + 로고 감지 3종 작업, bfloat16, SDPA attention |
-| 파이프라인 | diffusers (git HEAD) | `Flux2KleinPipeline` — 최신 FLUX.2 지원 |
-| 텍스트 인코더 | Qwen3-8B (FLUX.2 내장) | CLIP이 아닌 151K 어휘, 512 토큰, 119개 언어 지원 |
+| VTON | External VTON API | 외부 서비스 위임으로 파이프라인 복잡도 절감, 콜백 기반 비동기 통합 |
+| Image-to-3D | TRELLIS.2 4B (Microsoft, MIT) | 풀 PBR GLB 직접 생성, 열린 표면 네이티브 처리, 의류 메쉬에 유리 |
+| 자동 리깅 | UniRig (MIT, SIGGRAPH 2025) | 52-joint 범용 스켈레톤 자동 생성, reference avatar 불필요, CLI 완전 자동 |
+| 상반신 마스킹 | Masking AI | VTON 출력 기반 전신 메쉬에서 비의류 영역 제거, fail-closed 원칙 |
 
-**대안 비교 (VLM):**
-
-| 모델 | 파라미터 | 장점 | 탈락 사유 |
-|------|---------|------|----------|
-| **Qwen2.5-VL-3B** | 3B | SDPA 네이티브, bfloat16, 안정적 캡션 | **채택** |
-| Florence-2 (Microsoft) | 0.7B | 경량, 빠른 추론 | transformers 5.x `lm_head` 가중치 연결 버그로 캡션 품질 저하 |
-| LLaVA-1.5 | 7B/13B | 범용 VLM | VRAM 과다, 의류 특화 프롬프트 튜닝 필요 |
+> 이전의 FLUX.2 Klein 9B + Qwen2.5-VL 기반 T-Pose 정규화 단계는 External VTON으로 대체되었다.
 
 ### 5.2 AI 인프라
 
@@ -662,21 +665,22 @@ Launch 카탈로그 시착은 사전 등록된 3D 에셋을 사용하며, 본 �
 | 런타임 | Google Colab (Blackwell 102GB / A100 80GB) | GPU VRAM 충분, 빠른 실험 반복 |
 | 코드 관리 | Notebook/Recipe 기반 관리 | Colab 환경에서 반복 배포·수정 용이 |
 | API 서빙 | Gradio | 공개 URL 즉시 생성, AI endpoint와 데모를 동일 구조로 운영 가능 |
-| 호출 방식 | 운영자 트리거 또는 async job | Launch 사용자 경로에는 노출하지 않음 |
+| 호출 방식 | VTON 콜백 트리거 또는 운영자 수동 트리거 | Launch 사용자 경로에는 노출하지 않음 |
 | 운영 방식 | 외부 GPU 런타임 오케스트레이션 | 초기 MVP에서 셀프호스트 GPU 운영 부담 축소 |
-| 의존성 | diffusers (git HEAD), transformers ≥5.0, accelerate ≥1.12 | 최신 모델 파이프라인 호환 |
+| 의존성 | UniRig, TRELLIS.2, Masking AI 각 Gradio endpoint | 선형 파이프라인 순차 호출 |
 
 > Launch에서는 카탈로그용 3D 에셋을 사전 등록한다.
-> T-Pose/TRELLIS.2 경로는 Post-Launch/internal `generate-3d` 승격 후보로 유지한다.
+> VTON → Trellis.2 → UniRig → Masking AI 자동 파이프라인은 자동 생성 경로로 운영한다.
 
 ### 5.3 TRELLIS.2 포팅 상태
 
 | 항목 | 상태 |
 |------|------|
-| 입력 스키마 | 단일 RGBA 이미지 1장 |
+| 입력 스키마 | 단일 RGBA 이미지 1장 (VTON 시착 이미지) |
 | 서빙 방식 | Google Colab A100 + Gradio endpoint |
 | 출력 | GLB with PBR (Albedo + Normal + Roughness + Metallic) |
-| 통합 해석 | 정면 T-Pose 이미지를 주 shape 입력으로 사용하고, 후면 이미지는 texture/QA 참조로 분리 |
+| 통합 해석 | VTON 시착 이미지를 주 shape 입력으로 사용하고, 후면 이미지는 texture/QA 참조로 분리 |
+| 하류 단계 | UniRig 자동 리깅 → Masking AI → masked rigged GLB |
 
 ---
 
@@ -729,7 +733,7 @@ Launch 카탈로그 시착은 사전 등록된 3D 에셋을 사용하며, 본 �
 | TRELLIS.2 4B | MIT | O |
 | Hunyuan3D-2mini-Turbo | Tencent 라이선스 | 확인 필요 (폴백용) |
 | StableMaterials | 확인 필요 | 확인 필요 (폴백 PBR 생성용) |
-| UniRig | MIT | O (후속 검토용) |
+| UniRig | MIT | O (정식 리깅 경로) |
 | xatlas | MIT | O |
 | trimesh | MIT | O |
 | rembg | MIT | O |
@@ -739,18 +743,18 @@ Launch 카탈로그 시착은 사전 등록된 3D 에셋을 사용하며, 본 �
 
 | 패키지 | 라이선스 | 상업 이용 | 비고 |
 |--------|---------|----------|------|
-| FLUX.2 Klein 9B | 확인 필요 | 확인 필요 | Black Forest Labs 모델, 라이선스 조건 별도 확인 |
-| Qwen2.5-VL-3B-Instruct | Apache 2.0 | O | Alibaba Qwen |
-| diffusers | Apache 2.0 | O | HuggingFace |
-| transformers | Apache 2.0 | O | HuggingFace |
+| TRELLIS.2 4B | MIT | O | Microsoft, Image-to-3D |
+| UniRig | MIT | O | SIGGRAPH 2025, 자동 리깅 (정식 경로) |
+| Masking AI | -- | -- | 세그멘테이션 기반 마스킹, 구현 상세 별도 |
+| Hunyuan3D-2mini-Turbo | Tencent 라이선스 | 확인 필요 | 폴백용 |
 | Gradio | Apache 2.0 | O | API 서빙 |
 
-> 모델 가중치/데이터셋 라이선스 및 재배포 조건(특히 Depth 모델, FLUX.2, VTON LoRA)은 별도 확인이 필요하다.
+> 모델 가중치/데이터셋 라이선스 및 재배포 조건(특히 Depth 모델, VTON)은 별도 확인이 필요하다.
 > TRELLIS.2 (MIT)가 기본 Image-to-3D 모델이며, Hunyuan3D-2mini-Turbo (Tencent)는 폴백용이다.
-> StableMaterials 모델의 라이선스 조건은 프로덕션 배포 전 별도 확인이 필요하다.
+> External VTON API의 라이선스/이용 조건은 서비스 제공자와 별도 확인이 필요하다.
 
 > 클라이언트/서버 핵심 의존성은 MIT/Apache 2.0/BSD 계열로 상업적 사용에 제한 없음.
-> GPU 서버 런타임 모델(FLUX.2)은 프로덕션 배포 전 라이선스 재검토 필수.
+> UniRig (MIT)는 정식 리깅 경로로 라이선스 제한 없음.
 
 ---
 
@@ -759,7 +763,7 @@ Launch 카탈로그 시착은 사전 등록된 3D 에셋을 사용하며, 본 �
 | # | 연결지점 | 위험도 | 검증 방법 | 소요 | 현 상태 |
 |---|---------|--------|----------|------|--------|
 | 1 | ~~Kalidokit v2 어댑터~~ | ~~HIGH~~ | PoseMapper(Tier B 직접 쿼터니언 솔버) 채택 | — | **✅ 해결됨** |
-| 2 | MHR 126본 + 의류 SkinnedMesh | HIGH | Blender 수동 리깅 1벌 → 런타임 bind | 1주 | **미구현** — 의류 SkinnedMesh 런타임 bind 코드 없음 |
+| 2 | UniRig 52-joint + 의류 SkinnedMesh | HIGH | UniRig 자동 리깅 → 런타임 bind | 1주 | **미구현** — 의류 SkinnedMesh 런타임 bind 코드 없음 |
 | 3 | 카메라 + 세그멘테이션 마스크 기반 인물-배경 분리 | MEDIUM | 세그멘테이션 마스크 → 의류 클리핑/오클루전 처리 | 3-5일 | **미구현** |
 | 4 | Person Lock Stage 1-3 | MEDIUM | numPoses=3 + IoU + 재식별 테스트 | 4-5일 | **미구현** — IoU Lock 없음, numPoses=1 고정 |
 | 5 | 조명 추정 Tier 1-3 | LOW-MED | 역광/측광/순광 3조건 테스트 | 3-4일 | **미구현** — LightEstimator.ts `throw Error` 셸 |

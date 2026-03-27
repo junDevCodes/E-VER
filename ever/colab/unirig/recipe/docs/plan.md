@@ -5,8 +5,9 @@ Colab notebook that takes a static textured GLB and outputs a rigged GLB
 with humanoid skeleton + per-vertex skinning weights.
 
 ## Use Case
-SAM 3D Objects / Trellis 2 output (clothed human figurine) -> UniRig -> rigged GLB
--> drive with webcam pose tracking.
+Canonical rigging stage between Trellis (3D generation) and Masking (clothing-only alpha):
+Trellis 2 output (static textured GLB) -> UniRig -> rigged GLB (52-joint skeleton + skinning)
+-> Masking -> masked rigged GLB -> WebAR runtime (webcam pose tracking).
 
 ## Scope
 - Input: self-contained GLB (textures embedded, any pose)

@@ -25,19 +25,17 @@ from fastapi.staticfiles import StaticFiles
 
 from app.api import garment, measurement, pipeline
 from app.api.asset import router as asset_router
+from app.api.body_preset import router as body_preset_router
 from app.api.auth import auth_router
 from app.api.body_measurement import router as body_measurement_router
-from app.api.body_preset import router as body_preset_router
 from app.api.brand import brand_router
 from app.api.favorite import favorite_router
 from app.api.fitting_session import fitting_session_router
-from app.api.body_avatar import router as body_avatar_router
 from app.api.generate_3d import router as generate_3d_router
 from app.api.sdk import router as sdk_router
 from app.api.sdk_public import router as sdk_public_router
 from app.api.user import user_router
 from app.core.config import (
-    AVATAR_ASSETS_DIR,
     BODY_PRESET_ASSETS_DIR,
     GARMENTS_ASSETS_DIR,
     GLB_DIR,
@@ -91,8 +89,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             await seed_admin_user(db)
         if settings.startup_seed_demo_data_enabled:
             await seed_sample_garment(db)
-            await seed_body_presets(db)
-            await update_preset_model_urls(db)
+        await seed_body_presets(db)
+        await update_preset_model_urls(db)
         await db.commit()
 
     # 백그라운드 스캐너 시작 — 미처리 의류를 주기적으로 탐지하여 파이프라인을 실행한다.
@@ -171,11 +169,6 @@ app.mount(
     name="garments",
 )
 app.mount(
-    "/assets/body-presets",
-    StaticFiles(directory=str(BODY_PRESET_ASSETS_DIR)),
-    name="public-body-presets",
-)
-app.mount(
     "/assets/thumbnails",
     StaticFiles(directory=str(THUMBNAIL_ASSETS_DIR)),
     name="public-thumbnails",
@@ -186,11 +179,10 @@ app.mount(
     name="public-garments",
 )
 app.mount(
-    "/assets/avatars",
-    StaticFiles(directory=str(AVATAR_ASSETS_DIR)),
-    name="public-avatars",
+    "/assets/body-presets",
+    StaticFiles(directory=str(BODY_PRESET_ASSETS_DIR)),
+    name="public-body-presets",
 )
-
 app.include_router(auth_router, prefix="/api/v1/auth")
 app.include_router(user_router, prefix="/api/v1/users")
 app.include_router(brand_router)
@@ -199,11 +191,10 @@ app.include_router(asset_router)
 app.include_router(fitting_session_router)
 app.include_router(favorite_router)
 app.include_router(body_measurement_router)
+app.include_router(body_preset_router)
 app.include_router(measurement.router)
 app.include_router(pipeline.router)
-app.include_router(body_preset_router)
 app.include_router(generate_3d_router)
-app.include_router(body_avatar_router)
 app.include_router(sdk_router)
 app.include_router(sdk_public_router)
 

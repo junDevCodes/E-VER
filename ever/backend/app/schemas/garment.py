@@ -15,9 +15,9 @@ from app.schemas.common import validate_non_blank
 class AssetStatus(str, Enum):
     """의류 3D 에셋 상태를 나타낸다.
 
-    DB CHECK: 9종 (uploaded ~ ready)
+    DB CHECK: 8종 (uploaded ~ ready)
     상위 그룹: pending={uploaded}, processing={trellis_*,rigging_pending,rigging_in_progress},
-              ready={ready}, failed={rigging_failed,rigging_fallback}
+              ready={ready}, failed={rigging_failed}
     """
 
     UPLOADED = "uploaded"
@@ -27,19 +27,7 @@ class AssetStatus(str, Enum):
     RIGGING_IN_PROGRESS = "rigging_in_progress"
     RIGGING_COMPLETE = "rigging_complete"
     RIGGING_FAILED = "rigging_failed"
-    RIGGING_FALLBACK = "rigging_fallback"
     READY = "ready"
-
-
-class PipelineMode(str, Enum):
-    """의류 3D 생성 파이프라인 모드를 나타낸다.
-
-    legacy_split: 기존 경로 (flux tpose + Trellis 의류 + Blender 리깅)
-    fullbody_uppermask: 새 경로 (Trellis 전신 + UniRig + AI 마스킹)
-    """
-
-    LEGACY_SPLIT = "legacy_split"
-    FULLBODY_UPPERMASK = "fullbody_uppermask"
 
 
 # 레거시 별칭 — 기존 코드 호환용 (점진적 제거 예정)
@@ -203,7 +191,7 @@ SOURCE_IMAGE_TYPES = frozenset({
 """공개 API에서 업로드/수정/삭제 가능한 사용자 소스 이미지 타입."""
 
 INTERNAL_IMAGE_TYPES = frozenset({
-    "tpose_front", "tpose_back",
+    "vton_fullbody",
 })
 """시스템이 자동 생성하는 내부 이미지 타입. 공개 API 입력에서 거부한다."""
 

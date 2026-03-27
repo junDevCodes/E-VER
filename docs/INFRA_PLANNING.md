@@ -1,7 +1,7 @@
 # 인프라 기획서 — E-VER WebAR
 
-> **문서 버전**: 2.1
-> **작성일**: 2026-03-18 (v2.1 개정)
+> **문서 버전**: 3.0
+> **작성일**: 2026-03-27 (v3.0 개정 — 파이프라인 v2 반영)
 > **v1.0 작성일**: 2026-03-10
 > **프로젝트명**: WebAR 기반 가상 의류 시착 웹 애플리케이션
 > **개발 기간**: 2026.02.19 ~ 2026.04.03 (6주)
@@ -15,7 +15,8 @@
 
 본 인프라는 **Launch 경로에서 최소한의 역할만 수행**하도록 설계한다.
 
-> 아래 Colab/GPU 항목은 `Post-Launch/internal` 경로 기준이며, Launch 카탈로그 시착은 사전 등록된 GLB 에셋만 사용한다. 아바타는 MHR 126본 GLB(`rigged_avatar.glb`, SAM3DBody 기반)를 사용한다.
+> 아래 Colab/GPU 항목은 에셋 생성 경로 기준이며, Launch 카탈로그 시착은 사전 등록된 masked-rigged GLB 에셋만 사용한다.
+> **파이프라인 v2**: External VTON → Trellis.2 → UniRig → Masking AI → masked-rigged GLB → WebAR overlay
 
 | 역할 | 인프라 담당 | Colab 담당 |
 |------|:---------:|:---------:|
@@ -23,19 +24,20 @@
 | 의류 데이터(사진, 사이즈 차트) 저장 | **O** | - |
 | 사용자 인증/세션 관리 | **O** | - |
 | REST API (카탈로그, 사용자, 세션) | **O** | - |
-| AI 이미지 생성 (FLUX.2, Post-Launch/internal) | - | **O** |
-| 3D 모델 생성 (TRELLIS.2, Post-Launch/internal) | - | **O** |
-| T-Pose 정규화 (FLUX.2 Klein, Post-Launch/internal) | - | **O** |
-| VLM 의류 분석 (Qwen2.5-VL, Post-Launch/internal) | - | **O** |
-| 핏 분석 파이프라인 (Post-Launch/internal) | - | **O** |
+| External VTON (가상 착용 이미지 생성) | - | **O** |
+| 3D 모델 생성 (TRELLIS.2) | - | **O** |
+| 자동 리깅 (UniRig 52-joint) | - | **O** |
+| 배경 마스킹 (Masking AI) | - | **O** |
+| VLM 의류 분석 (Qwen2.5-VL) | - | **O** |
+| 에셋 최적화 (gltf-transform, Draco, KTX2) | - | **O** |
 | AR 바디 트래킹 (MediaPipe) | - | 브라우저 클라이언트 |
 
 ### 1.2 설계 근거
 
-- **Launch 경로 GPU 서버 불필요**: 카탈로그 시착은 사전 등록 에셋만 사용하므로 런타임 GPU 서버가 필요 없다
-- **인프라 = 정적 서빙 + 데이터 저장소**: 프론트엔드 빌드 결과물 서빙 + 의류 메타데이터/이미지 저장
-- **AR은 클라이언트 사이드**: MediaPipe, Three.js, 자체 쿼터니언 솔버(PoseMapper) 등 모든 AR 처리는 사용자 브라우저에서 실행
-- **Post-Launch/internal GPU 경로 분리**: Colab 또는 전용 GPU gateway는 Launch 외부 경로로 분리하고, 생성 에셋은 검수 후 API를 통해 인프라에 반입한다
+- **에셋 생성은 Colab GPU 의존**: 에셋 생성 파이프라인(External VTON → Trellis.2 → UniRig → Masking AI)은 Colab GPU에서 실행한다. Launch 카탈로그 시착은 사전 생성된 masked-rigged GLB를 사용한다
+- **인프라 = 정적 서빙 + 데이터 저장소**: 프론트엔드 빌드 결과물 서빙 + 의류 메타데이터/이미지/GLB 저장
+- **AR은 클라이언트 사이드**: MediaPipe, Three.js, PoseMapper (MediaPipe → UniRig 52-joint 매핑) 등 모든 AR 처리는 사용자 브라우저에서 실행
+- **Colab GPU 경로 분리**: Colab 또는 전용 GPU gateway는 에셋 생성 전용 경로로 분리하고, 생성 에셋(masked-rigged GLB)은 검수 후 API를 통해 인프라에 반입한다
 - **`/home/` 기반 퍼미션 관리**: 제공 서버에서 시스템 디렉토리(`/data/`, `/mnt/`, `/opt/` 등) 권한을 임의로 변경할 수 없으므로, 모든 프로젝트 데이터와 볼륨은 `/home/ubuntu/e-ver/` 하위에 배치한다. 별도 HDD 없이 루트 디스크(SSD 320GB) 단일 구성으로 운영한다
 - **네트워크 계층 격리**: 앱(프론트엔드 프록시), 백엔드(데이터), CI/CD, 모니터링을 각각 독립 Docker 네트워크로 분리하여 최소 권한 원칙을 적용한다
 
@@ -118,11 +120,11 @@
 │  ┌──────────────────────────────────────────────────────────┐   │
 │  │  AI 파이프라인 (전부 Colab에서 실행)                       │   │
 │  │                                                          │   │
-│  │  ├── T-Pose 정규화 (FLUX.2 Klein 9B)                    │   │
+│  │  ├── External VTON (가상 착용 이미지 생성)                │   │
 │  │  ├── Image-to-3D (TRELLIS.2 4B)                         │   │
+│  │  ├── 자동 리깅 (UniRig 52-joint)                         │   │
+│  │  ├── 배경 마스킹 (Masking AI)                             │   │
 │  │  ├── 의류 인식/분석 (Qwen2.5-VL-3B)                      │   │
-│  │  ├── 핏 분석 + 착장 이미지 생성 (FLUX.2 Klein Base 9B)    │   │
-│  │  ├── 자동 리깅 (Blender 헤드리스)                         │   │
 │  │  └── 에셋 최적화 (gltf-transform, Draco, KTX2)           │   │
 │  │                                                          │   │
 │  │  Gradio (share=True) → 공개 URL로 API 제공               │   │
@@ -153,14 +155,14 @@
                    → 브라우저에서 MediaPipe + Three.js로 AR 시착
                      (서버 연산 없음, 전부 클라이언트)
 
-[핏 분석 + 이미지 생성 흐름]
-소비자 → Next.js → Colab Gradio API (전신 사진 + 상품 선택)
+[에셋 생성 파이프라인 흐름 (Colab)]
+운영자 → 상품 이미지 업로드 → Colab Gradio API
                           │
                           ▼
-                   Colab에서 핏 분석 + FLUX.2 이미지 생성
+                   External VTON → Trellis.2 → UniRig → Masking AI
                           │
                           ▼
-                   결과 이미지 + 핏 데이터 → Next.js에 반환
+                   masked-rigged GLB → FastAPI 에셋 업로드 → 인프라 저장
 ```
 
 ---
@@ -270,21 +272,20 @@ server {
 | `GET/POST /api/v1/garments/*` | 의류 카탈로그 CRUD | 메타데이터 + 이미지 경로 |
 | `POST /api/v1/garments/{id}/images` | 상품 이미지 업로드 | 에셋 스토리지에 저장 |
 | `POST /api/v1/garments/{garment_id}/variants` | 변형 + 사이즈 치수 등록 | 내부적으로 `garment_sizes` upsert |
-| ~~`GET /api/v1/body-presets`~~ | ~~바디 프리셋 목록~~ | 정적 바디 프리셋 12종 → SAM3DBody shape_params 동적 캐시로 대체. 이 엔드포인트는 shape_params 캐시 API로 전환 예정 |
 | `POST /api/v1/fitting-sessions` | 피팅 세션 기록 저장 | 사용자 시착 이력 |
-| `GET/POST /api/v1/fit-evaluations` | 핏 평가 결과 저장/조회 | 로그인 + 동의 세션만 저장 |
 | `GET /api/v1/favorites/*` | 즐겨찾기 관리 | 사용자별 |
 | `GET /api/v1/stats/fitting-sessions` | 관리 대시보드 통계 | 시착 횟수, 인기 의류 |
-| `POST /api/v1/assets/upload` | 운영자/내부 파이프라인 에셋 수신 | GLB, 썸네일. body preset VRM 업로드 불필요 — SAM3DBody shape_params 동적 생성 |
+| `POST /api/v1/assets/upload` | 운영자/내부 파이프라인 에셋 수신 | masked-rigged GLB, 썸네일 |
 
 **인프라에서 담당하지 않는 것:**
 
 | 기능 | 처리 위치 | 연동 방식 |
 |------|----------|----------|
-| 3D 모델 생성 | Colab | Gradio API → 결과 GLB를 인프라에 업로드 |
-| T-Pose 정규화 | Colab | Gradio API |
+| External VTON | Colab | Gradio API |
+| 3D 모델 생성 (Trellis.2) | Colab | Gradio API → 결과 GLB를 인프라에 업로드 |
+| 자동 리깅 (UniRig) | Colab | Gradio API |
+| 배경 마스킹 (Masking AI) | Colab | Gradio API |
 | 의류 인식/분석 | Colab | Gradio API |
-| 핏 분석 + 이미지 생성 | Colab | Gradio API → 결과를 브라우저에 직접 반환 |
 | AR 바디 트래킹 | 브라우저 | 서버 연산 없음 |
 | 3D 렌더링 | 브라우저 | 서버 연산 없음 |
 
@@ -292,7 +293,7 @@ server {
 
 | 항목 | 설명 |
 |------|------|
-| 역할 | 의류 메타데이터, 사용자, 세션, 핏 평가 등 영구 데이터 저장 |
+| 역할 | 의류 메타데이터, 사용자, 세션 등 영구 데이터 저장 |
 | 버전 | PostgreSQL 16 |
 | 볼륨 | Docker named volume (`pg_data`) |
 | 백업 | pg_dump 일일 자동 백업 (cron) |
@@ -309,10 +310,7 @@ server {
 | `garment_images` | 상품 이미지 경로 (정면/후면/측면/디테일) | 상품당 3~20장 |
 | `garment_variants` | 사이즈×색상 조합 (SKU, 재고, 3D 모델 URL) | 상품당 7~21개 |
 | `garment_sizes` | 사이즈별 실측 치수 (어깨, 가슴, 허리 등 cm) | 상품당 7개 |
-| ~~`body_presets`~~ | ~~바디 프리셋 (taxonomy 기반 representative anchor)~~ | 정적 12건 → SAM3DBody shape_params 동적 캐시로 대체. 테이블 구조 전환 예정 |
 | `fitting_sessions` | 피팅 세션 기록 | 증가 |
-| `body_measurements` | 신체 측정 결과 (11개 치수 + measurement_method + accuracy_grade) | 세션당 1건 |
-| `fit_evaluations` | 핏 평가 결과 (적합도, 핏 타입) | 세션당 1건 |
 | `favorites` | 즐겨찾기 | 사용자당 N건 |
 | `tags`, `garment_tags` | 태그 기반 검색 | 상품당 N개 |
 
@@ -335,7 +333,7 @@ server {
 | `garments:{id}` | 10분 | 의류 상세 캐시 |
 | `assets:url:{variant_id}` | 1시간 | 에셋 URL 캐시 |
 | `rate_limit:{ip}` | 1분 | API Rate Limiting |
-| ~~`body_presets:all`~~ `shape_params:cache:{hash}` | 24시간 | 정적 프리셋 목록 → SAM3DBody shape_params 동적 캐시 (hash 기반) |
+| `garments:glb:{variant_id}` | 1시간 | masked-rigged GLB URL 캐시 |
 
 ### 3.5 에셋 스토리지 (로컬 볼륨)
 
@@ -365,19 +363,9 @@ server {
 │   │   │   └── {garment_id}/
 │   │   │       └── {variant_id}.glb     # Draco 압축 + KTX2 텍스처
 │   │   │
-│   │   ├── body-presets/                # 정적 VRM 12종 → SAM3DBody shape_params 동적 캐시로 대체
-│   │   │   └── (디렉토리 유지, 동적 생성 캐시용 또는 폐기 예정)
-│   │   │
-│   │   ├── generated/                   # AI 생성 착장 이미지 (Colab에서 생성)
-│   │   │   └── {session_id}/
-│   │   │       ├── size_S.png
-│   │   │       ├── size_M.png
-│   │   │       └── size_L.png
-│   │   │
-│   │   └── tpose/                       # T-Pose 정규화 이미지 (Colab에서 생성)
+│   │   └── vton/                        # External VTON 중간 산출물 (Colab에서 생성, 선택적 보관)
 │   │       └── {garment_id}/
-│   │           ├── front_tpose.png
-│   │           └── back_tpose.png
+│   │           └── vton_result.png
 │   │
 │   ├── archive/                         # 원본 이미지 아카이브
 │   │   └── garments/{garment_id}/
@@ -413,9 +401,8 @@ server {
 |----------|----------|------|
 | 의류 GLB (모바일) | < 2MB | Draco + KTX2 압축 후 |
 | 의류 GLB (데스크톱) | < 5MB | Draco + KTX2 압축 후 |
-| ~~바디 프리셋 VRM~~ | ~~< 3MB~~ | 정적 프리셋 VRM 12종 → SAM3DBody shape_params 동적 캐시. 사전 배포 에셋 불필요 |
+| masked-rigged GLB | < 5MB | UniRig 52-joint + Masking AI 처리 후, Draco + KTX2 압축 |
 | 상품 이미지 | < 10MB/장 | JPEG/PNG/WEBP |
-| 착장 이미지 | ~500KB/장 | 1024×768 PNG |
 
 ---
 
@@ -870,13 +857,14 @@ Launch에서는 이 경로를 vendor self-service로 노출하지 않는다. 카
 1. 업체 → 관리 대시보드에서 상품 사진 + 치수 업로드
 2. FastAPI → PostgreSQL에 메타데이터 저장 + 에셋 스토리지에 이미지 저장
 3. FastAPI → 에셋 상태를 "pending"으로 설정
-4. FastAPI → Colab Gradio API 호출 (이미지 URL + 치수 메타데이터 전달)
+4. FastAPI → Colab Gradio API 호출 (이미지 URL + 메타데이터 전달)
 5. Colab:
-   a. T-Pose 정규화 (FLUX.2 Klein 9B)
+   a. External VTON (가상 착용 이미지 생성)
    b. Image-to-3D (TRELLIS.2 4B)
-   c. 후처리 (Blender 리깅 + 데시메이션)
-   d. 최적화 (Draco + KTX2)
-6. Colab → FastAPI 에셋 업로드 API로 최종 GLB 전송
+   c. 자동 리깅 (UniRig 52-joint)
+   d. 배경 마스킹 (Masking AI)
+   e. 최적화 (gltf-transform, Draco + KTX2)
+6. Colab → FastAPI 에셋 업로드 API로 masked-rigged GLB 전송
 7. FastAPI → 에셋 스토리지에 GLB 저장 + 상태를 "ready"로 업데이트
 ```
 
@@ -890,7 +878,7 @@ Launch에서는 이 경로를 vendor self-service로 노출하지 않는다. 카
 | `failed` | 생성 실패 |
 
 > DB 공개 상태값은 위 4단계로 한정한다 (`ERD.md` 기준).
-> 세부 파이프라인 단계(T-Pose, TRELLIS.2, rigging, optimize)는 애플리케이션 로그/trace 필드에서만 추적한다.
+> 세부 파이프라인 단계(External VTON, TRELLIS.2, UniRig, Masking AI, optimize)는 애플리케이션 로그/trace 필드에서만 추적한다.
 
 ### 5.3 Post-MVP 실험: 핏 분석 + 이미지 생성 연동
 
@@ -905,9 +893,8 @@ Launch에서는 이 경로를 vendor self-service로 노출하지 않는다. 카
 4. GPU runtime:
    a. Gate 1: 전신 사진 검증 (MediaPipe)
    b. Phase 1-B: 착장 인식 (Qwen2.5-VL)
-   c. Phase 2: 신체 치수 추정
-   d. Phase 3: Ease 기반 핏 분석
-   e. Phase 4: FLUX.2 착장 이미지 생성
+   c. Phase 2: External VTON → Trellis.2 → UniRig → Masking AI
+   d. Phase 3: masked-rigged GLB 생성 + 최적화
 5. FastAPI → Next.js에 결과 반환
    (사이즈별 착장 이미지 + 핏 분석 결과)
 6. (선택) FastAPI → 결과 TTL 저장 + 삭제 정책 적용
@@ -917,9 +904,9 @@ Launch에서는 이 경로를 vendor self-service로 노출하지 않는다. 카
 
 | 엔드포인트 | 기능 | 입력 | 출력 |
 |-----------|------|------|------|
-| `/convert` | T-Pose 정규화 | front_image, back_image, seed | front_tpose, back_tpose, info |
-| `/generate-3d` | Image-to-3D 생성 | tpose_image, metadata | glb_file, status |
-| `/fit-analysis` | 핏 분석 + 이미지 생성 | person_photo, height, weight, gender, garment_id | fit_result, images[] (Post-MVP 실험 전용) |
+| `/vton` | External VTON | garment_image, model_image | vton_result_image |
+| `/generate-3d` | Image-to-3D (Trellis.2) | vton_image, metadata | raw_glb_file, status |
+| `/rig-and-mask` | UniRig + Masking AI | raw_glb_file | masked_rigged_glb, status |
 
 > `share=True` 공개 URL은 내부 데모/폐쇄형 검증에서는 허용할 수 있으나, Launch MVP의 엔드유저 경로에 노출하지 않는다.
 > Colab 세션이 만료되면 Gradio URL도 무효화되므로, 외부 파일럿/프로덕션 전환 시에는 셀프호스트 GPU 서버 또는 전용 GPU gateway로 대체한다.
@@ -1039,8 +1026,7 @@ sudo usermod -aG docker $USER  # 로그아웃 후 재접속
 
 # 2. 프로젝트 디렉토리 준비 (/home/ 하위에 배치)
 mkdir -p /home/ubuntu/e-ver/data/{assets,archive,backups,logs}
-mkdir -p /home/ubuntu/e-ver/data/assets/{images,garments,generated,tpose}
-# body-presets 디렉토리는 SAM3DBody shape_params 동적 캐시 전환으로 불필요
+mkdir -p /home/ubuntu/e-ver/data/assets/{images,garments,vton}
 
 # 3. 프로젝트 클론
 cd /home/ubuntu/e-ver
@@ -1061,10 +1047,7 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
 # 7. DB 마이그레이션
 docker compose exec backend alembic upgrade head
 
-# 8. 바디 프리셋 VRM 배포 단계 폐기 — SAM3DBody shape_params 동적 캐시로 전환
-# cp assets/body-presets/*.glb /home/ubuntu/e-ver/data/assets/body-presets/  # 불필요
-
-# 9. CI/CD 서비스 시작 (독립 매니페스트)
+# 8. CI/CD 서비스 시작 (독립 매니페스트)
 docker compose -f docker-compose.cicd.yml up -d
 
 # 10. 모니터링 서비스 시작 (독립 매니페스트, 선택)
@@ -1427,7 +1410,7 @@ EC2 xlarge (4 vCPUs, 16GB RAM, 320GB SSD)
 
 - 동시 접속 100명 목표
 - 의류 카탈로그 10,000건 이상
-- GPU 없음 — AI는 전부 Colab
+- 인프라 서버 GPU 없음 — 에셋 생성(External VTON → Trellis.2 → UniRig → Masking AI)은 Colab GPU
 - SSD 320GB 단일 — 디스크 사용률 모니터링 필수
 - 네트워크 4개 계층 격리 (frontend / backend / cicd / monitoring)
 
@@ -1482,7 +1465,7 @@ Colab은 프로토타입/MVP 단계에서 비용 효율적이나, 다음 한계�
 - [ ] HTTPS 인증서 설정 (Let's Encrypt)
 - [ ] .env 파일 민감정보 설정 (DB_PASSWORD, JWT_SECRET_KEY, GRAFANA_PASSWORD)
 - [ ] DB 마이그레이션 완료 (Alembic upgrade head)
-- [ ] ~~바디 프리셋 VRM 12종 배포~~ SAM3DBody shape_params 동적 캐시 전환으로 폐기
+- [ ] masked-rigged GLB 에셋 업로드 및 서빙 확인
 - [ ] Nginx 라우팅 정상 동작 확인 (/, /api/v1/*, /assets/*, /jenkins/*, /grafana/*)
 - [ ] CORS 설정 확인
 - [ ] Rate Limiting 동작 확인
