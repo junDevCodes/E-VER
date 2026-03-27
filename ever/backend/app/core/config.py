@@ -28,6 +28,12 @@ THUMBNAIL_ASSETS_DIR = ASSETS_DIR / "thumbnails"
 MEASUREMENT_DIR = PROJECT_ROOT / "measurement"
 BODY_PRESET_ASSETS_DIR = ASSETS_DIR / "body-presets"
 
+# Phase 8: 개인화 파이프라인 산출물 — /data/assets 밖에 격리
+PRIVATE_FITTING_SESSION_DIR = _resolve_path_from_env(
+    "PRIVATE_FITTING_SESSION_DIR",
+    PROJECT_ROOT / "data" / "private-fitting",
+)
+
 # 내부 에셋 랩 — /data/assets 밖에 격리
 INTERNAL_ASSET_LAB_DIR = _resolve_path_from_env(
     "INTERNAL_ASSET_LAB_DIR",
@@ -45,6 +51,7 @@ def ensure_directories() -> None:
         GARMENTS_ASSETS_DIR,
         THUMBNAIL_ASSETS_DIR,
         BODY_PRESET_ASSETS_DIR,
+        PRIVATE_FITTING_SESSION_DIR,
         INTERNAL_ASSET_LAB_DIR,
         INTERNAL_ASSET_LAB_JOBS_DIR,
     ):
@@ -140,6 +147,11 @@ class Settings(BaseSettings):
     # 파이프라인 스캐너/재시도 설정
     rigging_scan_interval_seconds: int = 60
     pipeline_max_retries: int = 3
+
+    # --- Phase 8: 개인화 파이프라인 ---
+    personal_vton_pipeline_enabled: bool = False
+    fitting_session_retention_hours: int = 24
+    fitting_session_cleanup_interval_seconds: int = 3600
 
     # --- 내부 에셋 랩 ---
     internal_asset_lab_enabled: bool = False

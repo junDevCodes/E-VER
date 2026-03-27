@@ -25,12 +25,14 @@ from fastapi.staticfiles import StaticFiles
 
 from app.api import garment, measurement, pipeline
 from app.api.asset import router as asset_router
+from app.api.internal_health import router as internal_health_router
 from app.api.body_preset import router as body_preset_router
 from app.api.auth import auth_router
 from app.api.body_measurement import router as body_measurement_router
 from app.api.brand import brand_router
 from app.api.favorite import favorite_router
 from app.api.fitting_session import fitting_session_router
+from app.api.fitting_session_pipeline import router as fitting_pipeline_router
 from app.api.generate_3d import router as generate_3d_router
 from app.api.sdk import router as sdk_router
 from app.api.sdk_public import router as sdk_public_router
@@ -60,6 +62,7 @@ from app.services.auth import seed_admin_user
 from app.services.body_preset import update_preset_model_urls
 from app.services.garment import seed_sample_garment
 from app.services.pipeline import start_background_scanner, stop_background_scanner
+from app.services.fitting_session_retention import start_cleanup_worker, stop_cleanup_worker
 
 logging.basicConfig(
     level=logging.INFO if settings.debug else logging.WARNING,
@@ -107,10 +110,16 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         if fixed:
             logger.info("내부 에셋 랩: stale job %d건 정리", fixed)
 
+    # Phase 8: fitting session retention cleanup
+    if settings.personal_vton_pipeline_enabled:
+        start_cleanup_worker()
+        logger.info("Fitting session retention cleanup 시작")
+
     yield
 
     # 스캐너 정리
     stop_background_scanner()
+    stop_cleanup_worker()
 
     # 내부 에셋 랩 background task 정리
     if settings.internal_asset_lab_enabled:
@@ -197,6 +206,8 @@ app.include_router(pipeline.router)
 app.include_router(generate_3d_router)
 app.include_router(sdk_router)
 app.include_router(sdk_public_router)
+app.include_router(internal_health_router)
+app.include_router(fitting_pipeline_router)
 
 # 내부 에셋 랩 (feature flag)
 if settings.internal_asset_lab_enabled:
