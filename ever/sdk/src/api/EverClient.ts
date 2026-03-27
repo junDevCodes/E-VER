@@ -167,6 +167,11 @@ export interface WaitForGarmentModelOptions {
   timeoutMs?: number;
 }
 
+export interface EverClientOptions {
+  baseUrl?: string;
+  apiKey?: string;
+}
+
 type RequestPayload = Record<string, unknown> | FormData;
 type RequestParams = Record<string, string | number | boolean | undefined>;
 
@@ -184,15 +189,25 @@ function getApiOrigin(baseUrl: string): string {
 
 /**
  * EverClient provides methods to interact with the e-ver backend API.
+ *
+ * Supports two authentication modes:
+ * - **Cookie (default)**: browser session credentials (no apiKey).
+ * - **API Key**: pass `apiKey` in the constructor to use `X-API-Key` header
+ *   and route requests through `/sdk/public/*` endpoints.
  */
 export class EverClient {
   private readonly baseUrl: string;
   private readonly apiOrigin: string;
+  private readonly apiKey: string | undefined;
 
-  constructor(baseUrl: string = "/api/v1") {
-    const normalizedBaseUrl = stripTrailingSlash(baseUrl);
+  constructor(config?: string | EverClientOptions) {
+    const resolved: EverClientOptions =
+      typeof config === "string" ? { baseUrl: config } : config ?? {};
+
+    const normalizedBaseUrl = stripTrailingSlash(resolved.baseUrl ?? "/api/v1");
     this.baseUrl = normalizedBaseUrl;
     this.apiOrigin = getApiOrigin(normalizedBaseUrl);
+    this.apiKey = resolved.apiKey;
   }
 
   resolveAssetUrl(assetUrl: string | null): string | null {
@@ -372,9 +387,14 @@ export class EverClient {
       params?: RequestParams;
     },
   ): Promise<T> {
-    const url = this.buildUrl(path, options?.params);
+    const resolvedPath = this.apiKey ? `sdk/public/${path}` : path;
+    const url = this.buildUrl(resolvedPath, options?.params);
     const headers = new Headers();
     let body: BodyInit | undefined;
+
+    if (this.apiKey) {
+      headers.set("X-API-Key", this.apiKey);
+    }
 
     if (options?.body instanceof FormData) {
       body = options.body;
@@ -387,7 +407,7 @@ export class EverClient {
       method: options?.method ?? "GET",
       body,
       headers,
-      credentials: "include",
+      credentials: this.apiKey ? "omit" : "include",
     });
 
     if (!response.ok) {

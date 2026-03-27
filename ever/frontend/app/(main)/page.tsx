@@ -1,3 +1,7 @@
+const PROMO_VIDEO_URL =
+  process.env.NEXT_PUBLIC_PROMO_VIDEO_URL ||
+  "https://storage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4";
+
 export default function Home() {
   return (
     <main className="h-full flex items-center justify-center p-8">
@@ -5,7 +9,7 @@ export default function Home() {
       <div className="relative w-full max-w-5xl aspect-video bg-black rounded-2xl overflow-hidden shadow-2xl ring-1 ring-white/10">
         <video
           className="w-full h-full object-cover opacity-80"
-          src="https://storage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4"
+          src={PROMO_VIDEO_URL}
           autoPlay
           muted
           loop

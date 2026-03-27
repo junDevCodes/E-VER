@@ -56,8 +56,62 @@ describe("EverClient", () => {
   describe("constructor", () => {
     it("trailing slash를 제거한다", () => {
       const c = new EverClient("http://localhost:8000/api/v1/");
-      // resolveAssetUrl을 통해 간접 확인
       expect(c.resolveAssetUrl("/test.glb")).toBe("http://localhost:8000/test.glb");
+    });
+
+    it("config 객체를 받을 수 있다", () => {
+      const c = new EverClient({ baseUrl: "http://localhost:8000/api/v1" });
+      expect(c.resolveAssetUrl("/test.glb")).toBe("http://localhost:8000/test.glb");
+    });
+
+    it("인수 없이 기본값으로 생성할 수 있다", () => {
+      const c = new EverClient();
+      expect(c).toBeInstanceOf(EverClient);
+    });
+  });
+
+  describe("apiKey 모드", () => {
+    let apiKeyClient: EverClient;
+
+    beforeEach(() => {
+      apiKeyClient = new EverClient({
+        baseUrl: "http://localhost:8000/api/v1",
+        apiKey: "test-api-key-123",
+      });
+    });
+
+    it("요청에 X-API-Key 헤더를 자동 첨부한다", async () => {
+      globalThis.fetch = mockFetchOk([]);
+      await apiKeyClient.listBodyPresets();
+
+      const [, init] = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0];
+      expect(init.headers.get("X-API-Key")).toBe("test-api-key-123");
+    });
+
+    it("경로를 /sdk/public/* 로 분기한다", async () => {
+      globalThis.fetch = mockFetchOk([]);
+      await apiKeyClient.listBodyPresets();
+
+      const [url] = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0];
+      expect(url.toString()).toContain("/sdk/public/");
+    });
+
+    it("credentials를 omit으로 설정한다", async () => {
+      globalThis.fetch = mockFetchOk([]);
+      await apiKeyClient.listBodyPresets();
+
+      const [, init] = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0];
+      expect(init.credentials).toBe("omit");
+    });
+
+    it("apiKey 미제공 시 기존 쿠키 인증을 유지한다", async () => {
+      globalThis.fetch = mockFetchOk([]);
+      await client.listBodyPresets();
+
+      const [url, init] = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0];
+      expect(url.toString()).not.toContain("/sdk/public/");
+      expect(init.credentials).toBe("include");
+      expect(init.headers.has("X-API-Key")).toBe(false);
     });
   });
 

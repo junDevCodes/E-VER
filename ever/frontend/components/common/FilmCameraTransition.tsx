@@ -52,6 +52,13 @@ export default function FilmCameraTransition() {
     };
   }, [isActive, step, targetHref, router, setStep, completeTransition]);
 
+  /* ── Unmount safety: reset stuck transition when leaving (main) layout ── */
+  useEffect(() => {
+    return () => {
+      completeTransition();
+    };
+  }, [completeTransition]);
+
   /* ── Reduced-motion bail-out ── */
   useEffect(() => {
     if (!isActive || !targetHref) return;

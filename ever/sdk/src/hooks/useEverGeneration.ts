@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState } from "react";
 import {
   EverClient,
+  type EverClientOptions,
   type BodyPresetMatchRequest,
   type GarmentData,
 } from "../api/EverClient";
@@ -22,12 +23,11 @@ function getErrorMessage(error: unknown, fallback: string): string {
 /**
  * Coordinates backend-backed model acquisition for the SDK demo flows.
  *
- * `generateAvatar` keeps the legacy call signature for compatibility, but the
- * backend currently exposes body preset matching rather than photo-based avatar
- * synthesis. Blob input therefore resolves to a default preset match.
+ * Accepts an optional `EverClientOptions` to configure apiKey / baseUrl.
+ * For backward compatibility, a plain `string` baseUrl is still accepted.
  */
-export function useEverGeneration(baseUrl?: string) {
-  const client = useMemo(() => new EverClient(baseUrl ?? "/api/v1"), [baseUrl]);
+export function useEverGeneration(options?: string | EverClientOptions) {
+  const client = useMemo(() => new EverClient(options ?? "/api/v1"), [options]);
 
   const [status, setStatus] = useState<GenerationStatus>("idle");
   const [resultUrl, setResultUrl] = useState<string | null>(null);

@@ -1,4 +1,4 @@
-# `@ssafy-mhk/e-ver` - Virtual Fitting React SDK 👗👕
+# `@ssafy-mhk/e-ver` - Virtual Fitting React SDK
 
 S14P21M104 가상 피팅(WebAR) 프로젝트를 위한 공식 프론트엔드 React SDK입니다.
 복잡한 Three.js 카메라 및 조명 설정, MediaPipe AI 바디 트래킹 연동, SkinnedMesh 기반 의류 렌더링 로직을 추상화하여, **단순한 React 컴포넌트와 Hook**으로 증강현실(AR) 가상 피팅 기능을 빠르게 구현할 수 있도록 지원합니다.
@@ -9,24 +9,24 @@ S14P21M104 가상 피팅(WebAR) 프로젝트를 위한 공식 프론트엔드 Re
 - **3D & AR Rendering**: Three.js, React Three Fiber (R3F), Drei, three-vrm
 - **AI Tracking**: MediaPipe Pose Landmarker (Lite)
 - **State Management**: Zustand
+- **API Client**: EverClient (cookie 또는 API Key 인증)
 
 ---
 
-## 🛠 설치 방법 (Installation)
-
-이 패키지는 배포 전 로컬 검증 시 tarball로 패키징한 뒤 소비 애플리케이션에 설치해서 확인하는 방식을 권장합니다.
+## 설치 방법 (Installation)
 
 ### 배포된 패키지 설치
 
-여러분의 Next.js 프로젝트 최상위 폴더에서 아래 명령어를 실행하세요.
+```bash
+pnpm add @ssafy-mhk/e-ver
+```
+
+### Peer Dependencies
+
+아래 패키지들은 소비 앱에서 직접 설치해야 합니다:
 
 ```bash
-# pnpm 사용 시
-pnpm add @ssafy-mhk/e-ver
-
-# 또는 패키지 매니저에 따라
-npm install @ssafy-mhk/e-ver
-yarn add @ssafy-mhk/e-ver
+pnpm add react react-dom three @react-three/fiber @react-three/drei @mediapipe/tasks-vision
 ```
 
 _(의존성 설치가 잘 되었는지 꼭 `package.json` 코드를 확인하세요.)_
@@ -47,7 +47,35 @@ pnpm run sdk:use-version -- 1.0.3
 
 ---
 
-## 🚀 코어로직 한눈에 보기 (SDK 핵심 요소)
+## API Key 인증 모드
+
+서버 사이드 또는 외부 앱에서 SDK를 사용할 때는 API Key 인증을 사용합니다:
+
+```tsx
+import { EverClient } from "@ssafy-mhk/e-ver";
+
+// API Key 모드 — /sdk/public/* 경로로 자동 분기
+const client = new EverClient({
+  baseUrl: "https://api.example.com/api/v1",
+  apiKey: "your-api-key",
+});
+
+// 기존 쿠키 인증 모드 (하위 호환)
+const legacyClient = new EverClient("https://api.example.com/api/v1");
+```
+
+`useEverGeneration` 훅도 동일하게 옵션을 지원합니다:
+
+```tsx
+const { generateAvatar, createGarment } = useEverGeneration({
+  baseUrl: "https://api.example.com/api/v1",
+  apiKey: "your-api-key",
+});
+```
+
+---
+
+## 코어로직 한눈에 보기 (SDK 핵심 요소)
 
 SDK는 크게 **State(상태 관리)**, **Renderer(렌더링 UI)**, **Tracker(추적/측정 Hook)** 이렇게 3가지 핵심 축으로 구성됩니다.
 

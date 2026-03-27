@@ -10,7 +10,7 @@ const NAV_CONFIG: Record<string, { main: string; hidden: string; slide: number }
   "/": { main: "HOME", hidden: "E-VER", slide: 74 },
   "/docs/sdk": { main: "DOCS", hidden: "READ", slide: 79 },
   "/team": { main: "TEAM", hidden: "JOIN", slide: 73 },
-  "/panel": { main: "HUB", hidden: "CREW", slide: 88 },
+  "/hub": { main: "HUB", hidden: "CREW", slide: 88 },
 };
 
 const DEMO_CONFIG = { main: "DEMO", hidden: "ENTER", slide: 94 };

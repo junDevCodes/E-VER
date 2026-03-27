@@ -39,8 +39,8 @@ export default function GoogleCallbackHandler() {
         });
 
         persistAuthSession(session);
-        setMessage("로그인이 완료되었습니다. 홈 화면으로 이동합니다.");
-        router.replace("/");
+        setMessage("로그인이 완료되었습니다. 팀 포털로 이동합니다.");
+        router.replace("/team");
         router.refresh();
       } catch (caughtError) {
         if (caughtError instanceof AuthApiError) {
@@ -74,10 +74,10 @@ export default function GoogleCallbackHandler() {
           {resolvedError ?? message}
         </p>
         <Link
-          href="/login"
+          href="/team"
           className="mt-8 inline-flex rounded-full bg-primary px-6 py-3 text-sm font-bold text-ink-black transition-colors hover:bg-tertiary hover:text-white"
         >
-          로그인 페이지로 돌아가기
+          팀 포털로 돌아가기
         </Link>
       </div>
     </div>
