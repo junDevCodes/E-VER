@@ -11,8 +11,6 @@ const T = {
   FLIGHT: 600,
   REWIND: 400,
   DIM_SETTLE: 300,
-  EXTEND: 400,
-  RETURN: 600,
   BRIGHTEN: 300,
 } as const;
 
@@ -21,7 +19,7 @@ export default function FilmCameraTransition() {
   const { isActive, step, targetHref, setStep, completeTransition } = useFilmTransition();
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  /* ── Step sequencer ── */
+  /* ── 5-step sequencer ── */
   useEffect(() => {
     if (!isActive || !targetHref) return;
     if (timerRef.current) clearTimeout(timerRef.current);
@@ -42,13 +40,7 @@ export default function FilmCameraTransition() {
         break;
       case "dim_and_navigate":
         router.push(targetHref);
-        next("extend_to_sidebar", T.DIM_SETTLE);
-        break;
-      case "extend_to_sidebar":
-        next("return_to_origin", T.EXTEND);
-        break;
-      case "return_to_origin":
-        next("brighten", T.RETURN);
+        next("brighten", T.DIM_SETTLE);
         break;
       case "brighten":
         timerRef.current = setTimeout(completeTransition, T.BRIGHTEN);
@@ -71,19 +63,13 @@ export default function FilmCameraTransition() {
 
   if (!isActive) return null;
 
-  // 카메라 가시성: flight~extend 표시, return 페이드아웃, brighten 비표시
+  // 카메라: flight~rewind 표시, dim 이후 즉시 사라짐
   const showCamera =
     step === "flight_and_dock" ||
-    step === "rewind_at_dock" ||
-    step === "dim_and_navigate" ||
-    step === "extend_to_sidebar";
-  const isCameraFading = step === "return_to_origin";
+    step === "rewind_at_dock";
 
-  // 딤 조건: dim_and_navigate + extend + return = ON, brighten = OFF
-  const isDimmed =
-    step === "dim_and_navigate" ||
-    step === "extend_to_sidebar" ||
-    step === "return_to_origin";
+  // 딤: dim_and_navigate = ON, brighten = OFF (fade out)
+  const isDimmed = step === "dim_and_navigate";
 
   // 리와인드 반동
   const isRewind = step === "rewind_at_dock";
@@ -95,20 +81,18 @@ export default function FilmCameraTransition() {
         <div
           className="absolute top-1/2 left-1/2 w-[600px] h-[360px]"
           style={{
-            transform: (showCamera || isCameraFading)
+            transform: showCamera
               ? (isRewind ? "translate(calc(-50% + 2px), -50%) scale(1)" : "translate(-50%, -50%) scale(1)")
               : "translate(-50%, -50%) scale(0.8)",
-            opacity: showCamera ? 1 : (isCameraFading ? 0 : 0),
-            transition: isCameraFading
-              ? "opacity 600ms ease-out, transform 400ms cubic-bezier(0.2, 1, 0.4, 1)"
-              : "all 400ms cubic-bezier(0.2, 1, 0.4, 1)",
+            opacity: showCamera ? 1 : 0,
+            transition: "all 400ms cubic-bezier(0.2, 1, 0.4, 1)",
           }}
         >
           <OpenFilmCameraIcon className="w-full h-full drop-shadow-2xl" />
         </div>
       </div>
 
-      {/* ── 2. Dim Overlay (z-35, main only) ── */}
+      {/* ── 2. Dim Overlay (z-35, covers main content) ── */}
       <div
         className="fixed inset-0 z-[35] bg-[#1e1e1e] pointer-events-none"
         style={{

@@ -6,8 +6,6 @@ export type TransitionStep =
   | "flight_and_dock"
   | "rewind_at_dock"
   | "dim_and_navigate"
-  | "extend_to_sidebar"
-  | "return_to_origin"
   | "brighten";
 
 export interface DOMRectLike {

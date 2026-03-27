@@ -36,20 +36,18 @@ export default function Sidebar() {
     });
   };
 
-  const isExtendingGlobal = step === "extend_to_sidebar";
-  const isReturningGlobal = step === "return_to_origin" || step === "brighten";
+  const isDimOrBrighten = step === "dim_and_navigate" || step === "brighten";
   const targetY = windowSize.h / 2 + 15;
   const currentY = originRect ? originRect.top + originRect.height / 2 : 0;
-  const diffY = isActive && originRect && windowSize.h > 0 && !isReturningGlobal ? targetY - currentY : 0;
+  const diffY = isActive && originRect && windowSize.h > 0 && !isDimOrBrighten ? targetY - currentY : 0;
 
   const renderNavButton = (href: string, config: { main: string; hidden: string; slide: number }, isDemoBtn = false) => {
     const isTarget = isActive && targetHref === href;
     const isHovered = hoveredPath === href;
 
     const isFlight = step === "capture_and_detach" || step === "flight_and_dock";
-    const isRewind = step === "rewind_at_dock" || step === "dim_and_navigate";
-    const isExtending = step === "extend_to_sidebar";
-    const isReturning = step === "return_to_origin" || step === "brighten";
+    const isRewind = step === "rewind_at_dock";
+    const isDimReset = step === "dim_and_navigate" || step === "brighten";
 
     const chamberCenterX = Math.floor(windowSize.w / 2) - 195;
     const dockLeft = chamberCenterX - 60;
@@ -82,23 +80,9 @@ export default function Sidebar() {
         targetTransform = `scale(${flightScale}) translateY(2px)`;
         targetLeftStr = `${dockLeft}px`;
         stripLeft = `${dockLeft}px`;
-        // [Fix] 스트립 좌측 X가 우측으로 날아갈 때(dockLeft), 텍스트 컨테이너 내부는 역방향 보완값을 꽂아서 정지한 것처럼 착시 형성!
         textTranslateX = `translateX(calc(${config.slide}px - ${dockLeft}px))`;
-      } else if (step === "extend_to_sidebar") {
-        // 필름이 롤(dockLeft)에서 사이드바(0)까지 펼쳐짐 — 롤 고정, 텍스트 없음
-        targetWidthStr = `${dockLeft}px`;
-        targetTransform = `scale(${flightScale})`;
-        targetLeftStr = `${dockLeft}px`;
-        stripLeft = "0px";
-        textTranslateX = "translateX(0px)";
-      } else if (step === "return_to_origin") {
-        // 롤이 되감으며 originLeft로 복귀, 스트립 수축
-        targetWidthStr = isDemoBtn ? "248px" : "220px";
-        targetTransform = `scale(${baseScale})`;
-        targetLeftStr = originLeft;
-        stripLeft = "0px";
-        textTranslateX = "translateX(0px)";
-      } else if (step === "brighten") {
+      } else if (isDimReset) {
+        // dim_and_navigate / brighten: 딤 커튼 뒤에서 즉시 idle 스냅백
         targetWidthStr = isDemoBtn ? "110px" : "140px";
         targetTransform = `scale(${baseScale})`;
         targetLeftStr = originLeft;
@@ -107,25 +91,22 @@ export default function Sidebar() {
       }
     }
 
-    const btnOpacity = isActive && !isTarget && !isReturning ? 0 : 1;
+    const btnOpacity = isActive && !isTarget && !isDimReset ? 0 : 1;
 
+    // dim_and_navigate/brighten: transition none (딤 커튼 뒤 즉시 스냅백)
     const stripTransition = isTarget
-      ? isRewind
+      ? isDimReset
+        ? "none"
+        : isRewind
         ? "width 400ms cubic-bezier(0.4, 0, 0.2, 1), left 400ms cubic-bezier(0.4, 0, 0.2, 1)"
-        : isExtending
-        ? "width 400ms cubic-bezier(0.2, 1, 0.4, 1), left 400ms cubic-bezier(0.2, 1, 0.4, 1)"
-        : isReturning
-        ? "width 600ms cubic-bezier(0.2, 1, 0.4, 1), left 600ms cubic-bezier(0.2, 1, 0.4, 1)"
         : "width 600ms cubic-bezier(0.2, 1, 0.4, 1), left 600ms cubic-bezier(0.2, 1, 0.4, 1)"
       : "width 800ms cubic-bezier(0.2, 1, 0.4, 1), left 0s";
 
     const rollTransition = isTarget
-      ? isRewind
+      ? isDimReset
+        ? "none"
+        : isRewind
         ? "all 400ms cubic-bezier(0.4, 0, 0.2, 1)"
-        : isExtending
-        ? "all 400ms cubic-bezier(0.2, 1, 0.4, 1)"
-        : isReturning
-        ? "all 600ms cubic-bezier(0.2, 1, 0.4, 1)"
         : "all 600ms cubic-bezier(0.2, 1, 0.4, 1)"
       : "none";
 
@@ -191,7 +172,7 @@ export default function Sidebar() {
             isHovered={isHovered || isTarget}
             isTransitioning={isTarget}
             isRewinding={isTarget && isRewind}
-            isReversing={isTarget && isReturningGlobal}
+            isReversing={false}
           />
         </div>
       </button>
@@ -211,7 +192,7 @@ export default function Sidebar() {
         <div 
           className="absolute top-[-100vh] bottom-[-100vh] left-[-20px] right-[-20px] bg-[#1e1e1e] z-[15] pointer-events-none"
           style={{
-            opacity: step === "dim_and_navigate" || step === "extend_to_sidebar" || step === "return_to_origin" ? 0.7 : 0,
+            opacity: step === "dim_and_navigate" ? 0.7 : 0,
             transition: "opacity 300ms ease-out"
           }}
         />
