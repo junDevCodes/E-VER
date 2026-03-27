@@ -46,7 +46,7 @@
 
 services:
   prometheus:
-    image: prom/prometheus:v2.48.0
+    image: prom/prometheus:v2.54.1
     container_name: ever-prometheus
 
     volumes:
@@ -64,10 +64,18 @@ services:
       - "--storage.tsdb.retention.time=15d"
       - "--web.console.libraries=/etc/prometheus/console_libraries"
       - "--web.console.templates=/etc/prometheus/consoles"
+      - "--web.enable-lifecycle"
 
     networks:
       - monitoring
       - app_backend
+
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:9090/-/ready"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
 
     restart: unless-stopped
 
@@ -201,7 +209,8 @@ services:
       - monitoring
 
     depends_on:
-      - prometheus
+      prometheus:
+        condition: service_healthy
 
     restart: unless-stopped
 
