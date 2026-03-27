@@ -46,6 +46,8 @@ export default defineConfig({
           "@react-three/fiber": "ReactThreeFiber",
           "@react-three/drei": "ReactThreeDrei",
           "@mediapipe/tasks-vision": "MediaPipeVision",
+          zustand: "Zustand",
+          "@pixiv/three-vrm": "PixivThreeVRM",
         },
       },
     },

@@ -20,6 +20,11 @@ from app.services import sdk as sdk_service
 
 logger = logging.getLogger(__name__)
 
+# ── 비동기 로깅 커넥션 보호 ──────────────────────────────────────
+# 동시에 열리는 로깅용 DB 세션 수를 제한하여 커넥션 풀 고갈 방지.
+# 세마포어 초과 시 로그를 드롭하되 요청 자체는 차단하지 않는다.
+_LOG_SEMAPHORE = asyncio.Semaphore(10)
+
 # ── 인메모리 슬라이딩 윈도우 레이트 리밋 ──────────────────────────
 # 제한 사항:
 #   - 프로세스 로컬 저장이므로 멀티 워커(gunicorn -w N) 또는 멀티
@@ -129,19 +134,23 @@ async def _log_sdk_request(
     latency_ms: int | None,
 ) -> None:
     """SDK 요청을 비동기로 기록한다. 실패해도 요청 자체는 영향받지 않는다."""
-    try:
-        async with async_session_factory() as session:
-            log = SdkRequestLog(
-                sdk_config_id=config_id,
-                endpoint=endpoint,
-                method=method,
-                status_code=status_code,
-                latency_ms=latency_ms,
-            )
-            session.add(log)
-            await session.commit()
-    except Exception:
-        logger.warning("SDK 요청 로그 기록 실패", exc_info=True)
+    if not _LOG_SEMAPHORE._value:  # noqa: SLF001 — 세마포어 잔여 슬롯 확인 (논블로킹)
+        logger.debug("SDK 로깅 세마포어 포화 — 로그 드롭")
+        return
+    async with _LOG_SEMAPHORE:
+        try:
+            async with async_session_factory() as session:
+                log = SdkRequestLog(
+                    sdk_config_id=config_id,
+                    endpoint=endpoint,
+                    method=method,
+                    status_code=status_code,
+                    latency_ms=latency_ms,
+                )
+                session.add(log)
+                await session.commit()
+        except Exception:
+            logger.warning("SDK 요청 로그 기록 실패", exc_info=True)
 
 
 def log_sdk_request_background(request: Request, status_code: int) -> None:
