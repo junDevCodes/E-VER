@@ -1,0 +1,57 @@
+import { FilesetResolver, PoseLandmarker } from "@mediapipe/tasks-vision";
+
+export const MEDIAPIPE_TASKS_VISION_VERSION = "0.10.32";
+export const WASM_FILES_URL = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MEDIAPIPE_TASKS_VISION_VERSION}/wasm`;
+
+export const POSE_DETECTION_INTERVAL = 2;
+export const DEFAULT_NUM_POSES = 3;
+export const INTERPOLATION_ALPHA = 0.5;
+
+export const MODEL_ASSET_PATHS = {
+  lite: "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task",
+  full: "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/latest/pose_landmarker_full.task",
+  heavy:
+    "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_heavy/float16/latest/pose_landmarker_heavy.task",
+} as const;
+
+export type ModelComplexity = keyof typeof MODEL_ASSET_PATHS;
+
+export async function createPoseLandmarker(
+  modelAssetPath: string,
+  minDetectionConfidence: number,
+  minTrackingConfidence: number,
+  outputSegmentationMasks: boolean,
+  numPoses: number = DEFAULT_NUM_POSES,
+): Promise<PoseLandmarker> {
+  const vision = await FilesetResolver.forVisionTasks(WASM_FILES_URL);
+
+  const sharedOptions = {
+    baseOptions: {
+      modelAssetPath,
+    },
+    runningMode: "VIDEO" as const,
+    numPoses,
+    outputSegmentationMasks,
+    minPoseDetectionConfidence: minDetectionConfidence,
+    minPosePresenceConfidence: minTrackingConfidence,
+    minTrackingConfidence,
+  };
+
+  try {
+    return await PoseLandmarker.createFromOptions(vision, {
+      ...sharedOptions,
+      baseOptions: {
+        ...sharedOptions.baseOptions,
+        delegate: "GPU",
+      },
+    });
+  } catch {
+    return PoseLandmarker.createFromOptions(vision, {
+      ...sharedOptions,
+      baseOptions: {
+        ...sharedOptions.baseOptions,
+        delegate: "CPU",
+      },
+    });
+  }
+}

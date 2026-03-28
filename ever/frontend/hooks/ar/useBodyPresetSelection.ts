@@ -1,10 +1,10 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { EverClient, type BodyPreset as SdkBodyPreset } from '@ssafy-mhk/e-ver';
 import {
-  fetchBodyPresets,
-  matchBodyPreset,
   type BodyPresetGender,
+  type BodyPresetSummary,
 } from '@/lib/ar/api';
 import {
   buildBodyPresetMatchRequest,
@@ -24,6 +24,28 @@ interface BodyPresetSelectionState {
 const DEFAULT_BODY_GENDER = normalizeBodyPresetGender(
   process.env.NEXT_PUBLIC_DEFAULT_BODY_GENDER,
 );
+const everClient = new EverClient();
+
+function toBodyPresetSummary(preset: SdkBodyPreset): BodyPresetSummary {
+  return {
+    id: preset.id,
+    presetId: preset.preset_id,
+    baseGender: normalizeBodyPresetGender(preset.base_gender),
+    sizeBand: preset.size_band,
+    upperBodySilhouette: preset.upper_body_silhouette,
+    torsoOrPelvisProfile: preset.torso_or_pelvis_profile,
+    modelUrl: preset.model_url ?? '',
+    heightCm: preset.height_cm ?? null,
+    chestCm: preset.chest_cm ?? null,
+    waistCm: preset.waist_cm ?? null,
+    hipCm: preset.hip_cm ?? null,
+    shoulderWidthCm: preset.shoulder_width_cm ?? null,
+    armLengthCm: preset.arm_length_cm ?? null,
+    inseamCm: preset.inseam_cm ?? null,
+    torsoLengthCm: preset.torso_length_cm ?? null,
+    neckToHipCm: preset.neck_to_hip_cm ?? null,
+  };
+}
 
 function createInitialState(gender: BodyPresetGender): BodyPresetSelectionState {
   return {
@@ -53,9 +75,13 @@ export function useBodyPresetSelection(
 
       try {
         if (measurements) {
-          const matchedPreset = await matchBodyPreset(
-            buildBodyPresetMatchRequest(measurements, DEFAULT_BODY_GENDER),
-            controller.signal,
+          const matchedPreset = toBodyPresetSelection(
+            toBodyPresetSummary(
+              await everClient.matchBodyPreset(
+                buildBodyPresetMatchRequest(measurements, DEFAULT_BODY_GENDER),
+              ),
+            ),
+            'match',
           );
 
           if (controller.signal.aborted) {
@@ -63,14 +89,16 @@ export function useBodyPresetSelection(
           }
 
           setState({
-            selection: toBodyPresetSelection(matchedPreset, 'match'),
+            selection: matchedPreset,
             loading: false,
             error: null,
           });
           return;
         }
 
-        const presets = await fetchBodyPresets(DEFAULT_BODY_GENDER, controller.signal);
+        const presets = (
+          await everClient.listBodyPresets(DEFAULT_BODY_GENDER)
+        ).map(toBodyPresetSummary);
         if (controller.signal.aborted) {
           return;
         }

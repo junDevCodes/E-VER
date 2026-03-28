@@ -9,10 +9,15 @@ describe('usePoseMapper', () => {
     const { mapPoseToBones } = result.current;
 
     // Dummy landmarks (Normalized MediaPipe format)
-    const dummyLandmarks = new Array(33).fill({ x: 0, y: 0, z: 0 });
+    const dummyLandmarks = Array.from({ length: 33 }, () => ({
+      x: 0,
+      y: 0,
+      z: 0,
+      visibility: 1,
+    }));
     // Left Shoulder (11) at (0, 0), Left Elbow (13) at (0.2, 0) -> Horizontal arm
-    dummyLandmarks[11] = { x: 0.5, y: 0.5, z: 0 };
-    dummyLandmarks[13] = { x: 0.5, y: 0.7, z: 0 }; // Vertical shift
+    dummyLandmarks[11] = { x: 0.5, y: 0.5, z: 0, visibility: 1 };
+    dummyLandmarks[13] = { x: 0.5, y: 0.7, z: 0, visibility: 1 }; // Vertical shift
 
     const bones: Record<string, THREE.Bone> = {
       'LeftUpperArm': new THREE.Bone(),

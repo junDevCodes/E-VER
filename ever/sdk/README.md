@@ -56,19 +56,17 @@ import { EverClient } from "@ssafy-mhk/e-ver";
 
 // API Key 모드 — /sdk/public/* 경로로 자동 분기
 const client = new EverClient({
-  baseUrl: "https://api.example.com/api/v1",
   apiKey: "your-api-key",
 });
 
-// 기존 쿠키 인증 모드 (하위 호환)
-const legacyClient = new EverClient("https://api.example.com/api/v1");
+// 기본값으로 http://localhost:8000/api/v1 사용
+const legacyClient = new EverClient();
 ```
 
 `useEverGeneration` 훅도 동일하게 옵션을 지원합니다:
 
 ```tsx
 const { generateAvatar, createGarment } = useEverGeneration({
-  baseUrl: "https://api.example.com/api/v1",
   apiKey: "your-api-key",
 });
 ```

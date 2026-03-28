@@ -2,19 +2,22 @@
 
 import { useCallback, useState } from "react";
 
-const INSTALL_CMD = "npm install @ever/sdk";
+const INSTALL_CMD = "npm install @ssafy-mhk/e-ver";
 
-const QUICK_START = `import { EverClient } from '@ever/sdk';
+const QUICK_START = `import { EverClient } from '@ssafy-mhk/e-ver';
 
-const ever = new EverClient({
-  apiKey: process.env.EVER_API_KEY,
+const client = new EverClient({
+  apiKey: process.env.NEXT_PUBLIC_EVER_API_KEY,
 });
 
-// 피팅 평가 요청
-const result = await ever.fitting.evaluate({
-  garmentId: 'garment-uuid',
-  measurements: { chest: 96, waist: 80, hip: 98 },
-});`;
+const { items } = await client.listGarments({
+  category: 'top',
+  size: 12,
+});
+
+const garment = items[0]
+  ? await client.getGarment(items[0].id)
+  : null;`;
 
 function CopyButton({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);
@@ -68,12 +71,12 @@ export default function SdkInstallGuide() {
         </span>
         <div className="flex items-center gap-2 rounded-xl bg-ink-black/[0.04] px-4 py-3">
           <code className="flex-1 text-sm text-ink-black/80">
-            EVER_API_KEY=ever_live_xxxxxxxx...
+            NEXT_PUBLIC_EVER_API_KEY=ever_live_xxxxxxxx...
           </code>
-          <CopyButton text="EVER_API_KEY=ever_live_" />
+          <CopyButton text="NEXT_PUBLIC_EVER_API_KEY=ever_live_" />
         </div>
         <p className="text-xs text-ink-black/40">
-          API 키는 생성 시 1회만 표시됩니다. 안전한 곳에 보관하세요.
+          브라우저에서 API Key 모드로 사용할 때는 공개 가능한 키만 사용하세요.
         </p>
       </div>
 

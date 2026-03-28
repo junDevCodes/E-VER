@@ -13,10 +13,8 @@ import { SceneErrorBoundary } from '@/components/ar/scene/SceneErrorBoundary';
 import { WebcamBackground } from '@/components/ar/scene/WebcamBackground';
 import { DebugPanel } from '@/components/ar/ui/DebugPanel';
 import { useBodyPresetSelection } from '@/hooks/ar/useBodyPresetSelection';
+import { useEverFittingRuntime } from '@/hooks/ar/useEverFittingRuntime';
 import { usePhysicsControls } from '@/components/ar/ui/PhysicsControls';
-import { useMeasurement } from '@/hooks/ar/useMeasurement';
-import { usePoseTracker } from '@/hooks/ar/usePoseTracker';
-import { useWebcam } from '@/hooks/ar/useWebcam';
 import { computeBodyFirstFitting } from '@/lib/ar/bodyPreset/bodyFirstFitting';
 import { useAppStore } from '@/lib/ar/store';
 import { isE2EMockMode } from '@/lib/ar/testing/e2e';
@@ -84,7 +82,6 @@ export function ARScene({
   showMeasurementPanel?: boolean;
 }) {
   const e2eMockMode = isE2EMockMode();
-  const { videoRef } = useWebcam({ width: 1280, height: 720, enabled });
   const hasInitializedRef = useRef(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const [containerSize, setContainerSize] = useState({ width: 0, height: 0 });
@@ -134,20 +131,15 @@ export function ARScene({
   const setGarmentError = useAppStore((s) => s.setGarmentError);
   const webcamReady = useAppStore((s) => s.webcamReady);
   const webcamError = useAppStore((s) => s.webcamError);
-  const storeLandmarks = useAppStore((s) => s.landmarks);
   const storeIsTracking = useAppStore((s) => s.isTracking);
   const detectedPersonCount = useAppStore((s) => s.detectedPersonCount);
   const lockedPersonId = useAppStore((s) => s.lockedPersonId);
   const trackingQuality = useAppStore((s) => s.trackingQuality);
   const poseRig = useAppStore((s) => s.poseRig);
-  const silhouetteWidths = useAppStore((s) => s.silhouetteWidths);
   const poseFrameWidth = useAppStore((s) => s.poseFrameWidth);
   const poseFrameHeight = useAppStore((s) => s.poseFrameHeight);
   const physicsResetVersion = useAppStore((s) => s.physicsResetVersion);
-  const setStoreMeasurements = useAppStore((s) => s.setMeasurements);
-  const setStoreSizeRecommendation = useAppStore((s) => s.setSizeRecommendation);
   const setStoreGarmentScale = useAppStore((s) => s.setGarmentScale);
-  const setStoreIsMeasuring = useAppStore((s) => s.setIsMeasuring);
   const selectedFitType = useAppStore((s) => s.selectedFitType);
   const bodyPresetError = useAppStore((s) => s.bodyPresetError);
   const setBodyPresetSelection = useAppStore((s) => s.setBodyPresetSelection);
@@ -158,34 +150,28 @@ export function ARScene({
 
   // === 물리 파라미터 (leva GUI) ===
   const { params: physicsParams } = usePhysicsControls();
-
-  // === 포즈 추적 ===
   const {
+    videoRef,
     landmarks,
     worldLandmarks,
     confidence,
     fps,
     isTracking,
     drawLandmarks,
-  } = usePoseTracker(videoRef, {
-    enabled,
-    modelComplexity: 'lite',
-    outputSegmentationMasks: measurementPipelineEnabled,
-    viewportWidth: containerSize.width,
-    viewportHeight: containerSize.height,
-  });
-
-  // === 신체 측정 ===
-  const {
     config,
     garmentScale,
     isMeasuring,
     measurements,
-    measure,
     sizeRecommendation,
     startMeasurement,
     updateConfig,
-  } = useMeasurement();
+  } = useEverFittingRuntime({
+    enabled,
+    measurementEnabled: measurementPipelineEnabled,
+    autoStartMeasurement: measurementPanelVisible,
+    viewportWidth: containerSize.width,
+    viewportHeight: containerSize.height,
+  });
   const resolvedBodyPreset = useBodyPresetSelection(measurements);
   const runtimeGarmentScale = useMemo(
     () =>
@@ -250,23 +236,9 @@ export function ARScene({
     setGarmentError(AVATAR_TRY_ON_DISABLED_MESSAGE);
   }, [e2eMockMode, garmentUrl, setGarmentError, setGarmentLoaded]);
 
-  // 측정 결과를 글로벌 스토어에 동기화 (값이 변경된 경우에만)
   useEffect(() => {
-    setStoreMeasurements(measurements);
-    setStoreSizeRecommendation(sizeRecommendation);
     setStoreGarmentScale(runtimeGarmentScale);
-  }, [
-    measurements,
-    sizeRecommendation,
-    runtimeGarmentScale,
-    setStoreMeasurements,
-    setStoreSizeRecommendation,
-    setStoreGarmentScale,
-  ]);
-
-  useEffect(() => {
-    setStoreIsMeasuring(isMeasuring);
-  }, [isMeasuring, setStoreIsMeasuring]);
+  }, [runtimeGarmentScale, setStoreGarmentScale]);
 
   useEffect(() => {
     setBodyPresetSelection(resolvedBodyPreset.selection);
@@ -276,34 +248,6 @@ export function ARScene({
     resolvedBodyPreset.selection,
     setBodyPresetError,
     setBodyPresetSelection,
-  ]);
-
-  // 측정 패널 열림 시 자동 측정 시작
-  useEffect(() => {
-    if (!measurementPanelVisible || !canMeasure || measurements || isMeasuring) {
-      return;
-    }
-    startMeasurement();
-  }, [canMeasure, isMeasuring, measurementPanelVisible, measurements, startMeasurement]);
-
-  // 측정 중일 때 프레임마다 랜드마크 공급
-  useEffect(() => {
-    if (!measurementPanelVisible || !isMeasuring || !storeLandmarks) {
-      return;
-    }
-    measure(storeLandmarks, {
-      silhouetteWidths,
-      imageWidth: poseFrameWidth || 1280,
-      imageHeight: poseFrameHeight || 720,
-    });
-  }, [
-    isMeasuring,
-    storeLandmarks,
-    measure,
-    measurementPanelVisible,
-    poseFrameHeight,
-    poseFrameWidth,
-    silhouetteWidths,
   ]);
 
   const handleToggleDebug = useCallback(() => {

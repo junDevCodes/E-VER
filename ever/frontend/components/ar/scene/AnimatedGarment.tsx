@@ -7,14 +7,14 @@
  */
 
 import type { NormalizedLandmark } from '@mediapipe/tasks-vision';
-import { useEffect, useMemo, useRef } from 'react';
-import * as THREE from 'three';
-import { TrackedGarmentPoseDriver } from '@/components/ar/scene/garment/TrackedGarmentPoseDriver';
-import { useAvatarVariant } from '@/components/ar/scene/avatar/useAvatarVariant';
 import {
   computeGarmentFitProfile,
   type GarmentFitProfile,
-} from '@/lib/ar/garment/garmentInstance';
+  TrackedGarmentPoseDriver,
+  useAvatarVariant,
+} from '@ssafy-mhk/e-ver';
+import { useEffect, useMemo, useRef } from 'react';
+import * as THREE from 'three';
 import { useAppStore } from '@/lib/ar/store';
 import type { GarmentScaleParams } from '@/types/ar-measurement';
 import type { ClothParams } from '@/types/physics';

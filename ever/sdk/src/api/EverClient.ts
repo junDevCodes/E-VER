@@ -172,6 +172,8 @@ export interface EverClientOptions {
   apiKey?: string;
 }
 
+export const DEFAULT_EVER_API_BASE_URL = "http://localhost:8000/api/v1";
+
 type RequestPayload = Record<string, unknown> | FormData;
 type RequestParams = Record<string, string | number | boolean | undefined>;
 
@@ -204,7 +206,9 @@ export class EverClient {
     const resolved: EverClientOptions =
       typeof config === "string" ? { baseUrl: config } : config ?? {};
 
-    const normalizedBaseUrl = stripTrailingSlash(resolved.baseUrl ?? "/api/v1");
+    const normalizedBaseUrl = stripTrailingSlash(
+      resolved.baseUrl ?? DEFAULT_EVER_API_BASE_URL,
+    );
     this.baseUrl = normalizedBaseUrl;
     this.apiOrigin = getApiOrigin(normalizedBaseUrl);
     this.apiKey = resolved.apiKey;

@@ -1,9 +1,15 @@
 import { useEffect, useState } from "react";
+import { computeGarmentScale } from "../measurement/garmentScaler";
+import { measureBody } from "../measurement/scaleCalculator";
+import { recommendSize } from "../measurement/sizeRecommender";
 import { useEverStore } from "../store/useEverStore";
 
 export interface BodyMeasurerOptions {
   wasmUrl?: string;
   modelUrl?: string;
+  referenceHeightCm?: number;
+  weightKg?: number | null;
+  measurementIntervalMs?: number;
 }
 
 /**
@@ -13,28 +19,55 @@ export interface BodyMeasurerOptions {
  * `wasmUrl` / `modelUrl` are reserved for future segmentation model integration.
  */
 export const useBodyMeasurer = (_options?: BodyMeasurerOptions) => {
-  void _options; // 향후 세그멘테이션 모델 통합 시 사용 예정
-  const [dimensions, setDimensions] = useState<{ shoulder: number; chest: number; waist: number } | null>(null);
-  const { setFitResult } = useEverStore();
+  const [dimensions, setDimensions] = useState<{
+    shoulder: number | null;
+    chest: number | null;
+    waist: number | null;
+  } | null>(null);
+  const { landmarks, setFitResult } = useEverStore();
 
   useEffect(() => {
-    // 1Hz Interval for measurements
+    const referenceHeightCm = _options?.referenceHeightCm ?? 170;
+    const weightKg = _options?.weightKg ?? null;
+    const measurementIntervalMs = _options?.measurementIntervalMs ?? 1000;
+
     const interval = setInterval(() => {
-      // Calculate dummy data or logic based on PersonTracker silhouette extraction
-      const currentBodyDimensions = { shoulder: 45, chest: 100, waist: 80 };
+      if (!landmarks || landmarks.length < 33) {
+        return;
+      }
+
+      const measurement = measureBody(landmarks, referenceHeightCm, weightKg);
+      const sizeRecommendation = recommendSize(measurement);
+      const garmentScale = computeGarmentScale(measurement);
+      void garmentScale;
+
+      const currentBodyDimensions = {
+        shoulder: measurement.shoulderWidthCm,
+        chest: measurement.chestCircumferenceCm,
+        waist: measurement.waistCircumferenceCm,
+      };
       setDimensions(currentBodyDimensions);
 
-      // Dummy calculation for fit result based on current garment logic
-      // e.g., comparison of `currentBodyDimensions` and garment spec.
+      if (!sizeRecommendation) {
+        setFitResult(null);
+        return;
+      }
+
+      const fitType =
+        sizeRecommendation.fitDescription === "slim"
+          ? "slim"
+          : sizeRecommendation.fitDescription === "relaxed"
+            ? "oversize"
+            : "regular";
+
       setFitResult({
-        type: "regular",
-        suitability: 85
+        type: fitType,
+        suitability: Math.round(sizeRecommendation.confidence * 100),
       });
-      
-    }, 1000);
+    }, measurementIntervalMs);
 
     return () => clearInterval(interval);
-  }, [setFitResult]);
+  }, [landmarks, setFitResult, _options]);
 
   return { dimensions };
 };

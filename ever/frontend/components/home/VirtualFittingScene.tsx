@@ -4,7 +4,6 @@ import dynamic from "next/dynamic";
 import { Suspense } from "react";
 import { DEFAULT_GARMENT_ASSET } from "@/lib/ar/garmentAssetCatalog";
 import { useStoreBridge } from "@/lib/ar/storeBridge";
-import { useEverStore } from "@ssafy-mhk/e-ver";
 
 const ARScene = dynamic(
   () =>
@@ -29,14 +28,12 @@ export default function VirtualFittingScene({
   showMeasurementPanel = false,
   className,
 }: VirtualFittingSceneProps) {
-  const activeGarmentUrl = useEverStore((state) => state.activeGarmentUrl);
-  const resolvedGarmentUrl = garmentUrlOverride ?? activeGarmentUrl;
   const rootClassName = [
     "h-full w-full pointer-events-none",
     className ?? "absolute inset-0",
   ].join(" ");
 
-  useStoreBridge(resolvedGarmentUrl, DEFAULT_GARMENT_ASSET.modelUrl);
+  useStoreBridge(garmentUrlOverride, DEFAULT_GARMENT_ASSET.modelUrl);
 
   return (
     <div className={rootClassName}>
