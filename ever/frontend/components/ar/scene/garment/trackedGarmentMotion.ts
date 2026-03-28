@@ -21,7 +21,6 @@ import {
   type PoseApplicationRefs,
 } from './usePoseApplication';
 
-const Y_AXIS = new THREE.Vector3(0, 1, 0);
 const HAND_EXCLUDE = new Set(['LeftHand', 'RightHand']);
 const TORSO_BONES = new Set(['Hips', 'Spine', 'Chest']);
 const DISPLAY_YAW_MAX_SPEED = 20;
@@ -29,17 +28,25 @@ const PITCH_BLEND_START = 0.436;
 const PITCH_BLEND_RANGE = 0.175;
 const SIDE_YAW_BLEND_START = 1.396;
 const SIDE_YAW_BLEND_RANGE = 0.349;
+const ROOT_TILT_BLEND_FACTOR = 0.28;
+const ROOT_PITCH_INFLUENCE = 0.55;
+const ROOT_ROLL_INFLUENCE = 0.7;
+const ROOT_PITCH_LIMIT = (24 * Math.PI) / 180;
+const ROOT_ROLL_LIMIT = (22 * Math.PI) / 180;
 
 // --- 위치 스무딩 ---
 // 위치에 스무딩이 없으면 프레임마다 즉시 점프하지만 본 SLERP는 느리게 추종한다.
 // 이 위상 불일치가 "끌림/밀림" 느낌의 핵심 원인이므로 위치도 부드럽게 보간한다.
 const POSITION_BLEND_FACTOR = 0.35;
+const ROOT_ROTATION_EULER = new THREE.Euler(0, 0, 0, 'YXZ');
 
 export interface TrackedGarmentMotionState {
   transformScratch: TrackedModelTransformScratch;
   facingDetector: FacingDetector;
   yawFreezeController: YawFreezeController;
   displayYaw: number | null;
+  displayPitch: number | null;
+  displayRoll: number | null;
   lastFacingState: FacingState | null;
   /** 첫 프레임에서는 위치를 즉시 적용하고, 이후부터 보간한다. */
   hasInitialPosition: boolean;
@@ -101,6 +108,8 @@ export function createTrackedGarmentMotionState(): TrackedGarmentMotionState {
     facingDetector: new FacingDetector(),
     yawFreezeController: new YawFreezeController(),
     displayYaw: null,
+    displayPitch: null,
+    displayRoll: null,
     lastFacingState: null,
     hasInitialPosition: false,
   };
@@ -113,6 +122,8 @@ export function resetTrackedGarmentMotionState(
   state.facingDetector.reset();
   state.yawFreezeController.reset();
   state.displayYaw = null;
+  state.displayPitch = null;
+  state.displayRoll = null;
   state.lastFacingState = null;
   state.hasInitialPosition = false;
 }
@@ -182,6 +193,17 @@ export function updateTrackedGarmentMotion({
   const displayYaw = isYawFrozen
     ? (yawFreezeState.frozenYaw ?? nextDisplayYaw)
     : nextDisplayYaw;
+  const tiltZoneWeight = facingState.zone === 'side' ? 0.6 : 1;
+  const targetPitch = clamp(
+    scratch.bodyPitch * ROOT_PITCH_INFLUENCE,
+    -ROOT_PITCH_LIMIT,
+    ROOT_PITCH_LIMIT,
+  );
+  const targetRoll = clamp(
+    scratch.bodyRoll * ROOT_ROLL_INFLUENCE * tiltZoneWeight,
+    -ROOT_ROLL_LIMIT,
+    ROOT_ROLL_LIMIT,
+  );
 
   motionState.displayYaw = displayYaw;
   motionState.lastFacingState = facingState;
@@ -203,9 +225,36 @@ export function updateTrackedGarmentMotion({
           computeFrameRateIndependentBlendFactor(POSITION_BLEND_FACTOR, delta),
         );
       }
+
+      const rootTiltBlendFactor = computeFrameRateIndependentBlendFactor(
+        ROOT_TILT_BLEND_FACTOR,
+        delta,
+      );
+      motionState.displayPitch =
+        motionState.displayPitch === null
+          ? targetPitch
+          : THREE.MathUtils.lerp(
+              motionState.displayPitch,
+              targetPitch,
+              rootTiltBlendFactor,
+            );
+      motionState.displayRoll =
+        motionState.displayRoll === null
+          ? targetRoll
+          : THREE.MathUtils.lerp(
+              motionState.displayRoll,
+              targetRoll,
+              rootTiltBlendFactor,
+            );
     }
 
-    garmentRoot.quaternion.setFromAxisAngle(Y_AXIS, displayYaw);
+    garmentRoot.quaternion.setFromEuler(
+      ROOT_ROTATION_EULER.set(
+        motionState.displayPitch ?? 0,
+        displayYaw,
+        motionState.displayRoll ?? 0,
+      ),
+    );
   }
 
   if (facingState.zone === 'front' && !isYawFrozen) {
