@@ -153,8 +153,17 @@ async def _complete_job(job_id: uuid.UUID, output: dict | None = None) -> None:
 # ── 메인 오케스트레이터 ──────────────────────────────────────────
 
 
-async def run_catalog_pipeline(garment_id: uuid.UUID) -> uuid.UUID:
+async def run_catalog_pipeline(
+    garment_id: uuid.UUID,
+    *,
+    skip_vton: bool = False,
+    size_image_paths: dict[str, Path] | None = None,
+) -> uuid.UUID:
     """카탈로그 고정모델 파이프라인을 실행한다.
+
+    Args:
+        skip_vton: True면 VTON 단계를 건너뛰고 size_image_paths의 이미지로 바로 3D 생성.
+        size_image_paths: skip_vton=True일 때, 사이즈명 → 이미지 경로 매핑.
 
     Returns:
         생성된 pipeline_job ID.
@@ -203,80 +212,106 @@ async def run_catalog_pipeline(garment_id: uuid.UUID) -> uuid.UUID:
             job_id = job.id
             await db.commit()
 
-        await _advance_job(job_id, "vton", "running")
-
-        # ── 1. VTON /analyze ──
-        logger.info("카탈로그 VTON analyze: garment=%s, %d sizes", garment_id, len(sizes))
-        garment_json = _build_garment_json_for_analyze(garment, sizes)
-
-        analyze_result = await vton_flux.analyze_fit(
-            fixed_model["image_path"],
-            height_cm=fixed_model["height_cm"],
-            weight_kg=fixed_model["weight_kg"],
-            gender=fixed_model["gender"],
-            garment_json=garment_json,
-        )
-
-        prompts = analyze_result.get("prompts") or {}
-        default_prompt = (
-            analyze_result.get("prompt")
-            or f"a person wearing a {garment.category}"
-        )
-        recommended_size = analyze_result.get("recommended_size")
-
-        # ── 2. 사이즈별 VTON generate (병렬) ──
-        logger.info("카탈로그 VTON generate: %d sizes 병렬", len(sizes))
         work_dir = CATALOG_GENERATED_DIR / str(garment_id)
         work_dir.mkdir(parents=True, exist_ok=True)
         sem = asyncio.Semaphore(settings.catalog_size_concurrency)
-
-        async def _vton_one(size: GarmentSize) -> tuple[GarmentSize, Path]:
-            async with sem:
-                prompt = prompts.get(size.size, default_prompt)
-                out_path = work_dir / f"vton_{size.id}.jpg"
-                await vton_flux.generate_image(
-                    fixed_model["image_path"],
-                    out_path,
-                    prompt=prompt,
-                    garment_image_path=front_path,
-                    width=settings.catalog_vton_width,
-                    height=settings.catalog_vton_height,
-                )
-                # VTON artifact 저장
-                async with database.async_session_factory() as db:
-                    await artifact_service.upsert_artifact(
-                        db,
-                        garment_id=garment_id,
-                        garment_size_id=size.id,
-                        artifact_type="vton_image",
-                        model_gender=gender,
-                        source_path=out_path,
-                        media_type="image/jpeg",
-                        file_name=f"vton_{size.size}.jpg",
-                        pipeline_job_id=job_id,
-                    )
-                    await db.commit()
-                return size, out_path
-
-        vton_results = await asyncio.gather(
-            *[_vton_one(s) for s in sizes],
-            return_exceptions=True,
-        )
-
         vton_paths: dict[uuid.UUID, tuple[GarmentSize, Path]] = {}
-        for result in vton_results:
-            if isinstance(result, Exception):
-                logger.error("VTON 실패: %s", result)
-            else:
-                size, path = result
-                vton_paths[size.id] = (size, path)
+        recommended_size = None
+
+        if skip_vton and size_image_paths:
+            # ── VTON 건너뛰기: 사전 제공된 이미지 사용 ──
+            logger.info("VTON 건너뛰기: %d sizes 이미지 직접 사용", len(size_image_paths))
+            await _advance_job(job_id, "vton", "completed")
+
+            for size in sizes:
+                img_path_str = size_image_paths.get(size.size)
+                if img_path_str:
+                    img_path = Path(img_path_str)
+                    if img_path.exists():
+                        vton_paths[size.id] = (size, img_path)
+                        # VTON artifact로 저장
+                        async with database.async_session_factory() as db:
+                            await artifact_service.upsert_artifact(
+                                db,
+                                garment_id=garment_id,
+                                garment_size_id=size.id,
+                                artifact_type="vton_image",
+                                model_gender=gender,
+                                source_path=img_path,
+                                media_type="image/png",
+                                file_name=f"vton_{size.size}.png",
+                                pipeline_job_id=job_id,
+                            )
+                            await db.commit()
+        else:
+            # ── VTON 전체 흐름 ──
+            await _advance_job(job_id, "vton", "running")
+
+            logger.info("카탈로그 VTON analyze: garment=%s, %d sizes", garment_id, len(sizes))
+            garment_json = _build_garment_json_for_analyze(garment, sizes)
+
+            analyze_result = await vton_flux.analyze_fit(
+                fixed_model["image_path"],
+                height_cm=fixed_model["height_cm"],
+                weight_kg=fixed_model["weight_kg"],
+                gender=fixed_model["gender"],
+                garment_json=garment_json,
+            )
+
+            prompts = analyze_result.get("prompts") or {}
+            default_prompt = (
+                analyze_result.get("prompt")
+                or f"a person wearing a {garment.category}"
+            )
+            recommended_size = analyze_result.get("recommended_size")
+
+            logger.info("카탈로그 VTON generate: %d sizes 병렬", len(sizes))
+
+            async def _vton_one(size: GarmentSize) -> tuple[GarmentSize, Path]:
+                async with sem:
+                    prompt = prompts.get(size.size, default_prompt)
+                    out_path = work_dir / f"vton_{size.id}.jpg"
+                    await vton_flux.generate_image(
+                        fixed_model["image_path"],
+                        out_path,
+                        prompt=prompt,
+                        garment_image_path=front_path,
+                        width=settings.catalog_vton_width,
+                        height=settings.catalog_vton_height,
+                    )
+                    async with database.async_session_factory() as db:
+                        await artifact_service.upsert_artifact(
+                            db,
+                            garment_id=garment_id,
+                            garment_size_id=size.id,
+                            artifact_type="vton_image",
+                            model_gender=gender,
+                            source_path=out_path,
+                            media_type="image/jpeg",
+                            file_name=f"vton_{size.size}.jpg",
+                            pipeline_job_id=job_id,
+                        )
+                        await db.commit()
+                    return size, out_path
+
+            vton_results = await asyncio.gather(
+                *[_vton_one(s) for s in sizes],
+                return_exceptions=True,
+            )
+
+            for result in vton_results:
+                if isinstance(result, Exception):
+                    logger.error("VTON 실패: %s", result)
+                else:
+                    size, path = result
+                    vton_paths[size.id] = (size, path)
+
+            await _advance_job(job_id, "vton", "completed")
 
         if not vton_paths:
-            msg = "모든 사이즈 VTON 생성 실패"
+            msg = "사이즈별 이미지가 없습니다."
             await _fail_job(job_id, msg)
             raise RuntimeError(msg)
-
-        await _advance_job(job_id, "vton", "completed")
 
         # ── 3. 사이즈별 3D 파이프라인 (병렬) ──
         await _advance_job(job_id, "trellis", "running")
@@ -366,12 +401,21 @@ async def run_catalog_pipeline(garment_id: uuid.UUID) -> uuid.UUID:
 # ── 백그라운드 실행 ──────────────────────────────────────────────
 
 
-def start_catalog_pipeline(garment_id: uuid.UUID) -> asyncio.Task:
+def start_catalog_pipeline(
+    garment_id: uuid.UUID,
+    *,
+    skip_vton: bool = False,
+    size_image_paths: dict[str, Path] | None = None,
+) -> asyncio.Task:
     """카탈로그 파이프라인을 백그라운드 태스크로 시작한다."""
 
     async def _runner():
         try:
-            await run_catalog_pipeline(garment_id)
+            await run_catalog_pipeline(
+                garment_id,
+                skip_vton=skip_vton,
+                size_image_paths=size_image_paths,
+            )
         except Exception:
             logger.exception("백그라운드 카탈로그 파이프라인 종료: %s", garment_id)
 

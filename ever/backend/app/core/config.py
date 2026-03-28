@@ -148,7 +148,7 @@ class Settings(BaseSettings):
     vton_flux_analyze_timeout_seconds: int = 60
     vton_flux_submit_timeout_seconds: int = 30
     vton_flux_poll_interval_seconds: int = 5
-    vton_flux_task_timeout_seconds: int = 120
+    vton_flux_task_timeout_seconds: int = 600
     vton_flux_download_timeout_seconds: int = 60
 
     # 파이프라인 스캐너/재시도 설정

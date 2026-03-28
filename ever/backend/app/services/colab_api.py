@@ -313,7 +313,11 @@ async def submit_and_wait(
 
     # 4. Download
     result = task_resp.get("result", {})
-    download_path = result.get("download_url", f"/tasks/{task_id}/result")
+    download_path = (
+        result.get("download_url")
+        or task_resp.get("image_url")
+        or f"/tasks/{task_id}/result"
+    )
     await download_result(
         base_url, api_key, download_path, dest,
         timeout_seconds=download_timeout_seconds,

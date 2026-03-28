@@ -33,8 +33,17 @@ def _download_url(garment_id: uuid.UUID, artifact_id: uuid.UUID) -> str:
 async def run_catalog_pipeline(
     garment_id: uuid.UUID,
     db: Annotated[AsyncSession, Depends(get_db)],
+    skip_vton: bool = False,
+    size_image_paths: str | None = None,
 ):
-    """카탈로그 고정모델 파이프라인을 실행한다."""
+    """카탈로그 고정모델 파이프라인을 실행한다.
+
+    skip_vton=true + size_image_paths='{"M":"/path/M.png","L":"/path/L.png"}' 로
+    VTON 건너뛰고 사전 생성된 이미지로 바로 3D 생성 가능.
+    """
+    import json as _json
+    from pathlib import Path
+
     settings = get_settings()
     if not settings.catalog_fixed_model_pipeline_enabled:
         raise ServiceUnavailableError("카탈로그 파이프라인이 비활성화되어 있습니다.")
@@ -43,7 +52,15 @@ async def run_catalog_pipeline(
     if garment is None:
         raise NotFoundError("의류를 찾을 수 없습니다.")
 
-    catalog_svc.start_catalog_pipeline(garment_id)
+    parsed_paths = None
+    if skip_vton and size_image_paths:
+        parsed_paths = {k: Path(v) for k, v in _json.loads(size_image_paths).items()}
+
+    catalog_svc.start_catalog_pipeline(
+        garment_id,
+        skip_vton=skip_vton,
+        size_image_paths=parsed_paths,
+    )
 
     return {
         "garment_id": str(garment_id),
