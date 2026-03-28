@@ -311,7 +311,7 @@ def main():
             # Classify bones by position
             bp_y = bone_pos[:, 1]
             bp_x = np.abs(bone_pos[:, 0])
-            bp_y_range = bp_y.ptp()
+            bp_y_range = bp_y.max() - bp_y.min()
             bp_y_norm = (bp_y - bp_y.min()) / (bp_y_range + 1e-8)
 
             bone_zone = np.full(n_joints, 0, dtype=np.int32)
