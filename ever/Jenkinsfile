@@ -325,13 +325,13 @@ pipeline {
                     sleep(time: 10, unit: 'SECONDS')
                     script {
                         def dsResp = sh(
-                            script: 'wget -qO- http://localhost:3000/api/datasources 2>/dev/null || echo ""',
+                            script: 'docker exec ever-grafana wget -qO- http://localhost:3000/api/datasources 2>/dev/null || echo ""',
                             returnStdout: true
                         ).trim()
                         if (dsResp.contains('DS_PROMETHEUS')) {
                             echo '[GUARD] DS_PROMETHEUS detected — purging Grafana volume'
                             sh '''
-                                docker compose -p ever-mon -f $HOST_PROJECT_DIR/docker-compose.monitoring.yml stop grafana
+                                docker compose -p ever-mon -f $HOST_PROJECT_DIR/docker-compose.monitoring.yml rm -f -s grafana
                                 docker volume rm ever_grafana_data 2>/dev/null || true
                                 docker compose -p ever-mon -f $HOST_PROJECT_DIR/docker-compose.monitoring.yml up -d grafana
                             '''
