@@ -90,7 +90,7 @@ pipeline {
                     env.BACKEND_CHANGED    = (changes.contains('ALL') || changes.any { it.startsWith('ever/backend/') || it.startsWith('ever/tests/backend/') }).toString()
                     env.NGINX_CONF_CHANGED = (changes.contains('ALL') || changes.any { it.startsWith('ever/nginx/') || it.startsWith('ever/tests/nginx/') }).toString()
                     env.COMPOSE_CHANGED    = (changes.contains('ALL') || changes.any { (it.startsWith('ever/docker-compose') && !it.contains('monitoring') && !it.contains('cicd')) || it.startsWith('ever/tests/compose/') }).toString()
-                    env.MONITORING_CHANGED = (changes.contains('ALL') || changes.any { it.startsWith('ever/monitoring/') || it.startsWith('ever/tests/monitoring/') }).toString()
+                    env.MONITORING_CHANGED = (changes.contains('ALL') || changes.any { it.startsWith('ever/monitoring/') || it == 'ever/docker-compose.monitoring.yml' || it.startsWith('ever/tests/monitoring/') }).toString()
                     env.JENKINS_CHANGED    = (changes.contains('ALL') || changes.any { it.startsWith('ever/jenkins/') || it.startsWith('ever/tests/jenkins/') }).toString()
 
                     // 앱 컨테이너 재생성이 필요한 변경 (compose up -d)
@@ -271,7 +271,9 @@ pipeline {
                         # (config 오류 시 기존 설정 유지 — restart보다 안전)
                         docker kill --signal=SIGHUP ever-prometheus 2>/dev/null || true
 
-                        # Grafana: provisioning은 기동 시에만 로드 → restart 필요
+                        # Grafana: 내부 DB(grafana.db)가 프로비저닝된 대시보드를 캐싱하여
+                        # 파일 변경을 무시하는 문제 → DB 삭제 후 재기동으로 강제 재프로비저닝
+                        docker exec ever-grafana rm -f /var/lib/grafana/grafana.db 2>/dev/null || true
                         docker restart ever-grafana 2>/dev/null \
                             || echo '[WARN] Grafana restart failed - dashboard provisioning may be stale'
                     """
