@@ -245,6 +245,16 @@ pipeline {
                         cp -f docker-compose.monitoring.yml \$HOST_PROJECT_DIR/
                         cp -rf monitoring/ \$HOST_PROJECT_DIR/monitoring/
 
+                        # Docker bind mount가 파일 대신 디렉토리를 생성한 경우 정리
+                        # (호스트에 파일이 없는 상태에서 mount 시 Docker가 디렉토리를 자동 생성)
+                        for f in \$HOST_PROJECT_DIR/monitoring/prometheus/recording-rules.yml; do
+                            if [ -d "\$f" ]; then
+                                echo "[FIX] Removing Docker-created directory: \$f"
+                                rm -rf "\$f"
+                                cp -f monitoring/prometheus/recording-rules.yml "\$f"
+                            fi
+                        done
+
                         cd \$HOST_PROJECT_DIR && \
 
                         # 이름 충돌 방어: compose 라벨 없는 좀비 컨테이너 정리
@@ -255,15 +265,7 @@ pipeline {
                             -p ever-mon \
                             -f docker-compose.monitoring.yml \
                             up -d --remove-orphans \
-                            || {
-                                echo '=== Prometheus container logs ==='
-                                docker logs ever-prometheus --tail 50 2>&1 || true
-                                echo '=== Prometheus config check ==='
-                                docker exec ever-prometheus promtool check config /etc/prometheus/prometheus.yml 2>&1 || true
-                                echo '=== Files in /etc/prometheus ==='
-                                docker exec ever-prometheus ls -la /etc/prometheus/ 2>&1 || true
-                                # 실패해도 계속 진행 (SIGHUP/Grafana restart 시도)
-                            }
+                            || { docker logs ever-prometheus --tail 20 2>&1 || true; }
 
                         # Prometheus: SIGHUP으로 무중단 config reload
                         # (config 오류 시 기존 설정 유지 — restart보다 안전)
