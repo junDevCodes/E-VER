@@ -5,7 +5,7 @@ import {
   closeSegmentationMasks,
   getSegmentationMaskData,
   scaleSilhouetteWidths,
-} from '@/lib/ar/pose/segmentation';
+} from '@ssafy-mhk/e-ver';
 import type { SilhouetteWidths } from '@/types/ar-measurement';
 
 // === 세그먼테이션 처리 모듈 테스트 ===

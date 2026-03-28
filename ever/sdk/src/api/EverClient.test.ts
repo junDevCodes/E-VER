@@ -67,6 +67,7 @@ describe("EverClient", () => {
     it("인수 없이 기본값으로 생성할 수 있다", () => {
       const c = new EverClient();
       expect(c).toBeInstanceOf(EverClient);
+      expect(c.resolveAssetUrl("/test.glb")).toBe("http://localhost:8000/test.glb");
     });
   });
 

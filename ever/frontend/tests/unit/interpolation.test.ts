@@ -7,7 +7,7 @@ import {
   interpolatePoseSnapshot,
   interpolateSilhouetteWidths,
   lerpValue,
-} from '@/lib/ar/pose/interpolation';
+} from '@ssafy-mhk/e-ver';
 import type { JointRotation, PoseRig } from '@/types/pose';
 import type { SilhouetteWidths } from '@/types/ar-measurement';
 

@@ -4,12 +4,10 @@ import { describe, expect, it } from 'vitest'
 import {
   computeFrameRateIndependentBlendFactor,
   resolveSmoothingDeltaSeconds,
-} from '../frameSmoothing'
-import {
   createTrackedModelTransformScratch,
   updateTrackedModelTransform,
-} from '../garment/trackedModelTransform'
-import type { GarmentFitProfile } from '../garment/garmentInstance'
+} from '@ssafy-mhk/e-ver'
+import type { GarmentFitProfile } from '@/lib/ar/garment/garmentInstance'
 import { LANDMARK } from '@/types/pose'
 
 function createFitProfile(): GarmentFitProfile {

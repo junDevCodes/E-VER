@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js';
-import { BONE_MAPPING, normalizeBoneName } from '@/lib/ar/pose/boneMapping';
+import { BONE_MAPPING, normalizeBoneName } from '@ssafy-mhk/e-ver';
 import { inferNumberedHumanoidBoneAliases } from '@/lib/ar/humanoid/numberedBoneAliases';
 import { createSimpleSkinning } from '@/lib/ar/rigging/simpleSkinning';
 

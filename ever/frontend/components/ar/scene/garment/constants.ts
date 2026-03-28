@@ -5,15 +5,11 @@ import { LANDMARK } from '@/types/pose';
 /** 개별 본 회전 스무딩 계수 (높을수록 즉각 반응, 낮을수록 부드러움) */
 export const BONE_ROTATION_ALPHA = 0.45;
 
-// === 디버그 관련 ===
-
 /** 디버그 마커 반경 */
 export const DEBUG_MARKER_RADIUS = 0.04;
 
 /** 디버그 마커 Z 깊이 */
 export const DEBUG_MARKER_DEPTH = 0.12;
-
-// === 본 가시성 맵 ===
 
 /** 랜드마크 가시성에 따라 본 회전을 적용할지 결정하는 매핑 */
 export const BONE_VISIBILITY_MAP: Record<string, readonly number[]> = {

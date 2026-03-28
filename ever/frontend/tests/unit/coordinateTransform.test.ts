@@ -3,7 +3,7 @@ import {
   landmarkDistance,
   landmarkToThreePosition,
   midpointToThree,
-} from '@/lib/ar/pose/coordinateTransform';
+} from '@ssafy-mhk/e-ver';
 
 const VIEWPORT_WIDTH = 10;
 const VIEWPORT_HEIGHT = 20;

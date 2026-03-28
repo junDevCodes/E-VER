@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   computeBodyFirstFitting,
   deriveBodyMorphResult,
-} from '@/lib/ar/bodyPreset/bodyFirstFitting';
+} from '@ssafy-mhk/e-ver';
 import type { BodyMeasurements, BodyPresetSelection, GarmentScaleParams } from '@/types/ar-measurement';
 
 function createPresetSelection(

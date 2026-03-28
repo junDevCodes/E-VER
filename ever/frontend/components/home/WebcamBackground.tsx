@@ -96,7 +96,7 @@ export default function WebcamBackground() {
         <p className="text-xs uppercase tracking-[0.3em] text-emerald-200/65">
           Live Backdrop
         </p>
-        <p className="text-sm leading-6 text-white/72">
+        <p className="text-base leading-6 text-white/72">
           카메라는 배경 레이어로만 사용합니다. 아바타와 의류 3D 모델은 우측과
           좌측 패널에서 백엔드 API로 받아옵니다.
         </p>
@@ -109,7 +109,7 @@ export default function WebcamBackground() {
           <button
             type="button"
             onClick={() => setIsCameraOn((current) => !current)}
-            className="rounded-full border border-white/12 bg-white/8 px-4 py-2 text-sm font-medium text-white transition hover:bg-white/14"
+            className="rounded-full border border-white/12 bg-white/8 px-4 py-2 text-base font-medium text-white transition hover:bg-white/14"
           >
             {isCameraOn ? "카메라 끄기" : "카메라 켜기"}
           </button>

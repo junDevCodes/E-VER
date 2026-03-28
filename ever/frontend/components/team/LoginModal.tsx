@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useState } from "react";
+import GoogleAuthButton from "@/components/common/GoogleAuthButton";
 import Modal from "@/components/common/Modal";
 import {
   AuthApiError,
@@ -76,7 +77,7 @@ export default function LoginModal({
   return (
     <Modal open={open} onClose={onClose}>
       <section className="rounded-4xl border border-white/60 bg-white p-8 shadow-[0_30px_80px_rgba(13,19,33,0.18)]">
-        <p className="text-sm font-semibold tracking-[0.28em] text-tertiary">
+        <p className="text-base font-semibold tracking-[0.28em] text-tertiary">
           LOGIN
         </p>
         <h2 className="mt-2 text-2xl font-black text-ink-black">
@@ -85,7 +86,7 @@ export default function LoginModal({
 
         <form className="mt-6 space-y-5" onSubmit={handleSubmit}>
           <label className="block space-y-2">
-            <span className="text-sm font-semibold text-ink-black">이메일</span>
+            <span className="text-base font-semibold text-ink-black">이메일</span>
             <input
               type="email"
               autoComplete="email"
@@ -98,7 +99,7 @@ export default function LoginModal({
           </label>
 
           <label className="block space-y-2">
-            <span className="text-sm font-semibold text-ink-black">
+            <span className="text-base font-semibold text-ink-black">
               비밀번호
             </span>
             <input
@@ -114,7 +115,7 @@ export default function LoginModal({
           </label>
 
           {error && (
-            <div className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm leading-6 text-red-700">
+            <div className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-base leading-6 text-red-700">
               {error}
             </div>
           )}
@@ -134,16 +135,15 @@ export default function LoginModal({
           <div className="h-px flex-1 bg-secondary/80" />
         </div>
 
-        <button
-          type="button"
+        <GoogleAuthButton
           onClick={handleGoogleLogin}
-          disabled={isSubmitting || isGooglePending}
-          className="flex w-full items-center justify-center rounded-2xl border border-ink-black/12 bg-white px-4 py-4 text-base font-semibold text-ink-black transition-colors hover:border-tertiary hover:bg-eggshell-white disabled:cursor-not-allowed disabled:border-secondary disabled:text-ink-black/35"
-        >
-          {isGooglePending ? "Google 연결 중..." : "Google로 계속하기"}
-        </button>
+          disabled={isSubmitting}
+          isPending={isGooglePending}
+          label="Google로 로그인"
+          pendingLabel="Google 연결 중..."
+        />
 
-        <div className="mt-6 flex flex-wrap items-center justify-center gap-2 text-sm text-ink-black/60">
+        <div className="mt-6 flex flex-wrap items-center justify-center gap-2 text-base text-ink-black/60">
           <span>아직 계정이 없다면</span>
           <button
             type="button"

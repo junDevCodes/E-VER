@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import { createInitialPoseSnapshot } from '@/lib/ar/pose/interpolation';
+import { createInitialPoseSnapshot } from '@ssafy-mhk/e-ver';
 import {
   createHeldTrackingSnapshot,
   createTrackingLostRuntimeState,
   shouldHoldTrackingSnapshot,
   TRACKING_SNAPSHOT_HOLD_MS,
-} from '@/lib/ar/tracking/trackingStability';
+} from '@ssafy-mhk/e-ver';
 
 describe('trackingStability', () => {
   it('최근 추적 시각이 없으면 스냅샷을 유지하지 않아야 한다', () => {

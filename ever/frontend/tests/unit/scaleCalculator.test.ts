@@ -4,8 +4,8 @@ import {
   computeScale,
   computeBmiCorrectionFactor,
   measureBody,
-} from '@/lib/ar/measurement/scaleCalculator';
-import { recommendSize } from '@/lib/ar/measurement/sizeRecommender';
+} from '@ssafy-mhk/e-ver';
+import { recommendSize } from '@ssafy-mhk/e-ver';
 import { createLandmarks, createMeasurements } from '@general/fixtures';
 import { LANDMARK } from '@/types/pose';
 

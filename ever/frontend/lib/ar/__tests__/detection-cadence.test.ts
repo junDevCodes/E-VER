@@ -4,7 +4,7 @@ import {
   createPoseDetectionCadenceState,
   shouldRunPoseDetection,
   updatePoseDetectionCadence,
-} from '../pose/detectionCadence'
+} from '@ssafy-mhk/e-ver'
 
 describe('pose detection cadence', () => {
   it('첫 감지는 즉시 수행하고 interval에 맞춰 다음 감지를 예약해야 한다', () => {

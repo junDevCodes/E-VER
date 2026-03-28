@@ -36,13 +36,13 @@ function NewKeyBanner({
     <div className="rounded-2xl border border-green-200 bg-green-50 p-4">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-bold text-green-800">
+          <p className="text-base font-bold text-green-800">
             API 키가 발급되었습니다
           </p>
           <p className="mt-1 text-xs text-green-700">
             이 키는 다시 표시되지 않습니다. 지금 복사해서 안전하게 보관하세요.
           </p>
-          <code className="mt-2 block break-all rounded-xl bg-white/80 px-3 py-2 text-sm font-mono text-green-900">
+          <code className="mt-2 block break-all rounded-xl bg-white/80 px-3 py-2 text-base font-mono text-green-900">
             {apiKey}
           </code>
         </div>
@@ -182,7 +182,7 @@ export default function ApiKeyManager() {
       {/* 헤더 */}
       <div className="flex items-center justify-between">
         <div>
-          <p className="text-sm font-semibold tracking-[0.28em] text-tertiary">
+          <p className="text-base font-semibold tracking-[0.28em] text-tertiary">
             SDK CONFIGS
           </p>
           <h2 className="mt-1 text-2xl font-black text-ink-black">
@@ -192,7 +192,7 @@ export default function ApiKeyManager() {
         <button
           type="button"
           onClick={() => setShowCreate(true)}
-          className="rounded-2xl bg-primary px-6 py-3 text-sm font-bold text-ink-black transition-colors hover:bg-tertiary hover:text-white"
+          className="rounded-2xl bg-primary px-6 py-3 text-base font-bold text-ink-black transition-colors hover:bg-tertiary hover:text-white"
         >
           + 새 키 생성
         </button>
@@ -205,7 +205,7 @@ export default function ApiKeyManager() {
 
       {/* 에러 */}
       {error && (
-        <div className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+        <div className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-base text-red-700">
           {error}
         </div>
       )}
@@ -216,7 +216,7 @@ export default function ApiKeyManager() {
           <p className="text-base text-ink-black/50">
             생성된 API 키가 없습니다
           </p>
-          <p className="mt-1 text-sm text-ink-black/35">
+          <p className="mt-1 text-base text-ink-black/35">
             위 버튼으로 첫 번째 SDK 키를 생성하세요
           </p>
         </div>
@@ -245,7 +245,7 @@ export default function ApiKeyManager() {
                     )}
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-ink-black/55">
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-base text-ink-black/55">
                     <span className="font-mono">{cfg.api_key_prefix}...</span>
                     <span>Rate: {cfg.rate_limit}/분</span>
                     <span>

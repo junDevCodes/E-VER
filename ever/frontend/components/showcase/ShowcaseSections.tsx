@@ -72,7 +72,7 @@ export function HomePageDemo() {
                   <br />
                   REALITY
                 </h1>
-                <p className="text-[12px] tracking-[0.22em] text-[#6d5643] sm:text-[14px] sm:tracking-[0.24em]">
+                <p className="text-[12px] tracking-[0.22em] text-[#6d5643] sm:text-[16px] sm:tracking-[0.24em]">
                   MODERN COLLECTION
                 </p>
                 <Link
