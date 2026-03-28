@@ -6,7 +6,7 @@ import { useAuth } from "@/components/auth/AuthProvider";
 import {
   createGarment,
   uploadGarmentImages,
-  requestGenerate3D,
+  requestCatalogPipeline,
   GARMENT_CATEGORIES,
   GarmentApiError,
 } from "@/lib/api/garment";
@@ -87,11 +87,11 @@ export default function GarmentUploadForm() {
       if (files.length > 0) {
         await uploadGarmentImages(accessToken, createdId, files);
       }
-      // 3D 생성 요청 (비동기, 202)
+      // 카탈로그 파이프라인 요청 (비동기, 202)
       try {
-        await requestGenerate3D(accessToken, createdId);
+        await requestCatalogPipeline(accessToken, createdId);
       } catch {
-        // 3D 생성 실패해도 의류 등록은 성공
+        // 파이프라인 실패해도 의류 등록은 성공
       }
       setStep("done");
     } catch (e) {

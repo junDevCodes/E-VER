@@ -261,6 +261,66 @@ export async function getGenerate3DStatus(
   );
 }
 
+/* ── 카탈로그 파이프라인 (VTON→Trellis→UniRig→Masking) ────── */
+
+const GARMENTS_PREFIX = `${API_BASE}/garments`;
+
+export interface CatalogPipelineStatus {
+  garment_id: string;
+  job_id: string | null;
+  public_status: string;
+  current_stage: string | null;
+  current_stage_status: string | null;
+  error_detail: string | null;
+  recommended_size: string | null;
+  total_sizes: number | null;
+  succeeded: number | null;
+  artifacts: CatalogArtifact[];
+}
+
+export interface CatalogArtifact {
+  id: string;
+  garment_size_id: string;
+  artifact_type: "vton_image" | "glb";
+  model_gender: string;
+  media_type: string;
+  file_name: string;
+  size_bytes: number;
+  download_url: string;
+  created_at: string;
+}
+
+export async function requestCatalogPipeline(
+  token: string,
+  garmentId: string,
+): Promise<{ garment_id: string; status: string; status_url: string; assets_url: string }> {
+  return garmentFetch(
+    `${GARMENTS_PREFIX}/${garmentId}/catalog-pipeline/run`,
+    token,
+    { method: "POST" },
+  );
+}
+
+export async function getCatalogPipelineStatus(
+  token: string,
+  garmentId: string,
+): Promise<CatalogPipelineStatus> {
+  return garmentFetch<CatalogPipelineStatus>(
+    `${GARMENTS_PREFIX}/${garmentId}/catalog-pipeline/status`,
+    token,
+  );
+}
+
+export async function getCatalogAssets(
+  token: string,
+  garmentId: string,
+): Promise<{ items: CatalogArtifact[]; total: number }> {
+  return garmentFetch(
+    `${GARMENTS_PREFIX}/${garmentId}/catalog-assets`,
+    token,
+  );
+}
+
 /* ── 상수 ─────────────────────────────────────────────────── */
 
 export const GARMENT_CATEGORIES = [

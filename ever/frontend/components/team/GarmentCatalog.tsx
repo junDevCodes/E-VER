@@ -9,7 +9,9 @@ import {
   GarmentApiError,
   listGarments,
   deleteGarment,
+  getCatalogPipelineStatus,
   type GarmentResponse,
+  type CatalogPipelineStatus,
 } from "@/lib/api/garment";
 
 /* ── 상태 배지 ────────────────────────────────────────────── */
@@ -223,6 +225,159 @@ export default function GarmentCatalog() {
 
 /* ── 의류 카드 ────────────────────────────────────────────── */
 
+const STAGE_PROGRESS: Record<string, number> = {
+  vton: 25,
+  trellis: 50,
+  unirig: 75,
+  masking: 90,
+};
+
+const STAGE_LABELS: Record<string, string> = {
+  vton: "VTON 생성",
+  trellis: "3D 변환",
+  unirig: "리깅",
+  masking: "마스킹",
+};
+
+const ASSET_STATUS_PROGRESS: Record<string, { progress: number; label: string }> = {
+  uploaded: { progress: 5, label: "업로드됨" },
+  trellis_pending: { progress: 20, label: "3D 변환 대기" },
+  trellis_complete: { progress: 40, label: "3D 변환 완료" },
+  rigging_pending: { progress: 50, label: "리깅 대기" },
+  rigging_in_progress: { progress: 65, label: "리깅 진행 중..." },
+  rigging_complete: { progress: 85, label: "리깅 완료" },
+  rigging_failed: { progress: 0, label: "리깅 실패" },
+  ready: { progress: 100, label: "준비 완료" },
+};
+
+function PipelineProgress({ garmentId, assetStatus, accessToken }: { garmentId: string; assetStatus: string; accessToken: string | null }) {
+  const [status, setStatus] = useState<CatalogPipelineStatus | null>(null);
+
+  const needsPolling = !["ready", "uploaded"].includes(assetStatus);
+
+  // 1회 조회 + 처리 중이면 폴링
+  useEffect(() => {
+    if (!accessToken) return;
+    let active = true;
+    let intervalId: ReturnType<typeof setInterval> | null = null;
+
+    const fetchOnce = async () => {
+      try {
+        const s = await getCatalogPipelineStatus(accessToken, garmentId);
+        if (!active) return;
+        setStatus(s);
+        // processing이면 폴링 시작
+        if (s.public_status === "processing") {
+          intervalId = setInterval(async () => {
+            try {
+              const s2 = await getCatalogPipelineStatus(accessToken, garmentId);
+              if (!active) return;
+              setStatus(s2);
+              if (s2.public_status !== "processing" && intervalId) {
+                clearInterval(intervalId);
+                intervalId = null;
+              }
+            } catch { /* ignore */ }
+          }, 5000);
+        }
+      } catch { /* ignore */ }
+    };
+
+    void fetchOnce();
+    return () => { active = false; if (intervalId) clearInterval(intervalId); };
+  }, [garmentId, accessToken]);
+
+  const hasCatalog = status && status.public_status !== "none";
+  const glbCount = hasCatalog ? status.artifacts.filter((a: CatalogArtifact) => a.artifact_type === "glb").length : 0;
+
+  // catalog pipeline 완료
+  if (hasCatalog && status.public_status === "completed") {
+    return (
+      <div className="flex flex-col gap-1">
+        <div className="flex items-center justify-between text-xs">
+          <span className="text-ink-black/50">완료 ({status.succeeded ?? 0}개 사이즈)</span>
+          <span className="text-ink-black/40">100%</span>
+        </div>
+        <div className="h-1.5 rounded-full bg-secondary/30 overflow-hidden">
+          <div className="h-full rounded-full bg-primary w-full" />
+        </div>
+        {glbCount > 0 && <p className="text-xs text-primary/70">{glbCount}개 GLB 생성됨</p>}
+      </div>
+    );
+  }
+
+  // catalog pipeline 처리 중
+  if (hasCatalog && status.public_status === "processing") {
+    const stage = status.current_stage ?? "";
+    const progress = STAGE_PROGRESS[stage] ?? 10;
+    const label = `${STAGE_LABELS[stage] ?? stage} ${status.current_stage_status === "running" ? "진행 중..." : "대기"}`;
+    return (
+      <div className="flex flex-col gap-1">
+        <div className="flex items-center justify-between text-xs">
+          <span className="text-ink-black/50">{label}</span>
+          <span className="text-ink-black/40">{progress}%</span>
+        </div>
+        <div className="h-1.5 rounded-full bg-secondary/30 overflow-hidden">
+          <div className="h-full rounded-full bg-tertiary transition-all duration-500" style={{ width: `${progress}%` }} />
+        </div>
+      </div>
+    );
+  }
+
+  // catalog pipeline 실패
+  if (hasCatalog && status.public_status === "failed") {
+    return (
+      <div className="flex flex-col gap-1">
+        <span className="text-xs text-red-500 font-semibold">파이프라인 실패</span>
+        <div className="h-1.5 rounded-full bg-red-200 overflow-hidden" />
+      </div>
+    );
+  }
+
+  // catalog pipeline 없고 asset_status가 처리 중
+  if (!hasCatalog && needsPolling) {
+    const info = ASSET_STATUS_PROGRESS[assetStatus] ?? { progress: 0, label: assetStatus };
+    return (
+      <div className="flex flex-col gap-1">
+        <div className="flex items-center justify-between text-xs">
+          <span className="text-ink-black/50">{info.label}</span>
+          <span className="text-ink-black/40">{info.progress}%</span>
+        </div>
+        <div className="h-1.5 rounded-full bg-secondary/30 overflow-hidden">
+          <div className="h-full rounded-full bg-tertiary" style={{ width: `${info.progress}%` }} />
+        </div>
+      </div>
+    );
+  }
+
+  // ready/uploaded + catalog 없음 → 아무것도 안 보임
+  return null;
+
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div className="flex items-center justify-between text-xs">
+        <span className={isFailed ? "text-red-500 font-semibold" : "text-ink-black/50"}>
+          {stageLabel}
+        </span>
+        {!isFailed && <span className="text-ink-black/40">{progress}%</span>}
+      </div>
+      <div className="h-1.5 rounded-full bg-secondary/30 overflow-hidden">
+        <div
+          className={`h-full rounded-full transition-all duration-500 ${
+            isCompleted ? "bg-primary" : isFailed ? "bg-red-400" : "bg-tertiary"
+          }`}
+          style={{ width: `${progress}%` }}
+        />
+      </div>
+      {isCompleted && glbCount > 0 && (
+        <p className="text-xs text-primary/70 mt-0.5">
+          {glbCount}개 GLB 생성됨
+        </p>
+      )}
+    </div>
+  );
+}
+
 function GarmentCard({
   item,
   onDelete,
@@ -230,7 +385,9 @@ function GarmentCard({
   item: GarmentResponse;
   onDelete: (id: string, name: string) => void;
 }) {
+  const { accessToken } = useAuth();
   const categoryLabel = CATEGORY_LABEL_MAP[item.category] ?? item.category;
+  const isProcessing = !["ready", "uploaded"].includes(item.asset_status) || item.asset_status === "uploaded";
 
   return (
     <div className="rounded-2xl border border-secondary/70 bg-white/90 p-5 flex flex-col gap-3">
@@ -249,6 +406,8 @@ function GarmentCard({
           {item.description}
         </p>
       )}
+
+      <PipelineProgress garmentId={item.id} assetStatus={item.asset_status} accessToken={accessToken} />
 
       <div className="flex items-center gap-2 mt-auto pt-2 border-t border-secondary/30">
         <span className="text-xs text-ink-black/35">

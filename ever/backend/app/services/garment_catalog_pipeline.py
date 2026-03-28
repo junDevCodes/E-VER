@@ -184,7 +184,20 @@ async def run_catalog_pipeline(
 
             sizes = await _get_garment_sizes(db, garment_id)
             if not sizes:
-                raise ValueError("garment_sizes가 없습니다.")
+                # 사이즈 없으면 기본 M/L/XL 자동 생성
+                logger.info("사이즈 없음, 기본 M/L/XL 생성: garment=%s", garment_id)
+                default_sizes = [
+                    GarmentSize(garment_id=garment_id, size="M", fit_type="regular",
+                                shoulder_width_cm=49, chest_cm=56, total_length_cm=60),
+                    GarmentSize(garment_id=garment_id, size="L", fit_type="regular",
+                                shoulder_width_cm=51, chest_cm=58, total_length_cm=62),
+                    GarmentSize(garment_id=garment_id, size="XL", fit_type="regular",
+                                shoulder_width_cm=53, chest_cm=60, total_length_cm=64),
+                ]
+                for s in default_sizes:
+                    db.add(s)
+                await db.flush()
+                sizes = default_sizes
 
             front_path = await _get_front_image_path(db, garment_id)
             if front_path is None or not front_path.exists():
