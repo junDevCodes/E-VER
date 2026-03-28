@@ -33,6 +33,11 @@ function createLandmarks({
   hipWidth = 0.16,
   torsoHeight = 0.28,
   bodyHeight = 0.78,
+  shoulderCenterOffsetX = 0,
+  shoulderZ = 0.02,
+  hipZ = 0,
+  leftShoulderYOffset = 0,
+  rightShoulderYOffset = 0,
 }: {
   centerX?: number
   shiftY?: number
@@ -40,6 +45,11 @@ function createLandmarks({
   hipWidth?: number
   torsoHeight?: number
   bodyHeight?: number
+  shoulderCenterOffsetX?: number
+  shoulderZ?: number
+  hipZ?: number
+  leftShoulderYOffset?: number
+  rightShoulderYOffset?: number
 } = {}): NormalizedLandmark[] {
   const landmarks = Array.from({ length: 33 }, () => ({
     x: centerX,
@@ -72,27 +82,27 @@ function createLandmarks({
     visibility: 1,
   }
   landmarks[LANDMARK.LEFT_SHOULDER] = {
-    x: centerX - shoulderWidth / 2,
-    y: shoulderY,
-    z: 0.02,
+    x: centerX + shoulderCenterOffsetX - shoulderWidth / 2,
+    y: shoulderY + leftShoulderYOffset,
+    z: shoulderZ,
     visibility: 1,
   }
   landmarks[LANDMARK.RIGHT_SHOULDER] = {
-    x: centerX + shoulderWidth / 2,
-    y: shoulderY,
-    z: 0.02,
+    x: centerX + shoulderCenterOffsetX + shoulderWidth / 2,
+    y: shoulderY + rightShoulderYOffset,
+    z: shoulderZ,
     visibility: 1,
   }
   landmarks[LANDMARK.LEFT_HIP] = {
     x: centerX - hipWidth / 2,
     y: hipY,
-    z: 0,
+    z: hipZ,
     visibility: 1,
   }
   landmarks[LANDMARK.RIGHT_HIP] = {
     x: centerX + hipWidth / 2,
     y: hipY,
-    z: 0,
+    z: hipZ,
     visibility: 1,
   }
   landmarks[LANDMARK.LEFT_ANKLE] = {
@@ -189,6 +199,27 @@ function runTransformSequence(deltaSteps: number[]): {
   }
 }
 
+function computeTransformForLandmarks(
+  landmarks: NormalizedLandmark[],
+): ReturnType<typeof createTrackedModelTransformScratch> {
+  const scratch = createTrackedModelTransformScratch()
+
+  updateTrackedModelTransform(
+    createFitProfile(),
+    landmarks,
+    100,
+    100,
+    scratch,
+    {
+      sourceWidth: 100,
+      sourceHeight: 100,
+      deltaSeconds: 1 / 60,
+    },
+  )
+
+  return scratch
+}
+
 describe('computeFrameRateIndependentBlendFactor', () => {
   it('60fps 기준 계수는 그대로 유지해야 한다', () => {
     expect(computeFrameRateIndependentBlendFactor(0.35, 1 / 60)).toBeCloseTo(0.35, 8)
@@ -209,6 +240,76 @@ describe('computeFrameRateIndependentBlendFactor', () => {
 })
 
 describe('updateTrackedModelTransform', () => {
+  it('상체가 기울어지면 루트 pitch와 roll이 계산되어야 한다', () => {
+    const scratch = computeTransformForLandmarks(
+      createLandmarks({
+        shoulderCenterOffsetX: 0.05,
+        shoulderZ: -0.08,
+        hipZ: 0.04,
+      }),
+    )
+
+    expect(
+      Math.abs(scratch.bodyRoll) + Math.abs(scratch.bodyPitch),
+    ).toBeGreaterThan(0.05)
+  })
+
+  it('미러 웹캠 기준 좌우 기울임 부호가 화면과 일치해야 한다', () => {
+    const leftLeanScratch = computeTransformForLandmarks(
+      createLandmarks({
+        leftShoulderYOffset: -0.05,
+        rightShoulderYOffset: 0.05,
+      }),
+    )
+    const rightLeanScratch = computeTransformForLandmarks(
+      createLandmarks({
+        leftShoulderYOffset: 0.05,
+        rightShoulderYOffset: -0.05,
+      }),
+    )
+
+    expect(leftLeanScratch.bodyRoll).toBeLessThan(0)
+    expect(rightLeanScratch.bodyRoll).toBeGreaterThan(0)
+  })
+
+  it('앞으로 숙일 때 pitch 부호가 디스플레이 기준으로 자연스럽게 적용되어야 한다', () => {
+    const forwardLeanScratch = computeTransformForLandmarks(
+      createLandmarks({
+        shoulderZ: -0.08,
+        hipZ: 0.04,
+      }),
+    )
+    const backwardLeanScratch = computeTransformForLandmarks(
+      createLandmarks({
+        shoulderZ: 0.08,
+        hipZ: -0.04,
+      }),
+    )
+
+    expect(forwardLeanScratch.bodyPitch).toBeLessThan(0)
+    expect(backwardLeanScratch.bodyPitch).toBeGreaterThan(0)
+  })
+
+  it('앞뒤 기울임이 있어도 스케일이 과도하게 줄어들지 않아야 한다', () => {
+    const uprightScratch = computeTransformForLandmarks(
+      createLandmarks({
+        torsoHeight: 0.28,
+        bodyHeight: 0.78,
+      }),
+    )
+    const forwardLeanScratch = computeTransformForLandmarks(
+      createLandmarks({
+        torsoHeight: 0.22,
+        bodyHeight: 0.66,
+        shoulderZ: -0.08,
+        hipZ: 0.04,
+      }),
+    )
+
+    expect(forwardLeanScratch.scale.y).toBeGreaterThan(uprightScratch.scale.y * 0.94)
+    expect(forwardLeanScratch.scale.x).toBeGreaterThan(uprightScratch.scale.x * 0.94)
+  })
+
   it('같은 경과 시간이라면 프레임 수가 달라도 유사한 위치와 스케일을 유지해야 한다', () => {
     const lowFpsResult = runTransformSequence([1 / 30])
     const highFpsResult = runTransformSequence([1 / 60, 1 / 60])
