@@ -29,7 +29,7 @@ export default function LoginHighlights() {
       <div className="absolute right-0 top-0 h-40 w-40 translate-x-10 -translate-y-10 rounded-full bg-primary/25 blur-3xl" />
       <div className="relative flex h-full flex-col justify-between gap-8">
         <div className="space-y-6">
-          <div className="inline-flex rounded-full border border-tertiary/40 bg-white px-4 py-2 text-sm font-semibold tracking-[0.24em] text-tertiary">
+          <div className="inline-flex rounded-full border border-tertiary/40 bg-white px-4 py-2 text-base font-semibold tracking-[0.24em] text-tertiary">
             ACCOUNT ACCESS
           </div>
 
@@ -50,15 +50,15 @@ export default function LoginHighlights() {
               key={item.title}
               className="rounded-2xl border border-secondary/70 bg-white/90 px-4 py-4"
             >
-              <p className="text-sm font-bold text-ink-black">{item.title}</p>
-              <p className="mt-2 text-sm leading-6 text-ink-black/72">
+              <p className="text-base font-bold text-ink-black">{item.title}</p>
+              <p className="mt-2 text-base leading-6 text-ink-black/72">
                 {item.description}
               </p>
             </div>
           ))}
         </div>
 
-        <div className="flex flex-wrap items-center gap-3 pt-2 text-sm">
+        <div className="flex flex-wrap items-center gap-3 pt-2 text-base">
           <Link
             href="/"
             className="inline-flex items-center rounded-full border border-ink-black/15 bg-white px-5 py-3 font-semibold text-ink-black transition-colors hover:border-tertiary hover:bg-primary"

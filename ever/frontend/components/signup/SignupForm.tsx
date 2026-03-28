@@ -155,13 +155,13 @@ export default function SignupForm() {
   return (
     <section className="rounded-4xl border border-white/60 bg-white p-8 shadow-[0_30px_80px_rgba(13,19,33,0.18)]">
       <div className="space-y-3">
-        <p className="text-sm font-semibold tracking-[0.28em] text-tertiary">
+        <p className="text-base font-semibold tracking-[0.28em] text-tertiary">
           SIGNUP
         </p>
         <h2 className="text-3xl font-black text-ink-black">
           이메일 인증 후 가입을 완료하세요
         </h2>
-        <p className="text-sm leading-6 text-ink-black/65">
+        <p className="text-base leading-6 text-ink-black/65">
           기본 정보를 입력한 뒤 인증 메일을 보내고, 메일 링크의 token 값을
           입력하면 가입이 완료됩니다.
         </p>
@@ -169,7 +169,7 @@ export default function SignupForm() {
 
       <form className="mt-8 space-y-5" onSubmit={handleSubmit}>
         <label className="block space-y-2">
-          <span className="text-sm font-semibold text-ink-black">이름</span>
+          <span className="text-base font-semibold text-ink-black">이름</span>
           <input
             type="text"
             autoComplete="name"
@@ -183,7 +183,7 @@ export default function SignupForm() {
         </label>
 
         <label className="block space-y-2">
-          <span className="text-sm font-semibold text-ink-black">이메일</span>
+          <span className="text-base font-semibold text-ink-black">이메일</span>
           <input
             type="email"
             autoComplete="email"
@@ -198,7 +198,7 @@ export default function SignupForm() {
 
         <label className="block space-y-2">
           <div className="flex items-center justify-between gap-4">
-            <span className="text-sm font-semibold text-ink-black">
+            <span className="text-base font-semibold text-ink-black">
               비밀번호
             </span>
             <span className="text-xs text-ink-black/45">
@@ -219,7 +219,7 @@ export default function SignupForm() {
         </label>
 
         <label className="block space-y-2">
-          <span className="text-sm font-semibold text-ink-black">
+          <span className="text-base font-semibold text-ink-black">
             비밀번호 확인
           </span>
           <input
@@ -236,20 +236,20 @@ export default function SignupForm() {
         </label>
 
         {error ? (
-          <div className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm leading-6 text-red-700">
+          <div className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-base leading-6 text-red-700">
             {error}
           </div>
         ) : null}
 
         {signupFeedback ? (
-          <div className="rounded-2xl border border-tertiary/25 bg-eggshell-white/80 px-4 py-3 text-sm leading-6 text-ink-black/80">
+          <div className="rounded-2xl border border-tertiary/25 bg-eggshell-white/80 px-4 py-3 text-base leading-6 text-ink-black/80">
             {signupFeedback}
           </div>
         ) : null}
 
         {isVerificationStage ? (
           <label className="block space-y-2">
-            <span className="text-sm font-semibold text-ink-black">
+            <span className="text-base font-semibold text-ink-black">
               이메일 인증 토큰
             </span>
             <input
@@ -280,7 +280,7 @@ export default function SignupForm() {
         </button>
       </form>
 
-      <div className="mt-6 rounded-2xl border border-secondary/70 bg-eggshell-white/80 px-4 py-4 text-sm leading-6 text-ink-black/75">
+      <div className="mt-6 rounded-2xl border border-secondary/70 bg-eggshell-white/80 px-4 py-4 text-base leading-6 text-ink-black/75">
         가입이 완료된 뒤에는 자동 로그인되지 않습니다. 완료 페이지에서 로그인
         페이지로 이동해 세션을 시작할 수 있습니다.
       </div>
@@ -299,7 +299,7 @@ export default function SignupForm() {
         pendingLabel="Google 연결 중..."
       />
 
-      <div className="mt-8 flex flex-wrap items-center justify-between gap-3 text-sm text-ink-black/60">
+      <div className="mt-8 flex flex-wrap items-center justify-between gap-3 text-base text-ink-black/60">
         <span>이메일 인증까지 끝났다면 로그인 페이지로 이동하세요.</span>
         <Link
           href="/login"

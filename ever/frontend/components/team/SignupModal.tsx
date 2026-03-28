@@ -81,7 +81,7 @@ export default function SignupModal({
     return (
       <Modal open={open} onClose={onClose}>
         <section className="rounded-4xl border border-white/60 bg-white p-8 shadow-[0_30px_80px_rgba(13,19,33,0.18)]">
-          <p className="text-sm font-semibold tracking-[0.28em] text-tertiary">
+          <p className="text-base font-semibold tracking-[0.28em] text-tertiary">
             CHECK YOUR EMAIL
           </p>
           <h2 className="mt-2 text-2xl font-black text-ink-black">
@@ -89,11 +89,11 @@ export default function SignupModal({
           </h2>
 
           <div className="mt-6 rounded-2xl border border-tertiary/25 bg-eggshell-white/80 px-5 py-5">
-            <p className="text-sm leading-7 text-ink-black/70">
+            <p className="text-base leading-7 text-ink-black/70">
               <strong className="text-ink-black">{email}</strong>으로 인증 메일을
               보냈습니다.
             </p>
-            <p className="mt-2 text-sm leading-7 text-ink-black/70">
+            <p className="mt-2 text-base leading-7 text-ink-black/70">
               메일에 포함된{" "}
               <strong className="text-tertiary">이메일 인증 완료하기</strong>{" "}
               버튼을 클릭하면 가입이 완료됩니다.
@@ -121,7 +121,7 @@ export default function SignupModal({
   return (
     <Modal open={open} onClose={onClose}>
       <section className="rounded-4xl border border-white/60 bg-white p-8 shadow-[0_30px_80px_rgba(13,19,33,0.18)]">
-        <p className="text-sm font-semibold tracking-[0.28em] text-tertiary">
+        <p className="text-base font-semibold tracking-[0.28em] text-tertiary">
           SIGNUP
         </p>
         <h2 className="mt-2 text-2xl font-black text-ink-black">
@@ -130,7 +130,7 @@ export default function SignupModal({
 
         <form className="mt-6 space-y-5" onSubmit={handleSubmit}>
           <label className="block space-y-2">
-            <span className="text-sm font-semibold text-ink-black">이름</span>
+            <span className="text-base font-semibold text-ink-black">이름</span>
             <input
               type="text"
               autoComplete="name"
@@ -143,7 +143,7 @@ export default function SignupModal({
           </label>
 
           <label className="block space-y-2">
-            <span className="text-sm font-semibold text-ink-black">이메일</span>
+            <span className="text-base font-semibold text-ink-black">이메일</span>
             <input
               type="email"
               autoComplete="email"
@@ -157,7 +157,7 @@ export default function SignupModal({
 
           <label className="block space-y-2">
             <div className="flex items-center justify-between gap-4">
-              <span className="text-sm font-semibold text-ink-black">
+              <span className="text-base font-semibold text-ink-black">
                 비밀번호
               </span>
               <span className="text-xs text-ink-black/45">8자 이상</span>
@@ -175,7 +175,7 @@ export default function SignupModal({
           </label>
 
           <label className="block space-y-2">
-            <span className="text-sm font-semibold text-ink-black">
+            <span className="text-base font-semibold text-ink-black">
               비밀번호 확인
             </span>
             <input
@@ -191,7 +191,7 @@ export default function SignupModal({
           </label>
 
           {error && (
-            <div className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm leading-6 text-red-700">
+            <div className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-base leading-6 text-red-700">
               {error}
             </div>
           )}
@@ -219,7 +219,7 @@ export default function SignupModal({
           pendingLabel="Google 연결 중..."
         />
 
-        <div className="mt-6 flex flex-wrap items-center justify-center gap-2 text-sm text-ink-black/60">
+        <div className="mt-6 flex flex-wrap items-center justify-center gap-2 text-base text-ink-black/60">
           <span>이미 계정이 있다면</span>
           <button
             type="button"

@@ -24,7 +24,7 @@ interface MeasurementPanelProps {
 }
 
 const INPUT_CLASSNAME =
-  'mt-1.5 w-full rounded-2xl border border-white/10 bg-white/6 px-3 py-2 text-sm text-white outline-none transition placeholder:text-slate-500 focus:border-cyan-300/50 focus:bg-white/10';
+  'mt-1.5 w-full rounded-2xl border border-white/10 bg-white/6 px-3 py-2 text-base text-white outline-none transition placeholder:text-slate-500 focus:border-cyan-300/50 focus:bg-white/10';
 
 export function MeasurementPanel({
   measurements,
@@ -78,14 +78,14 @@ export function MeasurementPanel({
         </span>
       </div>
 
-      <p className="mt-3 text-sm leading-6 text-slate-200/78">
+      <p className="mt-3 text-base leading-6 text-slate-200/78">
         {canMeasure
           ? '정면을 보고 1~2초 정도 가만히 서 있으면 어깨, 가슴, 허리 치수를 추정하고 추천 사이즈를 계산합니다.'
           : '카메라와 포즈 추적이 안정되면 측정을 시작할 수 있습니다.'}
       </p>
 
       <div className="mt-4 grid gap-3 sm:grid-cols-2">
-        <label className="block text-sm text-slate-200/85">
+        <label className="block text-base text-slate-200/85">
           키 (cm)
           <input
             type="number"
@@ -103,7 +103,7 @@ export function MeasurementPanel({
           />
         </label>
 
-        <label className="block text-sm text-slate-200/85">
+        <label className="block text-base text-slate-200/85">
           체중 (kg)
           <input
             type="number"
@@ -126,7 +126,7 @@ export function MeasurementPanel({
         type="button"
         onClick={onMeasure}
         disabled={!canMeasure || isMeasuring}
-        className="mt-4 w-full rounded-2xl border border-cyan-300/30 bg-cyan-400/16 px-4 py-3 text-sm font-semibold text-cyan-50 transition hover:bg-cyan-400/24 disabled:cursor-wait disabled:border-white/10 disabled:bg-white/10 disabled:text-slate-300"
+        className="mt-4 w-full rounded-2xl border border-cyan-300/30 bg-cyan-400/16 px-4 py-3 text-base font-semibold text-cyan-50 transition hover:bg-cyan-400/24 disabled:cursor-wait disabled:border-white/10 disabled:bg-white/10 disabled:text-slate-300"
       >
         {!canMeasure
           ? '포즈 추적 대기 중'
@@ -139,7 +139,7 @@ export function MeasurementPanel({
 
       <div className="mt-4 rounded-2xl border border-white/8 bg-white/5 p-4">
         <div className="flex items-center justify-between">
-          <h3 className="text-sm font-medium text-white">측정 결과</h3>
+          <h3 className="text-base font-medium text-white">측정 결과</h3>
           {sizeRecommendation ? (
             <span className="rounded-full bg-white/8 px-2.5 py-1 text-[11px] font-medium text-slate-200">
               추천 {sizeRecommendation.size}
@@ -149,7 +149,7 @@ export function MeasurementPanel({
 
         {measurements ? (
           <>
-            <div className="mt-3 grid gap-2 rounded-2xl border border-white/8 bg-black/20 p-3 text-sm text-slate-100">
+            <div className="mt-3 grid gap-2 rounded-2xl border border-white/8 bg-black/20 p-3 text-base text-slate-100">
               <MetaRow
                 label="정확도 등급"
                 value={formatAccuracyGrade(measurements.accuracyGrade)}
@@ -183,7 +183,7 @@ export function MeasurementPanel({
             </div>
           </>
         ) : (
-          <p className="mt-3 text-sm leading-6 text-slate-300/72">
+          <p className="mt-3 text-base leading-6 text-slate-300/72">
             아직 측정 결과가 없습니다. 카메라가 켜진 상태에서 자세를 안정적으로 유지해 주세요.
           </p>
         )}
@@ -198,7 +198,7 @@ export function MeasurementPanel({
               <span className="text-3xl font-semibold leading-none">
                 <span data-testid="measurement-size-result">{sizeRecommendation.size}</span>
                 </span>
-                <span className="pb-1 text-sm text-cyan-100/78">
+                <span className="pb-1 text-base text-cyan-100/78">
                   {sizeRecommendation.fitDescription}
                 </span>
               </div>
@@ -242,7 +242,7 @@ function Row({
   unit: string;
 }) {
   return (
-    <div className="flex items-center justify-between gap-3 text-sm text-slate-100">
+    <div className="flex items-center justify-between gap-3 text-base text-slate-100">
       <span className="text-slate-300">{label}</span>
       <span className="font-mono tabular-nums text-white">
         {value !== null ? `${value.toFixed(1)} ${unit}` : '-'}

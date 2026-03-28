@@ -59,7 +59,7 @@ export default function Home() {
         >
           <div className="flex flex-col justify-between gap-8">
             <div className="space-y-5">
-              <p className="inline-flex w-fit items-center rounded-full border border-tertiary/20 bg-primary/12 px-4 py-2 text-sm font-bold tracking-[0.24em] text-tertiary">
+              <p className="inline-flex w-fit items-center rounded-full border border-tertiary/20 bg-primary/12 px-4 py-2 text-base font-bold tracking-[0.24em] text-tertiary">
                 E-VER VIRTUAL FITTING SDK
               </p>
               <div className="space-y-4">
@@ -97,20 +97,20 @@ export default function Home() {
 
             <dl className="grid gap-4 sm:grid-cols-3">
               <div className="rounded-2xl border border-secondary/55 bg-eggshell-white/80 px-5 py-4">
-                <dt className="text-sm font-bold text-ink-black">대상 사용자</dt>
-                <dd className="mt-2 text-sm leading-6 text-ink-black/65">
+                <dt className="text-base font-bold text-ink-black">대상 사용자</dt>
+                <dd className="mt-2 text-base leading-6 text-ink-black/65">
                   가상 피팅 기능을 붙이려는 프론트엔드 개발자와 서비스 운영 팀
                 </dd>
               </div>
               <div className="rounded-2xl border border-secondary/55 bg-eggshell-white/80 px-5 py-4">
-                <dt className="text-sm font-bold text-ink-black">핵심 가치</dt>
-                <dd className="mt-2 text-sm leading-6 text-ink-black/65">
+                <dt className="text-base font-bold text-ink-black">핵심 가치</dt>
+                <dd className="mt-2 text-base leading-6 text-ink-black/65">
                   문서, 데모, 운영 화면까지 하나의 흐름으로 연결
                 </dd>
               </div>
               <div className="rounded-2xl border border-secondary/55 bg-eggshell-white/80 px-5 py-4">
-                <dt className="text-sm font-bold text-ink-black">첫 액션</dt>
-                <dd className="mt-2 text-sm leading-6 text-ink-black/65">
+                <dt className="text-base font-bold text-ink-black">첫 액션</dt>
+                <dd className="mt-2 text-base leading-6 text-ink-black/65">
                   SDK 문서를 보고 설치한 뒤 쇼케이스에서 피팅 결과를 확인
                 </dd>
               </div>
@@ -123,7 +123,7 @@ export default function Home() {
                 <span className="h-3 w-3 rounded-full bg-[#FF5F57]" aria-hidden="true" />
                 <span className="h-3 w-3 rounded-full bg-[#FFBD2E]" aria-hidden="true" />
                 <span className="h-3 w-3 rounded-full bg-[#28C840]" aria-hidden="true" />
-                <p className="ml-3 text-sm font-medium text-white/70">
+                <p className="ml-3 text-base font-medium text-white/70">
                   Live fitting preview
                 </p>
               </div>
@@ -139,10 +139,10 @@ export default function Home() {
                 />
                 <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(180deg,rgba(18,18,18,0.1)_0%,rgba(18,18,18,0.6)_100%)]" />
                 <div className="absolute inset-x-0 bottom-0 p-5">
-                  <p className="text-sm font-semibold tracking-[0.2em] text-primary">
+                  <p className="text-base font-semibold tracking-[0.2em] text-primary">
                     SHOWCASE DEMO
                   </p>
-                  <p className="mt-2 max-w-md text-sm leading-6 text-white/82">
+                  <p className="mt-2 max-w-md text-base leading-6 text-white/82">
                     영상은 보조 자료로 유지하고, 핵심 메시지는 왼쪽에서 먼저 읽히도록 배치했습니다.
                   </p>
                 </div>
@@ -151,7 +151,7 @@ export default function Home() {
 
             <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_260px]">
               <div className="rounded-[1.75rem] border border-secondary/65 bg-[#111827] p-5 text-white shadow-[0_18px_50px_rgba(13,19,33,0.12)]">
-                <div className="flex items-center gap-2 text-sm font-semibold tracking-[0.2em] text-primary">
+                <div className="flex items-center gap-2 text-base font-semibold tracking-[0.2em] text-primary">
                   <ShieldCheck className="h-4 w-4" aria-hidden="true" />
                   QUICK START
                 </div>
@@ -161,10 +161,10 @@ export default function Home() {
               </div>
 
               <div className="rounded-[1.75rem] border border-secondary/65 bg-eggshell-white/85 p-5 shadow-[0_18px_50px_rgba(13,19,33,0.08)]">
-                <p className="text-sm font-bold tracking-[0.2em] text-tertiary">
+                <p className="text-base font-bold tracking-[0.2em] text-tertiary">
                   START HERE
                 </p>
-                <ul className="mt-4 space-y-3 text-sm leading-6 text-ink-black/70">
+                <ul className="mt-4 space-y-3 text-base leading-6 text-ink-black/70">
                   <li>문서에서 설치와 기본 구성을 확인합니다.</li>
                   <li>쇼케이스에서 실제 피팅 흐름을 확인합니다.</li>
                   <li>팀 화면에서 API 키와 운영 기능을 연결합니다.</li>
@@ -180,7 +180,7 @@ export default function Home() {
         >
           <div className="rounded-[2rem] border border-secondary/60 bg-white/80 p-7 shadow-[0_20px_60px_rgba(13,19,33,0.08)] md:p-8">
             <div className="max-w-2xl">
-              <p className="text-sm font-semibold tracking-[0.26em] text-tertiary">
+              <p className="text-base font-semibold tracking-[0.26em] text-tertiary">
                 WHAT E-VER PROVIDES
               </p>
               <h2
@@ -206,7 +206,7 @@ export default function Home() {
                     <Icon className="h-6 w-6" aria-hidden="true" />
                   </div>
                   <h3 className="mt-4 text-lg font-bold text-ink-black">{title}</h3>
-                  <p className="mt-2 text-sm leading-7 text-ink-black/62">
+                  <p className="mt-2 text-base leading-7 text-ink-black/62">
                     {description}
                   </p>
                 </article>
@@ -215,7 +215,7 @@ export default function Home() {
           </div>
 
           <aside className="rounded-[2rem] border border-secondary/60 bg-[linear-gradient(180deg,_rgba(161,195,73,0.18)_0%,_rgba(255,255,255,0.9)_55%,_rgba(240,235,216,0.9)_100%)] p-7 shadow-[0_20px_60px_rgba(13,19,33,0.08)]">
-            <p className="text-sm font-semibold tracking-[0.26em] text-tertiary">
+            <p className="text-base font-semibold tracking-[0.26em] text-tertiary">
               NAVIGATION
             </p>
             <h2 className="mt-3 text-2xl font-black text-ink-black">
@@ -248,7 +248,7 @@ export default function Home() {
                     <span className="text-base font-bold text-ink-black">{item.label}</span>
                     <ArrowRight className="h-4 w-4 text-ink-black/50" aria-hidden="true" />
                   </div>
-                  <p className="mt-2 text-sm leading-6 text-ink-black/60">
+                  <p className="mt-2 text-base leading-6 text-ink-black/60">
                     {item.description}
                   </p>
                 </Link>
@@ -263,7 +263,7 @@ export default function Home() {
         >
           <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
             <div className="max-w-2xl">
-              <p className="text-sm font-semibold tracking-[0.26em] text-primary">
+              <p className="text-base font-semibold tracking-[0.26em] text-primary">
                 DEVELOPER FLOW
               </p>
               <h2
@@ -293,7 +293,7 @@ export default function Home() {
                 className="rounded-[1.5rem] border border-white/10 bg-white/6 p-5"
               >
                 <h3 className="text-lg font-bold text-white">{step.title}</h3>
-                <p className="mt-3 text-sm leading-7 text-white/72">
+                <p className="mt-3 text-base leading-7 text-white/72">
                   {step.description}
                 </p>
               </article>

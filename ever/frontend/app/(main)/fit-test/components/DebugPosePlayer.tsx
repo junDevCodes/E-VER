@@ -138,7 +138,7 @@ export default function DebugPosePlayer({ boneMap }: DebugPosePlayerProps) {
     AXES.some((a) => (values[sk(boneName, a)] ?? 0) !== 0)
 
   return (
-    <div className="absolute right-4 top-4 z-20 w-72 bg-gray-900/90 text-white rounded-lg p-3 text-sm max-h-[90vh] overflow-y-auto">
+    <div className="absolute right-4 top-4 z-20 w-72 bg-gray-900/90 text-white rounded-lg p-3 text-base max-h-[90vh] overflow-y-auto">
       <div className="flex items-center justify-between mb-2">
         <h3 className="font-bold text-base">Debug Pose</h3>
         <button

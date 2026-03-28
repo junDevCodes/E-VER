@@ -44,7 +44,7 @@ export default function SdkInstallGuide() {
   return (
     <div className="space-y-4 rounded-2xl border border-secondary/70 bg-white/90 p-6">
       <div>
-        <p className="text-sm font-semibold tracking-[0.28em] text-tertiary">
+        <p className="text-base font-semibold tracking-[0.28em] text-tertiary">
           QUICK START
         </p>
         <h3 className="mt-1 text-lg font-bold text-ink-black">
@@ -54,20 +54,20 @@ export default function SdkInstallGuide() {
 
       {/* 설치 명령어 */}
       <div className="space-y-2">
-        <span className="text-sm font-semibold text-ink-black">1. 설치</span>
+        <span className="text-base font-semibold text-ink-black">1. 설치</span>
         <div className="flex items-center gap-2 rounded-xl bg-ink-black/[0.04] px-4 py-3">
-          <code className="flex-1 text-sm text-ink-black/80">{INSTALL_CMD}</code>
+          <code className="flex-1 text-base text-ink-black/80">{INSTALL_CMD}</code>
           <CopyButton text={INSTALL_CMD} />
         </div>
       </div>
 
       {/* 환경변수 */}
       <div className="space-y-2">
-        <span className="text-sm font-semibold text-ink-black">
+        <span className="text-base font-semibold text-ink-black">
           2. 환경 변수
         </span>
         <div className="flex items-center gap-2 rounded-xl bg-ink-black/[0.04] px-4 py-3">
-          <code className="flex-1 text-sm text-ink-black/80">
+          <code className="flex-1 text-base text-ink-black/80">
             EVER_API_KEY=ever_live_xxxxxxxx...
           </code>
           <CopyButton text="EVER_API_KEY=ever_live_" />
@@ -80,12 +80,12 @@ export default function SdkInstallGuide() {
       {/* Quick Start */}
       <div className="space-y-2">
         <div className="flex items-center justify-between">
-          <span className="text-sm font-semibold text-ink-black">
+          <span className="text-base font-semibold text-ink-black">
             3. Quick Start
           </span>
           <CopyButton text={QUICK_START} />
         </div>
-        <pre className="overflow-x-auto rounded-xl bg-ink-black/[0.04] px-4 py-3 text-sm leading-6 text-ink-black/80">
+        <pre className="overflow-x-auto rounded-xl bg-ink-black/[0.04] px-4 py-3 text-base leading-6 text-ink-black/80">
           {QUICK_START}
         </pre>
       </div>

@@ -175,7 +175,7 @@ export default function UsageDashboard() {
       {/* 헤더 */}
       <div className="flex items-end justify-between gap-4 flex-wrap">
         <div>
-          <p className="text-sm font-semibold tracking-[0.28em] text-tertiary">
+          <p className="text-base font-semibold tracking-[0.28em] text-tertiary">
             USAGE
           </p>
           <h1 className="mt-1 text-2xl font-black text-ink-black">
@@ -188,7 +188,7 @@ export default function UsageDashboard() {
               key={r}
               type="button"
               onClick={() => setRange(r)}
-              className={`px-3 py-1.5 rounded-md text-sm font-semibold transition-colors ${
+              className={`px-3 py-1.5 rounded-md text-base font-semibold transition-colors ${
                 range === r
                   ? "bg-primary text-white"
                   : "text-ink-black/60 hover:bg-primary/10"
@@ -202,7 +202,7 @@ export default function UsageDashboard() {
 
       {/* 로딩 / 에러 */}
       {loading && (
-        <div className="text-center py-4 text-sm text-ink-black/50">
+        <div className="text-center py-4 text-base text-ink-black/50">
           데이터를 불러오는 중...
         </div>
       )}
@@ -225,7 +225,7 @@ export default function UsageDashboard() {
 
       {/* 일별 차트 */}
       <section className="rounded-2xl border border-secondary/70 bg-white/90 p-5">
-        <h2 className="text-sm font-bold text-ink-black mb-3">
+        <h2 className="text-base font-bold text-ink-black mb-3">
           일별 API 호출
         </h2>
         <BarChart data={dailyData} maxBars={range === "7d" ? 7 : 30} />
@@ -233,11 +233,11 @@ export default function UsageDashboard() {
 
       {/* 엔드포인트 테이블 */}
       <section className="rounded-2xl border border-secondary/70 bg-white/90 p-5">
-        <h2 className="text-sm font-bold text-ink-black mb-3">
+        <h2 className="text-base font-bold text-ink-black mb-3">
           엔드포인트별 사용량
         </h2>
         <div className="overflow-x-auto">
-          <table className="w-full text-sm">
+          <table className="w-full text-base">
             <thead>
               <tr className="border-b border-secondary/40 text-left">
                 <th className="pb-2 font-semibold text-ink-black/60">엔드포인트</th>
@@ -295,7 +295,7 @@ function SummaryCard({
       <p className="text-xs font-semibold text-ink-black/50">{label}</p>
       <p className="mt-1 text-2xl font-black text-ink-black">
         {value}
-        <span className="ml-1 text-sm font-semibold text-ink-black/40">
+        <span className="ml-1 text-base font-semibold text-ink-black/40">
           {unit}
         </span>
       </p>

@@ -80,13 +80,13 @@ export default function LoginForm() {
         {"<-"} 홈으로 돌아가기
       </Link>
 
-      <p className="text-sm mt-4 font-semibold tracking-[0.28em] text-tertiary">
+      <p className="text-base mt-4 font-semibold tracking-[0.28em] text-tertiary">
         LOGIN
       </p>
 
       <form className="mt-4 space-y-5" onSubmit={handleSubmit}>
         <label className="block space-y-2">
-          <span className="text-sm font-semibold text-ink-black">이메일</span>
+          <span className="text-base font-semibold text-ink-black">이메일</span>
           <input
             type="email"
             autoComplete="email"
@@ -100,7 +100,7 @@ export default function LoginForm() {
 
         <label className="block space-y-2">
           <div className="flex items-center justify-between gap-4">
-            <span className="text-sm font-semibold text-ink-black">
+            <span className="text-base font-semibold text-ink-black">
               비밀번호
             </span>
             <span className="text-xs text-ink-black/45">
@@ -120,7 +120,7 @@ export default function LoginForm() {
         </label>
 
         {error ? (
-          <div className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm leading-6 text-red-700">
+          <div className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-base leading-6 text-red-700">
             {error}
           </div>
         ) : null}
@@ -134,7 +134,7 @@ export default function LoginForm() {
         </button>
       </form>
 
-      <div className="mt-6 rounded-2xl border border-secondary/70 bg-eggshell-white/80 px-4 py-4 text-sm leading-6 text-ink-black/75">
+      <div className="mt-6 rounded-2xl border border-secondary/70 bg-eggshell-white/80 px-4 py-4 text-base leading-6 text-ink-black/75">
         로그인 성공 시 액세스 토큰은 세션 스토리지에 보관되고, 리프레시 토큰은
         브라우저에서 읽을 수 없는 HttpOnly 쿠키로만 유지됩니다.
       </div>
@@ -153,7 +153,7 @@ export default function LoginForm() {
         pendingLabel="Google 연결 중..."
       />
       {/* 
-      <div className="mt-8 flex flex-wrap items-center justify-between gap-3 text-sm text-ink-black/60">
+      <div className="mt-8 flex flex-wrap items-center justify-between gap-3 text-base text-ink-black/60">
         <span>Google 계정의 이메일도 검증 상태여야 로그인할 수 있습니다.</span>
         <Link
           href="/docs/rest"
@@ -163,7 +163,7 @@ export default function LoginForm() {
         </Link>
       </div> */}
 
-      <div className="mt-4 flex flex-wrap items-center justify-center gap-3 text-sm text-ink-black/60">
+      <div className="mt-4 flex flex-wrap items-center justify-center gap-3 text-base text-ink-black/60">
         <span>아직 계정이 없다면 회원가입을 먼저 진행하세요.</span>
         <Link
           href="/signup"

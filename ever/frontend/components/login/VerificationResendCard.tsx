@@ -38,7 +38,7 @@ export default function VerificationResendCard() {
         <h2 className="text-2xl font-black text-ink-black">
           인증 메일 다시 받기
         </h2>
-        <p className="text-sm leading-6 text-ink-black/65">
+        <p className="text-base leading-6 text-ink-black/65">
           회원가입은 완료했지만 메일이 도착하지 않았다면 여기서 바로 재전송할 수
           있습니다.
         </p>
@@ -46,7 +46,7 @@ export default function VerificationResendCard() {
 
       <form className="mt-5 space-y-4" onSubmit={handleSubmit}>
         <label className="block space-y-2">
-          <span className="text-sm font-semibold text-ink-black">
+          <span className="text-base font-semibold text-ink-black">
             가입한 이메일
           </span>
           <input
@@ -61,13 +61,13 @@ export default function VerificationResendCard() {
         </label>
 
         {feedback ? (
-          <div className="rounded-2xl border border-tertiary/25 bg-white px-4 py-3 text-sm leading-6 text-ink-black/80">
+          <div className="rounded-2xl border border-tertiary/25 bg-white px-4 py-3 text-base leading-6 text-ink-black/80">
             {feedback}
           </div>
         ) : null}
 
         {error ? (
-          <div className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm leading-6 text-red-700">
+          <div className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-base leading-6 text-red-700">
             {error}
           </div>
         ) : null}
@@ -75,7 +75,7 @@ export default function VerificationResendCard() {
         <button
           type="submit"
           disabled={isSubmitting}
-          className="inline-flex items-center justify-center rounded-full border border-ink-black/15 bg-white px-5 py-3 text-sm font-bold text-ink-black transition-colors hover:border-tertiary hover:bg-primary hover:text-ink-black disabled:cursor-not-allowed disabled:border-secondary disabled:text-ink-black/35"
+          className="inline-flex items-center justify-center rounded-full border border-ink-black/15 bg-white px-5 py-3 text-base font-bold text-ink-black transition-colors hover:border-tertiary hover:bg-primary hover:text-ink-black disabled:cursor-not-allowed disabled:border-secondary disabled:text-ink-black/35"
         >
           {isSubmitting ? "재전송 중..." : "인증 메일 재전송"}
         </button>

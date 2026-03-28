@@ -18,7 +18,7 @@ export function LoadingOverlay({
           <p className="font-mono text-[11px] uppercase tracking-[0.32em] text-cyan-200/80">
             AR Prototype
           </p>
-          <p className="text-sm text-slate-200/85">{message}</p>
+          <p className="text-base text-slate-200/85">{message}</p>
         </div>
       </div>
     </div>

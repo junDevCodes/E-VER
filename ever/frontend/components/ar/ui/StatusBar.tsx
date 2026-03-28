@@ -27,7 +27,7 @@ export function StatusBar({
           <p className="font-mono text-[10px] uppercase tracking-[0.3em] text-cyan-200/75">
             Live Session
           </p>
-          <h1 className="truncate text-sm font-semibold tracking-[0.08em] text-white">
+          <h1 className="truncate text-base font-semibold tracking-[0.08em] text-white">
             AR Virtual Try-On
           </h1>
         </div>

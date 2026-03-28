@@ -51,7 +51,7 @@ export default function GoogleAuthButton({
       onClick={onClick}
       disabled={isDisabled}
       aria-busy={isPending || undefined}
-      className="flex min-h-12 w-full items-center justify-center gap-3 rounded-full border border-[#747775] bg-white px-4 py-[13px] text-[14px] font-medium leading-5 text-[#1f1f1f] shadow-[0_1px_2px_rgba(60,64,67,0.08)] transition-[background-color,border-color,box-shadow] hover:border-[#5f6368] hover:bg-[#f8fafd] hover:shadow-[0_1px_3px_rgba(60,64,67,0.2)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1a73e8] disabled:cursor-not-allowed disabled:border-[#c4c7c5] disabled:bg-[#f2f2f2] disabled:text-[rgba(31,31,31,0.38)] disabled:shadow-none"
+      className="flex min-h-12 w-full items-center justify-center gap-3 rounded-full border border-[#747775] bg-white px-4 py-[13px] text-[16px] font-medium leading-5 text-[#1f1f1f] shadow-[0_1px_2px_rgba(60,64,67,0.08)] transition-[background-color,border-color,box-shadow] hover:border-[#5f6368] hover:bg-[#f8fafd] hover:shadow-[0_1px_3px_rgba(60,64,67,0.2)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1a73e8] disabled:cursor-not-allowed disabled:border-[#c4c7c5] disabled:bg-[#f2f2f2] disabled:text-[rgba(31,31,31,0.38)] disabled:shadow-none"
     >
       <span className="flex h-5 w-5 items-center justify-center rounded-full bg-white">
         <GoogleIcon />
