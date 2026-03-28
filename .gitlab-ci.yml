@@ -41,7 +41,7 @@ validate-frontend:
     - cd "$CI_PROJECT_DIR/ever/frontend"
     - rm -f pnpm-workspace.yaml
     - pnpm install --no-frozen-lockfile
-    - rm -rf node_modules/@ssafy-mhk/e-ver && ln -s ../../sdk node_modules/@ssafy-mhk/e-ver
+    - rm -rf node_modules/@ssafy-mhk/e-ver && ln -s "$CI_PROJECT_DIR/ever/sdk" node_modules/@ssafy-mhk/e-ver
   script:
     - pnpm lint
     - pnpm tsc
