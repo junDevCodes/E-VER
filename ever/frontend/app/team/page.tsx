@@ -16,7 +16,7 @@ function GuestView({ onLogin }: { onLogin: () => void }) {
   return (
     <div className="flex flex-col items-center justify-center gap-8 px-6 py-20 text-center">
       <div className="space-y-3">
-        <p className="text-sm font-semibold tracking-[0.28em] text-tertiary">
+        <p className="text-base font-semibold tracking-[0.28em] text-tertiary">
           E-VER FOR BUSINESS
         </p>
         <h1 className="text-4xl font-black leading-tight text-ink-black">
@@ -59,8 +59,8 @@ function GuestView({ onLogin }: { onLogin: () => void }) {
             key={item.title}
             className="rounded-2xl border border-secondary/70 bg-white/90 px-5 py-5 text-left"
           >
-            <h3 className="text-sm font-bold text-ink-black">{item.title}</h3>
-            <p className="mt-1 text-sm leading-6 text-ink-black/55">
+            <h3 className="text-base font-bold text-ink-black">{item.title}</h3>
+            <p className="mt-1 text-base leading-6 text-ink-black/55">
               {item.desc}
             </p>
           </div>
@@ -104,7 +104,7 @@ function UserView({
 
   return (
     <div className="flex flex-col items-center justify-center gap-6 px-6 py-20 text-center">
-      <p className="text-sm font-semibold tracking-[0.28em] text-tertiary">
+      <p className="text-base font-semibold tracking-[0.28em] text-tertiary">
         VENDOR ONBOARDING
       </p>
       <h1 className="text-3xl font-black text-ink-black">
@@ -121,7 +121,7 @@ function UserView({
         <div className="rounded-2xl border border-secondary/70 bg-eggshell-white/80 p-6 text-left">
           <label
             htmlFor="brand-name"
-            className="text-sm font-bold text-ink-black"
+            className="text-base font-bold text-ink-black"
           >
             브랜드명
           </label>
@@ -132,12 +132,12 @@ function UserView({
             onChange={(e) => setBrandName(e.target.value)}
             placeholder="예: My Fashion Brand"
             maxLength={100}
-            className="mt-2 w-full rounded-xl border border-secondary bg-white px-4 py-3 text-sm text-ink-black outline-none focus:border-primary focus:ring-1 focus:ring-primary"
+            className="mt-2 w-full rounded-xl border border-secondary bg-white px-4 py-3 text-base text-ink-black outline-none focus:border-primary focus:ring-1 focus:ring-primary"
           />
         </div>
 
         {error && (
-          <p className="text-sm text-red-600">{error}</p>
+          <p className="text-base text-red-600">{error}</p>
         )}
 
         <button

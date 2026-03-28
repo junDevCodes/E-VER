@@ -110,7 +110,7 @@ export default function GarmentUploadForm() {
     <div className="flex flex-col gap-6 px-6 py-8 max-w-2xl mx-auto">
       {/* 헤더 */}
       <div>
-        <p className="text-sm font-semibold tracking-[0.28em] text-tertiary">
+        <p className="text-base font-semibold tracking-[0.28em] text-tertiary">
           NEW GARMENT
         </p>
         <h1 className="mt-1 text-2xl font-black text-ink-black">
@@ -129,7 +129,7 @@ export default function GarmentUploadForm() {
 
       {/* 에러 */}
       {error && (
-        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-600">
+        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-base text-red-600">
           {error}
         </div>
       )}
@@ -143,7 +143,7 @@ export default function GarmentUploadForm() {
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="예: 오버핏 맨투맨"
-              className="w-full rounded-lg border border-secondary/60 bg-white px-3 py-2.5 text-sm text-ink-black placeholder:text-ink-black/30 focus:outline-none focus:ring-2 focus:ring-primary/40"
+              className="w-full rounded-lg border border-secondary/60 bg-white px-3 py-2.5 text-base text-ink-black placeholder:text-ink-black/30 focus:outline-none focus:ring-2 focus:ring-primary/40"
             />
           </Field>
 
@@ -151,7 +151,7 @@ export default function GarmentUploadForm() {
             <select
               value={category}
               onChange={(e) => setCategory(e.target.value)}
-              className="w-full rounded-lg border border-secondary/60 bg-white px-3 py-2.5 text-sm text-ink-black focus:outline-none focus:ring-2 focus:ring-primary/40"
+              className="w-full rounded-lg border border-secondary/60 bg-white px-3 py-2.5 text-base text-ink-black focus:outline-none focus:ring-2 focus:ring-primary/40"
             >
               {GARMENT_CATEGORIES.map((c) => (
                 <option key={c.value} value={c.value}>
@@ -167,7 +167,7 @@ export default function GarmentUploadForm() {
               onChange={(e) => setDescription(e.target.value)}
               placeholder="의류에 대한 간단한 설명 (선택)"
               rows={3}
-              className="w-full rounded-lg border border-secondary/60 bg-white px-3 py-2.5 text-sm text-ink-black placeholder:text-ink-black/30 focus:outline-none focus:ring-2 focus:ring-primary/40 resize-none"
+              className="w-full rounded-lg border border-secondary/60 bg-white px-3 py-2.5 text-base text-ink-black placeholder:text-ink-black/30 focus:outline-none focus:ring-2 focus:ring-primary/40 resize-none"
             />
           </Field>
 
@@ -175,7 +175,7 @@ export default function GarmentUploadForm() {
             type="button"
             disabled={!name.trim() || submitting}
             onClick={handleCreateGarment}
-            className="mt-2 rounded-2xl bg-primary px-6 py-3 text-sm font-bold text-ink-black transition-colors hover:bg-tertiary hover:text-white disabled:opacity-40 disabled:cursor-not-allowed"
+            className="mt-2 rounded-2xl bg-primary px-6 py-3 text-base font-bold text-ink-black transition-colors hover:bg-tertiary hover:text-white disabled:opacity-40 disabled:cursor-not-allowed"
           >
             {submitting ? "생성 중..." : "다음: 이미지 업로드"}
           </button>
@@ -185,7 +185,7 @@ export default function GarmentUploadForm() {
       {/* Step 2: 이미지 업로드 */}
       {step === "images" && (
         <div className="flex flex-col gap-4 rounded-2xl border border-secondary/70 bg-white/90 p-6">
-          <p className="text-sm text-ink-black/60">
+          <p className="text-base text-ink-black/60">
             의류 이미지를 업로드하세요. 정면(front) 이미지는 필수입니다.
           </p>
 
@@ -193,7 +193,7 @@ export default function GarmentUploadForm() {
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            className="flex flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-secondary/60 bg-eggshell-white/40 py-10 text-sm text-ink-black/40 transition-colors hover:border-primary hover:text-ink-black/60"
+            className="flex flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-secondary/60 bg-eggshell-white/40 py-10 text-base text-ink-black/40 transition-colors hover:border-primary hover:text-ink-black/60"
           >
             <svg width="32" height="32" viewBox="0 0 24 24" fill="none" className="text-ink-black/30">
               <path d="M12 16V8m0 0l-3 3m3-3l3 3" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
@@ -237,7 +237,7 @@ export default function GarmentUploadForm() {
               type="button"
               onClick={handleUploadImages}
               disabled={submitting}
-              className="flex-1 rounded-2xl bg-primary px-6 py-3 text-sm font-bold text-ink-black transition-colors hover:bg-tertiary hover:text-white disabled:opacity-40 disabled:cursor-not-allowed"
+              className="flex-1 rounded-2xl bg-primary px-6 py-3 text-base font-bold text-ink-black transition-colors hover:bg-tertiary hover:text-white disabled:opacity-40 disabled:cursor-not-allowed"
             >
               {submitting
                 ? "업로드 중..."
@@ -261,14 +261,14 @@ export default function GarmentUploadForm() {
             <h2 className="text-xl font-black text-ink-black">
               의류 등록 완료
             </h2>
-            <p className="mt-2 text-sm text-ink-black/55">
+            <p className="mt-2 text-base text-ink-black/55">
               3D 모델 생성이 요청되었습니다. 파이프라인 진행 상태는 의류 목록에서 확인할 수 있습니다.
             </p>
           </div>
           <button
             type="button"
             onClick={() => router.push("/team/garments")}
-            className="rounded-2xl bg-primary px-8 py-3 text-sm font-bold text-ink-black transition-colors hover:bg-tertiary hover:text-white"
+            className="rounded-2xl bg-primary px-8 py-3 text-base font-bold text-ink-black transition-colors hover:bg-tertiary hover:text-white"
           >
             의류 목록으로
           </button>
@@ -291,7 +291,7 @@ function Field({
 }) {
   return (
     <label className="flex flex-col gap-1.5">
-      <span className="text-sm font-semibold text-ink-black">
+      <span className="text-base font-semibold text-ink-black">
         {label}
         {required && <span className="ml-0.5 text-red-400">*</span>}
       </span>

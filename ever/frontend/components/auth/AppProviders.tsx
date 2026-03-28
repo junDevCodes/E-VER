@@ -2,7 +2,13 @@
 
 import { type ReactNode } from "react";
 import { AuthProvider } from "@/components/auth/AuthProvider";
+import GlobalRoutePrefetch from "@/components/common/GlobalRoutePrefetch";
 
 export function AppProviders({ children }: { children: ReactNode }) {
-  return <AuthProvider>{children}</AuthProvider>;
+  return (
+    <AuthProvider>
+      <GlobalRoutePrefetch />
+      {children}
+    </AuthProvider>
+  );
 }

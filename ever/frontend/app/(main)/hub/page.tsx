@@ -5,7 +5,7 @@ export default function HubPage() {
     <div className="h-full overflow-y-auto">
       <div className="mx-auto max-w-4xl px-6 py-12">
         <div className="mb-8 space-y-2">
-          <p className="text-sm font-semibold tracking-[0.28em] text-tertiary">
+          <p className="text-base font-semibold tracking-[0.28em] text-tertiary">
             E-VER HUB
           </p>
           <h1 className="text-3xl font-black text-ink-black">

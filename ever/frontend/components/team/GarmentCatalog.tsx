@@ -101,7 +101,7 @@ export default function GarmentCatalog() {
       {/* 헤더 */}
       <div className="flex items-end justify-between gap-4 flex-wrap">
         <div>
-          <p className="text-sm font-semibold tracking-[0.28em] text-tertiary">
+          <p className="text-base font-semibold tracking-[0.28em] text-tertiary">
             GARMENTS
           </p>
           <h1 className="mt-1 text-2xl font-black text-ink-black">
@@ -110,7 +110,7 @@ export default function GarmentCatalog() {
         </div>
         <Link
           href="/team/garments/new"
-          className="rounded-2xl bg-primary px-6 py-3 text-sm font-bold text-ink-black transition-colors hover:bg-tertiary hover:text-white"
+          className="rounded-2xl bg-primary px-6 py-3 text-base font-bold text-ink-black transition-colors hover:bg-tertiary hover:text-white"
         >
           + 의류 등록
         </Link>
@@ -124,7 +124,7 @@ export default function GarmentCatalog() {
             setCategory(e.target.value);
             setPage(1);
           }}
-          className="rounded-lg border border-secondary/60 bg-white px-3 py-2 text-sm text-ink-black focus:outline-none focus:ring-2 focus:ring-primary/40"
+          className="rounded-lg border border-secondary/60 bg-white px-3 py-2 text-base text-ink-black focus:outline-none focus:ring-2 focus:ring-primary/40"
         >
           <option value="">전체 카테고리</option>
           {GARMENT_CATEGORIES.map((c) => (
@@ -141,13 +141,13 @@ export default function GarmentCatalog() {
             setSearch(e.target.value);
             setPage(1);
           }}
-          className="rounded-lg border border-secondary/60 bg-white px-3 py-2 text-sm text-ink-black placeholder:text-ink-black/30 focus:outline-none focus:ring-2 focus:ring-primary/40 flex-1 min-w-[180px]"
+          className="rounded-lg border border-secondary/60 bg-white px-3 py-2 text-base text-ink-black placeholder:text-ink-black/30 focus:outline-none focus:ring-2 focus:ring-primary/40 flex-1 min-w-[180px]"
         />
       </div>
 
       {/* 에러 */}
       {error && (
-        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-600">
+        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-base text-red-600">
           {error}
         </div>
       )}
@@ -163,12 +163,12 @@ export default function GarmentCatalog() {
       {!loading && !error && items.length === 0 && (
         <div className="flex flex-col items-center gap-4 py-16 text-center">
           <div className="text-4xl">👗</div>
-          <p className="text-ink-black/50 text-sm">
+          <p className="text-ink-black/50 text-base">
             등록된 의류가 없습니다.
           </p>
           <Link
             href="/team/garments/new"
-            className="rounded-xl bg-primary/20 px-5 py-2.5 text-sm font-semibold text-tertiary transition-colors hover:bg-primary/30"
+            className="rounded-xl bg-primary/20 px-5 py-2.5 text-base font-semibold text-tertiary transition-colors hover:bg-primary/30"
           >
             첫 의류 등록하기
           </Link>
@@ -198,18 +198,18 @@ export default function GarmentCatalog() {
                 type="button"
                 disabled={page <= 1}
                 onClick={() => setPage((p) => p - 1)}
-                className="rounded-lg border border-secondary/60 px-3 py-1.5 text-sm font-semibold text-ink-black/60 disabled:opacity-30 hover:bg-primary/10 transition-colors"
+                className="rounded-lg border border-secondary/60 px-3 py-1.5 text-base font-semibold text-ink-black/60 disabled:opacity-30 hover:bg-primary/10 transition-colors"
               >
                 이전
               </button>
-              <span className="text-sm text-ink-black/60">
+              <span className="text-base text-ink-black/60">
                 {page} / {pages}
               </span>
               <button
                 type="button"
                 disabled={page >= pages}
                 onClick={() => setPage((p) => p + 1)}
-                className="rounded-lg border border-secondary/60 px-3 py-1.5 text-sm font-semibold text-ink-black/60 disabled:opacity-30 hover:bg-primary/10 transition-colors"
+                className="rounded-lg border border-secondary/60 px-3 py-1.5 text-base font-semibold text-ink-black/60 disabled:opacity-30 hover:bg-primary/10 transition-colors"
               >
                 다음
               </button>
@@ -245,7 +245,7 @@ function GarmentCard({
       </div>
 
       {item.description && (
-        <p className="text-sm text-ink-black/55 line-clamp-2">
+        <p className="text-base text-ink-black/55 line-clamp-2">
           {item.description}
         </p>
       )}

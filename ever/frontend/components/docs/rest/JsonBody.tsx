@@ -48,8 +48,8 @@ function NumberInput({
         }
       }}
       onBlur={() => setDisplay(null)}
-      className="bg-primary text-eggshell-white px-3 py-1 rounded text-sm font-semibold leading-4 outline-none border border-transparent focus:border-primary transition-colors w-auto min-w-[60px]"
-      style={{ width: `${Math.max(inputValue.length + 1, 4)}ch` }}
+      className="bg-primary text-eggshell-white px-4 py-1.5 rounded text-base font-semibold leading-4 outline-none border border-transparent focus:border-primary transition-colors w-auto min-w-[88px]"
+      style={{ width: `${Math.max(inputValue.length + 3, 6)}ch` }}
     />
   );
 }
@@ -70,8 +70,8 @@ function PrimitiveEditor({
           type="text"
           value={value}
           onChange={(e) => onChange(e.target.value)}
-          className="bg-tertiary text-eggshell-white px-3 py-1 rounded text-sm font-semibold leading-4 outline-none border border-transparent focus:border-primary transition-colors w-auto min-w-[60px]"
-          style={{ width: `${Math.max(value.length + 1, 4)}ch` }}
+          className="bg-tertiary text-eggshell-white px-4 py-1.5 rounded text-base font-semibold leading-4 outline-none border border-transparent focus:border-primary transition-colors w-auto min-w-[88px]"
+          style={{ width: `${Math.max(value.length + 3, 6)}ch` }}
         />
         &quot;
       </span>
@@ -86,7 +86,7 @@ function PrimitiveEditor({
     <button
       type="button"
       onClick={() => onChange(!value)}
-      className={`px-3 py-1 rounded text-sm font-semibold leading-4 transition-colors cursor-pointer ${
+      className={`px-3 py-1 rounded text-base font-semibold leading-4 transition-colors cursor-pointer ${
         value
           ? "bg-emerald-500 hover:bg-emerald-600 text-white"
           : "bg-red-400 hover:bg-red-500 text-white"
@@ -211,17 +211,33 @@ function ArrayBlock({
         <span className="text-ink-black font-bold leading-4">,</span>
       )}
       <button
+        type="button"
         onClick={() => add(i)}
-        className="w-6 h-6 ml-2 bg-ink-black/60 hover:bg-ink-black text-eggshell-white rounded flex items-center justify-center transition-colors text-sm font-bold leading-none"
+        className="w-6 h-6 ml-2 bg-ink-black/60 hover:bg-ink-black text-eggshell-white rounded flex items-center justify-center transition-colors text-base font-bold leading-none"
         title="아이템 추가"
+        aria-label="아이템 추가"
       >
-        +
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 16 16"
+          className="h-3.5 w-3.5"
+          fill="none"
+        >
+          <path
+            d="M8 3.25v9.5M3.25 8h9.5"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+          />
+        </svg>
       </button>
       {value.length > 1 && (
         <button
+          type="button"
           onClick={() => remove(i)}
-          className="w-6 h-6 ml-2 bg-red-400/60 hover:bg-red-500 text-white rounded flex items-center justify-center transition-colors text-sm font-bold leading-none"
+          className="w-6 h-6 ml-2 bg-red-400/60 hover:bg-red-500 text-white rounded flex items-center justify-center transition-colors text-base font-bold leading-none"
           title="아이템 삭제"
+          aria-label="아이템 삭제"
         >
           -
         </button>
@@ -263,7 +279,7 @@ export default function JsonBody({
   return (
     <div className="flex flex-col gap-4">
       <h3 className="text-2xl font-bold text-ink-black font-sans">Body</h3>
-      <div className="w-full bg-eggshell-white/50 border border-ink-black/15 rounded-lg p-6 flex flex-col font-d2coding text-sm leading-4 overflow-x-auto">
+      <div className="w-full bg-eggshell-white/50 border border-ink-black/15 rounded-lg p-6 flex flex-col font-d2coding text-base leading-4 overflow-x-auto">
         <ValueRenderer value={value} onChange={onChange} />
       </div>
     </div>

@@ -30,7 +30,7 @@ export default function BodyTable({ rows, files, onFileChange }: BodyTableProps)
     <div className="flex flex-col gap-4">
       <h3 className="text-2xl font-bold text-ink-black font-sans">Body</h3>
 
-      <table className="w-full border-collapse border border-ink-black/15 text-sm text-ink-black">
+      <table className="w-full border-collapse border border-ink-black/15 text-base text-ink-black">
         <thead>
           <tr className="bg-eggshell-white/50">
             <th className="border border-ink-black/15 px-4 py-4 text-center font-bold">Key</th>

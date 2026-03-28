@@ -54,7 +54,7 @@ export default function BrandList() {
 
   if (error) {
     return (
-      <div className="rounded-2xl border border-red-200 bg-red-50 px-6 py-8 text-center text-sm text-red-600">
+      <div className="rounded-2xl border border-red-200 bg-red-50 px-6 py-8 text-center text-base text-red-600">
         {error}
       </div>
     );
@@ -66,7 +66,7 @@ export default function BrandList() {
         <p className="text-base font-bold text-ink-black/60">
           아직 등록된 업체가 없습니다
         </p>
-        <p className="mt-2 text-sm text-ink-black/40">
+        <p className="mt-2 text-base text-ink-black/40">
           업체 등록은 TEAM 포털에서 진행할 수 있습니다.
         </p>
       </div>
@@ -103,14 +103,14 @@ export default function BrandList() {
                 href={brand.website_url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="mt-1 block truncate text-sm text-tertiary hover:underline"
+                className="mt-1 block truncate text-base text-tertiary hover:underline"
               >
                 {brand.website_url.replace(/^https?:\/\//, "")}
               </a>
             )}
 
             {brand.contact_email && (
-              <p className="mt-1 truncate text-sm text-ink-black/50">
+              <p className="mt-1 truncate text-base text-ink-black/50">
                 {brand.contact_email}
               </p>
             )}
