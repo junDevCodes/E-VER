@@ -1,7 +1,14 @@
+import {
+  EverClient,
+  DEFAULT_EVER_API_BASE_URL,
+  type BodyPreset as SdkBodyPreset,
+  type GarmentSummary as SdkGarmentSummary,
+} from '@ssafy-mhk/e-ver';
 import { getStoredAccessToken } from '@/lib/ar/authStorage';
 
 const CONFIGURED_API_BASE = process.env.NEXT_PUBLIC_EVER_API_BASE_URL?.replace(/\/$/, '');
-const API_BASE = CONFIGURED_API_BASE ?? '/api/v1';
+const API_BASE = CONFIGURED_API_BASE || DEFAULT_EVER_API_BASE_URL;
+const everClient = new EverClient();
 
 export type PipelineStage =
   | 'UPLOADED'
@@ -269,6 +276,47 @@ function normalizeBodyPreset(data: BodyPresetApiItem): BodyPresetSummary {
   };
 }
 
+function normalizeSdkBodyPreset(data: SdkBodyPreset): BodyPresetSummary {
+  return {
+    id: data.id,
+    presetId: data.preset_id,
+    baseGender: normalizeBodyPresetGender(data.base_gender),
+    sizeBand: data.size_band,
+    upperBodySilhouette: data.upper_body_silhouette,
+    torsoOrPelvisProfile: data.torso_or_pelvis_profile,
+    modelUrl: resolveApiAssetUrl(data.model_url),
+    heightCm: normalizeOptionalNumber(data.height_cm),
+    chestCm: normalizeOptionalNumber(data.chest_cm),
+    waistCm: normalizeOptionalNumber(data.waist_cm),
+    hipCm: normalizeOptionalNumber(data.hip_cm),
+    shoulderWidthCm: normalizeOptionalNumber(data.shoulder_width_cm),
+    armLengthCm: normalizeOptionalNumber(data.arm_length_cm),
+    inseamCm: normalizeOptionalNumber(data.inseam_cm),
+    torsoLengthCm: normalizeOptionalNumber(data.torso_length_cm),
+    neckToHipCm: normalizeOptionalNumber(data.neck_to_hip_cm),
+  };
+}
+
+function normalizeSdkGarment(item: SdkGarmentSummary): GarmentApiItem {
+  return {
+    id: item.id,
+    name: item.name,
+    category: item.category,
+    occlusion_hint: item.occlusion_hint,
+    description: item.description,
+    scale_hint: null,
+    stage: item.asset_status,
+    status: item.asset_status,
+    asset_status: item.asset_status,
+    original_image_url: null,
+    thumbnail_url: item.thumbnail_url,
+    mesh_url: item.model_url,
+    rigged_glb_url: item.model_url,
+    glb_url: item.model_url,
+    model_url: item.model_url,
+  };
+}
+
 function normalizeAuthTokens(data: AuthTokensApiResponse): AuthTokens {
   return {
     accessToken: data.access_token,
@@ -302,20 +350,12 @@ async function readErrorMessage(
 
 /** 의류 목록 조회 */
 export async function fetchGarments(): Promise<GarmentApiItem[]> {
-  const response = await fetchApiResponse('/garment/', {
-    cache: 'no-store',
-  });
-
-  if (!response.ok) {
+  try {
+    const data = await everClient.listGarments();
+    return data.items.map(normalizeSdkGarment);
+  } catch {
     throw new Error('의류 목록을 불러오지 못했습니다.');
   }
-
-  const data = (await response.json()) as GarmentListResponse | GarmentApiItem[];
-  if (Array.isArray(data)) {
-    return data;
-  }
-
-  return Array.isArray(data.items) ? data.items : [];
 }
 
 /** 의류 파이프라인 상태 조회 */
@@ -401,7 +441,7 @@ export function resolveApiAssetUrl(assetPath?: string | null): string {
     return normalizedPath;
   }
 
-  return `${API_BASE}${normalizedPath}`;
+  return everClient.resolveAssetUrl(normalizedPath) ?? normalizedPath;
 }
 
 /** 바디 프리셋 목록을 조회한다. */
@@ -409,23 +449,22 @@ export async function fetchBodyPresets(
   gender?: BodyPresetGender,
   signal?: AbortSignal,
 ): Promise<BodyPresetSummary[]> {
-  const params = new URLSearchParams();
-  if (gender) {
-    params.set('gender', gender);
+  if (signal?.aborted) {
+    throw new DOMException('바디 프리셋 조회가 중단되었습니다.', 'AbortError');
   }
 
-  const query = params.size > 0 ? `?${params.toString()}` : '';
-  const response = await fetchApiResponse(`/body-presets/${query}`, {
-    cache: 'no-store',
-    signal,
-  });
-
-  if (!response.ok) {
+  try {
+    const data = await everClient.listBodyPresets(gender);
+    if (signal?.aborted) {
+      throw new DOMException('바디 프리셋 조회가 중단되었습니다.', 'AbortError');
+    }
+    return data.map(normalizeSdkBodyPreset);
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') {
+      throw error;
+    }
     throw new Error('바디 프리셋 목록을 불러오지 못했습니다.');
   }
-
-  const data = (await response.json()) as BodyPresetApiItem[];
-  return data.map(normalizeBodyPreset);
 }
 
 /** 측정값에 가장 가까운 바디 프리셋을 조회한다. */
@@ -433,18 +472,22 @@ export async function matchBodyPreset(
   payload: BodyPresetMatchRequest,
   signal?: AbortSignal,
 ): Promise<BodyPresetSummary> {
-  const response = await fetchApiResponse('/body-presets/match', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-    signal,
-  });
-
-  if (!response.ok) {
-    throw new Error('바디 프리셋 매칭에 실패했습니다.');
+  if (signal?.aborted) {
+    throw new DOMException('바디 프리셋 매칭이 중단되었습니다.', 'AbortError');
   }
 
-  return normalizeBodyPreset((await response.json()) as BodyPresetApiItem);
+  try {
+    const data = await everClient.matchBodyPreset(payload);
+    if (signal?.aborted) {
+      throw new DOMException('바디 프리셋 매칭이 중단되었습니다.', 'AbortError');
+    }
+    return normalizeSdkBodyPreset(data);
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') {
+      throw error;
+    }
+    throw new Error('바디 프리셋 매칭에 실패했습니다.');
+  }
 }
 
 /** 의류 업로드 (이름 + 이미지) */

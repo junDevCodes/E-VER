@@ -7,6 +7,7 @@ import type { NormalizedLandmark } from '@mediapipe/tasks-vision';
 import { useEffect, useRef, type MutableRefObject } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
+import { landmarkToThreePosition } from '@ssafy-mhk/e-ver';
 import { createBodyColliders } from '@/lib/ar/physics/bodyColliders';
 import {
   type ClothSimulationContext,
@@ -25,7 +26,6 @@ import {
   getAverageWorldScale,
   inverseSkinnedPositionToBind,
 } from '@/lib/ar/physics/skinning';
-import { landmarkToThreePosition } from '@/lib/ar/pose/coordinateTransform';
 import type { ClothParams } from '@/types/physics';
 
 interface ClothPhysicsEffectProps {

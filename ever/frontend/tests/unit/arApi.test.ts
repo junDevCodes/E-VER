@@ -75,6 +75,13 @@ describe('resolveApiAssetUrl', () => {
       '/static/rigged/sample.glb',
     );
   });
+
+  it('일반 API 에셋 경로는 SDK 기본 서버 주소를 붙인다', async () => {
+    const { resolveApiAssetUrl } = await import('@/lib/ar/api');
+    expect(resolveApiAssetUrl('/uploads/garment/model.glb')).toBe(
+      'http://localhost:8000/uploads/garment/model.glb',
+    );
+  });
 });
 
 describe('fetchGarments', () => {
@@ -82,22 +89,53 @@ describe('fetchGarments', () => {
     vi.restoreAllMocks();
   });
 
-  it('배열 응답을 그대로 반환한다', async () => {
-    const garments = [{ id: '1', name: 'T-Shirt' }];
-    globalThis.fetch = mockFetch(garments);
+  it('SDK 클라이언트 응답을 기존 GarmentApiItem 형태로 정규화한다', async () => {
+    globalThis.fetch = mockFetch({
+      items: [
+        {
+          id: '1',
+          brand_id: 'b1',
+          name: 'T-Shirt',
+          category: 'top',
+          occlusion_hint: 'upper_body',
+          description: 'basic tee',
+          material: null,
+          price: null,
+          external_url: null,
+          thumbnail_url: '/thumb.png',
+          model_url: '/model.glb',
+          asset_status: 'ready',
+          is_active: true,
+          created_at: '2026-01-01T00:00:00Z',
+          updated_at: '2026-01-01T00:00:00Z',
+        },
+      ],
+      total: 1,
+      page: 1,
+      size: 20,
+    });
 
     const { fetchGarments } = await import('@/lib/ar/api');
     const result = await fetchGarments();
-    expect(result).toEqual(garments);
-  });
-
-  it('items 필드가 있는 객체 응답을 처리한다', async () => {
-    const garments = [{ id: '1', name: 'T-Shirt' }];
-    globalThis.fetch = mockFetch({ items: garments });
-
-    const { fetchGarments } = await import('@/lib/ar/api');
-    const result = await fetchGarments();
-    expect(result).toEqual(garments);
+    expect(result).toEqual([
+      {
+        id: '1',
+        name: 'T-Shirt',
+        category: 'top',
+        occlusion_hint: 'upper_body',
+        description: 'basic tee',
+        scale_hint: null,
+        stage: 'ready',
+        status: 'ready',
+        asset_status: 'ready',
+        original_image_url: null,
+        thumbnail_url: 'http://localhost:8000/thumb.png',
+        mesh_url: 'http://localhost:8000/model.glb',
+        rigged_glb_url: 'http://localhost:8000/model.glb',
+        glb_url: 'http://localhost:8000/model.glb',
+        model_url: 'http://localhost:8000/model.glb',
+      },
+    ]);
   });
 
   it('응답이 실패하면 에러를 던진다', async () => {
@@ -259,7 +297,7 @@ describe('matchBodyPreset', () => {
     const result = await matchBodyPreset({ gender: 'male', height_cm: 175 });
     expect(result.presetId).toBe('male_M_balanced_balanced');
     expect(result.baseGender).toBe('male');
-    expect(result.modelUrl).toBe('/assets/body-presets/male_M.glb');
+    expect(result.modelUrl).toBe('http://localhost:8000/assets/body-presets/male_M.glb');
   });
 });
 

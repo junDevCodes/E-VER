@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { computeGarmentScale } from '@/lib/ar/measurement/garmentScaler';
+import { computeGarmentScale } from '@ssafy-mhk/e-ver';
 import { createMeasurements } from '@general/fixtures';
 
 describe('garmentScaler', () => {

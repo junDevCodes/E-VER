@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { createHumanoidBoneBindings } from '@/lib/ar/avatar/humanoidBindings';
+import { createHumanoidBoneBindings } from '@ssafy-mhk/e-ver';
 
 describe('humanoidBindings', () => {
   it('정규화된 humanoid 본을 표준 바인딩 맵으로 변환해야 한다', () => {

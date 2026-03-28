@@ -27,7 +27,7 @@ function getErrorMessage(error: unknown, fallback: string): string {
  * For backward compatibility, a plain `string` baseUrl is still accepted.
  */
 export function useEverGeneration(options?: string | EverClientOptions) {
-  const client = useMemo(() => new EverClient(options ?? "/api/v1"), [options]);
+  const client = useMemo(() => new EverClient(options), [options]);
 
   const [status, setStatus] = useState<GenerationStatus>("idle");
   const [resultUrl, setResultUrl] = useState<string | null>(null);

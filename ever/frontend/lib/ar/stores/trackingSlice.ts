@@ -1,8 +1,8 @@
 /** 웹캠 및 포즈 추적 상태 슬라이스. */
 import type { NormalizedLandmark } from '@mediapipe/tasks-vision';
 import type { StateCreator } from 'zustand';
+import { createInitialTrackingRuntimeState } from '@ssafy-mhk/e-ver';
 
-import { createInitialTrackingRuntimeState } from '@/lib/ar/tracking/trackingState';
 import type { SilhouetteWidths } from '@/types/ar-measurement';
 import type { PoseRig } from '@/types/pose';
 import type { TrackingQuality } from '@/types/tracking';
