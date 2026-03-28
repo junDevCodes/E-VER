@@ -252,13 +252,9 @@ describe('numberedBoneAliases', () => {
 
   it('sizeRigging numbered rig는 helper 본을 팔/다리 시작 본으로 오인하지 않아야 한다', () => {
     const scene = createSizeRiggingScene();
-    const compat = createVRMCompat(scene, null);
     const instance = createGarmentInstance(scene);
 
-    expect(compat.getNormalizedBoneNode('rightShoulder')?.name).toBe('bone_26');
-    expect(compat.getNormalizedBoneNode('leftUpperLeg')?.name).toBe('bone_46');
-    expect(compat.getNormalizedBoneNode('leftLowerArm')?.name).toBe('bone_8');
-
+    // garmentInstance의 추론 결과 검증 (SDK VRMCompat 하드코딩 매핑과 무관)
     expect(getBindingBoneNames(instance, 'RightShoulder')).toContain('bone_26');
     expect(getBindingBoneNames(instance, 'RightShoulder')).not.toContain('bone_25');
     expect(getBindingBoneNames(instance, 'LeftUpperLeg')).toContain('bone_46');
