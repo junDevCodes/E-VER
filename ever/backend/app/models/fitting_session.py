@@ -96,12 +96,6 @@ class FittingSession(Base):
         DateTime(timezone=True),
     )
 
-    # Phase 8: 개인화 파이프라인
-    viewer_token_hash: Mapped[str | None] = mapped_column(String(64))
-    retention_expires_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True),
-    )
-
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=lambda: datetime.now(timezone.utc),
@@ -133,8 +127,4 @@ class FittingSession(Base):
         back_populates="session",
         cascade="all, delete-orphan",
         foreign_keys="[BodyMeasurement.session_id]",
-    )
-    artifacts: Mapped[list["FittingSessionArtifact"]] = relationship(  # noqa: F821
-        back_populates="fitting_session",
-        cascade="all, delete-orphan",
     )

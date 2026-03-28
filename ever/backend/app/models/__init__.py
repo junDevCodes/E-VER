@@ -7,8 +7,8 @@ from app.models.brand import Brand
 from app.models.favorite import favorites
 from app.models.fit_evaluation import FitEvaluation
 from app.models.fitting_session import FittingSession
-from app.models.fitting_session_artifact import FittingSessionArtifact
 from app.models.garment import Garment
+from app.models.garment_generated_artifact import GarmentGeneratedArtifact
 from app.models.pipeline_job import PipelineJob
 from app.models.garment_image import GarmentImage
 from app.models.garment_size import GarmentSize
@@ -29,8 +29,8 @@ __all__ = [
     "favorites",
     "FitEvaluation",
     "FittingSession",
-    "FittingSessionArtifact",
     "Garment",
+    "GarmentGeneratedArtifact",
     "PipelineJob",
     "GarmentImage",
     "GarmentSize",

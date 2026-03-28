@@ -82,6 +82,7 @@ class Garment(Base):
         default="uploaded",
     )
     asset_error_message: Mapped[str | None] = mapped_column(Text)
+    fit_model_gender: Mapped[str | None] = mapped_column(String(10))
     pipeline_retry_count: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default="0",
     )

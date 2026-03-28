@@ -28,10 +28,16 @@ THUMBNAIL_ASSETS_DIR = ASSETS_DIR / "thumbnails"
 MEASUREMENT_DIR = PROJECT_ROOT / "measurement"
 BODY_PRESET_ASSETS_DIR = ASSETS_DIR / "body-presets"
 
-# Phase 8: 개인화 파이프라인 산출물 — /data/assets 밖에 격리
-PRIVATE_FITTING_SESSION_DIR = _resolve_path_from_env(
-    "PRIVATE_FITTING_SESSION_DIR",
-    PROJECT_ROOT / "data" / "private-fitting",
+# 카탈로그 고정모델 파이프라인 산출물
+CATALOG_GENERATED_DIR = _resolve_path_from_env(
+    "CATALOG_GENERATED_DIR",
+    ASSETS_DIR / "catalog-generated",
+)
+
+# 고정 모델 사진 디렉토리
+FIXED_MODEL_DIR = _resolve_path_from_env(
+    "FIXED_MODEL_DIR",
+    ASSETS_DIR / "models",
 )
 
 # 내부 에셋 랩 — /data/assets 밖에 격리
@@ -51,7 +57,8 @@ def ensure_directories() -> None:
         GARMENTS_ASSETS_DIR,
         THUMBNAIL_ASSETS_DIR,
         BODY_PRESET_ASSETS_DIR,
-        PRIVATE_FITTING_SESSION_DIR,
+        CATALOG_GENERATED_DIR,
+        FIXED_MODEL_DIR,
         INTERNAL_ASSET_LAB_DIR,
         INTERNAL_ASSET_LAB_JOBS_DIR,
     ):
@@ -148,10 +155,26 @@ class Settings(BaseSettings):
     rigging_scan_interval_seconds: int = 60
     pipeline_max_retries: int = 3
 
-    # --- Phase 8: 개인화 파이프라인 ---
-    personal_vton_pipeline_enabled: bool = False
-    fitting_session_retention_hours: int = 24
-    fitting_session_cleanup_interval_seconds: int = 3600
+    # --- 카탈로그 고정모델 파이프라인 ---
+    catalog_fixed_model_pipeline_enabled: bool = False
+    # 고정 모델 사진 + 체형 (남자)
+    fixed_model_male_image: str = "male_default.png"
+    fixed_model_male_height_cm: float = 180.0
+    fixed_model_male_weight_kg: float = 75.0
+    # 고정 모델 사진 + 체형 (여자)
+    fixed_model_female_image: str = "female_default.png"
+    fixed_model_female_height_cm: float = 165.0
+    fixed_model_female_weight_kg: float = 55.0
+    # VTON 해상도 (3:4 비율 2배)
+    catalog_vton_width: int = 1536
+    catalog_vton_height: int = 2048
+    # Trellis 카탈로그 전용 파라미터
+    catalog_trellis_steps: int = 20
+    catalog_trellis_decimation_target: int = 1000000
+    catalog_trellis_texture_size: int = 2048
+    catalog_trellis_remesh: bool = True
+    # 사이즈별 병렬 동시성 제한
+    catalog_size_concurrency: int = 3
 
     # --- 내부 에셋 랩 ---
     internal_asset_lab_enabled: bool = False
