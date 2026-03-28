@@ -67,7 +67,7 @@ groups:
           service: node-exporter
         annotations:
           summary: "Host CPU usage is above 90%"
-          description: "CPU usage has been above 90% for more than 5 minutes. Current value: {{ $values.B }}%"
+          description: "CPU usage has been above 90% for more than 5 minutes. Current value: {{ humanize $values.B }}"
 
       # ── Memory Usage > 85% ──
       - uid: ever-alert-memory-high
@@ -106,7 +106,7 @@ groups:
           service: node-exporter
         annotations:
           summary: "Host memory usage is above 85%"
-          description: "Memory usage has been above 85% for more than 5 minutes. Current value: {{ $values.A }}%"
+          description: "Memory usage has been above 85% for more than 5 minutes. Current value: {{ humanize $values.A }}"
 
       # ── PostgreSQL Active Connections > 80% of max ──
       - uid: ever-alert-pg-connections-high
@@ -145,7 +145,7 @@ groups:
           service: postgresql
         annotations:
           summary: "PostgreSQL connection usage is above 80%"
-          description: "Active connections exceed 80% of max_connections for more than 5 minutes. Current value: {{ $values.A }}%"
+          description: "Active connections exceed 80% of max_connections for more than 5 minutes. Current value: {{ humanize $values.A }}"
 
       # ── Redis Memory Usage > 70% of max ──
       - uid: ever-alert-redis-memory-high
@@ -158,7 +158,7 @@ groups:
               to: 0
             datasourceUid: prometheus
             model:
-              expr: "redis_memory_used_bytes{job=\"redis\"} / redis_memory_max_bytes{job=\"redis\"}"
+              expr: "redis_memory_used_bytes{job=\"redis\"} / clamp_min(redis_memory_max_bytes{job=\"redis\"}, 1)"
               refId: A
               intervalMs: 15000
               maxDataPoints: 43200
@@ -184,4 +184,4 @@ groups:
           service: redis
         annotations:
           summary: "Redis memory usage is above 70%"
-          description: "Redis memory usage has been above 70% of maxmemory for more than 5 minutes. Current value: {{ $values.A }}%"
+          description: "Redis memory usage has been above 70% of maxmemory for more than 5 minutes. Current value: {{ humanize $values.A }}"

@@ -120,7 +120,7 @@ app = FastAPI(
 # instrument()로 HTTP 요청 자동 계측, expose()는 사용하지 않고 아래 커스텀 엔드포인트 사용
 # → uvicorn --workers N 환경에서 PROMETHEUS_MULTIPROC_DIR를 통한 멀티프로세스 안전 수집
 Instrumentator(
-    excluded_handlers=["/health", "/api/v1/docs", "/api/v1/redoc", "/api/v1/openapi.json"],
+    excluded_handlers=["/health", "/api/v1/docs", "/api/v1/redoc", "/api/v1/openapi.json", "/api/v1/metrics"],
 ).instrument(app)
 
 # ── 비즈니스 커스텀 메트릭 ──

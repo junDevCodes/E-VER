@@ -72,11 +72,11 @@ validate_with_jq() {
 }
 
 validate_with_python() {
-  python -c "
-import json, sys
+  DASHBOARD="$DASHBOARD" python -c "
+import json, sys, os
 
 try:
-    with open('$DASHBOARD', 'r', encoding='utf-8') as f:
+    with open(os.environ['DASHBOARD'], 'r', encoding='utf-8') as f:
         db = json.load(f)
 except (json.JSONDecodeError, FileNotFoundError) as e:
     print(f'ERROR: {e}', file=sys.stderr)
@@ -116,7 +116,7 @@ if conflicts:
             seen.add(c)
     sys.exit(1)
 
-print(f'OK: No gridPos conflicts in $DASHBOARD')
+print(f'OK: No gridPos conflicts in ' + os.environ['DASHBOARD'])
 sys.exit(0)
 "
 }
@@ -129,11 +129,11 @@ elif command -v python &>/dev/null; then
 elif command -v python3 &>/dev/null; then
   # Replace python with python3 in the function
   validate_with_python() {
-    python3 -c "
-import json, sys
+    DASHBOARD="$DASHBOARD" python3 -c "
+import json, sys, os
 
 try:
-    with open('$DASHBOARD', 'r', encoding='utf-8') as f:
+    with open(os.environ['DASHBOARD'], 'r', encoding='utf-8') as f:
         db = json.load(f)
 except (json.JSONDecodeError, FileNotFoundError) as e:
     print(f'ERROR: {e}', file=sys.stderr)
@@ -170,7 +170,7 @@ if conflicts:
             seen.add(c)
     sys.exit(1)
 
-print(f'OK: No gridPos conflicts in $DASHBOARD')
+print(f'OK: No gridPos conflicts in ' + os.environ['DASHBOARD'])
 sys.exit(0)
 "
   }
