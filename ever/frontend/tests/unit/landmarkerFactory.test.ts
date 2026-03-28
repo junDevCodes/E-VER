@@ -8,7 +8,7 @@ import {
   MODEL_ASSET_PATHS,
   POSE_DETECTION_INTERVAL,
   WASM_FILES_URL,
-} from '@/lib/ar/pose/landmarkerFactory';
+} from '@ssafy-mhk/e-ver';
 
 // === MediaPipe Landmarker 팩토리 테스트 ===
 

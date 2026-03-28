@@ -1,0 +1,122 @@
+"use client";
+
+import { useEffect, useState } from "react";
+
+const API_BASE =
+  process.env.NEXT_PUBLIC_EVER_API_BASE_URL?.replace(/\/+$/, "") ?? "";
+
+interface Brand {
+  id: string;
+  name: string;
+  logo_url: string | null;
+  website_url: string | null;
+  contact_email: string | null;
+  is_active: boolean;
+  created_at: string;
+}
+
+/** 공개 업체 목록 — 비인증 접근 가능 */
+export default function BrandList() {
+  const [brands, setBrands] = useState<Brand[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    (async () => {
+      try {
+        const res = await fetch(`${API_BASE}/brands`, {
+          signal: controller.signal,
+        });
+        if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+        const data: Brand[] = await res.json();
+        setBrands(data.filter((b) => b.is_active)); // eslint-disable-line react-hooks/set-state-in-effect
+        setError(null); // eslint-disable-line react-hooks/set-state-in-effect
+      } catch (err) {
+        if ((err as Error).name === "AbortError") return;
+        setError("업체 목록을 불러오지 못했습니다."); // eslint-disable-line react-hooks/set-state-in-effect
+      } finally {
+        setLoading(false); // eslint-disable-line react-hooks/set-state-in-effect
+      }
+    })();
+
+    return () => controller.abort();
+  }, []);
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center py-20">
+        <div className="h-8 w-8 animate-spin rounded-full border-4 border-secondary border-t-primary" />
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="rounded-2xl border border-red-200 bg-red-50 px-6 py-8 text-center text-base text-red-600">
+        {error}
+      </div>
+    );
+  }
+
+  if (brands.length === 0) {
+    return (
+      <div className="rounded-2xl border border-secondary/70 bg-eggshell-white/80 px-6 py-12 text-center">
+        <p className="text-base font-bold text-ink-black/60">
+          아직 등록된 업체가 없습니다
+        </p>
+        <p className="mt-2 text-base text-ink-black/40">
+          업체 등록은 TEAM 포털에서 진행할 수 있습니다.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      {brands.map((brand) => (
+        <article
+          key={brand.id}
+          className="flex items-start gap-4 rounded-2xl border border-secondary/70 bg-white/90 p-5 transition-shadow hover:shadow-lg"
+        >
+          {/* 로고 또는 이니셜 */}
+          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-secondary/50 text-lg font-bold text-ink-black">
+            {brand.logo_url ? (
+              <img
+                src={brand.logo_url}
+                alt={brand.name}
+                className="h-full w-full rounded-xl object-cover"
+              />
+            ) : (
+              brand.name.charAt(0).toUpperCase()
+            )}
+          </div>
+
+          <div className="min-w-0 flex-1">
+            <h3 className="truncate text-base font-bold text-ink-black">
+              {brand.name}
+            </h3>
+
+            {brand.website_url && (
+              <a
+                href={brand.website_url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mt-1 block truncate text-base text-tertiary hover:underline"
+              >
+                {brand.website_url.replace(/^https?:\/\//, "")}
+              </a>
+            )}
+
+            {brand.contact_email && (
+              <p className="mt-1 truncate text-base text-ink-black/50">
+                {brand.contact_email}
+              </p>
+            )}
+          </div>
+        </article>
+      ))}
+    </div>
+  );
+}

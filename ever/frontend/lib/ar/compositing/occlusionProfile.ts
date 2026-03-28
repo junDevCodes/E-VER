@@ -112,11 +112,11 @@ export function resolveForegroundOcclusionProfile(
 
   if (explicitHint === 'upper_body') {
     return {
-      restoreForeground: true,
+      restoreForeground: false,
       preferPartSegmentation: false,
       restoreHead: false,
-      restoreHands: true,
-      reason: 'upper-body',
+      restoreHands: false,
+      reason: 'none',
     };
   }
 
@@ -125,7 +125,7 @@ export function resolveForegroundOcclusionProfile(
       restoreForeground: true,
       preferPartSegmentation: true,
       restoreHead: true,
-      restoreHands: true,
+      restoreHands: false,
       reason: 'hooded-outer',
     };
   }
@@ -170,28 +170,18 @@ export function resolveForegroundOcclusionProfile(
         restoreForeground: true,
         preferPartSegmentation: true,
         restoreHead: true,
-        restoreHands: true,
+        restoreHands: false,
         reason: hasHoodHint ? 'hooded-outer' : 'headwear',
       };
     }
 
-    return {
-      restoreForeground: true,
-      preferPartSegmentation: false,
-      restoreHead: false,
-      restoreHands: true,
-      reason: 'upper-body',
-    };
+    // 후드 없는 아우터 — 손/팔 복원 비활성화 (기하학적 마스크 품질 부족)
+    return DEFAULT_FOREGROUND_OCCLUSION_PROFILE;
   }
 
+  // 상의/드레스 — 손/팔 전용 복원은 기하학적 마스크 품질 부족으로 비활성화
   if (category === 'top' || category === 'dress') {
-    return {
-      restoreForeground: true,
-      preferPartSegmentation: false,
-      restoreHead: false,
-      restoreHands: true,
-      reason: 'upper-body',
-    };
+    return DEFAULT_FOREGROUND_OCCLUSION_PROFILE;
   }
 
   if (hasHoodHint || hasHeadwearHint) {
@@ -199,7 +189,7 @@ export function resolveForegroundOcclusionProfile(
       restoreForeground: true,
       preferPartSegmentation: true,
       restoreHead: true,
-      restoreHands: hasHoodHint,
+      restoreHands: false,
       reason: hasHoodHint ? 'hooded-outer' : 'headwear',
     };
   }

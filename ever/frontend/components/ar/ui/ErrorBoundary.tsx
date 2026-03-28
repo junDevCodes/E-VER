@@ -29,7 +29,7 @@ export class ErrorBoundary extends Component<Props, State> {
           <h2 className="text-xl font-bold text-red-400">
             예기치 않은 오류가 발생했습니다
           </h2>
-          <p className="mt-2 max-w-md text-center text-sm text-gray-400">
+          <p className="mt-2 max-w-md text-center text-base text-gray-400">
             {this.state.error?.message}
           </p>
           <button

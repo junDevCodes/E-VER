@@ -48,6 +48,7 @@ from app.core.config import (
     settings,
 )
 from app.core.exceptions import AppError, ErrorCode
+from app.core.sdk_auth import log_sdk_request_background
 from app.core.trace import (
     TRACE_ID_HEADER,
     generate_trace_id,
@@ -248,6 +249,10 @@ async def request_logging_middleware(request: Request, call_next):
         elapsed_ms,
         trace_id,
     )
+
+    # SDK 요청 로깅 (fire-and-forget)
+    log_sdk_request_background(request, response.status_code)
+
     return response
 
 

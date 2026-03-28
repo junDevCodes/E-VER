@@ -39,8 +39,8 @@ export default function GoogleCallbackHandler() {
         });
 
         persistAuthSession(session);
-        setMessage("로그인이 완료되었습니다. 홈 화면으로 이동합니다.");
-        router.replace("/");
+        setMessage("로그인이 완료되었습니다. 팀 포털로 이동합니다.");
+        router.replace("/team");
         router.refresh();
       } catch (caughtError) {
         if (caughtError instanceof AuthApiError) {
@@ -62,7 +62,7 @@ export default function GoogleCallbackHandler() {
   return (
     <div className="flex min-h-screen items-center justify-center bg-[radial-gradient(circle_at_top,rgba(202,213,147,0.45),transparent_45%),linear-gradient(135deg,#f0ebd8_0%,#fcfbf8_55%,#cad593_100%)] px-6 py-16">
       <div className="w-full max-w-xl rounded-4xl border border-white/70 bg-white/90 p-10 text-center shadow-[0_30px_80px_rgba(13,19,33,0.18)]">
-        <p className="text-sm font-semibold tracking-[0.28em] text-tertiary">
+        <p className="text-base font-semibold tracking-[0.28em] text-tertiary">
           GOOGLE AUTH
         </p>
         <h1 className="mt-4 text-3xl font-black text-ink-black">
@@ -74,10 +74,10 @@ export default function GoogleCallbackHandler() {
           {resolvedError ?? message}
         </p>
         <Link
-          href="/login"
-          className="mt-8 inline-flex rounded-full bg-primary px-6 py-3 text-sm font-bold text-ink-black transition-colors hover:bg-tertiary hover:text-white"
+          href="/team"
+          className="mt-8 inline-flex rounded-full bg-primary px-6 py-3 text-base font-bold text-ink-black transition-colors hover:bg-tertiary hover:text-white"
         >
-          로그인 페이지로 돌아가기
+          팀 포털로 돌아가기
         </Link>
       </div>
     </div>

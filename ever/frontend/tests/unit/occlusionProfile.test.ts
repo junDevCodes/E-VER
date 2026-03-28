@@ -16,7 +16,7 @@ describe('occlusionProfile', () => {
     expect(profile.reason).toBe('headwear');
   });
 
-  it('후드 아우터는 얼굴과 손 복원을 함께 활성화해야 한다', () => {
+  it('후드 아우터는 얼굴 복원만 활성화해야 한다 (손 마스크 비활성화)', () => {
     const profile = resolveForegroundOcclusionProfile({
       category: 'outer',
       name: 'hooded zip jacket',
@@ -25,21 +25,21 @@ describe('occlusionProfile', () => {
     expect(profile.restoreForeground).toBe(true);
     expect(profile.preferPartSegmentation).toBe(true);
     expect(profile.restoreHead).toBe(true);
-    expect(profile.restoreHands).toBe(true);
+    expect(profile.restoreHands).toBe(false);
     expect(profile.reason).toBe('hooded-outer');
   });
 
-  it('일반 상의는 손 복원만 활성화해야 한다', () => {
+  it('일반 상의는 전경 복원을 비활성화해야 한다 (기하학적 손 마스크 품질 부족)', () => {
     const profile = resolveForegroundOcclusionProfile({
       category: 'top',
       name: '기본 티셔츠',
     });
 
-    expect(profile.restoreForeground).toBe(true);
+    expect(profile.restoreForeground).toBe(false);
     expect(profile.preferPartSegmentation).toBe(false);
     expect(profile.restoreHead).toBe(false);
-    expect(profile.restoreHands).toBe(true);
-    expect(profile.reason).toBe('upper-body');
+    expect(profile.restoreHands).toBe(false);
+    expect(profile.reason).toBe('none');
   });
 
   it('하의는 전경 복원을 비활성화해야 한다', () => {

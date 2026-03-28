@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -12,6 +12,7 @@ ALLOWED_SDK_PERMISSIONS = frozenset({
     "fit_evaluation",
     "body_measurement",
     "garment_catalog",
+    "garment_manage",
 })
 
 
@@ -122,6 +123,34 @@ class SdkValidateResponse(BaseModel):
 
     valid: bool
     brand_id: uuid.UUID
+    brand_name: str
     client_name: str
     permissions: list[str]
     rate_limit: int
+
+
+# ── 사용량 통계 스키마 ─────────────────────────────────────────────
+
+
+class DailyUsageStat(BaseModel):
+    """일별 요청 수 통계."""
+
+    date: date
+    count: int
+
+
+class EndpointUsageStat(BaseModel):
+    """엔드포인트별 요청 수 통계."""
+
+    endpoint: str
+    method: str
+    count: int
+
+
+class SdkUsageResponse(BaseModel):
+    """SDK 사용량 집계 응답."""
+
+    range: str
+    total_requests: int
+    daily: list[DailyUsageStat]
+    by_endpoint: list[EndpointUsageStat]

@@ -10,7 +10,7 @@ export default function HeaderSection({ headers }: HeaderSectionProps) {
         {Object.entries(headers).map(([key, value]) => (
           <span
             key={key}
-            className="inline-block w-fit bg-eggshell-white px-3 py-1 rounded text-ink-black font-d2coding font-semibold text-sm"
+            className="inline-block w-fit bg-eggshell-white px-3 py-1 rounded text-ink-black font-d2coding font-semibold text-base"
           >
             {key}: {String(value)}
           </span>

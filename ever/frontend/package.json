@@ -4,7 +4,7 @@
     "@pixiv/three-vrm": "^3.5.1",
     "@react-three/drei": "^10.7.7",
     "@react-three/fiber": "^9.5.0",
-    "@ssafy-mhk/e-ver": "^1.0.3",
+    "@ssafy-mhk/e-ver": "1.0.6",
     "github-slugger": "^2.0.0",
     "leva": "^0.10.1",
     "lucide-react": "^0.577.0",

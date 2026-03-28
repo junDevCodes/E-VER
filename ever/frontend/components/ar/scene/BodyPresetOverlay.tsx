@@ -8,8 +8,8 @@ import { useGLTF } from '@react-three/drei';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import type { NormalizedLandmark } from '@mediapipe/tasks-vision';
+import { landmarkToThreePosition } from '@ssafy-mhk/e-ver';
 import { useAppStore } from '@/lib/ar/store';
-import { landmarkToThreePosition } from '@/lib/ar/pose/coordinateTransform';
 
 /** 디버그 반투명 머티리얼 색상 */
 const DEBUG_BODY_COLOR = 0x00ccff;

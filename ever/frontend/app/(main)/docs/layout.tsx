@@ -12,7 +12,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
     <div className="h-full">
       {children}
       <nav className="fixed bottom-12 left-1/2 -translate-x-1/2 z-50">
-        <div className="flex items-start gap-0 bg-white rounded-[10px] outline-1 outline-primary p-1.5 shadow-lg">
+        <div className="flex items-start gap-0 bg-white dark:bg-[#C9C2B1] rounded-[10px] outline-1 outline-primary p-1.5 shadow-lg">
           <Link
             href="/docs/sdk"
             className={`px-5 py-3 rounded-[6px] font-semibold text-lg font-pretendard transition-colors duration-200 whitespace-nowrap ${

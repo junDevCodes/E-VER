@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -24,11 +24,23 @@ function extractTarballName(output) {
     .filter(Boolean);
 
   const tarballName = [...lines].reverse().find((line) => line.endsWith(".tgz"));
-  if (!tarballName) {
+  if (tarballName) {
+    return tarballName;
+  }
+
+  const tarballs = readdirSync(tarballDir)
+    .filter((name) => name.endsWith(".tgz"))
+    .map((name) => ({
+      name,
+      mtimeMs: statSync(path.resolve(tarballDir, name)).mtimeMs,
+    }))
+    .sort((left, right) => right.mtimeMs - left.mtimeMs);
+
+  if (tarballs.length === 0) {
     throw new Error("pnpm pack output did not include a tarball name.");
   }
 
-  return tarballName;
+  return tarballs[0].name;
 }
 
 mkdirSync(tarballDir, { recursive: true });

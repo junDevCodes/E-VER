@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import { vi } from 'vitest';
 
 import {
+  closeSegmentationMasks,
   getSegmentationMaskData,
   scaleSilhouetteWidths,
-} from '@/lib/ar/pose/segmentation';
+} from '@ssafy-mhk/e-ver';
 import type { SilhouetteWidths } from '@/types/ar-measurement';
 
 // === 세그먼테이션 처리 모듈 테스트 ===
@@ -87,5 +89,22 @@ describe('scaleSilhouetteWidths', () => {
     const result = scaleSilhouetteWidths(widths, 320, 640);
 
     expect(result.shoulderWidthPx).toBe(100);
+  });
+});
+
+describe('closeSegmentationMasks', () => {
+  it('close 메서드가 있는 마스크만 안전하게 해제해야 한다', () => {
+    const closeA = vi.fn();
+    const closeB = vi.fn();
+
+    closeSegmentationMasks([
+      { close: closeA },
+      null,
+      { width: 10, height: 10 },
+      { close: closeB },
+    ]);
+
+    expect(closeA).toHaveBeenCalledTimes(1);
+    expect(closeB).toHaveBeenCalledTimes(1);
   });
 });

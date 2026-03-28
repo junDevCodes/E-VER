@@ -20,8 +20,7 @@ export default defineConfig({
       fileName: (format) => `index.${format}.js`,
     },
     rollupOptions: {
-      // Keep React and its JSX runtimes external so consumers like Next.js
-      // resolve them from the app, instead of shipping an incompatible copy.
+      // Keep heavy deps external — consumers provide them via peerDependencies.
       external: [
         "react",
         "react-dom",
@@ -29,11 +28,26 @@ export default defineConfig({
         "react/jsx-dev-runtime",
         "zustand",
         /^zustand\/.*$/,
+        "three",
+        /^three\/.*$/,
+        "@react-three/fiber",
+        "@react-three/drei",
+        /^@react-three\/.*$/,
+        "@mediapipe/tasks-vision",
+        /^@mediapipe\/.*$/,
+        "@pixiv/three-vrm",
+        /^@pixiv\/.*$/,
       ],
       output: {
         globals: {
           react: "React",
           "react-dom": "ReactDOM",
+          three: "THREE",
+          "@react-three/fiber": "ReactThreeFiber",
+          "@react-three/drei": "ReactThreeDrei",
+          "@mediapipe/tasks-vision": "MediaPipeVision",
+          zustand: "Zustand",
+          "@pixiv/three-vrm": "PixivThreeVRM",
         },
       },
     },
