@@ -8,8 +8,8 @@ import { FilesetResolver, PoseLandmarker } from "@mediapipe/tasks-vision";
 export const MEDIAPIPE_TASKS_VISION_VERSION = "0.10.32";
 export const WASM_FILES_URL = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MEDIAPIPE_TASKS_VISION_VERSION}/wasm`;
 
-/** 프레임 스킵 주기. 이 값만큼 프레임을 건너뛴 뒤 감지를 수행한다. */
-export const POSE_DETECTION_INTERVAL = 2;
+/** 기본 프레임 감지 주기. 기본값은 모든 비디오 프레임을 처리한다. */
+export const POSE_DETECTION_INTERVAL = 1;
 
 /** Person Lock 후보 수집용 최대 포즈 개수. */
 export const DEFAULT_NUM_POSES = 3;

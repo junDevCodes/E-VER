@@ -27,6 +27,11 @@ import {
 } from "@/lib/ar/pose/landmarkerFactory";
 import type { ModelComplexity } from "@/lib/ar/pose/landmarkerFactory";
 import {
+  createPoseDetectionCadenceState,
+  shouldRunPoseDetection,
+  updatePoseDetectionCadence,
+} from "@/lib/ar/pose/detectionCadence";
+import {
   closeSegmentationMasks,
   getSegmentationMaskData,
   scaleSilhouetteWidths,
@@ -118,7 +123,6 @@ export function usePoseTracker(
   const animationFrameRef = useRef<number | null>(null);
   const lastVideoTimeRef = useRef(-1);
   const lastFrameSizeRef = useRef({ width: 0, height: 0 });
-  const frameSkipCounterRef = useRef(0);
   const latestDetectedPoseRef = useRef<PoseFrameSnapshot | null>(null);
   /** 마지막으로 발행한 (보간된) 스냅샷. 스킵 프레임에서 원시값 대신 재사용한다. */
   const lastPublishedSnapshotRef = useRef<PoseFrameSnapshot | null>(null);
@@ -131,6 +135,9 @@ export function usePoseTracker(
   const fpsCounterRef = useRef({ frames: 0, lastMeasuredAt: 0 });
   const visibleRegionRef = useRef<VisibleNormalizedRegion | null>(null);
   const viewportSizeRef = useRef({ width: 0, height: 0 });
+  const detectionCadenceRef = useRef(
+    createPoseDetectionCadenceState(POSE_DETECTION_INTERVAL),
+  );
 
   // === State ===
   const [isInitialized, setIsInitialized] = useState(false);
@@ -178,7 +185,6 @@ export function usePoseTracker(
     latestLandmarksRef.current = null;
     lastVideoTimeRef.current = -1;
     lastFrameSizeRef.current = { width: 0, height: 0 };
-    frameSkipCounterRef.current = 0;
     latestDetectedPoseRef.current = null;
     lastPublishedSnapshotRef.current = null;
     lastStablePoseSnapshotRef.current = null;
@@ -186,6 +192,9 @@ export function usePoseTracker(
     lockedPoseCandidateRef.current = null;
     latestTrackingRuntimeStateRef.current = createInitialTrackingRuntimeState();
     fpsCounterRef.current = { frames: 0, lastMeasuredAt: 0 };
+    detectionCadenceRef.current = createPoseDetectionCadenceState(
+      POSE_DETECTION_INTERVAL,
+    );
     setPoseState(createInitialPoseState());
     setStorePoseTrackingState({
       landmarks: null,
@@ -368,14 +377,19 @@ export function usePoseTracker(
 
       try {
         const shouldDetect =
-          latestDetectedPoseRef.current === null ||
-          frameSkipCounterRef.current === 0;
-
-        frameSkipCounterRef.current =
-          (frameSkipCounterRef.current + 1) % POSE_DETECTION_INTERVAL;
+          shouldRunPoseDetection(
+            detectionCadenceRef.current,
+            latestDetectedPoseRef.current !== null,
+          );
 
         if (shouldDetect) {
+          const detectionStartedAt = performance.now();
           const result = landmarker.detectForVideo(video, now);
+          updatePoseDetectionCadence(
+            detectionCadenceRef.current,
+            performance.now() - detectionStartedAt,
+            POSE_DETECTION_INTERVAL,
+          );
           try {
             const allCandidates = createPoseCandidates(
               result.landmarks,
