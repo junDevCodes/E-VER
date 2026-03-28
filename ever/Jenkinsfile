@@ -254,7 +254,16 @@ pipeline {
                         docker compose \
                             -p ever-mon \
                             -f docker-compose.monitoring.yml \
-                            up -d --remove-orphans
+                            up -d --remove-orphans \
+                            || {
+                                echo '=== Prometheus container logs ==='
+                                docker logs ever-prometheus --tail 50 2>&1 || true
+                                echo '=== Prometheus config check ==='
+                                docker exec ever-prometheus promtool check config /etc/prometheus/prometheus.yml 2>&1 || true
+                                echo '=== Files in /etc/prometheus ==='
+                                docker exec ever-prometheus ls -la /etc/prometheus/ 2>&1 || true
+                                # 실패해도 계속 진행 (SIGHUP/Grafana restart 시도)
+                            }
 
                         # Prometheus: SIGHUP으로 무중단 config reload
                         # (config 오류 시 기존 설정 유지 — restart보다 안전)
