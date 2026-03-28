@@ -144,7 +144,6 @@ export function updateTrackedGarmentMotion({
   const yawFreezeState = motionState.yawFreezeController.update(
     facingState.zone,
     stableYaw,
-    nextDisplayYaw,
   );
   const isYawFrozen = yawFreezeState.isFrozen;
   const displayYaw = isYawFrozen

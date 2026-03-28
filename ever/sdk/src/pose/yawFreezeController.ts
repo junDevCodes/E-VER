@@ -15,7 +15,7 @@ export class YawFreezeController {
   private _isFrozen = false;
   private _frozenYaw: number | null = null;
 
-  update(zone: FacingZone, yaw: number, _displayYaw: number): YawFreezeState {
+  update(zone: FacingZone, yaw: number): YawFreezeState {
     const absYaw = Math.abs(yaw);
 
     if (!this._isFrozen) {

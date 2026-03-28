@@ -1,7 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import type { RefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { MutableRefObject, RefObject } from "react";
 
 export interface UseWebcamOptions {
   width?: number;
@@ -15,7 +15,7 @@ export interface UseWebcamOptions {
 }
 
 export interface UseWebcamResult {
-  videoRef: RefObject<HTMLVideoElement | null>;
+  videoRef: MutableRefObject<HTMLVideoElement | null>;
   isReady: boolean;
   error: string | null;
   start: () => Promise<void>;
@@ -53,7 +53,23 @@ export function useWebcam(options: UseWebcamOptions = {}): UseWebcamResult {
     onErrorChange,
   } = options;
   const localVideoRef = useRef<HTMLVideoElement | null>(null);
-  const videoRef = externalVideoRef ?? localVideoRef;
+  const videoRef = useMemo<MutableRefObject<HTMLVideoElement | null>>(
+    () => ({
+      get current() {
+        return localVideoRef.current;
+      },
+      set current(value) {
+        localVideoRef.current = value;
+
+        if (externalVideoRef) {
+          (
+            externalVideoRef as MutableRefObject<HTMLVideoElement | null>
+          ).current = value;
+        }
+      },
+    }),
+    [externalVideoRef],
+  );
   const streamRef = useRef<MediaStream | null>(null);
   const mountedRef = useRef(false);
   const requestIdRef = useRef(0);

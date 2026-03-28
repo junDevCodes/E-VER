@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { EverClient } from "../api/EverClient";
 import type { BodyMeasurements } from "../types/measurement";
@@ -36,11 +36,15 @@ export function useBodyPresetSelection(
   const gender = normalizeBodyPresetGender(options.gender);
   const renderMode = options.renderMode;
   const legacyPresetId = options.legacyPresetId;
-  const resolvedOptions = {
-    gender,
-    renderMode,
-    legacyPresetId,
-  } satisfies UseBodyPresetSelectionOptions;
+  const resolvedOptions = useMemo(
+    () =>
+      ({
+        gender,
+        renderMode,
+        legacyPresetId,
+      }) satisfies UseBodyPresetSelectionOptions,
+    [gender, legacyPresetId, renderMode],
+  );
   const [state, setState] = useState<BodyPresetSelectionState>(() =>
     createInitialState(gender, resolvedOptions),
   );
@@ -60,7 +64,7 @@ export function useBodyPresetSelection(
           const matchedPreset = toBodyPresetSelection(
             toBodyPresetSummary(
               await everClient.matchBodyPreset(
-                buildBodyPresetMatchRequest(measurements, gender),
+                buildBodyPresetMatchRequest(measurements, resolvedOptions.gender),
               ),
               everClient,
             ),
@@ -81,7 +85,7 @@ export function useBodyPresetSelection(
         }
 
         const presets = (
-          await everClient.listBodyPresets(gender)
+          await everClient.listBodyPresets(resolvedOptions.gender)
         ).map((preset) => toBodyPresetSummary(preset, everClient));
 
         if (controller.signal.aborted) {
@@ -99,7 +103,10 @@ export function useBodyPresetSelection(
         }
 
         setState({
-          selection: createFallbackBodyPresetSelection(gender, resolvedOptions),
+          selection: createFallbackBodyPresetSelection(
+            resolvedOptions.gender,
+            resolvedOptions,
+          ),
           loading: false,
           error: "바디 프리셋 응답이 비어 있어 기본 프리셋으로 대체했습니다.",
         });
@@ -109,7 +116,10 @@ export function useBodyPresetSelection(
         }
 
         setState({
-          selection: createFallbackBodyPresetSelection(gender, resolvedOptions),
+          selection: createFallbackBodyPresetSelection(
+            resolvedOptions.gender,
+            resolvedOptions,
+          ),
           loading: false,
           error:
             error instanceof Error
@@ -124,7 +134,7 @@ export function useBodyPresetSelection(
     return () => {
       controller.abort();
     };
-  }, [gender, legacyPresetId, measurements, renderMode]);
+  }, [measurements, resolvedOptions]);
 
   return state;
 }

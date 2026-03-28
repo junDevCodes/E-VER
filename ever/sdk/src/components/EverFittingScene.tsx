@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, type CSSProperties } from "react";
+import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
 
 import { OrthographicCamera, Stats } from "@react-three/drei";
 
@@ -91,7 +91,40 @@ export function EverFittingScene({
   onRuntimeStateChange,
   onGarmentLoadStateChange,
 }: EverFittingSceneProps) {
-  const fitting = useEverFitting({
+  const {
+    videoRef,
+    webcamReady,
+    webcamError,
+    startWebcam,
+    stopWebcam,
+    isTrackerReady,
+    landmarks,
+    worldLandmarks,
+    poseRig,
+    confidence,
+    fps,
+    isTracking,
+    drawLandmarks,
+    silhouetteWidths,
+    poseFrameWidth,
+    poseFrameHeight,
+    detectedPersonCount,
+    lockedPersonId,
+    trackingQuality,
+    config,
+    measurements,
+    sizeRecommendation,
+    garmentScale,
+    finalGarmentScale,
+    bodyMorphResult,
+    isMeasuring,
+    canMeasure,
+    startMeasurement,
+    updateConfig,
+    bodyPresetSelection,
+    bodyPresetLoading,
+    bodyPresetError,
+  } = useEverFitting({
     enabled,
     width,
     height,
@@ -106,10 +139,88 @@ export function EverFittingScene({
     fitType,
     garmentScaleHint,
   });
+  const [videoElement, setVideoElement] = useState<HTMLVideoElement | null>(null);
+  const handleVideoRef = useCallback(
+    (node: HTMLVideoElement | null): void => {
+      videoRef.current = node;
+      setVideoElement(node);
+    },
+    [videoRef],
+  );
+  const runtimeState = useMemo<EverFittingRuntimeState>(
+    () => ({
+      videoRef,
+      webcamReady,
+      webcamError,
+      startWebcam,
+      stopWebcam,
+      isTrackerReady,
+      landmarks,
+      worldLandmarks,
+      poseRig,
+      confidence,
+      fps,
+      isTracking,
+      drawLandmarks,
+      silhouetteWidths,
+      poseFrameWidth,
+      poseFrameHeight,
+      detectedPersonCount,
+      lockedPersonId,
+      trackingQuality,
+      config,
+      measurements,
+      sizeRecommendation,
+      garmentScale,
+      finalGarmentScale,
+      bodyMorphResult,
+      isMeasuring,
+      canMeasure,
+      startMeasurement,
+      updateConfig,
+      bodyPresetSelection,
+      bodyPresetLoading,
+      bodyPresetError,
+    }),
+    [
+      videoRef,
+      webcamReady,
+      webcamError,
+      startWebcam,
+      stopWebcam,
+      isTrackerReady,
+      landmarks,
+      worldLandmarks,
+      poseRig,
+      confidence,
+      fps,
+      isTracking,
+      drawLandmarks,
+      silhouetteWidths,
+      poseFrameWidth,
+      poseFrameHeight,
+      detectedPersonCount,
+      lockedPersonId,
+      trackingQuality,
+      config,
+      measurements,
+      sizeRecommendation,
+      garmentScale,
+      finalGarmentScale,
+      bodyMorphResult,
+      isMeasuring,
+      canMeasure,
+      startMeasurement,
+      updateConfig,
+      bodyPresetSelection,
+      bodyPresetLoading,
+      bodyPresetError,
+    ],
+  );
 
   useEffect(() => {
-    onRuntimeStateChange?.(fitting);
-  }, [fitting, onRuntimeStateChange]);
+    onRuntimeStateChange?.(runtimeState);
+  }, [onRuntimeStateChange, runtimeState]);
 
   return (
     <div
@@ -123,7 +234,7 @@ export function EverFittingScene({
       }}
     >
       <video
-        ref={fitting.videoRef}
+        ref={handleVideoRef}
         autoPlay
         playsInline
         muted
@@ -149,17 +260,17 @@ export function EverFittingScene({
         <hemisphereLight args={["#ffffff", "#7d8aa6", 0.35]} />
         {showWebcamBackground ? (
           <WebcamPlaneBackground
-            videoRef={fitting.videoRef}
-            webcamReady={fitting.webcamReady}
+            videoElement={videoElement}
+            webcamReady={webcamReady}
           />
         ) : null}
         {enabled && garmentUrl ? (
           <EverTrackedGarment
             url={garmentUrl}
-            landmarks={fitting.landmarks}
-            worldLandmarks={fitting.worldLandmarks}
-            poseFrameWidth={fitting.poseFrameWidth}
-            poseFrameHeight={fitting.poseFrameHeight}
+            landmarks={landmarks}
+            worldLandmarks={worldLandmarks}
+            poseFrameWidth={poseFrameWidth}
+            poseFrameHeight={poseFrameHeight}
             debugMaterials={debugMaterials}
             onLoadStateChange={onGarmentLoadStateChange}
           />

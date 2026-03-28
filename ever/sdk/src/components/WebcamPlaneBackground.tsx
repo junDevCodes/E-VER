@@ -1,12 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 
 interface WebcamPlaneBackgroundProps {
-  videoRef: RefObject<HTMLVideoElement | null>;
+  videoElement: HTMLVideoElement | null;
   webcamReady: boolean;
 }
 
@@ -47,7 +47,7 @@ function getCoverPlaneSize(
 }
 
 export function WebcamPlaneBackground({
-  videoRef,
+  videoElement,
   webcamReady,
 }: WebcamPlaneBackgroundProps) {
   const { viewport } = useThree();
@@ -58,7 +58,7 @@ export function WebcamPlaneBackground({
   const textureUpdateCounterRef = useRef(0);
 
   useEffect(() => {
-    const video = videoRef.current;
+    const video = videoElement;
 
     if (!webcamReady || !video) {
       if (retryTimerRef.current !== null) {
@@ -123,7 +123,7 @@ export function WebcamPlaneBackground({
       setTexture(null);
       setVideoSize(null);
     };
-  }, [videoRef, webcamReady]);
+  }, [videoElement, webcamReady]);
 
   useFrame(() => {
     if (!textureRef.current || !textureRef.current.image) {

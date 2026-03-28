@@ -21,8 +21,8 @@ importers:
         specifier: ^9.5.0
         version: 9.5.0(@types/react@19.2.14)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(three@0.183.2)
       '@ssafy-mhk/e-ver':
-        specifier: file:/home/ssafy/Desktop/S14P21M104/ever/sdk/.tarballs/ssafy-mhk-e-ver-1.0.5.tgz
-        version: file:../sdk/.tarballs/ssafy-mhk-e-ver-1.0.5.tgz(@mediapipe/tasks-vision@0.10.32)(@react-three/drei@10.7.7(@react-three/fiber@9.5.0(@types/react@19.2.14)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(three@0.183.2))(@types/react@19.2.14)(@types/three@0.183.1)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(three@0.183.2))(@react-three/fiber@9.5.0(@types/react@19.2.14)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(three@0.183.2))(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(three@0.183.2)(zustand@5.0.12(@types/react@19.2.14)(react@19.2.3)(use-sync-external-store@1.6.0(react@19.2.3)))
+        specifier: ^1.0.5
+        version: 1.0.5(@mediapipe/tasks-vision@0.10.32)(@react-three/drei@10.7.7(@react-three/fiber@9.5.0(@types/react@19.2.14)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(three@0.183.2))(@types/react@19.2.14)(@types/three@0.183.1)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(three@0.183.2))(@react-three/fiber@9.5.0(@types/react@19.2.14)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(three@0.183.2))(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(three@0.183.2)(zustand@5.0.12(@types/react@19.2.14)(react@19.2.3)(use-sync-external-store@1.6.0(react@19.2.3)))
       github-slugger:
         specifier: ^2.0.0
         version: 2.0.0
@@ -1193,9 +1193,8 @@ packages:
   '@rtsao/scc@1.1.0':
     resolution: {integrity: sha512-zt6OdqaDoOnJ1ZYsCYGt9YmWzDXl4vQdKTyJev62gFhRGKdx7mcT54V9KIjg+d2wi9EXsPvAPKe7i7WjfVWB8g==}
 
-  '@ssafy-mhk/e-ver@file:../sdk/.tarballs/ssafy-mhk-e-ver-1.0.5.tgz':
-    resolution: {integrity: sha512-V1Ud3Nr6AbVVdJmP1nCNFKZaZbex6DNmcV6sE8Ar5DZPO2CleFg5JK7AKzR5RmN7fGwpL/z3qn+3shZnlZUwqA==, tarball: file:../sdk/.tarballs/ssafy-mhk-e-ver-1.0.5.tgz}
-    version: 1.0.5
+  '@ssafy-mhk/e-ver@1.0.5':
+    resolution: {integrity: sha512-3/dPjBicIYM2hTMq0yzpins2TEwnxkCBun5c1AHf1Sk7SqgVcBWIc599M180ITvLhYMpTu/tJEf4b0DkIv8RMA==}
     peerDependencies:
       '@mediapipe/tasks-vision': '>=0.10.0'
       '@react-three/drei': '>=9.0.0'
@@ -4873,7 +4872,7 @@ snapshots:
 
   '@rtsao/scc@1.1.0': {}
 
-  '@ssafy-mhk/e-ver@file:../sdk/.tarballs/ssafy-mhk-e-ver-1.0.5.tgz(@mediapipe/tasks-vision@0.10.32)(@react-three/drei@10.7.7(@react-three/fiber@9.5.0(@types/react@19.2.14)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(three@0.183.2))(@types/react@19.2.14)(@types/three@0.183.1)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(three@0.183.2))(@react-three/fiber@9.5.0(@types/react@19.2.14)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(three@0.183.2))(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(three@0.183.2)(zustand@5.0.12(@types/react@19.2.14)(react@19.2.3)(use-sync-external-store@1.6.0(react@19.2.3)))':
+  '@ssafy-mhk/e-ver@1.0.5(@mediapipe/tasks-vision@0.10.32)(@react-three/drei@10.7.7(@react-three/fiber@9.5.0(@types/react@19.2.14)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(three@0.183.2))(@types/react@19.2.14)(@types/three@0.183.1)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(three@0.183.2))(@react-three/fiber@9.5.0(@types/react@19.2.14)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(three@0.183.2))(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(three@0.183.2)(zustand@5.0.12(@types/react@19.2.14)(react@19.2.3)(use-sync-external-store@1.6.0(react@19.2.3)))':
     dependencies:
       '@mediapipe/tasks-vision': 0.10.32
       '@pixiv/three-vrm': 3.5.1(three@0.183.2)

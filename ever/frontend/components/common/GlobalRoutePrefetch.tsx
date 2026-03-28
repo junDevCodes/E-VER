@@ -55,7 +55,7 @@ export default function GlobalRoutePrefetch() {
           break;
         }
 
-        void router.prefetch(href);
+        router.prefetch(href);
         processed += 1;
       }
 
