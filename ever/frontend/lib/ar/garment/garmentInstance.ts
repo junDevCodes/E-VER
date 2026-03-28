@@ -593,7 +593,7 @@ function hydrateHumanoidBoneAliases(
   if (aliases.size < 4) {
     const numberedAliases = inferNumberedHumanoidBoneAliases(skeleton);
     numberedAliases.forEach((alias, bone) => {
-      assignBoneAlias(aliases, bone, alias);
+      assignBoneAlias(aliases, bone, alias as StandardHumanoidBoneName);
     });
   }
 

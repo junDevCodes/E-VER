@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { BONE_MAPPING } from '@/lib/ar/pose/boneMapping';
+import { BONE_MAPPING } from '@ssafy-mhk/e-ver';
 
 export type StandardHumanoidBoneName = keyof typeof BONE_MAPPING;
 

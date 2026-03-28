@@ -17,6 +17,7 @@ import {
   usePoseTracker as useSdkPoseTracker,
   useWebcam as useSdkWebcam,
   updateTrackedModelTransform,
+  computeFrameRateIndependentBlendFactor,
 } from '@ssafy-mhk/e-ver'
 import * as THREE from 'three'
 

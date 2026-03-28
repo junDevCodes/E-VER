@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { createVRMCompat } from '@/lib/ar/avatar/VRMCompat';
+import { createVRMCompat } from '@ssafy-mhk/e-ver';
 import { createGarmentInstance } from '@/lib/ar/garment/garmentInstance';
 
 function createBone(
