@@ -1,8 +1,16 @@
 'use client'
 
+import type { NormalizedLandmark } from '@mediapipe/tasks-vision'
 import { useEffect, useRef, useState, useCallback } from 'react'
 import { Canvas, useThree, useFrame } from '@react-three/fiber'
 import { OrbitControls, Grid } from '@react-three/drei'
+import {
+  type PoseLandmarkLike,
+  type PoseRig,
+  type TrackingQuality,
+  usePoseTracker as useSdkPoseTracker,
+  useWebcam as useSdkWebcam,
+} from '@ssafy-mhk/e-ver'
 import * as THREE from 'three'
 
 import { loadAvatar, disposeAvatar, type AvatarData } from '@/lib/ar/avatar-loader'
@@ -27,11 +35,15 @@ import {
   applyTrackedModelTransform,
   createTrackedModelTransformScratch,
 } from '@/lib/ar/garment/trackedModelTransform'
-import { useWebcam } from '@/hooks/ar/useWebcam'
-import { usePoseTracker } from '@/hooks/ar/usePoseTracker'
 
 import { FacingDetector, type FacingZone } from '@/lib/ar/pose/facing-detector'
 import { YawFreezeController } from '@/lib/ar/pose/yaw-freeze-controller'
+import {
+  createMockPoseLandmarks,
+  createMockPoseRig,
+  createMockSilhouetteWidths,
+  isE2EMockMode,
+} from '@/lib/ar/testing/e2e'
 import { useAppStore, type AppState } from '@/lib/ar/store'
 import DebugPosePlayer from './DebugPosePlayer'
 import PoseLandmarkOverlay from './PoseLandmarkOverlay'
@@ -201,6 +213,48 @@ const TORSO_BONES = new Set(['Hips', 'Spine', 'Chest'])
 
 function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v))
+}
+
+function getLocalizedWebcamError(message: string | null): string | null {
+  switch (message) {
+    case 'Camera permission was denied.':
+      return '카메라 권한이 거부되었습니다.'
+    case 'No available camera was found.':
+      return '사용 가능한 카메라를 찾을 수 없습니다.'
+    case 'The camera is already in use by another app.':
+      return '카메라가 이미 다른 앱에서 사용 중입니다.'
+    case 'The requested camera settings are not supported.':
+      return '요청한 카메라 설정을 지원하지 않습니다.'
+    case 'This browser does not support camera access.':
+      return '이 브라우저는 카메라 접근을 지원하지 않습니다.'
+    case 'Failed to start the camera.':
+      return '카메라를 시작하지 못했습니다.'
+    default:
+      return message
+  }
+}
+
+function toNormalizedLandmarks(
+  landmarks: PoseLandmarkLike[] | null,
+): NormalizedLandmark[] | null {
+  if (!landmarks) {
+    return null
+  }
+
+  return landmarks.map((landmark) => ({
+    x: landmark.x,
+    y: landmark.y,
+    z: landmark.z,
+    visibility: typeof landmark.visibility === 'number' ? landmark.visibility : 0,
+  }))
+}
+
+function createMockTrackingQuality(updatedAt: number | null = Date.now()): TrackingQuality {
+  return {
+    level: 'good',
+    reasons: [],
+    updatedAt,
+  }
 }
 
 interface FacingInfo {
@@ -599,20 +653,111 @@ export default function TryOnScene() {
   const [showBackView, setShowBackView] = useState(true)
 
   const selected = GARMENT_OPTIONS[selectedIdx]
+  const e2eMockMode = isE2EMockMode()
+  const setWebcamReady = useAppStore((s: AppState) => s.setWebcamReady)
+  const setWebcamError = useAppStore((s: AppState) => s.setWebcamError)
+  const setPoseTrackingState = useAppStore((s: AppState) => s.setPoseTrackingState)
 
   // ── 웹캠 (live 모드에서만 활성) ──
-  const { videoRef } = useWebcam({
+  const { videoRef } = useSdkWebcam({
     width: 1280,
     height: 720,
     facingMode: 'user',
+    enabled: mode === 'live',
+    mockMode: e2eMockMode,
+    onReadyChange: setWebcamReady,
+    onErrorChange: (message) => {
+      setWebcamError(getLocalizedWebcamError(message))
+    },
   })
 
   // ── 포즈 추적 (live 모드에서만 활성) ──
-  usePoseTracker(videoRef, {
-    enabled: mode === 'live',
+  const tracker = useSdkPoseTracker(videoRef, {
+    enabled: mode === 'live' && !e2eMockMode,
     modelComplexity: 'lite',
     outputSegmentationMasks: false,
   })
+
+  useEffect(() => {
+    if (mode !== 'live') {
+      setPoseTrackingState({
+        landmarks: null,
+        poseRig: null,
+        poseConfidence: 0,
+        poseFps: 0,
+        isTracking: false,
+        silhouetteWidths: null,
+        poseFrameWidth: 0,
+        poseFrameHeight: 0,
+        detectedPersonCount: 0,
+        lockedPersonId: null,
+        trackingQuality: {
+          level: 'idle',
+          reasons: ['no_person_detected'],
+          updatedAt: Date.now(),
+        },
+      })
+      return
+    }
+
+    if (e2eMockMode) {
+      const publishMockFrame = (): void => {
+        const mockLandmarks = createMockPoseLandmarks()
+        const mockPoseRig = createMockPoseRig()
+        const mockSilhouetteWidths = createMockSilhouetteWidths()
+
+        setPoseTrackingState({
+          landmarks: mockLandmarks,
+          poseRig: mockPoseRig,
+          poseConfidence: 0.98,
+          poseFps: 30,
+          isTracking: true,
+          silhouetteWidths: mockSilhouetteWidths,
+          poseFrameWidth: 1280,
+          poseFrameHeight: 720,
+          detectedPersonCount: 1,
+          lockedPersonId: 'pose-0',
+          trackingQuality: createMockTrackingQuality(),
+        })
+      }
+
+      publishMockFrame()
+      const intervalId = window.setInterval(publishMockFrame, 50)
+
+      return () => {
+        window.clearInterval(intervalId)
+      }
+    }
+
+    setPoseTrackingState({
+      landmarks: toNormalizedLandmarks(tracker.landmarks),
+      poseRig: tracker.poseRig as PoseRig | null,
+      poseConfidence: tracker.confidence,
+      poseFps: tracker.fps,
+      isTracking: tracker.isTracking,
+      silhouetteWidths: tracker.silhouetteWidths,
+      poseFrameWidth: tracker.poseFrameWidth,
+      poseFrameHeight: tracker.poseFrameHeight,
+      detectedPersonCount: tracker.detectedPersonCount,
+      lockedPersonId: tracker.lockedPersonId,
+      trackingQuality: tracker.trackingQuality,
+    })
+  }, [
+    e2eMockMode,
+    mode,
+    setPoseTrackingState,
+    tracker.confidence,
+    tracker.detectedPersonCount,
+    tracker.fps,
+    tracker.isTracking,
+    tracker.landmarks,
+    tracker.lockedPersonId,
+    tracker.poseFrameHeight,
+    tracker.poseFrameWidth,
+    tracker.poseRig,
+    tracker.silhouetteWidths,
+    tracker.trackingQuality,
+  ])
 
   // ── Callbacks ──
   const handleBoneMapReady = useCallback((map: Map<string, THREE.Bone>) => {

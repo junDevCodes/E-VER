@@ -30,6 +30,8 @@ export interface EverFittingSceneProps
     | "measurementEnabled"
     | "autoStartMeasurement"
     | "measurementConfig"
+    | "fitType"
+    | "garmentScaleHint"
   > {
   garmentUrl: string | null;
   bodyPresetOptions?: UseBodyPresetSelectionOptions;
@@ -76,6 +78,8 @@ export function EverFittingScene({
   measurementEnabled = true,
   autoStartMeasurement = false,
   measurementConfig,
+  fitType = "regular",
+  garmentScaleHint = null,
   bodyPresetOptions,
   className,
   style,
@@ -99,6 +103,8 @@ export function EverFittingScene({
     autoStartMeasurement,
     measurementConfig,
     bodyPresetOptions,
+    fitType,
+    garmentScaleHint,
   });
 
   useEffect(() => {

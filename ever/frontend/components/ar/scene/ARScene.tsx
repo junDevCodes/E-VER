@@ -1,20 +1,15 @@
 'use client';
 
 import { createPortal } from 'react-dom';
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { Leva } from 'leva';
-import type { NormalizedLandmark } from '@mediapipe/tasks-vision';
-import {
-  EverFittingScene,
-  type EverFittingRuntimeState,
-  type PoseLandmarkLike,
-} from '@ssafy-mhk/e-ver';
+import { EverFittingScene } from '@ssafy-mhk/e-ver';
 import { MeasurementPanel } from '@/components/ar/measurement/MeasurementPanel';
 import { PoseDebugOverlay } from '@/components/ar/pose/PoseDebugOverlay';
 import { ForegroundOcclusionOverlay } from '@/components/ar/scene/ForegroundOcclusionOverlay';
 import { SceneErrorBoundary } from '@/components/ar/scene/SceneErrorBoundary';
 import { DebugPanel } from '@/components/ar/ui/DebugPanel';
-import { computeBodyFirstFitting } from '@/lib/ar/bodyPreset/bodyFirstFitting';
+import { useEverFittingSceneAdapter } from '@/hooks/ar/useEverFittingSceneAdapter';
 import { useAppStore } from '@/lib/ar/store';
 import { isE2EMockMode } from '@/lib/ar/testing/e2e';
 import type {
@@ -60,40 +55,6 @@ function formatTrackingQualityReasons(reasons: TrackingQualityReason[]): string 
   return reasons
     .map((reason) => TRACKING_QUALITY_REASON_LABELS[reason] ?? reason)
     .join(', ');
-}
-
-function getLocalizedWebcamError(message: string | null): string | null {
-  switch (message) {
-    case 'Camera permission was denied.':
-      return '카메라 권한이 거부되었습니다.';
-    case 'No available camera was found.':
-      return '사용 가능한 카메라를 찾을 수 없습니다.';
-    case 'The camera is already in use by another app.':
-      return '카메라가 이미 다른 앱에서 사용 중입니다.';
-    case 'The requested camera settings are not supported.':
-      return '요청한 카메라 설정을 지원하지 않습니다.';
-    case 'This browser does not support camera access.':
-      return '이 브라우저는 카메라 접근을 지원하지 않습니다.';
-    case 'Failed to start the camera.':
-      return '카메라를 시작하지 못했습니다.';
-    default:
-      return message;
-  }
-}
-
-function toNormalizedLandmarks(
-  landmarks: PoseLandmarkLike[] | null,
-): NormalizedLandmark[] | null {
-  if (!landmarks) {
-    return null;
-  }
-
-  return landmarks.map((landmark) => ({
-    x: landmark.x,
-    y: landmark.y,
-    z: landmark.z,
-    visibility: typeof landmark.visibility === 'number' ? landmark.visibility : 0,
-  }));
 }
 
 export function ARScene({
@@ -152,12 +113,6 @@ export function ARScene({
   const measurementPanelOpen = useAppStore((s) => s.measurementPanelOpen);
   const setGarmentLoaded = useAppStore((s) => s.setGarmentLoaded);
   const setGarmentError = useAppStore((s) => s.setGarmentError);
-  const setPoseTrackingState = useAppStore((s) => s.setPoseTrackingState);
-  const setWebcamReady = useAppStore((s) => s.setWebcamReady);
-  const setWebcamError = useAppStore((s) => s.setWebcamError);
-  const setMeasurements = useAppStore((s) => s.setMeasurements);
-  const setSizeRecommendation = useAppStore((s) => s.setSizeRecommendation);
-  const setIsMeasuring = useAppStore((s) => s.setIsMeasuring);
   const webcamReady = useAppStore((s) => s.webcamReady);
   const webcamError = useAppStore((s) => s.webcamError);
   const storeIsTracking = useAppStore((s) => s.isTracking);
@@ -165,106 +120,31 @@ export function ARScene({
   const lockedPersonId = useAppStore((s) => s.lockedPersonId);
   const trackingQuality = useAppStore((s) => s.trackingQuality);
   const poseRig = useAppStore((s) => s.poseRig);
-  const setStoreGarmentScale = useAppStore((s) => s.setGarmentScale);
-  const selectedFitType = useAppStore((s) => s.selectedFitType);
   const bodyPresetError = useAppStore((s) => s.bodyPresetError);
-  const setBodyPresetSelection = useAppStore((s) => s.setBodyPresetSelection);
-  const setBodyPresetError = useAppStore((s) => s.setBodyPresetError);
+  const selectedFitType = useAppStore((s) => s.selectedFitType);
   const measurementPanelVisible = showMeasurementPanel || measurementPanelOpen;
   const measurementPipelineEnabled =
     measurementPanelVisible || enableBackgroundMeasurement;
   const [canvasReady, setCanvasReady] = useState(false);
-  const [runtimeState, setRuntimeState] = useState<EverFittingRuntimeState | null>(null);
-  const emptyVideoRef = useRef<HTMLVideoElement | null>(null);
-
-  const normalizedLandmarks = useMemo(
-    () => toNormalizedLandmarks(runtimeState?.landmarks ?? null),
-    [runtimeState?.landmarks],
-  );
-  const resolvedBodyPreset = useMemo(
-    () => ({
-      selection: runtimeState?.bodyPresetSelection ?? null,
-      loading: runtimeState?.bodyPresetLoading ?? true,
-      error: runtimeState?.bodyPresetError ?? null,
-    }),
-    [
-      runtimeState?.bodyPresetError,
-      runtimeState?.bodyPresetLoading,
-      runtimeState?.bodyPresetSelection,
-    ],
-  );
-  const videoRef = runtimeState?.videoRef ?? emptyVideoRef;
-  const drawLandmarks = runtimeState?.drawLandmarks ?? (() => {});
-  const confidence = runtimeState?.confidence ?? 0;
-  const fps = runtimeState?.fps ?? 0;
-  const isTracking = runtimeState?.isTracking ?? false;
-  const config = runtimeState?.config ?? { referenceHeightCm: 170, weightKg: null };
-  const garmentScale = runtimeState?.garmentScale ?? null;
-  const isMeasuring = runtimeState?.isMeasuring ?? false;
-  const measurements = runtimeState?.measurements ?? null;
-  const sizeRecommendation = runtimeState?.sizeRecommendation ?? null;
-  const startMeasurement = runtimeState?.startMeasurement ?? (() => {});
-  const updateConfig = runtimeState?.updateConfig ?? (() => {});
-
-  const runtimeGarmentScale = useMemo(
-    () =>
-      computeBodyFirstFitting({
-        measurements,
-        measurementScale: garmentScale,
-        presetSelection: resolvedBodyPreset.selection,
-        fitType: selectedFitType,
-        garmentScaleHint,
-      }).scale,
-    [
-      garmentScale,
-      garmentScaleHint,
-      measurements,
-      resolvedBodyPreset.selection,
-      selectedFitType,
-    ],
-  );
-
-  const canMeasure = enabled && webcamReady && storeIsTracking;
+  const {
+    normalizedLandmarks,
+    resolvedBodyPreset,
+    videoRef,
+    drawLandmarks,
+    confidence,
+    fps,
+    isTracking,
+    config,
+    isMeasuring,
+    measurements,
+    sizeRecommendation,
+    startMeasurement,
+    updateConfig,
+    canMeasure,
+    handleRuntimeStateChange,
+  } = useEverFittingSceneAdapter({ enabled });
   const sceneCanvasReady = e2eMockMode || canvasReady;
   const effectiveBodyPresetLabel = resolvedBodyPreset.selection?.presetId ?? '미설정';
-
-  const handleRuntimeStateChange = useCallback(
-    (nextRuntime: EverFittingRuntimeState) => {
-      const nextLandmarks = toNormalizedLandmarks(nextRuntime.landmarks);
-
-      setRuntimeState(nextRuntime);
-      setWebcamReady(nextRuntime.webcamReady);
-      setWebcamError(getLocalizedWebcamError(nextRuntime.webcamError));
-      setPoseTrackingState({
-        landmarks: nextLandmarks,
-        poseRig: nextRuntime.poseRig,
-        poseConfidence: nextRuntime.confidence,
-        poseFps: nextRuntime.fps,
-        isTracking: nextRuntime.isTracking,
-        silhouetteWidths: nextRuntime.silhouetteWidths,
-        poseFrameWidth: nextRuntime.poseFrameWidth,
-        poseFrameHeight: nextRuntime.poseFrameHeight,
-        detectedPersonCount: nextRuntime.detectedPersonCount,
-        lockedPersonId: nextRuntime.lockedPersonId,
-        trackingQuality: nextRuntime.trackingQuality,
-      });
-      setMeasurements(nextRuntime.measurements);
-      setSizeRecommendation(nextRuntime.sizeRecommendation);
-      setBodyPresetSelection(nextRuntime.bodyPresetSelection);
-      setBodyPresetError(nextRuntime.bodyPresetError);
-      setIsMeasuring(nextRuntime.isMeasuring);
-    },
-    [
-      setBodyPresetError,
-      setBodyPresetSelection,
-      setIsMeasuring,
-      setMeasurements,
-      setPoseTrackingState,
-      setSizeRecommendation,
-      setWebcamError,
-      setWebcamReady,
-    ],
-  );
 
   const handleGarmentLoadStateChange = useCallback(
     ({ loaded, error }: { loaded: boolean; error: string | null }) => {
@@ -314,10 +194,6 @@ export function ARScene({
     setGarmentError(AVATAR_TRY_ON_DISABLED_MESSAGE);
   }, [e2eMockMode, garmentUrl, setGarmentError, setGarmentLoaded]);
 
-  useEffect(() => {
-    setStoreGarmentScale(runtimeGarmentScale);
-  }, [runtimeGarmentScale, setStoreGarmentScale]);
-
   const handleToggleDebug = useCallback(() => {
     useAppStore.getState().toggleDebug();
   }, []);
@@ -347,6 +223,8 @@ export function ARScene({
               viewportHeight={containerSize.height}
               measurementEnabled={measurementPipelineEnabled}
               autoStartMeasurement={measurementPanelVisible}
+              fitType={selectedFitType}
+              garmentScaleHint={garmentScaleHint}
               bodyPresetOptions={{
                 gender: DEFAULT_BODY_GENDER,
                 renderMode: BODY_PRESET_RENDER_MODE,

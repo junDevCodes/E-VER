@@ -4,20 +4,30 @@ import { useCallback, useState } from "react";
 
 const INSTALL_CMD = "npm install @ssafy-mhk/e-ver";
 
-const QUICK_START = `import { EverClient } from '@ssafy-mhk/e-ver';
+const QUICK_START = `import { EverFittingScene, useEverGeneration } from '@ssafy-mhk/e-ver';
 
-const client = new EverClient({
-  apiKey: process.env.NEXT_PUBLIC_EVER_API_KEY,
-});
+function Demo() {
+  const { createGarment, resultUrl } = useEverGeneration({
+    apiKey: process.env.NEXT_PUBLIC_EVER_API_KEY,
+  });
 
-const { items } = await client.listGarments({
-  category: 'top',
-  size: 12,
-});
-
-const garment = items[0]
-  ? await client.getGarment(items[0].id)
-  : null;`;
+  return (
+    <div className="relative h-screen w-full">
+      <button onClick={() => createGarment({ name: '셔츠', category: 'top' }, frontBlob, backBlob)}>
+        3D 생성
+      </button>
+      <EverFittingScene
+        garmentUrl={resultUrl}
+        enabled
+        measurementEnabled
+        fitType="regular"
+        onRuntimeStateChange={(runtime) => {
+          console.log(runtime.finalGarmentScale);
+        }}
+      />
+    </div>
+  );
+}`;
 
 function CopyButton({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);

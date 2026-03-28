@@ -22,6 +22,7 @@ export * from "./hooks/useEverGeneration";
 export * from "./types/measurement";
 export * from "./types/pose";
 export * from "./types/tracking";
+export * from "./types/fitting";
 export type {
   BodyPresetGender,
   BodyPresetSelectionSource,
@@ -37,6 +38,7 @@ export * from "./measurement/sizeRecommender";
 export * from "./measurement/garmentScaler";
 export * from "./measurement/silhouetteExtractor";
 export * from "./bodyPreset/presetSelection";
+export * from "./fitting/bodyFirstFitting";
 export * from "./garment/garmentFitProfile";
 export * from "./garment/fitMotion";
 export * from "./garment/trackedModelTransform";

@@ -1,7 +1,12 @@
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 
+import { computeBodyFirstFitting } from "../fitting/bodyFirstFitting";
 import type { UseBodyPresetSelectionOptions } from "../types/bodyPreset";
-import type { MeasurementConfig } from "../types/measurement";
+import type { BodyMorphResult, FitType } from "../types/fitting";
+import type {
+  GarmentScaleParams,
+  MeasurementConfig,
+} from "../types/measurement";
 import { useBodyPresetSelection } from "./useBodyPresetSelection";
 import { useMeasurement } from "./useMeasurement";
 import { type PoseTrackerOptions, usePoseTracker } from "./usePoseTracker";
@@ -26,6 +31,8 @@ export interface EverFittingOptions
   autoStartMeasurement?: boolean;
   measurementConfig?: Partial<MeasurementConfig>;
   bodyPresetOptions?: UseBodyPresetSelectionOptions;
+  fitType?: FitType;
+  garmentScaleHint?: number | null;
 }
 
 export interface EverFittingResult {
@@ -52,6 +59,8 @@ export interface EverFittingResult {
   measurements: ReturnType<typeof useMeasurement>["measurements"];
   sizeRecommendation: ReturnType<typeof useMeasurement>["sizeRecommendation"];
   garmentScale: ReturnType<typeof useMeasurement>["garmentScale"];
+  finalGarmentScale: GarmentScaleParams;
+  bodyMorphResult: BodyMorphResult | null;
   isMeasuring: boolean;
   canMeasure: boolean;
   startMeasurement: ReturnType<typeof useMeasurement>["startMeasurement"];
@@ -83,6 +92,8 @@ export function useEverFitting(
     autoStartMeasurement = false,
     measurementConfig,
     bodyPresetOptions,
+    fitType = "regular",
+    garmentScaleHint = null,
   } = options;
 
   const webcam = useWebcam({
@@ -115,6 +126,17 @@ export function useEverFitting(
   } = measurement;
   const canMeasure = enabled && webcam.isReady && tracker.isTracking;
   const bodyPreset = useBodyPresetSelection(measurements, bodyPresetOptions);
+  const bodyFirstFitting = useMemo(
+    () =>
+      computeBodyFirstFitting({
+        measurements,
+        measurementScale: garmentScale,
+        presetSelection: bodyPreset.selection,
+        fitType,
+        garmentScaleHint,
+      }),
+    [bodyPreset.selection, fitType, garmentScale, garmentScaleHint, measurements],
+  );
 
   useEffect(() => {
     if (!measurementConfig) {
@@ -195,6 +217,8 @@ export function useEverFitting(
     measurements,
     sizeRecommendation,
     garmentScale,
+    finalGarmentScale: bodyFirstFitting.scale,
+    bodyMorphResult: bodyFirstFitting.morph,
     isMeasuring,
     canMeasure,
     startMeasurement,

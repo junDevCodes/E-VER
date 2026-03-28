@@ -1,6 +1,6 @@
 # E-VER SDK
 
-`@ssafy-mhk/e-ver`는 React 기반 가상 피팅 SDK입니다. 렌더링 컴포넌트, 상태 스토어, MediaPipe 포즈 추적 훅, 백엔드 연동용 `EverClient`를 제공합니다.
+`@ssafy-mhk/e-ver`는 React 기반 가상 피팅 SDK입니다. 백엔드 `generate-3d`와 body preset API를 호출하는 `EverClient`, 의류 생성용 `useEverGeneration`, 그리고 webcam/tracking/measurement/rendering을 묶은 `EverFittingScene`을 제공합니다.
 
 ## Installation
 
@@ -139,45 +139,47 @@ const url = client.resolveAssetUrl("/uploads/garment/front.png");
 
 ---
 
-# Hooks
+# Quick Start
 
-## useEverGeneration
+```tsx
+import { EverFittingScene, useEverGeneration } from "@ssafy-mhk/e-ver";
 
-의류 등록 → 이미지 업로드 → 3D 생성 전체 플로우를 관리하는 훅입니다.
+function FittingDemo() {
+  const { createGarment, resultUrl } = useEverGeneration();
 
-```typescript
-import { useEverGeneration } from "@ssafy-mhk/e-ver";
-
-function GarmentUploader() {
-  const { status, resultUrl, error, createGarment, reset } =
-    useEverGeneration({
-      apiKey: process.env.NEXT_PUBLIC_EVER_API_KEY,
-    });
-
-  const handleUpload = async () => {
-    const modelUrl = await createGarment(
+  const handleGenerate = async () => {
+    await createGarment(
       { name: "니트", category: "top" },
       frontImageBlob,
       backImageBlob,
     );
-    console.log("3D 모델 URL:", modelUrl);
   };
 
   return (
-    <div>
-      <p>Status: {status}</p>
-      {resultUrl ? <p>Model: {resultUrl}</p> : null}
-      {error ? <p>{error}</p> : null}
-      <button onClick={handleUpload} disabled={status !== "idle"}>
-        업로드
-      </button>
-      <button onClick={reset}>초기화</button>
+    <div className="relative h-screen w-full">
+      <button onClick={handleGenerate}>3D 생성</button>
+      <EverFittingScene
+        garmentUrl={resultUrl}
+        enabled
+        measurementEnabled
+        autoStartMeasurement
+        fitType="regular"
+        onRuntimeStateChange={(runtime) => {
+          console.log(runtime.finalGarmentScale);
+        }}
+      />
     </div>
   );
 }
 ```
 
-### Returns
+---
+
+# Hooks
+
+## useEverGeneration
+
+의류 등록 → 이미지 업로드 → 3D 생성 전체 플로우를 관리하는 훅입니다.
 
 | Property | Type | Description |
 |----------|------|-------------|
@@ -190,182 +192,116 @@ function GarmentUploader() {
 
 ---
 
-## useEverStore
+## useEverFitting
 
-SDK 내부 상태를 읽고 갱신하는 Zustand 스토어입니다.
+웹캠, 포즈 추적, 측정, body preset 선택 상태를 한 번에 반환하는 고수준 훅입니다.
 
 ```typescript
-import { useEverStore } from "@ssafy-mhk/e-ver";
+import { useEverFitting } from "@ssafy-mhk/e-ver";
 
-function Controls() {
-  const setWebcamActive = useEverStore((state) => state.setWebcamActive);
-  const setActiveGarmentUrl = useEverStore(
-    (state) => state.setActiveGarmentUrl,
-  );
+function RuntimeView() {
+  const runtime = useEverFitting({
+    enabled: true,
+    measurementEnabled: true,
+    autoStartMeasurement: true,
+    fitType: "regular",
+    garmentScaleHint: 1.0,
+  });
 
   return (
     <>
-      <button onClick={() => setWebcamActive(true)}>웹캠 시작</button>
-      <button onClick={() => setActiveGarmentUrl("/models/top.glb")}>
-        의류 변경
-      </button>
+      <p>Tracking: {String(runtime.isTracking)}</p>
+      <p>Preset: {runtime.bodyPresetSelection?.presetId}</p>
+      <p>Scale X: {runtime.finalGarmentScale.scaleX.toFixed(2)}</p>
     </>
   );
 }
 ```
 
-### Store Fields
+## useBodyPresetSelection
 
-| Field | Type | Description |
-|-------|------|-------------|
-| `isWebcamActive` | `boolean` | 웹캠 활성화 여부 |
-| `activeGarmentUrl` | `string \| null` | 현재 선택된 의류 모델 URL |
-| `landmarks` | `PoseLandmark[] \| null` | 현재 포즈 랜드마크 |
-| `worldLandmarks` | `PoseLandmark[] \| null` | 현재 월드 랜드마크 |
-| `fitResult` | `{ type; suitability } \| null` | 측정/평가 결과 |
-
----
-
-## usePoseTracker
-
-MediaPipe Pose Landmarker를 초기화하고 비디오 프레임에서 랜드마크를 추출합니다.
+측정 결과를 바탕으로 body preset을 자동 선택합니다.
 
 ```typescript
-import { useRef } from "react";
-import { usePoseTracker } from "@ssafy-mhk/e-ver";
+import { useBodyPresetSelection } from "@ssafy-mhk/e-ver";
 
-function PoseView() {
-  const videoRef = useRef<HTMLVideoElement>(null);
-  const { isTrackerReady } = usePoseTracker(videoRef);
+function PresetBadge({ measurements }) {
+  const preset = useBodyPresetSelection(measurements, {
+    gender: "female",
+    renderMode: "rigged_avatar",
+  });
 
   return (
-    <div>
-      <video ref={videoRef} autoPlay playsInline />
-      {!isTrackerReady && <p>포즈 트래커 로딩 중...</p>}
-    </div>
-  );
-}
-```
-
-랜드마크 데이터는 `useEverStore`를 통해 공유됩니다.
-
----
-
-## useBodyMeasurer
-
-포즈 기반 측정/핏 평가 훅입니다.
-
-```typescript
-import { useBodyMeasurer, useEverStore } from "@ssafy-mhk/e-ver";
-
-function FitResult() {
-  const { dimensions } = useBodyMeasurer();
-  const fitResult = useEverStore((state) => state.fitResult);
-
-  if (!dimensions) return <p>측정 대기 중...</p>;
-
-  return (
-    <div>
-      <p>어깨: {dimensions.shoulder}cm</p>
-      <p>가슴: {dimensions.chest}cm</p>
-      <p>허리: {dimensions.waist}cm</p>
-      <p>핏 타입: {fitResult?.type}</p>
-    </div>
-  );
-}
-```
-
-현재 SDK 버전의 `useBodyMeasurer`는 데모용 기본 측정 루프를 제공합니다. 실서비스 수준의 실루엣 기반 측정은 소비 앱에서 별도 보강이 필요합니다.
-
----
-
-## usePoseMapper
-
-포즈 랜드마크를 3D 본 회전에 적용하는 매퍼를 제공합니다.
-
-```typescript
-import * as THREE from "three";
-import { useEverStore, usePoseMapper } from "@ssafy-mhk/e-ver";
-
-function AvatarController() {
-  const { mapPoseToBones } = usePoseMapper();
-  const landmarks = useEverStore((state) => state.landmarks);
-  const targetBones: Record<string, THREE.Bone> = {};
-
-  if (landmarks) {
-    mapPoseToBones(landmarks, targetBones);
-  }
-}
-```
-
----
-
-## Rendering Components
-
-SDK는 R3F 기반 렌더링 컴포넌트도 함께 제공합니다.
-
-```typescript
-import { useState } from "react";
-import type * as THREE from "three";
-import {
-  AvatarModel,
-  EverCanvas,
-  EverProvider,
-  GarmentModel,
-  useEverStore,
-} from "@ssafy-mhk/e-ver";
-
-function VirtualFittingScene() {
-  const [avatarBones, setAvatarBones] =
-    useState<Record<string, THREE.Bone> | null>(null);
-  const activeGarmentUrl = useEverStore((state) => state.activeGarmentUrl);
-
-  return (
-    <EverProvider>
-      <EverCanvas showEnvironment>
-        <AvatarModel
-          url="/models/avatar.glb"
-          onBonesReady={(bones) => setAvatarBones(bones)}
-        />
-        {activeGarmentUrl && avatarBones ? (
-          <GarmentModel
-            url={activeGarmentUrl}
-            targetAvatarBones={avatarBones}
-          />
-        ) : null}
-      </EverCanvas>
-    </EverProvider>
+    <p>{preset.selection.presetId}</p>
   );
 }
 ```
 
 ---
 
-# Types
+## EverFittingScene
 
-## GarmentCategory
-
-```typescript
-type GarmentCategory = "top" | "bottom" | "dress" | "outer" | "accessory";
-```
-
-## GarmentAssetStatus
+가장 권장되는 고수준 Scene 컴포넌트입니다. webcam, tracking, measurement, garment rendering을 한 번에 제공합니다.
 
 ```typescript
-type GarmentAssetStatus =
-  | "uploaded"
-  | "trellis_pending"
-  | "trellis_complete"
-  | "rigging_pending"
-  | "rigging_in_progress"
-  | "rigging_complete"
-  | "rigging_failed"
-  | "rigging_fallback"
-  | "ready";
+import { EverFittingScene } from "@ssafy-mhk/e-ver";
+
+function FittingScene({ garmentUrl }) {
+  return (
+    <EverFittingScene
+      garmentUrl={garmentUrl}
+      enabled
+      measurementEnabled
+      autoStartMeasurement
+      fitType="regular"
+      onRuntimeStateChange={(runtime) => {
+        console.log(runtime.measurements);
+        console.log(runtime.finalGarmentScale);
+      }}
+    />
+  );
+}
 ```
 
-## GenerationStatus
+---
+
+## EverTrackedGarment
+
+생성된 의류 GLB URL만 이미 확보했다면 `EverCanvas` 안에서 저수준으로 직접 렌더링할 수 있습니다.
+
+---
+
+## Fitting Scale
+
+`EverFittingScene`과 `useEverFitting`은 body preset 선택, 측정값, fit type, garment scale hint를 합성한 최종 보정 결과를 `runtime.finalGarmentScale`로 제공합니다.
+
+- `fitType`: `"slim" | "regular" | "oversize"`
+- `garmentScaleHint`: 추가적인 의류 스케일 보정 계수
+
+소비 앱이 showcase와 동일한 fitting 결과를 원한다면 frontend에서 별도 보정하지 말고 `finalGarmentScale`을 그대로 사용하면 됩니다.
+
+준비된 의류 GLB URL을 canvas 안에서 추적 렌더링하는 저수준 컴포넌트입니다.
 
 ```typescript
-type GenerationStatus = "idle" | "uploading" | "processing" | "ready" | "error";
+import { EverCanvas, EverTrackedGarment, useEverFitting } from "@ssafy-mhk/e-ver";
+
+function Scene({ garmentUrl }) {
+  const runtime = useEverFitting({ enabled: true });
+
+  return (
+    <EverCanvas showEnvironment={false}>
+      <EverTrackedGarment
+        url={garmentUrl}
+        landmarks={runtime.landmarks}
+        worldLandmarks={runtime.worldLandmarks}
+        poseFrameWidth={runtime.poseFrameWidth}
+        poseFrameHeight={runtime.poseFrameHeight}
+      />
+    </EverCanvas>
+  );
+}
 ```
+
+---
+
+현재 `generateAvatar`는 사진 기반 개인 아바타 생성이 아니라 body preset 매칭입니다. 또한 `EverFittingScene`은 패널 UI까지 포함하지 않으므로, 측정 결과 패널과 디버그 UI는 소비 앱에서 조립해야 합니다.
