@@ -47,7 +47,7 @@ export function GarmentSelector({
             Garment Library
           </p>
           <h2 className="mt-2 text-xl font-semibold">시착 의류 선택</h2>
-          <p className="mt-2 text-sm leading-6 text-slate-300/80">
+          <p className="mt-2 text-base leading-6 text-slate-300/80">
             백엔드에서 최적화된 GLB를 불러오고, 준비되지 않은 의류는 파이프라인 상태를 표시합니다.
           </p>
         </div>
@@ -71,18 +71,18 @@ export function GarmentSelector({
 
       <div className="flex-1 space-y-4 overflow-y-auto px-4 py-4">
         {isLoading ? (
-          <div className="rounded-3xl border border-white/10 bg-white/5 px-4 py-6 text-center text-sm text-slate-300/85">
+          <div className="rounded-3xl border border-white/10 bg-white/5 px-4 py-6 text-center text-base text-slate-300/85">
             의류 목록을 불러오는 중입니다...
           </div>
         ) : null}
 
         {loadMessage ? (
-          <div className="rounded-2xl border border-amber-300/20 bg-amber-400/10 px-4 py-3 text-sm text-amber-100">
+          <div className="rounded-2xl border border-amber-300/20 bg-amber-400/10 px-4 py-3 text-base text-amber-100">
             {loadMessage}
           </div>
         ) : null}
         {favoriteMessage ? (
-          <div className="rounded-2xl border border-rose-300/18 bg-rose-400/10 px-4 py-3 text-sm text-rose-100">
+          <div className="rounded-2xl border border-rose-300/18 bg-rose-400/10 px-4 py-3 text-base text-rose-100">
             {favoriteMessage}
           </div>
         ) : null}
@@ -114,7 +114,7 @@ export function GarmentSelector({
         </div>
 
         {!isLoading && garments.length === 0 ? (
-          <div className="rounded-3xl border border-dashed border-white/10 px-4 py-8 text-center text-sm text-slate-400">
+          <div className="rounded-3xl border border-dashed border-white/10 px-4 py-8 text-center text-base text-slate-400">
             표시할 의류가 없습니다.
           </div>
         ) : null}

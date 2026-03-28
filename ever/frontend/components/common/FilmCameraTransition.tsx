@@ -3,16 +3,8 @@
 import { useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { useFilmTransition, type TransitionStep } from "@/hooks/useFilmTransition";
+import { FILM_TRANSITION_EASING, FILM_TRANSITION_TIMING } from "@/lib/navigation/filmTransitionTiming";
 import OpenFilmCameraIcon from "./icons/OpenFilmCameraIcon";
-
-/* ── Timing (ms) ── */
-const T = {
-  PREPARE: 50,
-  FLIGHT: 600,
-  REWIND: 400,
-  DIM_SETTLE: 300,
-  BRIGHTEN: 300,
-} as const;
 
 export default function FilmCameraTransition() {
   const router = useRouter();
@@ -30,20 +22,20 @@ export default function FilmCameraTransition() {
 
     switch (step) {
       case "capture_and_detach":
-        next("flight_and_dock", T.PREPARE);
+        next("flight_and_dock", FILM_TRANSITION_TIMING.PREPARE);
         break;
       case "flight_and_dock":
-        next("rewind_at_dock", T.FLIGHT);
+        next("rewind_at_dock", FILM_TRANSITION_TIMING.FLIGHT);
         break;
       case "rewind_at_dock":
-        next("dim_and_navigate", T.REWIND);
+        next("dim_and_navigate", FILM_TRANSITION_TIMING.REWIND);
         break;
       case "dim_and_navigate":
         router.push(targetHref);
-        next("brighten", T.DIM_SETTLE);
+        next("brighten", FILM_TRANSITION_TIMING.DIM_SETTLE);
         break;
       case "brighten":
-        timerRef.current = setTimeout(completeTransition, T.BRIGHTEN);
+        timerRef.current = setTimeout(completeTransition, FILM_TRANSITION_TIMING.BRIGHTEN);
         break;
     }
 
@@ -92,7 +84,7 @@ export default function FilmCameraTransition() {
               ? (isRewind ? "translate(calc(-50% + 2px), -50%) scale(1)" : "translate(-50%, -50%) scale(1)")
               : "translate(-50%, -50%) scale(0.8)",
             opacity: showCamera ? 1 : 0,
-            transition: "all 400ms cubic-bezier(0.2, 1, 0.4, 1)",
+            transition: `all ${FILM_TRANSITION_TIMING.REWIND}ms ${FILM_TRANSITION_EASING}`,
           }}
         >
           <OpenFilmCameraIcon className="w-full h-full drop-shadow-2xl" />
@@ -104,7 +96,7 @@ export default function FilmCameraTransition() {
         className="fixed inset-0 z-[35] bg-[#1e1e1e] pointer-events-none"
         style={{
           opacity: isDimmed ? 0.7 : 0,
-          transition: "opacity 300ms ease-out",
+          transition: `opacity ${FILM_TRANSITION_TIMING.DIM_SETTLE}ms ease-out`,
         }}
       />
     </>

@@ -90,7 +90,7 @@ export default function ApiKeyCreateDialog({
   return (
     <Modal open={open} onClose={handleClose}>
       <section className="rounded-4xl border border-white/60 bg-white p-8 shadow-[0_30px_80px_rgba(13,19,33,0.18)]">
-        <p className="text-sm font-semibold tracking-[0.28em] text-tertiary">
+        <p className="text-base font-semibold tracking-[0.28em] text-tertiary">
           NEW SDK CONFIG
         </p>
         <h2 className="mt-2 text-2xl font-black text-ink-black">
@@ -100,7 +100,7 @@ export default function ApiKeyCreateDialog({
         <form className="mt-6 space-y-5" onSubmit={handleSubmit}>
           {/* 클라이언트명 */}
           <label className="block space-y-2">
-            <span className="text-sm font-semibold text-ink-black">
+            <span className="text-base font-semibold text-ink-black">
               클라이언트명
             </span>
             <input
@@ -116,14 +116,14 @@ export default function ApiKeyCreateDialog({
 
           {/* 권한 */}
           <fieldset className="space-y-2">
-            <legend className="text-sm font-semibold text-ink-black">
+            <legend className="text-base font-semibold text-ink-black">
               권한
             </legend>
             <div className="flex flex-wrap gap-3">
               {SDK_PERMISSIONS.map((p) => (
                 <label
                   key={p.value}
-                  className="flex items-center gap-2 text-sm text-ink-black/80"
+                  className="flex items-center gap-2 text-base text-ink-black/80"
                 >
                   <input
                     type="checkbox"
@@ -139,7 +139,7 @@ export default function ApiKeyCreateDialog({
 
           {/* Rate Limit */}
           <label className="block space-y-2">
-            <span className="text-sm font-semibold text-ink-black">
+            <span className="text-base font-semibold text-ink-black">
               분당 요청 한도
             </span>
             <input
@@ -153,7 +153,7 @@ export default function ApiKeyCreateDialog({
 
           {/* Allowed Origins */}
           <label className="block space-y-2">
-            <span className="text-sm font-semibold text-ink-black">
+            <span className="text-base font-semibold text-ink-black">
               허용 Origin
             </span>
             <input
@@ -169,7 +169,7 @@ export default function ApiKeyCreateDialog({
           </label>
 
           {error && (
-            <div className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm leading-6 text-red-700">
+            <div className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-base leading-6 text-red-700">
               {error}
             </div>
           )}

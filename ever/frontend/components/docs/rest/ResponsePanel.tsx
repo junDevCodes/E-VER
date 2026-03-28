@@ -15,7 +15,7 @@ export default function ResponsePanel({
     <div className="w-full lg:w-[350px] xl:w-[450px] bg-eggshell-white/30 rounded-lg shrink-0 flex flex-col overflow-hidden">
       {/* Header */}
       <div className="px-6 py-4 border-b border-ink-black/10">
-        <h4 className="text-sm font-bold text-ink-black/60 font-sans uppercase tracking-wider">
+        <h4 className="text-base font-bold text-ink-black/60 font-sans uppercase tracking-wider">
           Response
         </h4>
       </div>
@@ -25,7 +25,7 @@ export default function ResponsePanel({
         {/* Empty State */}
         {!loading && !response && !error && (
           <div className="flex items-center justify-center h-full min-h-[120px]">
-            <p className="text-ink-black/30 text-sm font-sans font-semibold text-center">
+            <p className="text-ink-black/30 text-base font-sans font-semibold text-center">
               ▶ 버튼을 눌러 API를 테스트하세요
             </p>
           </div>
@@ -36,7 +36,7 @@ export default function ResponsePanel({
           <div className="flex items-center justify-center h-full min-h-[120px]">
             <div className="flex items-center gap-3">
               <div className="w-5 h-5 border-2 border-primary border-t-transparent rounded-full animate-spin" />
-              <span className="text-ink-black/50 text-sm font-sans font-semibold">
+              <span className="text-ink-black/50 text-base font-sans font-semibold">
                 요청 중...
               </span>
             </div>
@@ -46,7 +46,7 @@ export default function ResponsePanel({
         {/* Error */}
         {!loading && error && (
           <div className="bg-red-50 border border-red-200 rounded-lg p-4">
-            <p className="text-red-600 text-sm font-sans font-semibold">
+            <p className="text-red-600 text-base font-sans font-semibold">
               ⚠ {error}
             </p>
           </div>

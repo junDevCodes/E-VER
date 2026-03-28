@@ -56,7 +56,7 @@ export function FavoriteGarmentCard({
             <h2 className="mt-2 truncate text-xl font-semibold text-white">
               {entry.garment.name}
             </h2>
-            <p className="mt-2 text-sm leading-6 text-slate-300/82">
+            <p className="mt-2 text-base leading-6 text-slate-300/82">
               {entry.garment.description ?? '설명이 아직 등록되지 않은 상품입니다.'}
             </p>
             <p className="mt-3 text-xs text-slate-400">
@@ -76,12 +76,12 @@ export function FavoriteGarmentCard({
 
       <div className="mt-5 flex flex-wrap gap-3">
         <Link
-          className="inline-flex items-center rounded-full bg-cyan-400 px-4 py-2 text-sm font-semibold text-slate-950 transition hover:bg-cyan-300"
+          className="inline-flex items-center rounded-full bg-cyan-400 px-4 py-2 text-base font-semibold text-slate-950 transition hover:bg-cyan-300"
           href={`/?garmentId=${encodeURIComponent(entry.garment.id)}`}
         >
           시착 화면으로 이동
         </Link>
-        <span className="inline-flex items-center rounded-full border border-white/10 px-4 py-2 text-sm text-slate-300">
+        <span className="inline-flex items-center rounded-full border border-white/10 px-4 py-2 text-base text-slate-300">
           {entry.garment.pipelineMessage}
         </span>
       </div>

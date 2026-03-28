@@ -11,7 +11,7 @@ interface FavoriteLoginCardProps {
 }
 
 const INPUT_CLASS =
-  'mt-2 w-full rounded-2xl border border-white/12 bg-black/30 px-4 py-3 text-sm text-white outline-none transition placeholder:text-slate-500 focus:border-cyan-300/50 focus:bg-black/40';
+  'mt-2 w-full rounded-2xl border border-white/12 bg-black/30 px-4 py-3 text-base text-white outline-none transition placeholder:text-slate-500 focus:border-cyan-300/50 focus:bg-black/40';
 
 export function FavoriteLoginCard({
   isSubmitting,
@@ -38,13 +38,13 @@ export function FavoriteLoginCard({
       <h2 className="mt-3 text-2xl font-semibold text-white">
         로그인 후 즐겨찾기를 계정에 저장하세요
       </h2>
-      <p className="mt-3 max-w-2xl text-sm leading-6 text-slate-300/82">
+      <p className="mt-3 max-w-2xl text-base leading-6 text-slate-300/82">
         현재 사용자 앱에는 별도 계정 화면이 없으므로, 이 화면에서 로그인하면
         즐겨찾기와 피팅 세션이 같은 사용자 컨텍스트로 연결됩니다.
       </p>
 
       <form className="mt-6 grid gap-4 md:grid-cols-[1fr_1fr_auto]" onSubmit={handleSubmit}>
-        <label className="block text-sm text-slate-200">
+        <label className="block text-base text-slate-200">
           이메일
           <input
             className={INPUT_CLASS}
@@ -58,7 +58,7 @@ export function FavoriteLoginCard({
           />
         </label>
 
-        <label className="block text-sm text-slate-200">
+        <label className="block text-base text-slate-200">
           비밀번호
           <input
             className={INPUT_CLASS}
@@ -74,7 +74,7 @@ export function FavoriteLoginCard({
 
         <div className="flex items-end">
           <button
-            className="w-full rounded-2xl bg-cyan-400 px-5 py-3 text-sm font-semibold text-slate-950 transition hover:bg-cyan-300 disabled:cursor-not-allowed disabled:opacity-60"
+            className="w-full rounded-2xl bg-cyan-400 px-5 py-3 text-base font-semibold text-slate-950 transition hover:bg-cyan-300 disabled:cursor-not-allowed disabled:opacity-60"
             disabled={isSubmitting}
             type="submit"
           >
@@ -84,7 +84,7 @@ export function FavoriteLoginCard({
       </form>
 
       {error !== null ? (
-        <div className="mt-4 rounded-2xl border border-rose-300/18 bg-rose-400/10 px-4 py-3 text-sm text-rose-100">
+        <div className="mt-4 rounded-2xl border border-rose-300/18 bg-rose-400/10 px-4 py-3 text-base text-rose-100">
           {error}
         </div>
       ) : null}

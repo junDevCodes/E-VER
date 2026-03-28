@@ -91,7 +91,7 @@ export function GarmentSelectorCard({
           <div className="min-w-0 flex-1">
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
-                <p className="truncate text-sm font-semibold text-white">{garment.name}</p>
+                <p className="truncate text-base font-semibold text-white">{garment.name}</p>
                 <p className="mt-2 font-mono text-[11px] text-slate-400">ID {garment.id}</p>
               </div>
               <div className="flex flex-wrap justify-end gap-2">

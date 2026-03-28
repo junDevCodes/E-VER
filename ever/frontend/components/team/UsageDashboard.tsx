@@ -61,33 +61,38 @@ function mapApiToEndpoints(stats: EndpointUsageStat[]): EndpointUsage[] {
 function BarChart({ data, maxBars }: { data: DailyUsage[]; maxBars: number }) {
   const sliced = data.slice(-maxBars);
   const maxCalls = Math.max(...sliced.map((d) => d.calls), 1);
+  const barStep = maxBars === 7 ? 56 : 38;
+  const barWidth = maxBars === 7 ? 30 : 24;
+  const baselineY = 184;
+  const plotHeight = 148;
+  const chartWidth = sliced.length * barStep + 56;
 
   return (
     <div className="overflow-x-auto">
       <svg
-        viewBox={`0 0 ${sliced.length * 28 + 40} 160`}
-        className="w-full min-w-[400px] h-40"
+        viewBox={`0 0 ${chartWidth} 220`}
+        className="h-56 min-w-[520px] w-full"
       >
         {sliced.map((d, i) => {
-          const barH = (d.calls / maxCalls) * 120;
-          const x = i * 28 + 30;
+          const barH = (d.calls / maxCalls) * plotHeight;
+          const x = i * barStep + 32;
           return (
             <g key={d.date}>
               <rect
                 x={x}
-                y={140 - barH}
-                width={18}
+                y={baselineY - barH}
+                width={barWidth}
                 height={barH}
-                rx={3}
+                rx={5}
                 className="fill-primary/80 hover:fill-primary transition-colors"
               />
               <title>{`${d.date}: ${d.calls}회`}</title>
               {i % 7 === 0 && (
                 <text
-                  x={x + 9}
-                  y={156}
+                  x={x + barWidth / 2}
+                  y={205}
                   textAnchor="middle"
-                  className="fill-ink-black/40 text-[8px]"
+                  className="fill-ink-black/45 text-[10px]"
                 >
                   {d.date.slice(5)}
                 </text>
@@ -96,22 +101,22 @@ function BarChart({ data, maxBars }: { data: DailyUsage[]; maxBars: number }) {
           );
         })}
         {[0, 0.25, 0.5, 0.75, 1].map((ratio) => {
-          const y = 140 - ratio * 120;
+          const y = baselineY - ratio * plotHeight;
           return (
             <g key={ratio}>
               <line
-                x1={25}
+                x1={26}
                 y1={y}
-                x2={sliced.length * 28 + 30}
+                x2={chartWidth - 12}
                 y2={y}
                 className="stroke-ink-black/10"
                 strokeDasharray="4"
               />
               <text
                 x={22}
-                y={y + 3}
+                y={y + 4}
                 textAnchor="end"
-                className="fill-ink-black/30 text-[7px]"
+                className="fill-ink-black/35 text-[11px]"
               >
                 {Math.round(maxCalls * ratio)}
               </text>
@@ -175,7 +180,7 @@ export default function UsageDashboard() {
       {/* 헤더 */}
       <div className="flex items-end justify-between gap-4 flex-wrap">
         <div>
-          <p className="text-sm font-semibold tracking-[0.28em] text-tertiary">
+          <p className="text-base font-semibold tracking-[0.28em] text-tertiary">
             USAGE
           </p>
           <h1 className="mt-1 text-2xl font-black text-ink-black">
@@ -188,7 +193,7 @@ export default function UsageDashboard() {
               key={r}
               type="button"
               onClick={() => setRange(r)}
-              className={`px-3 py-1.5 rounded-md text-sm font-semibold transition-colors ${
+              className={`px-3 py-1.5 rounded-md text-base font-semibold transition-colors ${
                 range === r
                   ? "bg-primary text-white"
                   : "text-ink-black/60 hover:bg-primary/10"
@@ -202,7 +207,7 @@ export default function UsageDashboard() {
 
       {/* 로딩 / 에러 */}
       {loading && (
-        <div className="text-center py-4 text-sm text-ink-black/50">
+        <div className="text-center py-4 text-base text-ink-black/50">
           데이터를 불러오는 중...
         </div>
       )}
@@ -224,8 +229,8 @@ export default function UsageDashboard() {
       </div>
 
       {/* 일별 차트 */}
-      <section className="rounded-2xl border border-secondary/70 bg-white/90 p-5">
-        <h2 className="text-sm font-bold text-ink-black mb-3">
+      <section className="rounded-2xl border border-secondary/70 bg-white/90 p-6">
+        <h2 className="mb-4 text-lg font-bold text-ink-black">
           일별 API 호출
         </h2>
         <BarChart data={dailyData} maxBars={range === "7d" ? 7 : 30} />
@@ -233,11 +238,11 @@ export default function UsageDashboard() {
 
       {/* 엔드포인트 테이블 */}
       <section className="rounded-2xl border border-secondary/70 bg-white/90 p-5">
-        <h2 className="text-sm font-bold text-ink-black mb-3">
+        <h2 className="text-base font-bold text-ink-black mb-3">
           엔드포인트별 사용량
         </h2>
         <div className="overflow-x-auto">
-          <table className="w-full text-sm">
+          <table className="w-full text-base">
             <thead>
               <tr className="border-b border-secondary/40 text-left">
                 <th className="pb-2 font-semibold text-ink-black/60">엔드포인트</th>
@@ -295,7 +300,7 @@ function SummaryCard({
       <p className="text-xs font-semibold text-ink-black/50">{label}</p>
       <p className="mt-1 text-2xl font-black text-ink-black">
         {value}
-        <span className="ml-1 text-sm font-semibold text-ink-black/40">
+        <span className="ml-1 text-base font-semibold text-ink-black/40">
           {unit}
         </span>
       </p>
