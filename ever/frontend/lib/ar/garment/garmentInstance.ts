@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { BONE_MAPPING, normalizeBoneName } from '@/lib/ar/pose/boneMapping';
+import { inferNumberedHumanoidBoneAliases } from '@/lib/ar/humanoid/numberedBoneAliases';
 import { createSimpleSkinning } from '@/lib/ar/rigging/simpleSkinning';
 
 const SLEEVE_BONE_NAMES = [
@@ -588,6 +589,13 @@ function hydrateHumanoidBoneAliases(
       aliases.set(bone, alias);
     }
   });
+
+  if (aliases.size < 4) {
+    const numberedAliases = inferNumberedHumanoidBoneAliases(skeleton);
+    numberedAliases.forEach((alias, bone) => {
+      assignBoneAlias(aliases, bone, alias);
+    });
+  }
 
   if (aliases.size < 4) {
     const hipsBone = resolveHipsCandidate(
