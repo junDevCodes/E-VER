@@ -1,5 +1,6 @@
 import type { NormalizedLandmark } from '@mediapipe/tasks-vision';
 import * as THREE from 'three';
+import { computeFrameRateIndependentBlendFactor } from '@/lib/ar/frameSmoothing';
 import type {
   GarmentBoneBindingMap,
   GarmentFitProfile,
@@ -150,6 +151,7 @@ export function updateTrackedGarmentMotion({
       sourceWidth: poseFrameWidth,
       sourceHeight: poseFrameHeight,
       worldLandmarks,
+      deltaSeconds: delta,
     },
   );
 
@@ -196,7 +198,10 @@ export function updateTrackedGarmentMotion({
         garmentRoot.position.copy(scratch.position);
         motionState.hasInitialPosition = true;
       } else {
-        garmentRoot.position.lerp(scratch.position, POSITION_BLEND_FACTOR);
+        garmentRoot.position.lerp(
+          scratch.position,
+          computeFrameRateIndependentBlendFactor(POSITION_BLEND_FACTOR, delta),
+        );
       }
     }
 

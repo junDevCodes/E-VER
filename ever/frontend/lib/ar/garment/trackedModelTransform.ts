@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { NormalizedLandmark } from '@mediapipe/tasks-vision';
+import { computeFrameRateIndependentBlendFactor } from '@/lib/ar/frameSmoothing';
 import { landmarkToThreePosition } from '@/lib/ar/pose/coordinateTransform';
 import type { GarmentFitProfile } from '@/lib/ar/garment/garmentInstance';
 import {
@@ -91,6 +92,7 @@ export interface TrackedModelTransformOptions {
   sourceHeight?: number;
   bodyYaw?: number;
   worldLandmarks?: NormalizedLandmark[] | null;
+  deltaSeconds?: number;
 }
 
 function clamp(value: number, minimum: number, maximum: number): number {
@@ -135,6 +137,8 @@ export function updateTrackedModelTransform(
   if (landmarks.length < 33) {
     return false;
   }
+
+  const deltaSeconds = options.deltaSeconds;
 
   landmarkToThreePosition(
     landmarks[LANDMARK.LEFT_SHOULDER],
@@ -236,6 +240,7 @@ export function updateTrackedModelTransform(
   const bodyHeightScale = resolveStabilizedBodyHeightScale(
     rawBodyHeightScale,
     scratch,
+    deltaSeconds,
   );
 
   // bodyHeight 스케일을 torsoScale 대비 허용 범위로 클램프하여 폭주 방지.
@@ -271,6 +276,7 @@ export function updateTrackedModelTransform(
     targetGlobalScale,
     scratch,
     trackedTorsoHeight,
+    deltaSeconds,
   );
 
   // 체형 보정(aspect correction): 감지된 어깨/토르소 비율 vs GLB 어깨/토르소 비율.
@@ -293,10 +299,14 @@ export function updateTrackedModelTransform(
 
   // 체형 보정은 거리·자세 무관의 신체 비율이므로 빠른 수렴이 적합하다.
   const ASPECT_CORRECTION_SMOOTHING = 0.35;
+  const aspectCorrectionSmoothing = computeFrameRateIndependentBlendFactor(
+    ASPECT_CORRECTION_SMOOTHING,
+    deltaSeconds,
+  );
   scratch.smoothedXDeviation = THREE.MathUtils.lerp(
     scratch.smoothedXDeviation,
     clampedAspectCorrection,
-    ASPECT_CORRECTION_SMOOTHING,
+    aspectCorrectionSmoothing,
   );
 
   scratch.scale.set(
@@ -309,11 +319,15 @@ export function updateTrackedModelTransform(
   // 본 회전(SLERP)과 동일하게 위치도 프레임 간 보간이 필수적이다.
   scratch.anchor.copy(scratch.shoulderCenter).add(scratch.hipCenter).multiplyScalar(0.5);
   const ANCHOR_SMOOTHING = 0.4;
+  const anchorSmoothing = computeFrameRateIndependentBlendFactor(
+    ANCHOR_SMOOTHING,
+    deltaSeconds,
+  );
   if (!scratch.hasSmoothedAnchor) {
     scratch.smoothedAnchor.copy(scratch.anchor);
     scratch.hasSmoothedAnchor = true;
   } else {
-    scratch.smoothedAnchor.lerp(scratch.anchor, ANCHOR_SMOOTHING);
+    scratch.smoothedAnchor.lerp(scratch.anchor, anchorSmoothing);
   }
 
   // 위치 계산은 균일 스케일(globalScale)로 수행하여 체형 보정(xDeviation)의
@@ -352,16 +366,21 @@ function extractBodyYaw(quaternion: THREE.Quaternion): number {
 function resolveStabilizedBodyHeightScale(
   bodyHeightScale: number | null,
   scratch: TrackedModelTransformScratch,
+  deltaSeconds?: number,
 ): number | null {
   if (bodyHeightScale !== null) {
     scratch.missingBodyHeightFrames = 0;
+    const bodyHeightBlendFactor = computeFrameRateIndependentBlendFactor(
+      BODY_HEIGHT_SCALE_BLEND_FACTOR,
+      deltaSeconds,
+    );
     scratch.stabilizedBodyHeightScale =
       scratch.stabilizedBodyHeightScale === null
         ? bodyHeightScale
         : THREE.MathUtils.lerp(
             scratch.stabilizedBodyHeightScale,
             bodyHeightScale,
-            BODY_HEIGHT_SCALE_BLEND_FACTOR,
+            bodyHeightBlendFactor,
           );
 
     return scratch.stabilizedBodyHeightScale;
@@ -397,6 +416,7 @@ function resolveSmoothedGlobalScale(
   targetGlobalScale: number,
   scratch: TrackedModelTransformScratch,
   depthProxy: number,
+  deltaSeconds?: number,
 ): number {
   if (!scratch.hasSmoothedGlobalScale) {
     scratch.smoothedGlobalScale = targetGlobalScale;
@@ -425,17 +445,25 @@ function resolveSmoothedGlobalScale(
   const relativeResidual = predictedScale > 0
     ? Math.abs(targetGlobalScale - predictedScale) / predictedScale
     : 0;
+  const scaleVelocitySmoothing = computeFrameRateIndependentBlendFactor(
+    SCALE_VELOCITY_SMOOTHING,
+    deltaSeconds,
+  );
   scratch.scaleVelocity = THREE.MathUtils.lerp(
     scratch.scaleVelocity,
     relativeResidual,
-    SCALE_VELOCITY_SMOOTHING,
+    scaleVelocitySmoothing,
   );
 
   // 속도 적응적 블렌딩: 빠른 변화일수록 높은 alpha → 지연 최소화.
-  const alpha = clamp(
+  const alphaAt60Fps = clamp(
     SCALE_MIN_BLEND_FACTOR + scratch.scaleVelocity * SCALE_VELOCITY_GAIN,
     SCALE_MIN_BLEND_FACTOR,
     SCALE_MAX_BLEND_FACTOR,
+  );
+  const alpha = computeFrameRateIndependentBlendFactor(
+    alphaAt60Fps,
+    deltaSeconds,
   );
 
   scratch.smoothedGlobalScale = THREE.MathUtils.lerp(

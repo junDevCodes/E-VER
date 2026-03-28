@@ -285,6 +285,7 @@ function PoseDriver({ boneBindingMap, fitProfile, garmentRoot, onFacingChange }:
       {
         sourceWidth: poseFrameWidth,
         sourceHeight: poseFrameHeight,
+        deltaSeconds: delta,
       },
     )
 
