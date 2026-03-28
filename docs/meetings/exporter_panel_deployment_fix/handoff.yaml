@@ -1,0 +1,45 @@
+schema_version: "1.0.0"
+
+handoff:
+  meta:
+    meeting_date: "2026-03-28"
+    meeting_file: "docs/meetings/meeting_20260328_190000_exporter_panel_deployment_fix.md"
+    topic: "Exporter 대시보드 패널 배포 차단 요소 제거"
+    generated_by: "meeting/phase3"
+    generated_at: "2026-03-28T19:00:00"
+
+  conclusions:
+    - "ever-overview.json의 54개 패널은 정상이며 4개 exporter를 업계 표준 수준으로 커버한다. 배포 실패의 유일한 원인은 recording-rules.yml bind mount -> Prometheus startup failure -> Grafana cascade 미기동."
+    - "3파일 수정으로 배포를 즉시 복구한다: prometheus.yml rule_files 삭제 + docker-compose.monitoring.yml bind mount 삭제 + ever-overview.json Business Metrics row 제거."
+    - "추가 패널은 이번에 하지 않는다. alerting/recording rules/비즈니스 메트릭 추가는 이번 범위에서 완전 제외."
+
+  conditions:
+    - "prometheus.yml rule_files + docker-compose bind mount 삭제를 반드시 포함할 것"
+    - "recording-rules.yml 파일 자체는 삭제하지 말 것 (Jenkinsfile 참조)"
+    - "alerting provisioning 파일 건드리지 말 것"
+
+  actions:
+    - id: 1
+      summary: "prometheus.yml rule_files 섹션 삭제 (recording-rules.yml 참조 제거)"
+      priority: "P0"
+      spec_file: "specs/prometheus_rule_files_removal.md"
+      target_files:
+        - "ever/monitoring/prometheus/prometheus.yml"
+    - id: 2
+      summary: "docker-compose.monitoring.yml recording-rules.yml bind mount 삭제"
+      priority: "P0"
+      spec_file: "specs/docker_compose_bind_mount_removal.md"
+      target_files:
+        - "ever/docker-compose.monitoring.yml"
+    - id: 3
+      summary: "ever-overview.json Business Metrics row + 4패널 제거 (rec: 의존 + 커스텀 메트릭 미구현 = No Data)"
+      priority: "P0"
+      spec_file: "specs/business_metrics_row_removal.md"
+      target_files:
+        - "ever/monitoring/grafana/dashboards/ever-overview.json"
+    - id: 4
+      summary: "배포 전 ever-overview.json JSON syntax 검증"
+      priority: "P0"
+      spec_file: "specs/json_syntax_validation.md"
+      target_files:
+        - "ever/monitoring/grafana/dashboards/ever-overview.json"
