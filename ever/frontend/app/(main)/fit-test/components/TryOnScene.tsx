@@ -384,7 +384,6 @@ function PoseDriver({ boneBindingMap, fitProfile, garmentRoot, onFacingChange }:
     const yawFreezeState = yawFreezeControllerRef.current.update(
       facing.zone,
       stableYaw,
-      nextDisplayYaw,
     )
     const isYawFrozen = yawFreezeState.isFrozen
     const tiltZoneWeight = facing.zone === 'side' ? 0.6 : 1
