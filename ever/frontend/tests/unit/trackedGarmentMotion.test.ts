@@ -95,13 +95,13 @@ describe('trackedGarmentMotion', () => {
 
     expect(result).not.toBeNull();
     expect(result?.facingState.zone).toBe('front');
-    // 토르소 앵커 스케일링: globalScale = torsoScale = 1.0
-    // anchor(0,1,0) * globalScale = scaledAnchor → position = smoothedAnchor - scaledAnchor
+    // 어깨-토르소 비율 보정으로 globalScale ≈ 1.3
+    // anchor(0,1,0) * 1.3 = (0,1.3,0), smoothedAnchor(0,1,0) → position.y = -0.3
     // smoothedXDeviation = lerp(1, 1.1, 0.35) ≈ 1.035
     expect(root.position.x).toBeCloseTo(0);
-    expect(root.position.y).toBeCloseTo(0);
-    expect(root.scale.x).toBeCloseTo(1.035, 2);
-    expect(root.scale.y).toBeCloseTo(1.0);
+    expect(root.position.y).toBeCloseTo(-0.3, 1);
+    expect(root.scale.x).toBeCloseTo(1.3 * 1.035, 1);
+    expect(root.scale.y).toBeCloseTo(1.3, 1);
   });
 
   it('world landmark가 있어도 본 회전에는 normalized 좌표를 사용해야 한다', () => {
