@@ -254,6 +254,14 @@ export function updateTrackedModelTransform(
   return true;
 }
 
+export function applyTrackedModelTransform(
+  target: THREE.Object3D,
+  scratch: TrackedModelTransformScratch,
+): void {
+  target.position.copy(scratch.position);
+  target.scale.copy(scratch.scale);
+}
+
 function extractBodyYaw(quaternion: THREE.Quaternion): number {
   tempForward.set(0, 0, 1).applyQuaternion(quaternion);
   tempForward.y = 0;

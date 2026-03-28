@@ -5,11 +5,18 @@ import { useEffect, useRef, useState, useCallback } from 'react'
 import { Canvas, useThree, useFrame } from '@react-three/fiber'
 import { OrbitControls, Grid } from '@react-three/drei'
 import {
+  FacingDetector,
+  YawFreezeController,
+  applyTrackedModelTransform,
+  createTrackedModelTransformScratch,
+  normalizeBoneName,
   type PoseLandmarkLike,
   type PoseRig,
   type TrackingQuality,
+  type FacingZone,
   usePoseTracker as useSdkPoseTracker,
   useWebcam as useSdkWebcam,
+  updateTrackedModelTransform,
 } from '@ssafy-mhk/e-ver'
 import * as THREE from 'three'
 
@@ -23,21 +30,12 @@ import {
   type GarmentBoneBindingMap,
   type GarmentFitProfile,
 } from '@/lib/ar/garment/garmentInstance'
-import { normalizeBoneName } from '@/lib/ar/pose/boneMapping'
 import {
   applyLandmarkPoseToGarment,
   resetPoseState,
   usePoseApplicationRefs,
   blendBonesToRest,
 } from '@/components/ar/scene/garment/usePoseApplication'
-import {
-  updateTrackedModelTransform,
-  applyTrackedModelTransform,
-  createTrackedModelTransformScratch,
-} from '@/lib/ar/garment/trackedModelTransform'
-
-import { FacingDetector, type FacingZone } from '@/lib/ar/pose/facing-detector'
-import { YawFreezeController } from '@/lib/ar/pose/yaw-freeze-controller'
 import {
   createMockPoseLandmarks,
   createMockPoseRig,

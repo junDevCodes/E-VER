@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   createInitialTrackingRuntimeState,
   createTrackingRuntimeState,
-} from '@/lib/ar/tracking/trackingState';
+} from '@ssafy-mhk/e-ver';
 
 describe('trackingState', () => {
   it('감지 인원이 없으면 대기 품질 상태를 유지해야 한다', () => {

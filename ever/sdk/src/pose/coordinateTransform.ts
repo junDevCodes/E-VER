@@ -56,3 +56,39 @@ export function landmarkToThreePosition(
 
   return options.target.set(x, y, z);
 }
+
+export function midpointToThree(
+  a: NormalizedLandmark,
+  b: NormalizedLandmark,
+  viewportWidth: number,
+  viewportHeight: number,
+  mirrorXOrOptions: boolean | CoordinateTransformOptions = false,
+  target?: THREE.Vector3,
+): THREE.Vector3 {
+  const mid: NormalizedLandmark = {
+    x: (a.x + b.x) / 2,
+    y: (a.y + b.y) / 2,
+    z: ((a.z ?? 0) + (b.z ?? 0)) / 2,
+    visibility: Math.min(a.visibility ?? 0, b.visibility ?? 0),
+  };
+
+  return landmarkToThreePosition(
+    mid,
+    viewportWidth,
+    viewportHeight,
+    mirrorXOrOptions,
+    target,
+  );
+}
+
+export function landmarkDistance(
+  a: NormalizedLandmark,
+  b: NormalizedLandmark,
+  viewportWidth: number,
+  viewportHeight: number,
+): number {
+  const dx = (a.x - b.x) * viewportWidth;
+  const dy = (a.y - b.y) * viewportHeight;
+
+  return Math.sqrt(dx * dx + dy * dy);
+}

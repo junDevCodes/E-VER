@@ -10,7 +10,6 @@ export default defineConfig({
     alias: {
       '@': path.resolve(__dirname, '.'),
       '@general': path.resolve(__dirname, './tests/general'),
-      three: path.resolve(__dirname, './node_modules/three/build/three.module.js'),
     },
   },
   test: {

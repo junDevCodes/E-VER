@@ -2,11 +2,13 @@ import type { NormalizedLandmark } from "@mediapipe/tasks-vision";
 import * as THREE from "three";
 
 import { LANDMARK } from "../types/pose";
+import type { PoseRig } from "../types/pose";
 
 const MIN_YAW_COSINE = 0.45;
 const MIN_SHOULDER_TO_TORSO_RATIO = 0.72;
 const MAX_SHOULDER_TO_TORSO_RATIO = 1.02;
 const MAX_BODY_YAW_RADIANS = 1.1;
+const MAX_GARMENT_ROLL_RADIANS = Math.PI / 6;
 const POSITION_EPSILON = 1e-4;
 const POSITION_EPSILON_SQUARED = POSITION_EPSILON * POSITION_EPSILON;
 const WORLD_BLEND_YAW_START = 0.35;
@@ -76,6 +78,45 @@ export function computeStableShoulderWidth({
   const maxWidth = Math.max(facingAwareWidth, worldBasedWidth);
 
   return facingAwareWidth + (maxWidth - facingAwareWidth) * worldInfluence;
+}
+
+export function computeGarmentGroupYaw(poseRig: PoseRig | null): number {
+  if (!poseRig) {
+    return 0;
+  }
+
+  const combinedYaw = poseRig.hips.rotation.y * 0.85 + poseRig.chest.y * 0.15;
+  return clamp(combinedYaw, -MAX_BODY_YAW_RADIANS, MAX_BODY_YAW_RADIANS);
+}
+
+export function computeGarmentGroupRoll(
+  leftShoulder: Pick<NormalizedLandmark, "x" | "y">,
+  rightShoulder: Pick<NormalizedLandmark, "x" | "y">,
+  bodyYaw: number,
+): number {
+  const screenLeftShoulder =
+    leftShoulder.x <= rightShoulder.x ? leftShoulder : rightShoulder;
+  const screenRightShoulder =
+    leftShoulder.x <= rightShoulder.x ? rightShoulder : leftShoulder;
+  const shoulderSpan = screenRightShoulder.x - screenLeftShoulder.x;
+
+  if (shoulderSpan <= POSITION_EPSILON) {
+    return 0;
+  }
+
+  const shoulderSlope = -(screenRightShoulder.y - screenLeftShoulder.y);
+  const rawRoll = Math.atan2(shoulderSlope, shoulderSpan);
+  const yawReliability = clamp(
+    1 - Math.abs(bodyYaw) / MAX_BODY_YAW_RADIANS,
+    0,
+    1,
+  );
+
+  return clamp(
+    rawRoll * yawReliability,
+    -MAX_GARMENT_ROLL_RADIANS,
+    MAX_GARMENT_ROLL_RADIANS,
+  );
 }
 
 export function computeGarmentRootQuaternion(

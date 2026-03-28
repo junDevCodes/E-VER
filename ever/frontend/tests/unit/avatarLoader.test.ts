@@ -7,7 +7,7 @@ import {
   getAvatarAssetKind,
   isVRMAssetUrl,
   prepareNativeVRM,
-} from '@/lib/ar/avatar/avatarLoader';
+} from '@ssafy-mhk/e-ver';
 
 describe('avatarLoader', () => {
   it('URL 확장자 기준으로 VRM 자산을 판별해야 한다', () => {

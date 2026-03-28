@@ -1,6 +1,5 @@
 import { FilesetResolver, ImageSegmenter } from '@mediapipe/tasks-vision';
-
-import { WASM_FILES_URL } from '@/lib/ar/pose/landmarkerFactory';
+import { WASM_FILES_URL } from '@ssafy-mhk/e-ver';
 
 export const IMAGE_SEGMENTER_MODEL_URL =
   'https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/latest/selfie_multiclass_256x256.tflite';

@@ -202,7 +202,7 @@ describe('usePoseApplication (PoseRig/landmark rest*delta + slerp)', () => {
   });
 
   it('world 좌표는 normalized 좌표와 다른 깊이 비율로 해석되어야 한다', async () => {
-    const { computeBoneRotationFromLandmarks } = await import('@/lib/ar/pose/landmarkPoseSolver');
+    const { computeBoneRotationFromLandmarks } = await import('@ssafy-mhk/e-ver');
     const landmarks = createTestLandmarks();
     const actual = new THREE.Quaternion();
     const expected = new THREE.Quaternion();
