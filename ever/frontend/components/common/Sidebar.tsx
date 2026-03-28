@@ -2,8 +2,10 @@
 
 import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
+import { useRouter } from "next/navigation";
 import { LINKS } from "./constants";
 import { useFilmTransition } from "@/hooks/useFilmTransition";
+import { FILM_TRANSITION_EASING, FILM_TRANSITION_TIMING } from "@/lib/navigation/filmTransitionTiming";
 import Css3DFilmRoll from "@/components/common/icons/Css3DFilmRoll";
 
 const NAV_CONFIG: Record<string, { main: string; hidden: string; slide: number }> = {
@@ -24,6 +26,7 @@ const NAV_GUIDANCE: Record<string, string> = {
 };
 
 export default function Sidebar() {
+  const router = useRouter();
   const { triggerTransition, isActive, targetHref, originRect, step } = useFilmTransition();
   const [hoveredPath, setHoveredPath] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState("");
@@ -53,6 +56,12 @@ export default function Sidebar() {
       forcedColorsQuery.removeEventListener("change", syncAssistivePreference);
     };
   }, []);
+
+  useEffect(() => {
+    for (const href of [...LINKS.map((item) => item.href), "/showcase"]) {
+      router.prefetch(href);
+    }
+  }, [router]);
 
   const announceNavItem = (href: string, trigger: "hover" | "focus") => {
     const message = NAV_GUIDANCE[href];
@@ -85,17 +94,19 @@ export default function Sidebar() {
     });
   };
 
+  const isTravelling = step === "flight_and_dock" || step === "rewind_at_dock";
   const isDimOrBrighten = step === "dim_and_navigate" || step === "brighten";
   const targetY = windowSize.h / 2 + 15;
   const currentY = originRect ? originRect.top + originRect.height / 2 : 0;
-  const diffY = isActive && originRect && windowSize.h > 0 && !isDimOrBrighten ? targetY - currentY : 0;
+  const diffY = isActive && originRect && windowSize.h > 0 && isTravelling && !isDimOrBrighten ? targetY - currentY : 0;
 
   const renderNavButton = (href: string, config: { main: string; hidden: string; slide: number }, isDemoBtn = false) => {
     const isTarget = isActive && targetHref === href;
     const isHovered = hoveredPath === href;
     const guidance = NAV_GUIDANCE[href];
 
-    const isFlight = step === "capture_and_detach" || step === "flight_and_dock";
+    const isCapture = step === "capture_and_detach";
+    const isFlight = step === "flight_and_dock";
     const isRewind = step === "rewind_at_dock";
     const isDimReset = step === "dim_and_navigate" || step === "brighten";
 
@@ -120,7 +131,13 @@ export default function Sidebar() {
     let stripLeft = "0px";
 
     if (isTarget && isActive) {
-      if (isFlight) {
+      if (isCapture) {
+        targetWidthStr = isDemoBtn ? "110px" : "140px";
+        targetTransform = `scale(${baseScale})`;
+        targetLeftStr = originLeft;
+        stripLeft = "0px";
+        textTranslateX = isHovered ? `translateX(${config.slide}px)` : "translateX(0px)";
+      } else if (isFlight) {
         targetWidthStr = `${chamberCenterX}px`;
         targetTransform = `scale(${flightScale})`;
         targetLeftStr = `${dockLeft}px`;
@@ -148,16 +165,16 @@ export default function Sidebar() {
       ? isDimReset
         ? "none"
         : isRewind
-        ? "width 400ms cubic-bezier(0.4, 0, 0.2, 1), left 400ms cubic-bezier(0.4, 0, 0.2, 1)"
-        : "width 600ms cubic-bezier(0.2, 1, 0.4, 1), left 600ms cubic-bezier(0.2, 1, 0.4, 1)"
-      : "width 800ms cubic-bezier(0.2, 1, 0.4, 1), left 0s";
+        ? `width ${FILM_TRANSITION_TIMING.REWIND}ms ${FILM_TRANSITION_EASING}, left ${FILM_TRANSITION_TIMING.REWIND}ms ${FILM_TRANSITION_EASING}`
+        : `width ${FILM_TRANSITION_TIMING.FLIGHT}ms ${FILM_TRANSITION_EASING}, left ${FILM_TRANSITION_TIMING.FLIGHT}ms ${FILM_TRANSITION_EASING}`
+      : `width ${FILM_TRANSITION_TIMING.FLIGHT}ms ${FILM_TRANSITION_EASING}, left 0s`;
 
     const rollTransition = isTarget
       ? isDimReset
         ? "none"
         : isRewind
-        ? "all 400ms cubic-bezier(0.4, 0, 0.2, 1)"
-        : "all 600ms cubic-bezier(0.2, 1, 0.4, 1)"
+        ? `all ${FILM_TRANSITION_TIMING.REWIND}ms ${FILM_TRANSITION_EASING}`
+        : `all ${FILM_TRANSITION_TIMING.FLIGHT}ms ${FILM_TRANSITION_EASING}`
       : "none";
 
     return (
@@ -167,6 +184,7 @@ export default function Sidebar() {
         onClick={(e) => handleClick(e, href)}
         onMouseEnter={() => {
           setHoveredPath(href);
+          router.prefetch(href);
           if (shouldSpeakGuide) {
             announceNavItem(href, "hover");
           }
@@ -178,6 +196,7 @@ export default function Sidebar() {
         }}
         onFocus={() => {
           setHoveredPath(href);
+          router.prefetch(href);
           announceNavItem(href, "focus");
         }}
         onBlur={() => {
@@ -190,7 +209,7 @@ export default function Sidebar() {
         className={`relative w-full cursor-pointer group flex items-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tertiary ${isDemoBtn ? "h-[50px] mb-0" : "h-[70px] mb-4"} ${isTarget ? "z-50" : "z-10"}`}
         style={{
           opacity: btnOpacity,
-          transition: "opacity 0.5s"
+          transition: `opacity ${FILM_TRANSITION_TIMING.DIM_SETTLE}ms ease-out`
         }}
       >
         {guidance ? (
@@ -221,8 +240,8 @@ export default function Sidebar() {
               transition: (isTarget && isDimReset)
                 ? "none"
                 : (isTarget && isRewind)
-                ? "transform 400ms cubic-bezier(0.4, 0, 0.2, 1)"
-                : "transform 800ms cubic-bezier(0.2, 1, 0.4, 1)"
+                ? `transform ${FILM_TRANSITION_TIMING.REWIND}ms ${FILM_TRANSITION_EASING}`
+                : `transform ${FILM_TRANSITION_TIMING.FLIGHT}ms ${FILM_TRANSITION_EASING}`
             }}
           >
             <div className="absolute top-0 h-full flex items-center" style={{ left: isDemoBtn ? "275px" : "282px" }}>
@@ -263,7 +282,7 @@ export default function Sidebar() {
 
   return (
     <aside
-      className="h-full bg-[#F0EBD8] dark:bg-[#DCD5C3] dark:bg-blend-multiply bg-[url('/images/nav-bg.svg')] bg-cover bg-center shrink-0 py-[12px] w-[248px] z-50 content-center overflow-visible relative"
+      className="h-full bg-eggshell-white dark:bg-[#DCD5C3] dark:bg-blend-multiply bg-[url('/images/nav-bg.svg')] bg-cover bg-center shrink-0 py-[12px] w-[248px] z-50 content-center overflow-visible relative"
       aria-label="주요 탐색 메뉴"
     >
       <p className="sr-only">
@@ -276,7 +295,7 @@ export default function Sidebar() {
         className="flex flex-col gap-[70px] h-full max-h-160 relative"
         style={{
           transform: isActive ? `translateY(${diffY}px)` : "translateY(0px)",
-          transition: "transform 600ms cubic-bezier(0.2, 1, 0.4, 1)"
+          transition: `transform ${FILM_TRANSITION_TIMING.FLIGHT}ms ${FILM_TRANSITION_EASING}`
         }}
       >
         {/* [Fix] Inner Dim Overlay를 flex-col(transform 생성) 컨텍스트 내부에 배치하여, 하위 아이템(z-10, z-50)과 동일 덱킹 컨텍스트에서 오직 원거리 버튼들만 가려지도록 안전하게 설계 */}
@@ -284,7 +303,7 @@ export default function Sidebar() {
           className="absolute top-[-100vh] bottom-[-100vh] left-[-20px] right-[-20px] bg-[#1e1e1e] z-[15] pointer-events-none"
           style={{
             opacity: step === "dim_and_navigate" ? 0.7 : 0,
-            transition: "opacity 300ms ease-out"
+            transition: `opacity ${FILM_TRANSITION_TIMING.DIM_SETTLE}ms ease-out`
           }}
         />
 
