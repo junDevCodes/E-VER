@@ -89,7 +89,7 @@ pipeline {
                     env.FRONTEND_CHANGED   = (changes.contains('ALL') || changes.any { it.startsWith('ever/frontend/') || it.startsWith('ever/tests/frontend/') }).toString()
                     env.BACKEND_CHANGED    = (changes.contains('ALL') || changes.any { it.startsWith('ever/backend/') || it.startsWith('ever/tests/backend/') }).toString()
                     env.NGINX_CONF_CHANGED = (changes.contains('ALL') || changes.any { it.startsWith('ever/nginx/') || it.startsWith('ever/tests/nginx/') }).toString()
-                    env.COMPOSE_CHANGED    = (changes.contains('ALL') || changes.any { it.startsWith('ever/docker-compose') || it.startsWith('ever/tests/compose/') }).toString()
+                    env.COMPOSE_CHANGED    = (changes.contains('ALL') || changes.any { (it.startsWith('ever/docker-compose') && !it.contains('monitoring') && !it.contains('cicd')) || it.startsWith('ever/tests/compose/') }).toString()
                     env.MONITORING_CHANGED = (changes.contains('ALL') || changes.any { it.startsWith('ever/monitoring/') || it.startsWith('ever/tests/monitoring/') }).toString()
                     env.JENKINS_CHANGED    = (changes.contains('ALL') || changes.any { it.startsWith('ever/jenkins/') || it.startsWith('ever/tests/jenkins/') }).toString()
 
@@ -211,8 +211,10 @@ pipeline {
 
                             # Prometheus 설정을 항상 동기화
                             # → exporter 추가/변경 시 prometheus.yml도 함께 배포되도록 보장
+                            # → rule_files 참조 파일도 함께 복사 (누락 시 Prometheus 기동 실패)
                             mkdir -p \$HOST_PROJECT_DIR/monitoring/prometheus
                             cp -f monitoring/prometheus/prometheus.yml \$HOST_PROJECT_DIR/monitoring/prometheus/prometheus.yml
+                            cp -f monitoring/prometheus/recording-rules.yml \$HOST_PROJECT_DIR/monitoring/prometheus/recording-rules.yml 2>/dev/null || true
 
                             # 이전 배포 실패로 남은 좀비 컨테이너 정리 (stateless만, DB/Redis 유지)
                             docker rm -f ever-frontend ever-backend ever-nginx ever-redis-exporter ever-postgres-exporter 2>/dev/null || true
