@@ -277,15 +277,15 @@ pipeline {
                     script {
                         def targetsJson = sh(
                             script: '''
-                                TARGETS=\$(docker exec ever-prometheus wget -qO- http://localhost:9090/api/v1/targets 2>/dev/null || echo '{}')
-                                DOWN=\$(echo "\$TARGETS" | grep -o '"health":"down"' | wc -l)
-                                TOTAL=\$(echo "\$TARGETS" | grep -o '"health":"' | wc -l)
-                                if [ "\$DOWN" -gt 0 ]; then
-                                    echo "[WARN] \$DOWN / \$TOTAL targets are DOWN"
-                                    echo "\$TARGETS" | grep -o '"job":"[^"]*"[^}]*"health":"down"' || true
+                                TARGETS=$(docker exec ever-prometheus wget -qO- http://localhost:9090/api/v1/targets 2>/dev/null || echo '{}')
+                                DOWN=$(echo "$TARGETS" | grep -o '"health":"down"' | wc -l)
+                                TOTAL=$(echo "$TARGETS" | grep -o '"health":"' | wc -l)
+                                if [ "$DOWN" -gt 0 ]; then
+                                    echo "[WARN] $DOWN / $TOTAL targets are DOWN"
+                                    echo "$TARGETS" | grep -o '"job":"[^"]*"[^}]*"health":"down"' || true
                                     exit 1
                                 else
-                                    echo "[OK] All \$TOTAL targets are UP"
+                                    echo "[OK] All $TOTAL targets are UP"
                                 fi
                             ''', returnStatus: true
                         )
