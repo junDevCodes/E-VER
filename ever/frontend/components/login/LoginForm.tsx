@@ -1,5 +1,6 @@
 "use client";
 
+import GoogleAuthButton from "@/components/common/GoogleAuthButton";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FormEvent, useState } from "react";
@@ -144,14 +145,13 @@ export default function LoginForm() {
         <div className="h-px flex-1 bg-secondary/80" />
       </div>
 
-      <button
-        type="button"
+      <GoogleAuthButton
         onClick={handleGoogleLogin}
-        disabled={isSubmitting || isGooglePending}
-        className="flex w-full items-center justify-center rounded-2xl border border-ink-black/12 bg-white px-4 py-4 text-base font-semibold text-ink-black transition-colors hover:border-tertiary hover:bg-eggshell-white disabled:cursor-not-allowed disabled:border-secondary disabled:text-ink-black/35"
-      >
-        {isGooglePending ? "Google 연결 중..." : "Google로 계속하기"}
-      </button>
+        disabled={isSubmitting}
+        isPending={isGooglePending}
+        label="Google로 로그인"
+        pendingLabel="Google 연결 중..."
+      />
       {/* 
       <div className="mt-8 flex flex-wrap items-center justify-between gap-3 text-sm text-ink-black/60">
         <span>Google 계정의 이메일도 검증 상태여야 로그인할 수 있습니다.</span>

@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useState } from "react";
+import GoogleAuthButton from "@/components/common/GoogleAuthButton";
 import Modal from "@/components/common/Modal";
 import {
   AuthApiError,
@@ -134,14 +135,13 @@ export default function LoginModal({
           <div className="h-px flex-1 bg-secondary/80" />
         </div>
 
-        <button
-          type="button"
+        <GoogleAuthButton
           onClick={handleGoogleLogin}
-          disabled={isSubmitting || isGooglePending}
-          className="flex w-full items-center justify-center rounded-2xl border border-ink-black/12 bg-white px-4 py-4 text-base font-semibold text-ink-black transition-colors hover:border-tertiary hover:bg-eggshell-white disabled:cursor-not-allowed disabled:border-secondary disabled:text-ink-black/35"
-        >
-          {isGooglePending ? "Google 연결 중..." : "Google로 계속하기"}
-        </button>
+          disabled={isSubmitting}
+          isPending={isGooglePending}
+          label="Google로 로그인"
+          pendingLabel="Google 연결 중..."
+        />
 
         <div className="mt-6 flex flex-wrap items-center justify-center gap-2 text-sm text-ink-black/60">
           <span>아직 계정이 없다면</span>
