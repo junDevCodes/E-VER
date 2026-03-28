@@ -1,0 +1,187 @@
+# ─────────────────────────────────────────────────────────────────
+# Grafana Alerting Rules 프로비저닝
+#
+# 마운트 경로: /etc/grafana/provisioning/alerting/alert-rules.yml (:ro)
+#   → Grafana 기동 시 자동으로 alert rule 등록
+#   → PromQL expression 기반 alert (panel binding 아님)
+#   → 모든 rule에 for: 5m 필수 (alert fatigue 방지)
+#
+# 대상 메트릭:
+#   - CPU Usage > 90% (node-exporter)
+#   - Memory Usage > 85% (node-exporter)
+#   - PostgreSQL Active Connections > 80% of max (postgres-exporter)
+#   - Redis Memory Usage > 70% of max (redis-exporter)
+# ─────────────────────────────────────────────────────────────────
+
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: infrastructure-alerts
+    folder: Ever Alerts
+    interval: 1m
+    rules:
+      # ── CPU Usage > 90% ──
+      - uid: ever-alert-cpu-high
+        title: "CPU Usage > 90%"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: prometheus
+            model:
+              expr: "avg(rate(node_cpu_seconds_total{mode=\"idle\", job=\"node-exporter\"}[5m]))"
+              refId: A
+              intervalMs: 15000
+              maxDataPoints: 43200
+          - refId: B
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: __expr__
+            model:
+              type: math
+              expression: "1 - $A"
+              refId: B
+          - refId: C
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator:
+                    type: gt
+                    params:
+                      - 0.9
+              refId: C
+        for: 5m
+        noDataState: NoData
+        execErrState: Error
+        labels:
+          severity: critical
+          service: node-exporter
+        annotations:
+          summary: "Host CPU usage is above 90%"
+          description: "CPU usage has been above 90% for more than 5 minutes. Current value: {{ $values.B }}%"
+
+      # ── Memory Usage > 85% ──
+      - uid: ever-alert-memory-high
+        title: "Memory Usage > 85%"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: prometheus
+            model:
+              expr: "(node_memory_MemTotal_bytes{job=\"node-exporter\"} - node_memory_MemAvailable_bytes{job=\"node-exporter\"}) / node_memory_MemTotal_bytes{job=\"node-exporter\"}"
+              refId: A
+              intervalMs: 15000
+              maxDataPoints: 43200
+          - refId: C
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    type: gt
+                    params:
+                      - 0.85
+              refId: C
+        for: 5m
+        noDataState: NoData
+        execErrState: Error
+        labels:
+          severity: warning
+          service: node-exporter
+        annotations:
+          summary: "Host memory usage is above 85%"
+          description: "Memory usage has been above 85% for more than 5 minutes. Current value: {{ $values.A }}%"
+
+      # ── PostgreSQL Active Connections > 80% of max ──
+      - uid: ever-alert-pg-connections-high
+        title: "PostgreSQL Connections > 80%"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: prometheus
+            model:
+              expr: "sum(pg_stat_database_numbackends{job=\"postgres\"}) / pg_settings_max_connections{job=\"postgres\"}"
+              refId: A
+              intervalMs: 15000
+              maxDataPoints: 43200
+          - refId: C
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    type: gt
+                    params:
+                      - 0.8
+              refId: C
+        for: 5m
+        noDataState: NoData
+        execErrState: Error
+        labels:
+          severity: warning
+          service: postgresql
+        annotations:
+          summary: "PostgreSQL connection usage is above 80%"
+          description: "Active connections exceed 80% of max_connections for more than 5 minutes. Current value: {{ $values.A }}%"
+
+      # ── Redis Memory Usage > 70% of max ──
+      - uid: ever-alert-redis-memory-high
+        title: "Redis Memory > 70%"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: prometheus
+            model:
+              expr: "redis_memory_used_bytes{job=\"redis\"} / redis_memory_max_bytes{job=\"redis\"}"
+              refId: A
+              intervalMs: 15000
+              maxDataPoints: 43200
+          - refId: C
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    type: gt
+                    params:
+                      - 0.7
+              refId: C
+        for: 5m
+        noDataState: NoData
+        execErrState: Error
+        labels:
+          severity: warning
+          service: redis
+        annotations:
+          summary: "Redis memory usage is above 70%"
+          description: "Redis memory usage has been above 70% of maxmemory for more than 5 minutes. Current value: {{ $values.A }}%"

@@ -1,0 +1,23 @@
+# ─────────────────────────────────────────────────────────────────
+# Grafana Contact Points 프로비저닝
+#
+# 마운트 경로: /etc/grafana/provisioning/alerting/contactpoints.yml (:ro)
+#   → Grafana 기동 시 자동으로 contact point 등록
+#   → Alertmanager 별도 컨테이너 없이 Grafana Alerting으로 통합
+#
+# ⚠ settings.url을 실제 webhook URL로 교체 필요
+#   (예: Mattermost, Slack, Discord incoming webhook)
+# ─────────────────────────────────────────────────────────────────
+
+apiVersion: 1
+
+contactPoints:
+  - orgId: 1
+    name: ever-team-webhook
+    receivers:
+      - uid: ever-webhook-receiver
+        type: webhook
+        settings:
+          url: "https://hooks.example.com/services/PLACEHOLDER"
+          httpMethod: POST
+        disableResolveMessage: false

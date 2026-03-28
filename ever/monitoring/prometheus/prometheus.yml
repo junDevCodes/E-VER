@@ -26,6 +26,10 @@ global:
     cluster: "ever-v2"
     environment: "production"
 
+# ── Recording Rules ──
+rule_files:
+  - "recording-rules.yml"
+
 # ── 스크랩 대상 ──
 scrape_configs:
 

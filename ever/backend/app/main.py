@@ -13,6 +13,9 @@ from fastapi import FastAPI, HTTPException, Request, status
 from prometheus_client import (
     CONTENT_TYPE_LATEST,
     CollectorRegistry,
+    Counter,
+    Gauge,
+    Histogram,
     generate_latest,
     multiprocess,
 )
@@ -119,6 +122,34 @@ app = FastAPI(
 Instrumentator(
     excluded_handlers=["/health", "/api/v1/docs", "/api/v1/redoc", "/api/v1/openapi.json"],
 ).instrument(app)
+
+# ── 비즈니스 커스텀 메트릭 ──
+# 가입·로그인·비즈니스 에러·활성 세션·데이터 처리 시간을 추적한다.
+# Gauge에는 반드시 multiprocess_mode를 명시하여 멀티워커 환경 안전성을 보장한다.
+SIGNUPS_TOTAL = Counter(
+    "app_signups_total",
+    "Total signups",
+    ["method"],
+)
+LOGINS_TOTAL = Counter(
+    "app_logins_total",
+    "Total logins",
+    ["method"],
+)
+BUSINESS_ERRORS_TOTAL = Counter(
+    "app_business_errors_total",
+    "Business errors",
+    ["type"],
+)
+ACTIVE_SESSIONS = Gauge(
+    "app_active_sessions",
+    "Active sessions",
+    multiprocess_mode="livesum",
+)
+DATA_PROCESSING_SECONDS = Histogram(
+    "app_data_processing_seconds",
+    "Data processing duration",
+)
 
 
 @app.get("/api/v1/metrics", include_in_schema=False)

@@ -1,0 +1,22 @@
+# ─────────────────────────────────────────────────────────────────
+# Grafana Notification Policies 프로비저닝
+#
+# 마운트 경로: /etc/grafana/provisioning/alerting/policies.yml (:ro)
+#   → Grafana 기동 시 자동으로 notification policy 등록
+#   → 모든 alert을 ever-team-webhook contact point로 라우팅
+#
+# 정책 구조:
+#   - default policy → ever-team-webhook (모든 alert)
+# ─────────────────────────────────────────────────────────────────
+
+apiVersion: 1
+
+policies:
+  - orgId: 1
+    receiver: ever-team-webhook
+    group_by:
+      - grafana_folder
+      - alertname
+    group_wait: 30s
+    group_interval: 5m
+    repeat_interval: 4h

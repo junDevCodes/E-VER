@@ -1,0 +1,53 @@
+# ─────────────────────────────────────────────────────────────────
+# Prometheus Recording Rules
+#
+# 복잡 PromQL을 사전 집계하여 대시보드 쿼리 부하를 줄인다.
+# record 이름에 접두사 "rec:"를 사용하여 원본 메트릭과 충돌을 방지한다.
+#
+# 마운트 경로: /etc/prometheus/recording-rules.yml (:ro)
+# ─────────────────────────────────────────────────────────────────
+
+groups:
+  - name: business_metrics
+    interval: 15s
+    rules:
+      # 가입 비율 (5분 rate)
+      - record: rec:app_signups:rate5m
+        expr: sum(rate(app_signups_total{job="fastapi"}[5m])) by (method)
+
+      # 로그인 비율 (5분 rate)
+      - record: rec:app_logins:rate5m
+        expr: sum(rate(app_logins_total{job="fastapi"}[5m])) by (method)
+
+      # 비즈니스 에러 비율 (5분 rate)
+      - record: rec:app_business_errors:rate5m
+        expr: sum(rate(app_business_errors_total{job="fastapi"}[5m])) by (type)
+
+      # 비즈니스 에러율 (총 에러 / 총 요청)
+      - record: rec:app_business_error_ratio:rate5m
+        expr: >-
+          sum(rate(app_business_errors_total{job="fastapi"}[5m]))
+          / clamp_min(sum(rate(http_requests_total{job="fastapi"}[5m])), 1)
+
+      # 데이터 처리 평균 소요 시간 (5분)
+      - record: rec:app_data_processing:avg5m
+        expr: >-
+          rate(app_data_processing_seconds_sum{job="fastapi"}[5m])
+          / clamp_min(rate(app_data_processing_seconds_count{job="fastapi"}[5m]), 1e-10)
+
+      # 데이터 처리 p95 (5분)
+      - record: rec:app_data_processing:p95_5m
+        expr: histogram_quantile(0.95, rate(app_data_processing_seconds_bucket{job="fastapi"}[5m]))
+
+  - name: http_aggregations
+    interval: 15s
+    rules:
+      # HTTP 요청 비율 (5분 rate, handler별)
+      - record: rec:http_requests:rate5m_by_handler
+        expr: sum(rate(http_requests_total{job="fastapi"}[5m])) by (handler, method, status)
+
+      # HTTP 5xx 에러율
+      - record: rec:http_5xx_error_ratio:rate5m
+        expr: >-
+          sum(rate(http_requests_total{job="fastapi", status=~"5.."}[5m]))
+          / clamp_min(sum(rate(http_requests_total{job="fastapi"}[5m])), 1)
