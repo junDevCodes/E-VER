@@ -33,11 +33,15 @@ validate-frontend:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
       changes:
         - ever/frontend/**/*
+        - ever/sdk/**/*
   before_script:
     - corepack enable && corepack prepare pnpm@9.15.4 --activate
+    # SDK를 로컬 빌드 후 프론트엔드에 링크 (미발행 변경 사항 반영)
+    - cd ever/sdk && pnpm install --no-frozen-lockfile && pnpm build && cd ..
     - cd ever/frontend
     - rm -f pnpm-workspace.yaml
     - pnpm install --no-frozen-lockfile
+    - pnpm add --save-exact file:../sdk
   script:
     - pnpm lint
     - pnpm tsc

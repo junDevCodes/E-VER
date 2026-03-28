@@ -13,8 +13,7 @@
     "noEmit": true,
     "paths": {
       "@/*": ["./*"],
-      "@general/*": ["./tests/general/*"],
-      "@ssafy-mhk/e-ver": ["../sdk/src/index.ts"]
+      "@general/*": ["./tests/general/*"]
     },
     "plugins": [
       {
