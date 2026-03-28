@@ -307,21 +307,21 @@ async def run_personal_pipeline(
             )
             await db.commit()
 
-        # ── 5. 사이즈별 VTON generate ──
-        logger.info("VTON generate 시작: session=%s, %d sizes", session_id, len(sizes))
-        primary_vton_path: Path | None = None
+        # ── 5. 사이즈별 VTON generate (병렬) ──
+        logger.info("VTON generate 시작: session=%s, %d sizes (병렬)", session_id, len(sizes))
 
-        for size in sizes:
+        async def _vton_one(size: GarmentSize) -> Path:
+            """단일 사이즈 VTON 생성."""
             size_prompt = prompts.get(size.size, default_prompt)
             vton_output = session_dir / f"vton_{size.id}.jpg"
-
             await vton_flux.generate_image(
                 input_photo_path,
                 vton_output,
                 prompt=size_prompt,
                 garment_image_path=front_path,
+                width=1024,
+                height=1536,
             )
-
             is_primary = (size.id == recommended_size_id)
             async with database.async_session_factory() as db:
                 await artifact_service.store_file(
@@ -337,74 +337,106 @@ async def run_personal_pipeline(
                     is_primary=is_primary,
                 )
                 await db.commit()
+            return vton_output
 
-            if is_primary:
-                primary_vton_path = vton_output
+        vton_results = await asyncio.gather(
+            *[_vton_one(s) for s in sizes],
+            return_exceptions=True,
+        )
+        # 실패한 사이즈 필터링
+        vton_paths: dict[uuid.UUID, Path] = {}
+        for size, result in zip(sizes, vton_results):
+            if isinstance(result, Exception):
+                logger.error("VTON 실패 (size=%s): %s", size.size, result)
+            else:
+                vton_paths[size.id] = result
+
+        if not vton_paths:
+            msg = "모든 사이즈의 VTON 생성이 실패했습니다."
+            await _fail_job(job_id, msg)
+            raise RuntimeError(msg)
 
         await _advance_job(job_id, "vton", "completed")
 
-        if primary_vton_path is None:
-            primary_vton_path = session_dir / f"vton_{sizes[0].id}.jpg"
-
-        # ── 6. Trellis: VTON 이미지 → GLB ──
+        # ── 6. 사이즈별 3D 파이프라인 (Trellis→UniRig→Masking) 병렬 ──
         await _advance_job(job_id, "trellis", "running")
-        logger.info("Trellis 시작: session=%s", session_id)
+        logger.info("3D 파이프라인 시작: session=%s, %d sizes (병렬)", session_id, len(vton_paths))
 
-        trellis_glb_path = session_dir / "trellis_output.glb"
-        trellis_ok = await run_trellis_pipeline(
-            session_id, primary_vton_path, trellis_glb_path,
-        )
-        if not trellis_ok or not trellis_glb_path.exists():
-            msg = "Trellis 3D 변환 실패"
-            await _fail_job(job_id, msg)
-            raise RuntimeError(msg)
+        async def _3d_pipeline_one(size: GarmentSize, vton_path: Path) -> Path:
+            """단일 사이즈 Trellis→UniRig→Masking 체인."""
+            sid = str(size.id)[:8]
 
-        await _advance_job(job_id, "trellis", "completed")
-
-        # ── 7. UniRig: GLB → rigged GLB ──
-        await _advance_job(job_id, "unirig", "running")
-        logger.info("UniRig 시작: session=%s", session_id)
-
-        unirig_glb_path = session_dir / "unirig_output.glb"
-        unirig_ok = await run_unirig_pipeline(trellis_glb_path, unirig_glb_path)
-        if not unirig_ok or not unirig_glb_path.exists():
-            msg = "UniRig 리깅 실패"
-            await _fail_job(job_id, msg)
-            raise RuntimeError(msg)
-
-        await _advance_job(job_id, "unirig", "completed")
-
-        # ── 8. Masking: rigged GLB → masked GLB ──
-        await _advance_job(job_id, "masking", "running")
-        logger.info("Masking 시작: session=%s", session_id)
-
-        masked_glb_path = session_dir / "primary_masked.glb"
-        mask_ok = await run_masking_pipeline(unirig_glb_path, masked_glb_path)
-        if not mask_ok or not masked_glb_path.exists():
-            msg = "Masking 실패"
-            await _fail_job(job_id, msg)
-            raise RuntimeError(msg)
-
-        # ── 9. 최종 artifact 저장 ──
-        async with database.async_session_factory() as db:
-            await artifact_service.store_file(
-                db,
-                session_id=session_id,
-                artifact_key="primary_glb",
-                artifact_type="glb",
-                stage="final",
-                source_path=masked_glb_path,
-                media_type="model/gltf-binary",
-                file_name="personalized.glb",
-                garment_size_id=recommended_size_id,
-                is_primary=True,
+            # Trellis
+            trellis_out = session_dir / f"trellis_{size.id}.glb"
+            logger.info("Trellis 시작: size=%s (%s)", size.size, sid)
+            trellis_ok = await run_trellis_pipeline(
+                session_id, vton_path, trellis_out,
             )
-            await db.commit()
+            if not trellis_ok or not trellis_out.exists():
+                raise RuntimeError(f"Trellis 실패: size={size.size}")
+
+            # UniRig
+            unirig_out = session_dir / f"unirig_{size.id}.glb"
+            logger.info("UniRig 시작: size=%s (%s)", size.size, sid)
+            unirig_ok = await run_unirig_pipeline(trellis_out, unirig_out)
+            if not unirig_ok or not unirig_out.exists():
+                raise RuntimeError(f"UniRig 실패: size={size.size}")
+
+            # Masking
+            masked_out = session_dir / f"masked_{size.id}.glb"
+            logger.info("Masking 시작: size=%s (%s)", size.size, sid)
+            mask_ok = await run_masking_pipeline(unirig_out, masked_out)
+            if not mask_ok or not masked_out.exists():
+                raise RuntimeError(f"Masking 실패: size={size.size}")
+
+            # Artifact 저장
+            is_primary = (size.id == recommended_size_id)
+            async with database.async_session_factory() as db:
+                await artifact_service.store_file(
+                    db,
+                    session_id=session_id,
+                    artifact_key=f"glb_{size.id}",
+                    artifact_type="glb",
+                    stage="final",
+                    source_path=masked_out,
+                    media_type="model/gltf-binary",
+                    file_name=f"personalized_{size.size}.glb",
+                    garment_size_id=size.id,
+                    is_primary=is_primary,
+                )
+                await db.commit()
+
+            logger.info("3D 완료: size=%s (%s)", size.size, sid)
+            return masked_out
+
+        # 모든 사이즈 병렬 실행 (서비스 세마포어가 동시성 제어)
+        pipeline_tasks = [
+            _3d_pipeline_one(size, vton_paths[size.id])
+            for size in sizes
+            if size.id in vton_paths
+        ]
+        pipeline_results = await asyncio.gather(
+            *pipeline_tasks, return_exceptions=True,
+        )
+
+        succeeded = sum(1 for r in pipeline_results if not isinstance(r, Exception))
+        failed_list = [(sizes[i].size, str(r)) for i, r in enumerate(pipeline_results) if isinstance(r, Exception)]
+        for size_name, err in failed_list:
+            logger.error("3D 파이프라인 실패 (size=%s): %s", size_name, err)
+
+        if succeeded == 0:
+            msg = "모든 사이즈의 3D 파이프라인이 실패했습니다."
+            await _fail_job(job_id, msg)
+            raise RuntimeError(msg)
+
+        await _advance_job(job_id, "masking", "completed")
 
         await _complete_job(job_id, {
             "recommended_size_id": str(recommended_size_id) if recommended_size_id else None,
             "measurement_id": str(measurement.id),
-            "artifact_count": len(sizes) + 2,  # input + vtons + glb
+            "total_sizes": len(sizes),
+            "succeeded": succeeded,
+            "failed": len(failed_list),
         })
 
         logger.info("개인화 파이프라인 완료: session=%s, job=%s", session_id, job_id)
