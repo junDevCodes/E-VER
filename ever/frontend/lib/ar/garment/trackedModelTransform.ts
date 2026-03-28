@@ -17,6 +17,19 @@ const LANDMARK_VISIBILITY_THRESHOLD = 0.4;
 const MIN_BODY_HEIGHT_RATIO_TO_TORSO = 1.45;
 const BODY_HEIGHT_SCALE_BLEND_FACTOR = 0.35;
 const BODY_HEIGHT_SCALE_HOLD_FRAMES = 10;
+const BODY_PITCH_COMPENSATION_START = 0.08;
+const BODY_PITCH_COMPENSATION_RANGE = 0.42;
+const BODY_PITCH_COMPENSATION_WEIGHT = 0.82;
+const MAX_BODY_PITCH_COMPENSATION_RADIANS = Math.PI / 4;
+const MIN_BODY_PITCH_COSINE = 0.76;
+const DEPTH_LENGTH_BLEND_FACTOR = 0.88;
+const MAX_DEPTH_LENGTH_RATIO = 1.32;
+const STABLE_TORSO_RATIO_BLEND_FACTOR = 0.2;
+const SHOULDER_ANCHORED_TORSO_MAX_RATIO = 1.3;
+const TORSO_COMPRESSION_START = 0.08;
+const TORSO_COMPRESSION_RANGE = 0.14;
+const HEIGHT_SCALE_TORSO_BASE_WEIGHT = 0.55;
+const HEIGHT_SCALE_TORSO_LEAN_BONUS = 0.2;
 // --- 깊이 비율 예측 + 속도 적응적 스무딩 상수 ---
 // One Euro Filter(INRIA, hal-00670496)에서 영감을 받은 접근:
 // 느린 변화 → 강한 스무딩(떨림 억제), 빠른 변화 → 약한 스무딩(지연 최소화).
@@ -35,8 +48,11 @@ const MIN_DEPTH_PROXY = 0.05;
 const MAX_BODY_TO_TORSO_SCALE_RATIO = 1.35;
 const MIN_BODY_TO_TORSO_SCALE_RATIO = 0.70;
 
+const Y_AXIS = new THREE.Vector3(0, 1, 0);
 const tempRootQuaternion = new THREE.Quaternion();
 const tempForward = new THREE.Vector3();
+const tempDisplayTiltQuaternion = new THREE.Quaternion();
+const tempDisplayTiltEuler = new THREE.Euler(0, 0, 0, 'YXZ');
 
 type LandmarkSelection = number | readonly [number, number];
 
@@ -65,8 +81,12 @@ export interface TrackedModelTransformScratch {
   scaledAnchor: THREE.Vector3;
   position: THREE.Vector3;
   scale: THREE.Vector3;
+  rootQuaternion: THREE.Quaternion;
+  bodyPitch: number;
+  bodyRoll: number;
   stabilizedBodyHeightScale: number | null;
   missingBodyHeightFrames: number;
+  stableTorsoHeightToShoulderRatio: number | null;
   smoothedGlobalScale: number;
   hasSmoothedGlobalScale: boolean;
   effectiveYaw: number;
@@ -113,8 +133,12 @@ export function createTrackedModelTransformScratch(): TrackedModelTransformScrat
     scaledAnchor: new THREE.Vector3(),
     position: new THREE.Vector3(),
     scale: new THREE.Vector3(1, 1, 1),
+    rootQuaternion: new THREE.Quaternion(),
+    bodyPitch: 0,
+    bodyRoll: 0,
     stabilizedBodyHeightScale: null,
     missingBodyHeightFrames: 0,
+    stableTorsoHeightToShoulderRatio: null,
     smoothedGlobalScale: 1,
     hasSmoothedGlobalScale: false,
     effectiveYaw: 0,
@@ -204,24 +228,47 @@ export function updateTrackedModelTransform(
     options.bodyYaw,
     inferredBodyYaw,
   );
+  if (rootQuaternion) {
+    scratch.rootQuaternion.copy(rootQuaternion);
+    resolveDisplaySpaceRootTilt(scratch.rootQuaternion, scratch);
+  } else {
+    scratch.rootQuaternion.identity();
+    scratch.bodyPitch = 0;
+    scratch.bodyRoll = 0;
+  }
   scratch.effectiveYaw = effectiveBodyYaw;
 
   const trackedProjectedShoulderWidth = distanceXY(
     scratch.leftShoulder,
     scratch.rightShoulder,
   );
-  const trackedTorsoHeight = distanceXY(
+  const trackedProjectedTorsoHeight = distanceXY(
     scratch.shoulderCenter,
     scratch.hipCenter,
+  );
+  const trackedBaseTorsoHeight = computeStabilizedSegmentLength(
+    trackedProjectedTorsoHeight,
+    scratch.shoulderCenter.distanceTo(scratch.hipCenter),
+    scratch.bodyPitch,
   );
 
   // 모든 각도에서 안정적인 어깨 폭을 사용한다 (데드존 제거).
   const trackedShoulderWidth = computeStableShoulderWidth({
     projectedShoulderWidth: trackedProjectedShoulderWidth,
-    projectedTorsoHeight: trackedTorsoHeight,
+    projectedTorsoHeight: trackedBaseTorsoHeight,
     bodyYaw: effectiveBodyYaw,
     worldLandmarks: options.worldLandmarks,
   });
+  const {
+    torsoHeight: trackedTorsoHeight,
+    leanInfluence,
+  } = resolveShoulderAnchoredTorsoHeight(
+    trackedBaseTorsoHeight,
+    trackedShoulderWidth,
+    fitProfile,
+    scratch,
+    deltaSeconds,
+  );
 
   const torsoScale =
     trackedTorsoHeight / Math.max(fitProfile.referenceTorsoHeight, MIN_REFERENCE_SIZE);
@@ -265,8 +312,17 @@ export function updateTrackedModelTransform(
   // 어깨 폭은 사람마다 큰 편차가 있어 1차 스케일로 사용하면 정면에서
   // 의류가 너무 크거나 작아진다. 대신 체형 보정(aspect correction)으로만
   // ±10% 범위 내에서 미세 조정한다.
+  const torsoWeight = constrainedBodyHeightScale !== null
+    ? clamp(
+        HEIGHT_SCALE_TORSO_BASE_WEIGHT
+          + leanInfluence * HEIGHT_SCALE_TORSO_LEAN_BONUS,
+        HEIGHT_SCALE_TORSO_BASE_WEIGHT,
+        HEIGHT_SCALE_TORSO_BASE_WEIGHT + HEIGHT_SCALE_TORSO_LEAN_BONUS,
+      )
+    : 1;
+  const bodyHeightWeight = 1 - torsoWeight;
   const heightScale = constrainedBodyHeightScale !== null
-    ? torsoScale * 0.55 + constrainedBodyHeightScale * 0.45
+    ? torsoScale * torsoWeight + constrainedBodyHeightScale * bodyHeightWeight
     : torsoScale;
 
   // 1차 스케일: 토르소 높이 기반 (위치·깊이 계산의 기준)
@@ -361,6 +417,179 @@ function extractBodyYaw(quaternion: THREE.Quaternion): number {
 
   tempForward.normalize();
   return Math.atan2(tempForward.x, tempForward.z);
+}
+
+function normalizeAngle(angle: number): number {
+  let normalized = angle;
+
+  while (normalized <= -Math.PI) {
+    normalized += Math.PI * 2;
+  }
+
+  while (normalized > Math.PI) {
+    normalized -= Math.PI * 2;
+  }
+
+  return normalized;
+}
+
+function resolveDisplaySpaceRootTilt(
+  rootQuaternion: THREE.Quaternion,
+  scratch: TrackedModelTransformScratch,
+): void {
+  tempDisplayTiltQuaternion
+    .copy(rootQuaternion)
+    .premultiply(tempRootQuaternion.setFromAxisAngle(Y_AXIS, -Math.PI));
+  tempDisplayTiltEuler.setFromQuaternion(tempDisplayTiltQuaternion, 'YXZ');
+  scratch.bodyPitch = -normalizeAngle(tempDisplayTiltEuler.x);
+  scratch.bodyRoll = -normalizeAngle(tempDisplayTiltEuler.z);
+}
+
+function computePitchCompensatedLength(
+  projectedLength: number,
+  bodyPitch: number,
+): number {
+  if (projectedLength <= MIN_REFERENCE_SIZE) {
+    return projectedLength;
+  }
+
+  const absPitch = Math.min(
+    Math.abs(bodyPitch),
+    MAX_BODY_PITCH_COMPENSATION_RADIANS,
+  );
+  const pitchInfluence = computeBodyPitchInfluence(absPitch);
+
+  if (pitchInfluence <= 0) {
+    return projectedLength;
+  }
+
+  const compensationFactor = 1 / Math.max(
+    Math.cos(absPitch),
+    MIN_BODY_PITCH_COSINE,
+  );
+
+  return projectedLength * THREE.MathUtils.lerp(
+    1,
+    compensationFactor,
+    pitchInfluence * BODY_PITCH_COMPENSATION_WEIGHT,
+  );
+}
+
+function computeBodyPitchInfluence(absPitch: number): number {
+  return clamp(
+    (absPitch - BODY_PITCH_COMPENSATION_START) / BODY_PITCH_COMPENSATION_RANGE,
+    0,
+    1,
+  );
+}
+
+function computeDepthCompensatedLength(
+  projectedLength: number,
+  depthAwareLength: number,
+): number {
+  if (
+    projectedLength <= MIN_REFERENCE_SIZE ||
+    !Number.isFinite(depthAwareLength) ||
+    depthAwareLength <= projectedLength
+  ) {
+    return projectedLength;
+  }
+
+  const clampedDepthAwareLength = clamp(
+    depthAwareLength,
+    projectedLength,
+    projectedLength * MAX_DEPTH_LENGTH_RATIO,
+  );
+
+  return THREE.MathUtils.lerp(
+    projectedLength,
+    clampedDepthAwareLength,
+    DEPTH_LENGTH_BLEND_FACTOR,
+  );
+}
+
+function computeStabilizedSegmentLength(
+  projectedLength: number,
+  depthAwareLength: number,
+  bodyPitch: number,
+): number {
+  return Math.max(
+    projectedLength,
+    computePitchCompensatedLength(projectedLength, bodyPitch),
+    computeDepthCompensatedLength(projectedLength, depthAwareLength),
+  );
+}
+
+function resolveShoulderAnchoredTorsoHeight(
+  trackedTorsoHeight: number,
+  trackedShoulderWidth: number,
+  fitProfile: GarmentFitProfile,
+  scratch: TrackedModelTransformScratch,
+  deltaSeconds?: number,
+): { torsoHeight: number; leanInfluence: number } {
+  if (
+    trackedTorsoHeight <= MIN_REFERENCE_SIZE ||
+    trackedShoulderWidth <= MIN_REFERENCE_SIZE
+  ) {
+    return {
+      torsoHeight: trackedTorsoHeight,
+      leanInfluence: 0,
+    };
+  }
+
+  const fallbackTorsoHeightToShoulderRatio =
+    fitProfile.referenceWidth > MIN_REFERENCE_SIZE
+      ? fitProfile.referenceTorsoHeight / fitProfile.referenceWidth
+      : 1;
+  const observedTorsoHeightToShoulderRatio =
+    trackedTorsoHeight / trackedShoulderWidth;
+  const pitchInfluence = computeBodyPitchInfluence(Math.abs(scratch.bodyPitch));
+
+  if (scratch.stableTorsoHeightToShoulderRatio === null) {
+    scratch.stableTorsoHeightToShoulderRatio =
+      fallbackTorsoHeightToShoulderRatio;
+  }
+
+  const torsoRatioBlendFactor = computeFrameRateIndependentBlendFactor(
+    STABLE_TORSO_RATIO_BLEND_FACTOR,
+    deltaSeconds,
+  );
+  const ratioTarget =
+    pitchInfluence > 0.18
+      ? Math.max(
+          scratch.stableTorsoHeightToShoulderRatio,
+          observedTorsoHeightToShoulderRatio,
+        )
+      : observedTorsoHeightToShoulderRatio;
+  scratch.stableTorsoHeightToShoulderRatio = THREE.MathUtils.lerp(
+    scratch.stableTorsoHeightToShoulderRatio,
+    ratioTarget,
+    torsoRatioBlendFactor,
+  );
+
+  const expectedTorsoHeight = clamp(
+    trackedShoulderWidth * scratch.stableTorsoHeightToShoulderRatio,
+    trackedTorsoHeight,
+    trackedTorsoHeight * SHOULDER_ANCHORED_TORSO_MAX_RATIO,
+  );
+  const torsoCompressionRatio =
+    expectedTorsoHeight / Math.max(trackedTorsoHeight, MIN_REFERENCE_SIZE);
+  const torsoCompressionInfluence = clamp(
+    (torsoCompressionRatio - 1 - TORSO_COMPRESSION_START)
+      / TORSO_COMPRESSION_RANGE,
+    0,
+    1,
+  );
+  const leanInfluence = Math.max(pitchInfluence, torsoCompressionInfluence);
+
+  return {
+    torsoHeight: THREE.MathUtils.lerp(
+      trackedTorsoHeight,
+      expectedTorsoHeight,
+      leanInfluence,
+    ),
+    leanInfluence,
+  };
 }
 
 function resolveStabilizedBodyHeightScale(
@@ -518,12 +747,20 @@ function resolveTrackedBodyHeight(
   }
 
   const trackedBodyHeight = distanceXY(scratch.bodyTop, scratch.bodyBottom);
+  const stabilizedBodyHeight = computeStabilizedSegmentLength(
+    trackedBodyHeight,
+    scratch.bodyTop.distanceTo(scratch.bodyBottom),
+    scratch.bodyPitch,
+  );
 
-  if (trackedBodyHeight <= trackedTorsoHeight * MIN_BODY_HEIGHT_RATIO_TO_TORSO) {
+  if (
+    stabilizedBodyHeight <=
+    trackedTorsoHeight * MIN_BODY_HEIGHT_RATIO_TO_TORSO
+  ) {
     return null;
   }
 
-  return trackedBodyHeight;
+  return stabilizedBodyHeight;
 }
 
 function distanceXY(
