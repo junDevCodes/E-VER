@@ -2,10 +2,13 @@ export * from "./store/useEverStore";
 export * from "./components/EverProvider";
 export * from "./components/ever-context";
 export * from "./components/EverCanvas";
+export * from "./components/EverFittingScene";
+export * from "./components/EverTrackedGarment";
 export * from "./components/CameraView";
 export * from "./components/AvatarModel";
 export * from "./components/GarmentModel";
 export * from "./components/TrackedGarmentPoseDriver";
+export * from "./components/WebcamPlaneBackground";
 export * from "./hooks/usePoseTracker";
 export * from "./hooks/usePoseMapper";
 export * from "./hooks/useBodyMeasurer";
@@ -13,15 +16,27 @@ export * from "./hooks/useMeasurement";
 export * from "./hooks/useWebcam";
 export * from "./hooks/useEverFitting";
 export * from "./hooks/useAvatarVariant";
+export * from "./hooks/useBodyPresetSelection";
 export * from "./api/EverClient";
 export * from "./hooks/useEverGeneration";
 export * from "./types/measurement";
 export * from "./types/pose";
 export * from "./types/tracking";
+export type {
+  BodyPresetGender,
+  BodyPresetSelectionSource,
+  BodyPresetTaxonomy,
+  BodyPresetMetrics,
+  BodyPresetSelection,
+  BodyPresetSelectionState,
+  BodyPresetSummary,
+  UseBodyPresetSelectionOptions,
+} from "./types/bodyPreset";
 export * from "./measurement/scaleCalculator";
 export * from "./measurement/sizeRecommender";
 export * from "./measurement/garmentScaler";
 export * from "./measurement/silhouetteExtractor";
+export * from "./bodyPreset/presetSelection";
 export * from "./garment/garmentFitProfile";
 export * from "./garment/fitMotion";
 export * from "./garment/trackedModelTransform";

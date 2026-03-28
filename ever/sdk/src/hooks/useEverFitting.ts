@@ -1,6 +1,8 @@
 import { useEffect } from "react";
 
+import type { UseBodyPresetSelectionOptions } from "../types/bodyPreset";
 import type { MeasurementConfig } from "../types/measurement";
+import { useBodyPresetSelection } from "./useBodyPresetSelection";
 import { useMeasurement } from "./useMeasurement";
 import { type PoseTrackerOptions, usePoseTracker } from "./usePoseTracker";
 import { type UseWebcamOptions, useWebcam } from "./useWebcam";
@@ -23,6 +25,7 @@ export interface EverFittingOptions
   measurementEnabled?: boolean;
   autoStartMeasurement?: boolean;
   measurementConfig?: Partial<MeasurementConfig>;
+  bodyPresetOptions?: UseBodyPresetSelectionOptions;
 }
 
 export interface EverFittingResult {
@@ -53,7 +56,12 @@ export interface EverFittingResult {
   canMeasure: boolean;
   startMeasurement: ReturnType<typeof useMeasurement>["startMeasurement"];
   updateConfig: ReturnType<typeof useMeasurement>["updateConfig"];
+  bodyPresetSelection: ReturnType<typeof useBodyPresetSelection>["selection"];
+  bodyPresetLoading: boolean;
+  bodyPresetError: string | null;
 }
+
+export type EverFittingRuntimeState = EverFittingResult;
 
 export function useEverFitting(
   options: EverFittingOptions = {},
@@ -74,6 +82,7 @@ export function useEverFitting(
     measurementEnabled = true,
     autoStartMeasurement = false,
     measurementConfig,
+    bodyPresetOptions,
   } = options;
 
   const webcam = useWebcam({
@@ -105,6 +114,7 @@ export function useEverFitting(
     updateConfig,
   } = measurement;
   const canMeasure = enabled && webcam.isReady && tracker.isTracking;
+  const bodyPreset = useBodyPresetSelection(measurements, bodyPresetOptions);
 
   useEffect(() => {
     if (!measurementConfig) {
@@ -189,5 +199,8 @@ export function useEverFitting(
     canMeasure,
     startMeasurement,
     updateConfig,
+    bodyPresetSelection: bodyPreset.selection,
+    bodyPresetLoading: bodyPreset.loading,
+    bodyPresetError: bodyPreset.error,
   };
 }

@@ -1194,7 +1194,7 @@ packages:
     resolution: {integrity: sha512-zt6OdqaDoOnJ1ZYsCYGt9YmWzDXl4vQdKTyJev62gFhRGKdx7mcT54V9KIjg+d2wi9EXsPvAPKe7i7WjfVWB8g==}
 
   '@ssafy-mhk/e-ver@file:../sdk/.tarballs/ssafy-mhk-e-ver-1.0.3.tgz':
-    resolution: {integrity: sha512-ECiH6u9W9FbmnT0P21YB7D/6iFmb0DHVUunwsfPQNii6Z5FDDQvuwwlBc1fUy45UUKCgYlgduPP8GSW0Ln+WUw==, tarball: file:../sdk/.tarballs/ssafy-mhk-e-ver-1.0.3.tgz}
+    resolution: {integrity: sha512-zMtdbanMSMzdIwFOg14P3efwL+C4BATpmmlhtZeYpDzpcktmTvRVlQFWLlXvF3qD1Qkeij+CQNOH3XZEGvhBSg==, tarball: file:../sdk/.tarballs/ssafy-mhk-e-ver-1.0.3.tgz}
     version: 1.0.3
     peerDependencies:
       '@mediapipe/tasks-vision': '>=0.10.0'
