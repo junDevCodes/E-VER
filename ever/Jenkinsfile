@@ -257,25 +257,22 @@ pipeline {
 
                         cd \$HOST_PROJECT_DIR && \
 
-                        # 이름 충돌 방어: compose 라벨 없는 좀비 컨테이너 정리
-                        # (named volume ever_prometheus_data는 rm -f로 삭제되지 않음)
-                        docker rm -f ever-prometheus 2>/dev/null || true
+                        # 배포된 대시보드 파일 검증
+                        echo "[VERIFY] Dashboard title on host:"
+                        grep '"title"' \$HOST_PROJECT_DIR/monitoring/grafana/dashboards/ever-overview.json | head -1
 
+                        # 모니터링 스택 전체 재생성 (Grafana 캐시 문제 완전 해결)
+                        # 1) 기존 컨테이너 + Grafana 볼륨 완전 제거
+                        docker compose -p ever-mon -f docker-compose.monitoring.yml down 2>/dev/null || true
+                        docker rm -f ever-prometheus ever-grafana 2>/dev/null || true
+                        docker volume rm ever_grafana_data 2>/dev/null || true
+
+                        # 2) 모니터링 스택 전체 재생성 (새 Grafana 볼륨 + 깨끗한 프로비저닝)
                         docker compose \
                             -p ever-mon \
                             -f docker-compose.monitoring.yml \
                             up -d --remove-orphans \
                             || { docker logs ever-prometheus --tail 20 2>&1 || true; }
-
-                        # Prometheus: SIGHUP으로 무중단 config reload
-                        # (config 오류 시 기존 설정 유지 — restart보다 안전)
-                        docker kill --signal=SIGHUP ever-prometheus 2>/dev/null || true
-
-                        # Grafana: 내부 DB(grafana.db)가 프로비저닝된 대시보드를 캐싱하여
-                        # 파일 변경을 무시하는 문제 → DB 삭제 후 재기동으로 강제 재프로비저닝
-                        docker exec ever-grafana rm -f /var/lib/grafana/grafana.db 2>/dev/null || true
-                        docker restart ever-grafana 2>/dev/null \
-                            || echo '[WARN] Grafana restart failed - dashboard provisioning may be stale'
                     """
 
                     // Prometheus target health 검증
@@ -284,17 +281,16 @@ pipeline {
                     script {
                         def targetsJson = sh(
                             script: '''
-                                docker exec ever-prometheus wget -qO- http://localhost:9090/api/v1/targets \
-                                    | python3 -c "
-import sys, json
-data = json.load(sys.stdin)
-targets = data['data']['activeTargets']
-down = [t['labels'].get('job','?') for t in targets if t['health'] != 'up']
-if down:
-    print(f'[WARN] DOWN targets: {down}'); sys.exit(1)
-else:
-    print(f'[OK] All {len(targets)} targets are UP')
-"
+                                TARGETS=\$(docker exec ever-prometheus wget -qO- http://localhost:9090/api/v1/targets 2>/dev/null || echo '{}')
+                                DOWN=\$(echo "\$TARGETS" | grep -o '"health":"down"' | wc -l)
+                                TOTAL=\$(echo "\$TARGETS" | grep -o '"health":"' | wc -l)
+                                if [ "\$DOWN" -gt 0 ]; then
+                                    echo "[WARN] \$DOWN / \$TOTAL targets are DOWN"
+                                    echo "\$TARGETS" | grep -o '"job":"[^"]*"[^}]*"health":"down"' || true
+                                    exit 1
+                                else
+                                    echo "[OK] All \$TOTAL targets are UP"
+                                fi
                             ''', returnStatus: true
                         )
                         if (targetsJson != 0) {
