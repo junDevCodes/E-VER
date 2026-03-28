@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import { LINKS } from "./constants";
 import { useFilmTransition } from "@/hooks/useFilmTransition";
@@ -15,14 +15,63 @@ const NAV_CONFIG: Record<string, { main: string; hidden: string; slide: number }
 
 const DEMO_CONFIG = { main: "DEMO", hidden: "ENTER", slide: 94 };
 
+const NAV_GUIDANCE: Record<string, string> = {
+  "/": "홈입니다. E-VER 가상 피팅 SDK 소개와 시작 경로를 확인할 수 있습니다.",
+  "/docs/sdk": "문서 페이지입니다. SDK 설치와 연동 방법을 확인할 수 있습니다.",
+  "/team": "팀 관리 페이지입니다. 브랜드 등록과 API 키 관리를 진행할 수 있습니다.",
+  "/hub": "허브 페이지입니다. 연동 중인 브랜드 목록을 확인할 수 있습니다.",
+  "/showcase": "쇼케이스 데모입니다. 실제 가상 피팅 흐름을 미리 체험할 수 있습니다.",
+};
+
 export default function Sidebar() {
   const { triggerTransition, isActive, targetHref, originRect, step } = useFilmTransition();
   const [hoveredPath, setHoveredPath] = useState<string | null>(null);
+  const [announcement, setAnnouncement] = useState("");
+  const [shouldSpeakGuide, setShouldSpeakGuide] = useState(false);
+  const lastAnnouncementRef = useRef("");
 
   const [windowSize, setWindowSize] = useState({ w: 0, h: 0 });
   useEffect(() => {
     setWindowSize({ w: window.innerWidth, h: window.innerHeight }); // eslint-disable-line react-hooks/set-state-in-effect
   }, []);
+
+  useEffect(() => {
+    const reduceMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const forcedColorsQuery = window.matchMedia("(forced-colors: active)");
+
+    const syncAssistivePreference = () => {
+      setShouldSpeakGuide(reduceMotionQuery.matches || forcedColorsQuery.matches);
+    };
+
+    syncAssistivePreference();
+    reduceMotionQuery.addEventListener("change", syncAssistivePreference);
+    forcedColorsQuery.addEventListener("change", syncAssistivePreference);
+
+    return () => {
+      window.speechSynthesis?.cancel();
+      reduceMotionQuery.removeEventListener("change", syncAssistivePreference);
+      forcedColorsQuery.removeEventListener("change", syncAssistivePreference);
+    };
+  }, []);
+
+  const announceNavItem = (href: string, trigger: "hover" | "focus") => {
+    const message = NAV_GUIDANCE[href];
+    if (!message) return;
+
+    const announcementKey = `${trigger}:${href}`;
+    if (lastAnnouncementRef.current === announcementKey) return;
+    lastAnnouncementRef.current = announcementKey;
+    setAnnouncement(message);
+
+    if (trigger !== "hover" && !shouldSpeakGuide) return;
+    if (!window.speechSynthesis) return;
+
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(message);
+    utterance.lang = "ko-KR";
+    utterance.rate = 1;
+    window.speechSynthesis.speak(utterance);
+  };
 
   const handleClick = (e: React.MouseEvent<HTMLButtonElement>, href: string) => {
     e.preventDefault();
@@ -44,6 +93,7 @@ export default function Sidebar() {
   const renderNavButton = (href: string, config: { main: string; hidden: string; slide: number }, isDemoBtn = false) => {
     const isTarget = isActive && targetHref === href;
     const isHovered = hoveredPath === href;
+    const guidance = NAV_GUIDANCE[href];
 
     const isFlight = step === "capture_and_detach" || step === "flight_and_dock";
     const isRewind = step === "rewind_at_dock";
@@ -113,15 +163,44 @@ export default function Sidebar() {
     return (
       <button
         key={href}
+        type="button"
         onClick={(e) => handleClick(e, href)}
-        onMouseEnter={() => setHoveredPath(href)}
-        onMouseLeave={() => setHoveredPath(null)}
-        className={`relative w-full cursor-pointer group flex items-center ${isDemoBtn ? "h-[50px] mb-0" : "h-[70px] mb-4"} ${isTarget ? "z-50" : "z-10"}`}
+        onMouseEnter={() => {
+          setHoveredPath(href);
+          if (shouldSpeakGuide) {
+            announceNavItem(href, "hover");
+          }
+        }}
+        onMouseLeave={() => {
+          setHoveredPath(null);
+          lastAnnouncementRef.current = "";
+          window.speechSynthesis?.cancel();
+        }}
+        onFocus={() => {
+          setHoveredPath(href);
+          announceNavItem(href, "focus");
+        }}
+        onBlur={() => {
+          setHoveredPath((current) => (current === href ? null : current));
+          lastAnnouncementRef.current = "";
+          window.speechSynthesis?.cancel();
+        }}
+        aria-label={guidance ? `${config.main}. ${guidance}` : config.main}
+        aria-describedby={guidance ? `sidebar-nav-guide-${href.replaceAll("/", "-") || "home"}` : undefined}
+        className={`relative w-full cursor-pointer group flex items-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tertiary ${isDemoBtn ? "h-[50px] mb-0" : "h-[70px] mb-4"} ${isTarget ? "z-50" : "z-10"}`}
         style={{
           opacity: btnOpacity,
           transition: "opacity 0.5s"
         }}
       >
+        {guidance ? (
+          <span
+            id={`sidebar-nav-guide-${href.replaceAll("/", "-") || "home"}`}
+            className="sr-only"
+          >
+            {guidance}
+          </span>
+        ) : null}
         <div
           className="absolute left-0 h-full overflow-hidden z-10"
           style={{
@@ -183,7 +262,16 @@ export default function Sidebar() {
   };
 
   return (
-    <aside className="h-full bg-[#F0EBD8] dark:bg-[#DCD5C3] dark:bg-blend-multiply bg-[url('/images/nav-bg.svg')] bg-cover bg-center shrink-0 py-[12px] w-[248px] z-50 content-center overflow-visible relative">
+    <aside
+      className="h-full bg-[#F0EBD8] dark:bg-[#DCD5C3] dark:bg-blend-multiply bg-[url('/images/nav-bg.svg')] bg-cover bg-center shrink-0 py-[12px] w-[248px] z-50 content-center overflow-visible relative"
+      aria-label="주요 탐색 메뉴"
+    >
+      <p className="sr-only">
+        사이드바 메뉴는 포커스 시 목적지를 안내합니다. 접근성 환경이 감지되면 호버 시에도 음성 안내를 시도합니다.
+      </p>
+      <div className="sr-only" aria-live="polite" aria-atomic="true">
+        {announcement}
+      </div>
       <div 
         className="flex flex-col gap-[70px] h-full max-h-160 relative"
         style={{
