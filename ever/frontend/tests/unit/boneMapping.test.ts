@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { getBoneRotation, normalizeBoneName } from '@ssafy-mhk/e-ver';
+import { getBoneRotation, normalizeBoneName } from '@/lib/ar/pose/boneMapping';
 import type { PoseRig } from '@/types/pose';
 
 const TEST_POSE_RIG: PoseRig = {

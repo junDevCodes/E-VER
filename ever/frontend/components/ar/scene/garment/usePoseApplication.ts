@@ -11,14 +11,13 @@ import {
   getBoneLandmarkInfluence,
   hasLandmarkMapping,
   type LandmarkCoordinateSpace,
-  getBoneRotation,
-  normalizeBoneName,
-} from '@ssafy-mhk/e-ver';
+} from '@/lib/ar/pose/landmarkPoseSolver';
 import {
   resetBoneRotations,
   type GarmentBoneBinding,
   type GarmentBoneBindingMap,
 } from '@/lib/ar/garment/garmentInstance';
+import { getBoneRotation, normalizeBoneName } from '@/lib/ar/pose/boneMapping';
 import { DEFAULT_SMOOTHING, LANDMARK, type PoseRig } from '@/types/pose';
 import { BONE_VISIBILITY_MAP } from './constants';
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { LandmarkSmoother, smoothPoseRig } from '@ssafy-mhk/e-ver';
+import { LandmarkSmoother, smoothPoseRig } from '@/lib/ar/pose/smoothing';
 import { createLandmarks, createPoseRig } from '@general/fixtures';
 
 describe('smoothing', () => {
@@ -13,7 +13,7 @@ describe('smoothing', () => {
 
     smoother.smooth(createLandmarks({ 0: { x: 0 } }));
 
-    let result = smoother.smooth(createLandmarks({ 0: { x: 0 } }));
+    let result = createLandmarks({ 0: { x: 0 } });
     for (let index = 0; index < 6; index += 1) {
       result = smoother.smooth(createLandmarks({ 0: { x: 1 } }));
     }

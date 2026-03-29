@@ -6,7 +6,7 @@ import {
   applyTrackedModelTransform,
   createTrackedModelTransformScratch,
   updateTrackedModelTransform,
-} from '@ssafy-mhk/e-ver';
+} from '@/lib/ar/garment/trackedModelTransform';
 import { LANDMARK } from '@/types/pose';
 
 function createLandmarks(): NormalizedLandmark[] {

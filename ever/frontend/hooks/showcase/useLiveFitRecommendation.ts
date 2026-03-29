@@ -10,7 +10,8 @@ import {
   useState,
 } from "react";
 
-import { measureBody, recommendSize } from "@ssafy-mhk/e-ver";
+import { measureBody } from "@/lib/ar/measurement/scaleCalculator";
+import { recommendSize } from "@/lib/ar/measurement/sizeRecommender";
 import { useAppStore } from "@/lib/ar/store";
 import {
   hasCoreMeasurements,

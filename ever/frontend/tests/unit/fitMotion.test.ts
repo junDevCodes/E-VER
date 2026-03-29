@@ -8,7 +8,7 @@ import {
   computeGarmentRootQuaternion,
   computeGarmentGroupYaw,
   computeStableShoulderWidth,
-} from '@ssafy-mhk/e-ver';
+} from '@/lib/ar/garment/fitMotion';
 import { LANDMARK, type PoseRig } from '@/types/pose';
 
 function createWorldLandmarks(): NormalizedLandmark[] {

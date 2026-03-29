@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { NormalizedLandmark } from '@mediapipe/tasks-vision';
 
 import { LANDMARK } from '@/types/pose';
-import { solvePose } from '@ssafy-mhk/e-ver';
+import { solvePose } from '@/lib/ar/pose/poseSolver';
 
 function createLandmarks(): NormalizedLandmark[] {
   return Array.from({ length: 33 }, () => ({

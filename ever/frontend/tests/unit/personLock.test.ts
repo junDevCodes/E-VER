@@ -7,7 +7,7 @@ import {
   createPoseCandidates,
   selectLockedPoseCandidate,
   toLockedPoseCandidate,
-} from '@ssafy-mhk/e-ver';
+} from '@/lib/ar/tracking/personLock';
 
 function createLandmarks(
   xOffset: number,
@@ -61,12 +61,8 @@ describe('personLock', () => {
       allowRelock: false,
     });
 
-    if (!locked || !selected) {
-      throw new Error('locked candidate should be preserved');
-    }
-
-    expect(selected.personId).toBe('pose-0');
-    expect(calcRectIoU(selected.expandedBounds, locked.expandedBounds)).toBeGreaterThan(0.5);
+    expect(selected?.personId).toBe('pose-0');
+    expect(calcRectIoU(selected?.expandedBounds ?? null, locked.expandedBounds)).toBeGreaterThan(0.5);
   });
 
   it('잠금 유지가 불가능한 동안에는 다른 사람으로 즉시 전환하지 않아야 한다', () => {

@@ -17,16 +17,6 @@ interface SceneErrorBoundaryState {
   hasError: boolean;
 }
 
-function resolveGarmentLoadErrorMessage(error: Error): string {
-  const message = error.message ?? '';
-
-  if (message.includes('/models/garments/')) {
-    return '의류 모델을 불러오지 못했습니다. showcase GLB 파일이 ever/frontend/public/models/garments 경로에 있는지 확인해주세요.';
-  }
-
-  return '의류 모델을 불러오지 못했습니다.';
-}
-
 class SceneErrorBoundaryBase extends Component<
   SceneErrorBoundaryBaseProps,
   SceneErrorBoundaryState
@@ -74,9 +64,9 @@ export function SceneErrorBoundary({
     <SceneErrorBoundaryBase
       resetKey={resetKey}
       fallback={null}
-      onError={(error) => {
+      onError={() => {
         setGarmentLoaded(false);
-        setGarmentError(resolveGarmentLoadErrorMessage(error));
+        setGarmentError('의류 모델을 불러오지 못했습니다.');
       }}
     >
       {children}

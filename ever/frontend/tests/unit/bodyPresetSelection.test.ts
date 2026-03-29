@@ -5,7 +5,7 @@ import {
   createFallbackBodyPresetSelection,
   pickDefaultBodyPreset,
   toBodyPresetSelection,
-} from '@ssafy-mhk/e-ver';
+} from '@/lib/ar/bodyPreset/presetSelection';
 
 describe('bodyPresetSelection', () => {
   it('기본 프리셋은 M 사이즈를 우선 선택해야 한다', () => {
