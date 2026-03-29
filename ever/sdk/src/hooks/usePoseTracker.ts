@@ -325,9 +325,8 @@ export const usePoseTracker = (
                 prevPoseRigRef.current = null;
               }
 
-              const smoothedLandmarks = smootherRef.current.smooth(
-                normalizeLandmarks(rawLandmarks),
-              );
+              // smooth() 내부에서 normalizeLandmarks를 수행하므로 이중 정규화 방지
+              const smoothedLandmarks = smootherRef.current.smooth(rawLandmarks);
               const worldLandmarks = rawWorldLandmarks
                 ? normalizeLandmarks(rawWorldLandmarks)
                 : null;
@@ -447,9 +446,16 @@ export const usePoseTracker = (
           } finally {
             closeSegmentationMasks(result.segmentationMasks);
           }
-        } else if (lastPublishedSnapshotRef.current) {
-          publishPoseSnapshot(
+        } else if (latestDetectedPoseRef.current && lastPublishedSnapshotRef.current) {
+          // 스킵 프레임: 보간만 수행하고 실제 데이터 변경이 있을 때만 상태 업데이트
+          const interpolated = interpolatePoseSnapshot(
             lastPublishedSnapshotRef.current,
+            latestDetectedPoseRef.current,
+            INTERPOLATION_ALPHA,
+          );
+          lastPublishedSnapshotRef.current = interpolated;
+          publishPoseSnapshot(
+            interpolated,
             latestTrackingRuntimeStateRef.current,
           );
         }

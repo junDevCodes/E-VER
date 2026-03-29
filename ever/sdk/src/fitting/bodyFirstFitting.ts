@@ -1,3 +1,4 @@
+import { clamp } from "../math";
 import {
   DEFAULT_GARMENT_SPEC,
   type GarmentSpec,
@@ -65,10 +66,6 @@ export interface BodyFirstFittingParams {
   fitType?: FitType;
   garmentScaleHint?: number | null;
   spec?: GarmentSpec;
-}
-
-function clamp(value: number, minimum: number, maximum: number): number {
-  return Math.max(minimum, Math.min(maximum, value));
 }
 
 function computeRatio(

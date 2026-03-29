@@ -17,6 +17,7 @@ import {
   usePoseTracker as useSdkPoseTracker,
   useWebcam as useSdkWebcam,
   updateTrackedModelTransform,
+  computeFrameRateIndependentBlendFactor,
 } from '@ssafy-mhk/e-ver'
 import * as THREE from 'three'
 
@@ -205,7 +206,6 @@ function FpsCounter({ onFps }: { onFps: (fps: number) => void }) {
 
 // ─── PoseDriver: 라이브 모드 포즈+위치 적용 + 3상태 facing ──────────
 
-const Y_AXIS = new THREE.Vector3(0, 1, 0)
 const HAND_EXCLUDE = new Set(['LeftHand', 'RightHand'])
 const TORSO_BONES = new Set(['Hips', 'Spine', 'Chest'])
 
@@ -270,6 +270,12 @@ interface PoseDriverProps {
 }
 
 const DISPLAY_YAW_MAX_SPEED = 20
+const ROOT_TILT_BLEND_FACTOR = 0.28
+const ROOT_PITCH_INFLUENCE = 0.55
+const ROOT_ROLL_INFLUENCE = 0.7
+const ROOT_PITCH_LIMIT = (24 * Math.PI) / 180
+const ROOT_ROLL_LIMIT = (22 * Math.PI) / 180
+const ROOT_ROTATION_EULER = new THREE.Euler(0, 0, 0, 'YXZ')
 
 function normalizeAngle(angle: number): number {
   let normalized = angle
@@ -303,6 +309,8 @@ function PoseDriver({ boneBindingMap, fitProfile, garmentRoot, onFacingChange }:
   const yawFreezeControllerRef = useRef(new YawFreezeController())
   const prevZoneRef = useRef<FacingZone | null>(null)
   const displayYawRef = useRef<number | null>(null)
+  const displayPitchRef = useRef<number | null>(null)
+  const displayRollRef = useRef<number | null>(null)
 
   const landmarks = useAppStore((s: AppState) => s.landmarks)
   const poseFrameWidth = useAppStore((s: AppState) => s.poseFrameWidth)
@@ -316,6 +324,8 @@ function PoseDriver({ boneBindingMap, fitProfile, garmentRoot, onFacingChange }:
       yawFreezeControllerRef.current.reset()
       prevZoneRef.current = null
       displayYawRef.current = null
+      displayPitchRef.current = null
+      displayRollRef.current = null
     }
   }, [boneBindingMap, poseRefs])
 
@@ -337,6 +347,7 @@ function PoseDriver({ boneBindingMap, fitProfile, garmentRoot, onFacingChange }:
       {
         sourceWidth: poseFrameWidth,
         sourceHeight: poseFrameHeight,
+        deltaSeconds: delta,
       },
     )
 
@@ -373,20 +384,54 @@ function PoseDriver({ boneBindingMap, fitProfile, garmentRoot, onFacingChange }:
     const yawFreezeState = yawFreezeControllerRef.current.update(
       facing.zone,
       stableYaw,
-      nextDisplayYaw,
     )
     const isYawFrozen = yawFreezeState.isFrozen
+    const tiltZoneWeight = facing.zone === 'side' ? 0.6 : 1
+    const targetPitch = clamp(
+      scratch.bodyPitch * ROOT_PITCH_INFLUENCE,
+      -ROOT_PITCH_LIMIT,
+      ROOT_PITCH_LIMIT,
+    )
+    const targetRoll = clamp(
+      scratch.bodyRoll * ROOT_ROLL_INFLUENCE * tiltZoneWeight,
+      -ROOT_ROLL_LIMIT,
+      ROOT_ROLL_LIMIT,
+    )
 
     if (facing.zone !== 'back') {
       if (!isYawFrozen) {
         applyTrackedModelTransform(garmentRoot, scratch)                        // position/scale
+        const rootTiltBlendFactor = computeFrameRateIndependentBlendFactor(
+          ROOT_TILT_BLEND_FACTOR,
+          delta,
+        )
+        displayPitchRef.current = displayPitchRef.current === null
+          ? targetPitch
+          : THREE.MathUtils.lerp(
+              displayPitchRef.current,
+              targetPitch,
+              rootTiltBlendFactor,
+            )
+        displayRollRef.current = displayRollRef.current === null
+          ? targetRoll
+          : THREE.MathUtils.lerp(
+              displayRollRef.current,
+              targetRoll,
+              rootTiltBlendFactor,
+            )
       }
 
       const displayYaw = isYawFrozen
         ? (yawFreezeState.frozenYaw ?? nextDisplayYaw)
         : nextDisplayYaw
       displayYawRef.current = displayYaw
-      garmentRoot.quaternion.setFromAxisAngle(Y_AXIS, displayYaw)
+      garmentRoot.quaternion.setFromEuler(
+        ROOT_ROTATION_EULER.set(
+          displayPitchRef.current ?? 0,
+          displayYaw,
+          displayRollRef.current ?? 0,
+        ),
+      )
     }
     // back 또는 yaw freeze: root + bone 모두 freeze (마지막 안정 위치 유지)
 
