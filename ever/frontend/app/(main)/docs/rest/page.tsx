@@ -38,11 +38,7 @@ export default function RestDocsPage() {
     },
   });
 
-  const garmentImageApi = useApiTester({
-    initialMultipartBody: {
-      image_type: "front",
-    },
-  });
+  const garmentImageApi = useApiTester();
 
   const generate3dApi = useApiTester({
     initialJsonBody: {
@@ -190,11 +186,11 @@ export default function RestDocsPage() {
           >
             <BodyTable
               rows={[
-                { key: "files", description: "(의류 이미지)", valueLabel: "클릭하여 이미지 삽입", valueType: "file" },
-                { key: "image_type", description: "(front 또는 back)", valueLabel: "front", valueType: "text" },
+                { key: "files", description: "(의류 이미지)", valueLabel: "클릭하여 이미지 삽입" },
+                { key: "image_type", description: "(front 또는 back)", valueLabel: "front" },
               ]}
-              values={garmentImageApi.multipartBody}
-              onValueChange={garmentImageApi.setMultipartValue}
+              files={garmentImageApi.files}
+              onFileChange={garmentImageApi.setFile}
             />
           </ApiEndpointBlock>
 

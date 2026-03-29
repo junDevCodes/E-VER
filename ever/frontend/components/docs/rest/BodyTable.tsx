@@ -1,22 +1,20 @@
 "use client";
 
 import { useRef } from "react";
-import type { MultipartValue } from "@/hooks/useApiTester";
 
 export interface BodyTableRow {
   key: string;
   description: string;
   valueLabel?: string;
-  valueType?: "file" | "text" | "number";
 }
 
 interface BodyTableProps {
   rows: BodyTableRow[];
-  values?: Record<string, MultipartValue>;
-  onValueChange?: (key: string, value: MultipartValue) => void;
+  files?: Record<string, File | null>;
+  onFileChange?: (key: string, file: File | null) => void;
 }
 
-export default function BodyTable({ rows, values, onValueChange }: BodyTableProps) {
+export default function BodyTable({ rows, files, onFileChange }: BodyTableProps) {
   const inputRefs = useRef<Record<string, HTMLInputElement | null>>({});
 
   const handleButtonClick = (key: string) => {
@@ -25,7 +23,7 @@ export default function BodyTable({ rows, values, onValueChange }: BodyTableProp
 
   const handleFileSelect = (key: string, e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0] ?? null;
-    onValueChange?.(key, file);
+    onFileChange?.(key, file);
   };
 
   return (
@@ -42,52 +40,32 @@ export default function BodyTable({ rows, values, onValueChange }: BodyTableProp
         </thead>
         <tbody>
           {rows.map((row) => {
-            const valueType = row.valueType ?? "file";
-            const currentValue = values?.[row.key] ?? null;
-            const selectedFile = currentValue instanceof File ? currentValue : null;
+            const selectedFile = files?.[row.key];
             return (
               <tr key={row.key}>
                 <td className="border border-ink-black/15 px-4 py-4 text-center font-semibold">
                   {row.key}
                 </td>
                 <td className="border border-ink-black/15 px-4 py-4 text-center">
-                  {valueType === "file" ? (
-                    <>
-                      <input
-                        ref={(el) => { inputRefs.current[row.key] = el; }}
-                        type="file"
-                        className="hidden"
-                        onChange={(e) => handleFileSelect(row.key, e)}
-                      />
-                      <button
-                        onClick={() => handleButtonClick(row.key)}
-                        className={`text-xs px-4 py-2.5 rounded transition-colors outline-none font-semibold ${
-                          selectedFile
-                            ? "bg-primary text-white"
-                            : "bg-ink-black text-eggshell-white hover:bg-ink-black/80"
-                        }`}
-                      >
-                        {selectedFile
-                          ? `📎 ${selectedFile.name}`
-                          : row.valueLabel ?? "클릭하여 파일 삽입"}
-                      </button>
-                    </>
-                  ) : (
-                    <input
-                      type={valueType}
-                      value={typeof currentValue === "number" || typeof currentValue === "string" ? currentValue : ""}
-                      placeholder={row.valueLabel}
-                      onChange={(e) =>
-                        onValueChange?.(
-                          row.key,
-                          valueType === "number"
-                            ? (e.target.value === "" ? null : Number(e.target.value))
-                            : e.target.value,
-                        )
-                      }
-                      className="w-full rounded border border-ink-black/15 bg-white px-3 py-2 text-sm font-medium text-ink-black outline-none transition-colors focus:border-primary"
-                    />
-                  )}
+                  <input
+                    ref={(el) => { inputRefs.current[row.key] = el; }}
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => handleFileSelect(row.key, e)}
+                  />
+                  <button
+                    onClick={() => handleButtonClick(row.key)}
+                    className={`text-xs px-4 py-2.5 rounded transition-colors outline-none font-semibold ${
+                      selectedFile
+                        ? "bg-primary text-white"
+                        : "bg-ink-black text-eggshell-white hover:bg-ink-black/80"
+                    }`}
+                  >
+                    {selectedFile
+                      ? `📎 ${selectedFile.name}`
+                      : row.valueLabel ?? "클릭하여 이미지 삽입"}
+                  </button>
                 </td>
                 <td className="border border-ink-black/15 px-4 py-4 text-center font-semibold w-[30%]">
                   {row.description}
