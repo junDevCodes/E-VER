@@ -12,11 +12,7 @@ const TEAM_TABS = [
   { label: "의류 관리", href: "/team/garments", exact: false },
 ] as const;
 
-function isTabActive(
-  pathname: string,
-  href: string,
-  exact: boolean,
-): boolean {
+function isTabActive(pathname: string, href: string, exact: boolean): boolean {
   return exact ? pathname === href : pathname.startsWith(href);
 }
 
@@ -30,7 +26,7 @@ export default function TeamLayout({
   const isVendor = hasVendorAccess(user);
 
   return (
-    <div className="flex flex-col min-h-screen w-full bg-[#F0EBD8] dark:bg-[#DCD5C3]">
+    <div className="flex flex-col min-h-screen w-full bg-eggshell-white dark:bg-[#DCD5C3]">
       <TopNavBar />
       <main className="flex-1 relative">{children}</main>
       {isVendor && (

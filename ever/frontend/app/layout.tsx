@@ -28,9 +28,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" className={`${pretendard.variable} ${d2coding.variable}`}>
-      <body
-        className={`font-pretendard antialiased bg-white`}
-      >
+      <body className="font-pretendard antialiased bg-white dark:bg-[#DCD5C3]">
         <AppProviders>{children}</AppProviders>
       </body>
     </html>
