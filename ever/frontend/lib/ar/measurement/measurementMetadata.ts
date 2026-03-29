@@ -13,6 +13,17 @@ const MEASUREMENT_METHOD_LABELS: Record<MeasurementMethod, string> = {
   user_input: '사용자 입력',
 };
 
+const FIT_DESCRIPTION_LABELS: Record<string, string> = {
+  regular: '정사이즈 권장',
+  'true-to-size': '정사이즈 권장',
+  slim: '타이트할 수 있음',
+  relaxed: '약간 여유',
+  '정사이즈': '정사이즈 권장',
+  '정사이즈 권장': '정사이즈 권장',
+  '타이트할 수 있음': '타이트할 수 있음',
+  '약간 여유': '약간 여유',
+};
+
 export function formatAccuracyGrade(
   accuracyGrade: AccuracyGrade | null | undefined,
 ): string {
@@ -41,6 +52,16 @@ export function formatMeasurementMethod(
   }
 
   return MEASUREMENT_METHOD_LABELS[measurementMethod] ?? '-';
+}
+
+export function formatFitDescription(
+  fitDescription: string | null | undefined,
+): string {
+  if (!fitDescription) {
+    return '-';
+  }
+
+  return FIT_DESCRIPTION_LABELS[fitDescription] ?? fitDescription;
 }
 
 export function formatMeasuredAt(
