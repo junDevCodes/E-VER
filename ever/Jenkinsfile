@@ -66,6 +66,7 @@ pipeline {
     stages {
         stage('Checkout') {
             steps {
+                sh 'chmod -R u+w . 2>/dev/null || true'
                 checkout scm
                 withCredentials([usernamePassword(
                     credentialsId: 'yeongjin',
@@ -73,11 +74,13 @@ pipeline {
                     passwordVariable: 'GIT_PASS'
                 )]) {
                     sh '''
+                        git lfs install --local
                         git config credential.helper store
                         echo "https://${GIT_USER}:${GIT_PASS}@lab.ssafy.com" > "$HOME/.git-credentials"
                         git lfs pull
                         rm -f "$HOME/.git-credentials"
                         git config --unset credential.helper
+                        chmod -R u+w . 2>/dev/null || true
                     '''
                 }
             }
