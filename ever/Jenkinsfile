@@ -72,7 +72,7 @@ pipeline {
                         echo "ERROR: git-lfs is not installed on this agent"
                         exit 1
                     fi
-                    git lfs install
+                    git lfs install --skip-repo
                     git lfs pull
                 '''
             }
