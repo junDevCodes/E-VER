@@ -162,13 +162,12 @@ pipeline {
                                 ls -la frontend/
                             fi
 
-                            DB_PASSWORD=build REDIS_PASSWORD=build \
-                            docker compose \
-                                -f docker-compose.yml \
-                                -f docker-compose.prod.yml \
-                                build frontend
-
-                            docker tag ever-frontend:latest ever-frontend:build-${BUILD_NUMBER}
+                            docker build \
+                                --target prod \
+                                --file frontend/Dockerfile \
+                                --tag ever-frontend:latest \
+                                --tag ever-frontend:build-${BUILD_NUMBER} \
+                                .
 
                             rm -f frontend/.env
                         '''

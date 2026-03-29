@@ -1,14 +1,7 @@
 node_modules
-node_modules/**
 .next
-.next/**
 .git
 .gitignore
 Dockerfile
 .dockerignore
 README.md
-.agent
-.env.local
-.env.*.local
-tsconfig.tsbuildinfo
-sdk

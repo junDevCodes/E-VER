@@ -10,10 +10,8 @@ services:
   # ─── Frontend: Next.js Standalone ───
   frontend:
     build:
-      context: ./frontend
-      dockerfile: Dockerfile
-      additional_contexts:
-        sdk_tarballs: ./sdk/.tarballs
+      context: .
+      dockerfile: frontend/Dockerfile
     image: ever-frontend:latest
     container_name: ever-frontend
     healthcheck:

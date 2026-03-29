@@ -7,10 +7,8 @@
 services:
   frontend:
     build:
-      context: ./frontend
-      dockerfile: Dockerfile
-      additional_contexts:
-        sdk_tarballs: ./sdk/.tarballs
+      context: .
+      dockerfile: frontend/Dockerfile
       target: prod
     deploy:
       resources:
