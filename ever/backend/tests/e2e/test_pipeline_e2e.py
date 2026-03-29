@@ -9,7 +9,7 @@ from __future__ import annotations
 import struct
 import tempfile
 from pathlib import Path
-from unittest.mock import AsyncMock, patch
+from unittest.mock import patch
 
 import httpx
 import pytest
@@ -325,4 +325,3 @@ async def test_task_404():
     assert resp.status_code == 404
 
 
-import tempfile

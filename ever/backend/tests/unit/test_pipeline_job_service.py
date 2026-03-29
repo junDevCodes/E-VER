@@ -5,10 +5,8 @@ from __future__ import annotations
 import uuid
 
 import pytest
-import pytest_asyncio
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.pipeline_job import PipelineJob
 from app.services import pipeline_job as job_service
 
 

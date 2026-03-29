@@ -115,7 +115,6 @@ async def _run_gradio_pipeline(
         download_gradio_file,
         extract_gradio_file_url,
         predict_in_thread,
-        validate_glb_file,
     )
 
     settings = get_settings()

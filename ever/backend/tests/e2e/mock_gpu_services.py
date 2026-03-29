@@ -10,7 +10,7 @@ import struct
 import uuid
 from datetime import datetime, timezone
 
-from fastapi import FastAPI, Header, HTTPException, UploadFile, File, Form
+from fastapi import FastAPI, Header, HTTPException, UploadFile, File
 from fastapi.responses import Response
 
 SERVICE_INSTANCE_ID = str(uuid.uuid4())

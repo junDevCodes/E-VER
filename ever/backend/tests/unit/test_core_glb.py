@@ -4,12 +4,10 @@ from __future__ import annotations
 
 import json
 import struct
-from pathlib import Path
 
 import pytest
 
 from app.core.glb import (
-    GlbRiggingSummary,
     has_vertex_color_alpha,
     read_glb_json,
     summarize_glb_rigging,

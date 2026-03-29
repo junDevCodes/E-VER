@@ -24,7 +24,7 @@ from fastapi.exceptions import RequestValidationError
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import GLB_DIR, RIGGED_DIR, UPLOAD_DIR as _UPLOAD_DIR_CFG, settings
+from app.core.config import GLB_DIR, UPLOAD_DIR as _UPLOAD_DIR_CFG, settings
 from app.core.deps import require_admin, require_vendor_access, verify_brand_access
 from app.core.exceptions import (
     ConflictError,
@@ -34,7 +34,6 @@ from app.core.exceptions import (
     ValidationError as AppValidationError,
 )
 from app.models.user import User
-from app.core.paths import resolve_mesh_path
 from app.database import get_db
 from app.schemas.garment import (
     SOURCE_IMAGE_TYPES,
