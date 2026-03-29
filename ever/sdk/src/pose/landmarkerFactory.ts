@@ -3,7 +3,8 @@ import { FilesetResolver, PoseLandmarker } from "@mediapipe/tasks-vision";
 export const MEDIAPIPE_TASKS_VISION_VERSION = "0.10.32";
 export const WASM_FILES_URL = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MEDIAPIPE_TASKS_VISION_VERSION}/wasm`;
 
-export const POSE_DETECTION_INTERVAL = 2;
+/** 기본 프레임 감지 주기. 기본값은 모든 비디오 프레임을 처리한다. */
+export const POSE_DETECTION_INTERVAL = 1;
 export const DEFAULT_NUM_POSES = 3;
 export const INTERPOLATION_ALPHA = 0.5;
 

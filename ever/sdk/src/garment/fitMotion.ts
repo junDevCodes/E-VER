@@ -1,6 +1,7 @@
 import type { NormalizedLandmark } from "@mediapipe/tasks-vision";
 import * as THREE from "three";
 
+import { clamp } from "../math";
 import { LANDMARK } from "../types/pose";
 import type { PoseRig } from "../types/pose";
 
@@ -221,6 +222,3 @@ function distance3D(
   return Math.sqrt(dx * dx + dy * dy + dz * dz);
 }
 
-function clamp(value: number, minimum: number, maximum: number): number {
-  return Math.max(minimum, Math.min(maximum, value));
-}

@@ -1,3 +1,4 @@
+import { normalizeAngle } from "../math";
 import {
   DEFAULT_SMOOTHING,
   type JointRotation,
@@ -25,17 +26,6 @@ export function normalizeLandmarks(landmarks: PoseLandmarkLike[]): PoseLandmarkL
 
 function cloneLandmark(landmark: PoseLandmarkLike): PoseLandmarkLike {
   return normalizeLandmark(landmark);
-}
-
-function normalizeAngle(angle: number): number {
-  const twoPi = Math.PI * 2;
-  let normalized = (angle + Math.PI) % twoPi;
-
-  if (normalized < 0) {
-    normalized += twoPi;
-  }
-
-  return normalized - Math.PI;
 }
 
 function lerpAngle(prev: number, next: number, alpha: number): number {
