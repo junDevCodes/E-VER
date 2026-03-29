@@ -66,8 +66,12 @@ pipeline {
     stages {
         stage('Checkout') {
             steps {
-                checkout scm
-                sh 'git lfs pull'
+                checkout([
+                    $class: 'GitSCM',
+                    branches: scm.branches,
+                    extensions: [[$class: 'GitLFSPull']],
+                    userRemoteConfigs: scm.userRemoteConfigs
+                ])
             }
         }
 
