@@ -2,7 +2,11 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import {
+  usePathname,
+  useRouter,
+  useSearchParams,
+} from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import {
   Camera,
@@ -21,7 +25,8 @@ import {
 } from "lucide-react";
 
 import {
-  colorOptions,
+  getShowcaseColorVariants,
+  hasShowcaseProduct,
   recommendedProducts,
   sizeOptions,
   type ShowcaseProduct,
@@ -33,6 +38,7 @@ import { resolveGarmentModelUrl } from "@/lib/ar/garmentAssetCatalog";
 import {
   formatAccuracyGrade,
   formatConfidenceScore,
+  formatFitDescription,
   formatMeasuredAt,
   formatMeasurementMethod,
 } from "@/lib/ar/measurement/measurementMetadata";
@@ -46,6 +52,7 @@ import {
   SHOWCASE_FIT_SUMMARY,
   type ShowcaseSupportedSize,
 } from "@/lib/showcase/fitRecommendation";
+import { buildShowcaseFitHref } from "@/lib/showcase/fitHref";
 
 type FitTool = "profile" | "garment" | "zoom";
 
@@ -78,36 +85,45 @@ function ProductThumb({
 }
 
 function StyledCard({ product }: { product: ShowcaseProduct }) {
-  return (
-    <Link href={`/showcase/${product.slug}`} className="group block">
-      <div className="space-y-3">
-        <div className="relative aspect-[4/5] overflow-hidden bg-[#f3f4f6]">
-          {product.imageSrc ? (
-            <Image
-              src={product.imageSrc}
-              alt={product.name}
-              fill
-              sizes="(min-width: 1024px) 18vw, 45vw"
-              className="object-contain p-4 transition duration-300 group-hover:scale-[1.02]"
-            />
-          ) : (
-            <ProductArtwork
-              type={product.imageType}
-              color={product.color}
-              className="h-full w-full bg-[#f3f4f6]"
-            />
-          )}
-        </div>
-        <div className="space-y-1">
-          <p className="text-[10px] font-medium tracking-[0.12em] text-[#9ca3af]">
-            {product.brand}
-          </p>
-          <p className="text-[12px] font-semibold tracking-[-0.03em] text-[#16181c]">
-            {product.name}
-          </p>
-          <p className="text-[11px] font-semibold text-[#111]">{product.price}</p>
-        </div>
+  const href = hasShowcaseProduct(product.slug) ? `/showcase/${product.slug}` : null;
+  const content = (
+    <div className="space-y-3">
+      <div className="relative aspect-[4/5] overflow-hidden bg-[#f3f4f6]">
+        {product.imageSrc ? (
+          <Image
+            src={product.imageSrc}
+            alt={product.name}
+            fill
+            sizes="(min-width: 1024px) 18vw, 45vw"
+            className="object-contain p-4 transition duration-300 group-hover:scale-[1.02]"
+          />
+        ) : (
+          <ProductArtwork
+            type={product.imageType}
+            color={product.color}
+            className="h-full w-full bg-[#f3f4f6]"
+          />
+        )}
       </div>
+      <div className="space-y-1">
+        <p className="text-[10px] font-medium tracking-[0.12em] text-[#9ca3af]">
+          {product.brand}
+        </p>
+        <p className="text-[12px] font-semibold tracking-[-0.03em] text-[#16181c]">
+          {product.name}
+        </p>
+        <p className="text-[11px] font-semibold text-[#111]">{product.price}</p>
+      </div>
+    </div>
+  );
+
+  if (!href) {
+    return <div className="block opacity-85">{content}</div>;
+  }
+
+  return (
+    <Link href={href} className="group block">
+      {content}
     </Link>
   );
 }
@@ -199,7 +215,9 @@ function FitRecommendationPanel({
                 </span>
                 <div className="pb-2 text-[11px] leading-5 text-[#8b93a0]">
                   <p>
-                    {sizeRecommendation ? sizeRecommendation.fitDescription : "대기 중"}
+                    {sizeRecommendation
+                      ? formatFitDescription(sizeRecommendation.fitDescription)
+                      : "대기 중"}
                   </p>
                   <p>추천 핏</p>
                 </div>
@@ -526,18 +544,46 @@ export function ShowcaseFitPage({
 }) {
   const searchParams = useSearchParams();
   const initialSize = searchParams.get("size");
-  const initialColor = searchParams.get("color");
   const defaultSize =
     initialSize && isShowcaseSupportedSize(initialSize) ? initialSize : "M";
-  const defaultColor = initialColor ?? product.color;
+  const pathname = usePathname();
+  const fitRouteSuffix = pathname.endsWith("/side-hide") ? "/fit/side-hide" : "/fit";
+
+  return (
+    <ShowcaseFitPageContent
+      key={`${product.slug}:${fitRouteSuffix}:${defaultSize}:${compactSidebar ? "compact" : "full"}`}
+      product={product}
+      compactSidebar={compactSidebar}
+      defaultSize={defaultSize}
+      fitRouteSuffix={fitRouteSuffix}
+    />
+  );
+}
+
+function ShowcaseFitPageContent({
+  product,
+  compactSidebar,
+  defaultSize,
+  fitRouteSuffix,
+}: {
+  product: ShowcaseProduct;
+  compactSidebar: boolean;
+  defaultSize: ShowcaseSupportedSize;
+  fitRouteSuffix: string;
+}) {
+  const router = useRouter();
   const [selectedSize, setSelectedSize] = useState<ShowcaseSupportedSize>(defaultSize);
-  const [selectedColor, setSelectedColor] = useState(defaultColor);
   const [isAnalysisHidden, setIsAnalysisHidden] = useState(compactSidebar);
   const [referenceHeightCm, setReferenceHeightCm] = useState(
     DEFAULT_SHOWCASE_REFERENCE_HEIGHT_CM,
   );
   const [weightKg, setWeightKg] = useState<number | null>(null);
   const [isCameraOn, setIsCameraOn] = useState(true);
+  const variantProducts = useMemo(
+    () => getShowcaseColorVariants(product),
+    [product],
+  );
+  const selectedColor = product.color;
 
   const {
     measurements,
@@ -557,10 +603,13 @@ export function ShowcaseFitPage({
 
   const fitHref = useMemo(
     () =>
-      `/showcase/${product.slug}/fit?size=${encodeURIComponent(
-        selectedSize
-      )}&color=${encodeURIComponent(selectedColor)}`,
-    [product.slug, selectedColor, selectedSize]
+      buildShowcaseFitHref({
+        slug: product.slug,
+        fitRouteSuffix,
+        size: selectedSize,
+        color: selectedColor,
+      }),
+    [fitRouteSuffix, product.slug, selectedColor, selectedSize],
   );
 
   const recommendationSet = recommendedProducts.slice(0, 3);
@@ -615,22 +664,33 @@ export function ShowcaseFitPage({
                     COLOR
                   </p>
                   <div className="flex gap-2">
-                    {[selectedColor, ...colorOptions.map((option) => option.value).slice(0, 2)].map(
-                      (color, index) => (
-                        <button
-                          key={`${color}-${index}`}
-                          type="button"
-                          onClick={() => setSelectedColor(color)}
-                          className={`h-7 w-7 border transition ${
-                            selectedColor === color
-                              ? "border-[#111] ring-2 ring-[#111]/10"
-                              : "border-[#d7dde3]"
-                          }`}
-                          style={{ backgroundColor: color }}
-                          aria-label={`color-${index + 1}`}
-                        />
-                      )
-                    )}
+                    {variantProducts.map((variant, index) => (
+                      <button
+                        key={variant.slug}
+                        type="button"
+                        onClick={() => {
+                          if (variant.slug === product.slug) {
+                            return;
+                          }
+
+                          router.replace(
+                            buildShowcaseFitHref({
+                              slug: variant.slug,
+                              fitRouteSuffix,
+                              size: selectedSize,
+                              color: variant.color,
+                            }),
+                          );
+                        }}
+                        className={`h-7 w-7 border transition ${
+                          variant.slug === product.slug
+                            ? "border-[#111] ring-2 ring-[#111]/10"
+                            : "border-[#d7dde3]"
+                        }`}
+                        style={{ backgroundColor: variant.color }}
+                        aria-label={`color-${index + 1}`}
+                      />
+                    ))}
                   </div>
                 </div>
 
@@ -676,6 +736,56 @@ export function ShowcaseFitPage({
                 </div>
               </div>
             </div>
+
+            <section className="border-t border-[#eceff3] pt-7">
+              <div className="mb-6">
+                <h2 className="text-[15px] font-semibold tracking-[0.12em] text-[#8f98a3]">
+                  OTHER FITTINGS
+                </h2>
+                <p className="mt-2 text-[11px] leading-6 text-[#9ba3ad]">
+                  다른 의류도 피팅해 보세요.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-3 gap-4">
+                {[
+                  { slug: "oversized-logo-hoodie", name: "Oversized logo hoodie", price: "$89.00", image: "/product/oversized-logo-hoodie/front.webp" },
+                  { slug: "extreme-sweatshirt-brown", name: "Extreme sweat shirt", price: "$88.00", image: "/product/extreme-sweatshirt-brown/front.webp" },
+                  { slug: "extreme-sweatshirt-cream", name: "Extreme sweat shirt", price: "$88.00", image: "/product/extreme-sweatshirt-cream/front.webp" },
+                  { slug: "extreme-sweatshirt-lavender", name: "Extreme sweat shirt", price: "$88.00", image: "/product/extreme-sweatshirt-lavender/front.webp" },
+                ]
+                  .filter((item) => item.slug !== product.slug)
+                  .slice(0, 3)
+                  .map((item) => (
+                    <Link
+                      key={item.slug}
+                      href={buildShowcaseFitHref({
+                        slug: item.slug,
+                        fitRouteSuffix,
+                        size: selectedSize,
+                      })}
+                      className="group block"
+                    >
+                      <div className="space-y-3">
+                        <div className="relative aspect-[4/5] overflow-hidden bg-[#f3f4f6]">
+                          <Image
+                            src={item.image}
+                            alt={item.name}
+                            fill
+                            sizes="(min-width: 1024px) 18vw, 45vw"
+                            className="object-contain p-4 transition duration-300 group-hover:scale-[1.02]"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <p className="text-[10px] font-medium tracking-[0.12em] text-[#9ca3af]">ZAVANAS</p>
+                          <p className="text-[12px] font-semibold tracking-[-0.03em] text-[#16181c]">{item.name}</p>
+                          <p className="text-[11px] font-semibold text-[#111]">{item.price}</p>
+                        </div>
+                      </div>
+                    </Link>
+                  ))}
+              </div>
+            </section>
 
             <section className="border-t border-[#eceff3] pt-7">
               <div className="mb-6">

@@ -10,7 +10,7 @@ import {
   useState,
 } from "react";
 
-import { measureBody, recommendSize } from "@ssafy-mhk/e-ver";
+import { measureBody } from "@ssafy-mhk/e-ver";
 import { useAppStore } from "@/lib/ar/store";
 import {
   hasCoreMeasurements,
@@ -18,6 +18,7 @@ import {
   LIVE_FIT_REEVALUATION_INTERVAL_MS,
   LIVE_FIT_STABLE_FRAME_COUNT,
 } from "@/lib/showcase/fitRecommendation";
+import { resolveShowcaseSizeRecommendation } from "@/lib/showcase/sizeRecommender";
 import type { BodyMeasurements, SizeRecommendation } from "@/types/ar-measurement";
 
 type LiveFitStatus =
@@ -223,33 +224,45 @@ export function useLiveFitRecommendation({
     evaluationTimerRef.current = window.setTimeout(() => {
       evaluationTimerRef.current = null;
 
-      const nextMeasurements = measureBody(
-        landmarkSnapshot,
-        referenceHeightCm,
-        weightKg,
-        silhouetteSnapshot,
-        frameWidth,
-        frameHeight,
-      );
-      const nextMeasuredAt = new Date().toISOString();
-      const nextRecommendation = recommendSize(nextMeasurements);
-      const hasValidResult = hasCoreMeasurements(nextMeasurements);
+      try {
+        const nextMeasurements = measureBody(
+          landmarkSnapshot,
+          referenceHeightCm,
+          weightKg,
+          silhouetteSnapshot,
+          frameWidth,
+          frameHeight,
+        );
+        const nextMeasuredAt = new Date().toISOString();
+        const nextRecommendation = resolveShowcaseSizeRecommendation(nextMeasurements);
+        const hasValidResult = hasCoreMeasurements(nextMeasurements);
 
-      startTransition(() => {
-        if (hasValidResult) {
-          setMeasurements({
-            ...nextMeasurements,
-            measuredAt: nextMeasuredAt,
-          });
-          setSizeRecommendation(nextRecommendation);
-          setUpdatedAt(nextMeasuredAt);
-          setStatus("ready");
-        } else {
-          setStatus("tracking_pending");
-        }
+        startTransition(() => {
+          if (hasValidResult) {
+            setMeasurements({
+              ...nextMeasurements,
+              measuredAt: nextMeasuredAt,
+            });
+            setUpdatedAt(nextMeasuredAt);
 
-        setIsEvaluating(false);
-      });
+            if (nextRecommendation) {
+              setSizeRecommendation(nextRecommendation);
+              setStatus("ready");
+            } else {
+              setStatus("stabilizing");
+            }
+          } else {
+            setStatus("tracking_pending");
+          }
+
+          setIsEvaluating(false);
+        });
+      } catch {
+        startTransition(() => {
+          setIsEvaluating(false);
+          setStatus(sizeRecommendation ? "ready" : "stabilizing");
+        });
+      }
 
       previousLandmarksRef.current = null;
       stableCountRef.current = 0;
