@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { useEffect } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import TopNavBar from "@/components/common/TopNavBar";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { hasVendorAccess } from "@/lib/auth/rbac";
 
@@ -82,11 +81,8 @@ export default function TeamLayout({
 
   if (!isReady) {
     return (
-      <div className="flex flex-col min-h-screen w-full bg-[#F0EBD8] dark:bg-[#DCD5C3]">
-        <TopNavBar />
-        <main className="flex-1 relative flex items-center justify-center">
-          <div className="h-8 w-8 animate-spin rounded-full border-4 border-secondary border-t-primary" />
-        </main>
+      <div className="flex h-full w-full items-center justify-center px-6 py-16">
+        <div className="h-8 w-8 animate-spin rounded-full border-4 border-secondary border-t-primary" />
       </div>
     );
   }
@@ -96,11 +92,10 @@ export default function TeamLayout({
   }
 
   return (
-    <div className="flex flex-col min-h-screen w-full bg-eggshell-white dark:bg-[#DCD5C3]">
-      <TopNavBar />
-      <main className="flex-1 relative">
+    <div className="relative h-full box-border overflow-y-auto">
+      <main className="min-h-full pb-32">
         {protectedRouteState !== "open" ? (
-          <div className="flex items-center justify-center py-32">
+          <div className="flex items-center justify-center px-6 py-32">
             <div className="h-8 w-8 animate-spin rounded-full border-4 border-secondary border-t-primary" />
           </div>
         ) : (
