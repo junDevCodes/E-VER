@@ -25,6 +25,11 @@ export interface EverFittingSceneProps
     | "height"
     | "facingMode"
     | "mockMode"
+    | "modelComplexity"
+    | "numPoses"
+    | "minDetectionConfidence"
+    | "minTrackingConfidence"
+    | "outputSegmentationMasks"
     | "viewportWidth"
     | "viewportHeight"
     | "measurementEnabled"
@@ -73,6 +78,11 @@ export function EverFittingScene({
   height = 720,
   facingMode = "user",
   mockMode = false,
+  modelComplexity,
+  numPoses,
+  minDetectionConfidence,
+  minTrackingConfidence,
+  outputSegmentationMasks,
   viewportWidth = 0,
   viewportHeight = 0,
   measurementEnabled = true,
@@ -130,6 +140,11 @@ export function EverFittingScene({
     height,
     facingMode,
     mockMode,
+    modelComplexity,
+    numPoses,
+    minDetectionConfidence,
+    minTrackingConfidence,
+    outputSegmentationMasks,
     viewportWidth,
     viewportHeight,
     measurementEnabled,
