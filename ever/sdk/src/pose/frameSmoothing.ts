@@ -1,10 +1,8 @@
+import { clamp } from "../math";
+
 const DEFAULT_DELTA_SECONDS = 1 / 60;
 const MIN_DELTA_SECONDS = 1 / 240;
 const MAX_DELTA_SECONDS = 1 / 12;
-
-function clamp(value: number, minimum: number, maximum: number): number {
-  return Math.max(minimum, Math.min(maximum, value));
-}
 
 /**
  * 프레임 간 경과 시간을 안전한 범위로 정규화한다.

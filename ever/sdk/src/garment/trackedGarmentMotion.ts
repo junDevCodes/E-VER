@@ -1,6 +1,7 @@
 import type { NormalizedLandmark } from "@mediapipe/tasks-vision";
 import * as THREE from "three";
 
+import { clamp, normalizeAngle } from "../math";
 import { computeFrameRateIndependentBlendFactor } from "../pose/frameSmoothing";
 import { FacingDetector, type FacingState } from "../pose/facingDetector";
 import { YawFreezeController } from "../pose/yawFreezeController";
@@ -59,16 +60,6 @@ export interface UpdateTrackedGarmentMotionParams {
   delta: number;
 }
 
-function clamp(value: number, minimum: number, maximum: number): number {
-  return Math.max(minimum, Math.min(maximum, value));
-}
-
-function normalizeAngle(angle: number): number {
-  let normalized = angle;
-  while (normalized <= -Math.PI) normalized += Math.PI * 2;
-  while (normalized > Math.PI) normalized -= Math.PI * 2;
-  return normalized;
-}
 
 function stepAngleToward(current: number, target: number, maxStep: number): number {
   const delta = normalizeAngle(target - current);

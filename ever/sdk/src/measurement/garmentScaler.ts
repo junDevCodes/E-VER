@@ -1,3 +1,4 @@
+import { clamp } from "../math";
 import type {
   BodyMeasurements,
   GarmentScaleParams,
@@ -47,10 +48,6 @@ function computeRelaxedScale(
   }
 
   return (measurement + easeCm) / reference;
-}
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, value));
 }
 
 export function computeGarmentScale(

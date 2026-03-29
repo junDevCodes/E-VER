@@ -1,6 +1,7 @@
 import type { NormalizedLandmark } from "@mediapipe/tasks-vision";
 import * as THREE from "three";
 
+import { clamp, normalizeAngle } from "../math";
 import { computeFrameRateIndependentBlendFactor } from "../pose/frameSmoothing";
 import { landmarkToThreePosition } from "../pose/coordinateTransform";
 import { LANDMARK } from "../types/pose";
@@ -101,9 +102,6 @@ export interface TrackedModelTransformOptions {
   deltaSeconds?: number;
 }
 
-function clamp(value: number, minimum: number, maximum: number): number {
-  return Math.max(minimum, Math.min(maximum, value));
-}
 
 export function createTrackedModelTransformScratch(): TrackedModelTransformScratch {
   return {
@@ -346,20 +344,6 @@ function extractBodyYaw(quaternion: THREE.Quaternion): number {
 
   tempForward.normalize();
   return Math.atan2(tempForward.x, tempForward.z);
-}
-
-function normalizeAngle(angle: number): number {
-  let normalized = angle;
-
-  while (normalized <= -Math.PI) {
-    normalized += Math.PI * 2;
-  }
-
-  while (normalized > Math.PI) {
-    normalized -= Math.PI * 2;
-  }
-
-  return normalized;
 }
 
 function resolveDisplaySpaceRootTilt(
