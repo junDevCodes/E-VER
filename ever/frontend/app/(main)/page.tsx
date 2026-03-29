@@ -45,9 +45,7 @@ export default function Home() {
                 </h1>
                 <p className="max-w-2xl text-base leading-8 text-ink-black/72 md:text-lg">
                   E-VER는 웹 기반 가상 피팅 경험을 제품에 붙이기 위한 SDK와
-                  API를 제공합니다. 데모만 보여주는 랜딩이 아니라, 개발자가 어떤
-                  기능을 어디서 시작해야 하는지 한눈에 이해할 수 있도록 홈
-                  화면을 다시 구성했습니다.
+                  API를 제공합니다.
                 </p>
               </div>
             </div>
@@ -68,7 +66,7 @@ export default function Home() {
               </Link>
             </div>
 
-            <dl className="grid gap-4 sm:grid-cols-3">
+            {/* <dl className="grid gap-4 sm:grid-cols-3">
               <div className="rounded-2xl border border-secondary/55 bg-eggshell-white/80 px-5 py-4">
                 <dt className="text-base font-bold text-ink-black">
                   대상 사용자
@@ -91,7 +89,7 @@ export default function Home() {
                   SDK 문서를 보고 설치한 뒤 쇼케이스에서 피팅 결과를 확인
                 </dd>
               </div>
-            </dl>
+            </dl> */}
           </div>
 
           <div className="grid gap-5">
@@ -136,7 +134,7 @@ export default function Home() {
               </div>
             </div>
 
-            <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_260px]">
+            <div>
               <div className="rounded-[1.75rem] border border-secondary/65 bg-[#111827] p-5 text-white shadow-[0_18px_50px_rgba(13,19,33,0.12)]">
                 <div className="flex items-center gap-2 text-base font-semibold tracking-[0.2em] text-primary">
                   <ShieldCheck className="h-4 w-4" aria-hidden="true" />
