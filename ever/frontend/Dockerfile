@@ -27,7 +27,7 @@ COPY --from=deps /app/frontend/node_modules /app/frontend/node_modules
 COPY frontend /app/frontend
 WORKDIR /app/frontend
 RUN pnpm tsc
-RUN --mount=type=cache,target=/app/frontend/.next/cache pnpm build
+RUN pnpm build
 
 # ── 개발 ──
 FROM base AS dev

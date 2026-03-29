@@ -60,7 +60,6 @@ pipeline {
         IMAGE_FRONTEND  = 'ever-frontend'
         IMAGE_BACKEND   = 'ever-backend'
         IMAGE_NGINX     = 'ever-nginx'
-        DOCKER_BUILDKIT    = '1'
         GITLAB_CREDENTIALS = 'gitlab-api-token'
     }
 
