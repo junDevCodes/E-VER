@@ -83,9 +83,9 @@ rigging_in_progress → rigging_complete → ready
 |------|------|
 | 프론트엔드 | Next.js + React + Three.js + MediaPipe |
 | 백엔드 | FastAPI + PostgreSQL + Redis |
-| 3D 생성 | Trellis.2 (Colab Gradio) |
-| 자동 리깅 | UniRig (Colab Gradio) |
-| 의류 마스킹 | Masking AI (Colab Gradio) |
+| 3D 생성 | Trellis.2 (Colab FastAPI+ngrok, Gradio fallback deprecated) |
+| 자동 리깅 | UniRig (Colab FastAPI+ngrok, Gradio fallback deprecated) |
+| 의류 마스킹 | Masking AI (FastAPI+ngrok 우선) |
 | 외부 VTON | 외부 API (착장 전신 이미지 제공) |
 | 인프라 | Docker Compose + Nginx + Jenkins + Prometheus/Grafana |
 

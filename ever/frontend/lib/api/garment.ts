@@ -1,7 +1,7 @@
 /**
- * Garment API — 의류 CRUD, 이미지 업로드, 3D 생성 클라이언트
+ * Garment API — 의류 CRUD, 이미지 업로드, generate-3d, catalog pipeline 클라이언트
  *
- * 백엔드 /api/v1/garment 엔드포인트와 통신한다.
+ * 백엔드 /api/v1/garment 및 /api/v1/garments 엔드포인트와 통신한다.
  * JWT Bearer 인증 사용.
  */
 
@@ -23,7 +23,7 @@ export interface GarmentImage {
 
 export interface GarmentSize {
   id: string;
-  size_label: string;
+  size: string;
   fit_type: string;
   shoulder_width_cm: number | null;
   chest_cm: number | null;
@@ -39,16 +39,66 @@ export interface GarmentResponse {
   name: string;
   category: string;
   description: string | null;
+  material?: string | null;
+  price?: number | null;
+  external_url?: string | null;
+  thumbnail_url?: string | null;
   asset_status: string;
   model_url: string | null;
-  occlusion_hint: string;
+  occlusion_hint: string | null;
+  is_active?: boolean;
   created_at: string;
   updated_at: string;
 }
 
+export interface BrandSummary {
+  id: string;
+  name: string;
+  logo_url?: string | null;
+  website_url?: string | null;
+}
+
+export interface GarmentVariant {
+  id: string;
+  color: string | null;
+  pattern: string | null;
+  is_default: boolean;
+  model_url: string | null;
+  size?: string | null;
+  fit_type?: string | null;
+  shoulder_width_cm?: number | null;
+  chest_cm?: number | null;
+  total_length_cm?: number | null;
+  waist_cm?: number | null;
+  hip_cm?: number | null;
+  sleeve_length_cm?: number | null;
+  inseam_cm?: number | null;
+  rise_cm?: number | null;
+  thigh_cm?: number | null;
+  hem_cm?: number | null;
+}
+
+export interface FabricPhysics {
+  fabric_key: string;
+  fabric_label: string;
+  density_kg_m2: number;
+  stretch_stiffness: number;
+  bend_stiffness: number;
+  shear_stiffness: number;
+  damping: number;
+  friction: number;
+  spring_stiffness: number;
+  spring_damping: number;
+  distance_compliance: number;
+  bending_compliance: number;
+}
+
 export interface GarmentDetailResponse extends GarmentResponse {
+  brand?: BrandSummary | null;
   images: GarmentImage[];
   sizes: GarmentSize[];
+  variants?: GarmentVariant[];
+  fabric_physics?: FabricPhysics | null;
 }
 
 export interface GarmentListResponse {
@@ -56,7 +106,7 @@ export interface GarmentListResponse {
   total: number;
   page: number;
   size: number;
-  pages: number;
+  pages?: number;
 }
 
 export interface GarmentCreatePayload {
@@ -69,8 +119,11 @@ export interface GarmentCreatePayload {
 export interface Generate3DStatus {
   garment_id: string;
   asset_status: string;
+  internal_status: string;
   model_url: string | null;
   error_message: string | null;
+  pipeline_retry_count: number;
+  status_url: string;
 }
 
 /* ── 에러 ─────────────────────────────────────────────────── */
@@ -245,7 +298,7 @@ export async function requestGenerate3D(
   garmentId: string,
 ): Promise<Generate3DStatus> {
   return garmentFetch<Generate3DStatus>(
-    `${GARMENT_PREFIX}/${garmentId}/generate-3d`,
+    `${GARMENTS_PREFIX}/${garmentId}/generate-3d`,
     token,
     { method: "POST", body: JSON.stringify({}) },
   );
@@ -256,7 +309,7 @@ export async function getGenerate3DStatus(
   garmentId: string,
 ): Promise<Generate3DStatus> {
   return garmentFetch<Generate3DStatus>(
-    `${GARMENT_PREFIX}/${garmentId}/generate-3d/status`,
+    `${GARMENTS_PREFIX}/${garmentId}/generate-3d/status`,
     token,
   );
 }
@@ -314,7 +367,7 @@ export async function getCatalogPipelineStatus(
 export async function getCatalogAssets(
   token: string,
   garmentId: string,
-): Promise<{ items: CatalogArtifact[]; total: number }> {
+): Promise<{ garment_id: string; items: CatalogArtifact[]; total: number }> {
   return garmentFetch(
     `${GARMENTS_PREFIX}/${garmentId}/catalog-assets`,
     token,
@@ -339,6 +392,5 @@ export const ASSET_STATUS_LABELS: Record<string, string> = {
   rigging_in_progress: "리깅 중",
   rigging_complete: "리깅 완료",
   rigging_failed: "리깅 실패",
-  rigging_fallback: "리깅 대체",
   ready: "준비 완료",
 };

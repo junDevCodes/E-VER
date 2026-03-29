@@ -6,7 +6,7 @@
 > **상세 설계**: `IMAGE_PIPELINE.md` (전체 파이프라인), `AI_VTON_PROTOTYPE.md` (에셋 전처리)
 > **프로토타입 노트북**: `outputs/notebooks/clothing-fit-ratio.ipynb` (36셀)
 > **레시피**: `recipes/clothing-fit-ratio/`
-> **문서 성격**: 최종기획서 3.2절 "미포함 범위"로 분류된 2D 이미지 시착 기능의 보충 기획. Post-MVP 실험 트랙으로 관리하되, 본편 WebAR과 카탈로그/의류 데이터를 공유하며 `image_fit_status = 'available'`인 상품은 3D 시착 화면의 보조 패널/탭으로도 노출할 수 있다.
+> **문서 성격**: historical experiment. 현재 코드베이스에는 `image_fit_status`, `image_fitting_sessions`, `image_fit_analyses` 운영 경로가 없으며, 본 문서는 2D 이미지 시착 실험 기록으로만 보존한다.
 
 ---
 

@@ -10,7 +10,7 @@
 ```
 ┌───────────────────────────────────────────────────────────────┐
 │                   Nginx (80 / 443)                             │
-│            단일 진입점 · SPA 서빙 · 리버스 프록시                │
+│            단일 진입점 · 웹 앱 프록시 · 리버스 프록시             │
 ├──────────┬──────────┬──────────────┬──────────────────────────┤
 │ Frontend │ API 프록시 │   Jenkins    │       Grafana            │
 │    /     │ /api/v1/ │  /jenkins/   │      /grafana/           │
@@ -37,9 +37,11 @@
 
 각 스택은 **독립된 Compose 프로젝트**로 실행되어 서로 간섭하지 않습니다.
 
+> 참고: Redis 컨테이너는 현재 compose에 포함되지만, 현행 FastAPI 코드 경로에서는 활성 런타임 의존성이 아니다. 운영용 예비/확장 컴포넌트로 유지한다.
+
 | 프로젝트 (`-p`) | Compose 파일 | 서비스 |
 |------------------|--------------|--------|
-| `ever-app` | `docker-compose.yml` + `override.yml` 또는 `prod.yml` | Nginx, Backend, DB, Redis |
+| `ever-app` | `docker-compose.yml` + `docker-compose.override.yml` 또는 `docker-compose.prod.yml` | Nginx, Frontend, Backend, DB, Redis |
 | `ever-cicd` | `docker-compose.cicd.yml` | Jenkins |
 | `ever-mon` | `docker-compose.monitoring.yml` | Prometheus, Grafana, Node Exporter, Process Exporter |
 
@@ -47,7 +49,7 @@
 
 | 네트워크 | 서비스 | 특성 |
 |----------|--------|------|
-| `ever_app_frontend` | Nginx, Backend | 외부 접근 가능 |
+| `ever_app_frontend` | Frontend, Nginx, Backend | 외부 접근 가능 |
 | `ever_app_backend` | Backend, DB, Redis | **internal** (외부 인터넷 차단) |
 | `ever_cicd` | Jenkins | 독립 (프로덕션에서 Nginx가 참여) |
 | `ever_monitoring` | Prometheus, Grafana, Exporters | 독립 (프로덕션에서 Nginx가 참여) |
@@ -57,18 +59,27 @@
 
 ---
 
-## AI 에셋 파이프라인 (GPU — Colab A100)
+## AI 에셋 파이프라인 (GPU — Colab A100 / 로컬 Masking)
 
-아래 AI 파이프라인 스테이지는 Google Colab A100 환경에서 실행되며, 결과 GLB를 서버에 업로드한다. 서버 자체에는 GPU가 필요하지 않다.
+현재 운영 경로는 두 가지다.
+
+- 카탈로그 고정모델 파이프라인: `VTON FLUX → Trellis → UniRig → Masking`.
+- 내부 `generate-3d` 파이프라인: `Trellis → UniRig → Masking`.
+
+둘 다 서버 자체 GPU 없이 외부 GPU 서비스(Colab FastAPI+ngrok 또는 로컬 Masking FastAPI)를 호출한다.
 
 | 스테이지 | 역할 | 입력 | 출력 | Colab 노트북 |
 |----------|------|------|------|--------------|
-| **Trellis** (TRELLIS.2 4B) | 이미지 -> 3D 메쉬 생성 | 의류 정면 RGBA 이미지 | static textured GLB | `colab/trellis2/` |
+| **VTON FLUX** | 서버 고정 모델 + 의류 사진으로 착장 전신 이미지 생성 | 고정 모델 이미지 + 의류 front 이미지 + 사이즈 차트 | 사이즈별 착장 이미지 (JPEG/PNG) | `colab/vton-flux/` |
+| **Trellis** (TRELLIS.2 4B) | 이미지 -> 3D 메쉬 생성 | 카탈로그 경로: VTON 착장 이미지 / 내부 generate-3d 경로: garment front 또는 vton_fullbody | static textured GLB | `colab/trellis2/` |
 | **UniRig** | 자동 리깅 (52-joint skeleton + skinning) | static GLB (Trellis 출력) | rigged GLB (JOINTS_0 + WEIGHTS_0) | `colab/unirig/` |
 | **Masking** | 피부/배경 영역 제거 | rigged GLB (UniRig 출력) | masked rigged GLB (의류만 표시) | backend masking service |
 
 ```
-의류 사진 (정면 RGBA)
+고정 모델 + 의류 사진 또는 전처리된 착장 이미지
+    |
+    v
+[VTON FLUX] dressed image 생성 (카탈로그 파이프라인 전용)
     |
     v
 [Trellis] image -> 3D GLB (textured, static)
@@ -83,7 +94,7 @@
 [서버 업로드] -> CDN 배포 -> 브라우저 WebAR 런타임
 ```
 
-> **참고**: 이전에 검토되었던 SAM3D Body (126-joint), Blender 수작업 리깅, FLUX 이미지 생성 파이프라인은 폐기되었다. 현재 활성 경로는 위 3단계(Trellis -> UniRig -> Masking)이다.
+> **참고**: 현재 기본 호출 방식은 FastAPI+ngrok HTTP task contract이며, Trellis/UniRig/Masking의 Gradio URL은 deprecated fallback이다.
 
 ---
 
@@ -99,14 +110,18 @@ docker compose version    # v2.x 이상
 ### 환경 변수 설정
 
 ```bash
-cp .env.example .env
+# compose용 루트 .env는 수동 생성
 vim .env
+
+# backend 앱 설정은 예제 파일에서 시작 가능
+cp backend/.env.example backend/.env
+vim backend/.env
 ```
 
 | 변수 | 설명 | 생성 방법 |
 |------|------|-----------|
 | `DB_PASSWORD` | PostgreSQL 비밀번호 | 직접 지정 |
-| `JWT_SECRET_KEY` | JWT 서명 키 | `openssl rand -hex 32` |
+| `SECRET_KEY` | Backend JWT/서명 키 | `openssl rand -hex 32` |
 | `JENKINS_ADMIN_PASSWORD` | Jenkins 관리자 비밀번호 | 직접 지정 |
 | `GRAFANA_PASSWORD` | Grafana 관리자 비밀번호 | 직접 지정 |
 | `REDIS_PASSWORD` | Redis 인증 비밀번호 | 직접 지정 |
@@ -114,6 +129,11 @@ vim .env
 | `HOST_PROJECT_DIR` | 호스트 프로젝트 경로 (DooD 배포용) | 기본값: `/home/ubuntu/ever` |
 
 > `.env` 파일은 `.gitignore`에 포함되어 있으며 절대 커밋하지 않습니다.
+
+> **환경 변수 파일 역할 구분**
+> - 루트 `./.env`: Docker Compose가 읽는 배포/컨테이너 기동용 변수 (`DB_PASSWORD`, `REDIS_PASSWORD`, `SECRET_KEY` 등). 예제 파일은 없고 직접 만든다.
+> - `backend/.env`: 개발/수동 운영용 FastAPI 앱 설정 파일. `backend/.env.example`을 복사해 시작할 수 있다.
+> - Jenkins 기반 프로덕션 배포 경로는 이 파일을 자동 주입하지 않는다.
 
 ---
 
@@ -134,20 +154,23 @@ docker compose -p ever-app up -d --build
 | 항목 | 설정 |
 |------|------|
 | Nginx 설정 | `nginx/conf.d/dev.conf` — TLS 없음, Jenkins/Grafana 프록시 없음 |
+| Frontend 빌드 | `frontend/Dockerfile` → `target: dev` (`next dev`) |
+| Frontend 소스 마운트 | `./frontend:/app/frontend`, `./sdk:/app/sdk` |
+| Frontend 변경 감지 | `WATCHPACK_POLLING=true`, `CHOKIDAR_USEPOLLING=1`, `CHOKIDAR_INTERVAL=1000` |
 | Backend 빌드 | `backend/Dockerfile` → `target: dev` (uvicorn `--reload` 핫 리로드) |
 | Backend 소스 마운트 | `./backend/app:/app/app` — 코드 수정 시 자동 반영 |
 | Backend 환경 | `DEBUG=true`, CORS `localhost:3000` 허용 (Next.js 개발 서버) |
 | DB 포트 | `127.0.0.1:5432` 로컬 노출 (DBeaver 등 직접 접속 가능) |
-| Redis 포트 | `127.0.0.1:6379` 로컬 노출 |
+| Redis 포트 | `127.0.0.1:6379` 로컬 노출 (현재 앱 코드는 미사용) |
 
 ### 접속 정보
 
 | 서비스 | URL / 주소 |
 |--------|------------|
-| Frontend (SPA) | http://localhost |
+| Frontend | http://localhost |
 | API | http://localhost/api/v1/ |
 | DB 직접 접속 | `postgresql://ever:<DB_PASSWORD>@localhost:5432/ever_db` |
-| Redis 직접 접속 | `redis://localhost:6379/0` |
+| Redis 직접 접속 | `redis://:<REDIS_PASSWORD>@localhost:6379/0` (운영/점검용) |
 
 ### 종료
 
@@ -168,15 +191,19 @@ docker compose -p ever-app down
 
 ### 실행
 
-> **기동 순서 중요**: 모니터링/CI·CD → 앱 코어
+> **초회 기동 순서 중요**: 외부 네트워크 생성 → 앱 코어 → 모니터링/CI·CD
 
 ```bash
-# 1) 모니터링 + CI/CD 먼저 (Nginx가 참여할 외부 네트워크 생성)
-docker compose -p ever-mon -f docker-compose.monitoring.yml up -d
-docker compose -p ever-cicd -f docker-compose.cicd.yml up -d
+# 1) 외부 네트워크 선생성
+docker network create --driver bridge ever_monitoring || true
+docker network create --driver bridge ever_cicd || true
 
 # 2) 앱 코어 (프로덕션)
 docker compose -p ever-app -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+
+# 3) 모니터링 + CI/CD
+docker compose -p ever-mon -f docker-compose.monitoring.yml up -d
+docker compose -p ever-cicd -f docker-compose.cicd.yml up -d
 ```
 
 > `override.yml`은 무시됩니다. 명시적으로 `prod.yml`만 병합합니다.
@@ -184,14 +211,14 @@ docker compose -p ever-app -f docker-compose.yml -f docker-compose.prod.yml up -
 
 ### Nginx 설정 변경 시
 
-`prod.conf`는 bind mount이므로 파일 수정 후 **Nginx 리로드 필요**:
+프로덕션에서는 `prod.conf`가 Nginx 이미지에 베이킹된다. 설정 변경 시에는 Nginx 이미지를 다시 빌드하고 컨테이너를 재배포해야 한다:
 
 ```bash
-docker exec ever-nginx nginx -s reload
+docker build --target prod -t ever-nginx:latest ./nginx
+docker compose -p ever-app -f docker-compose.yml -f docker-compose.prod.yml up -d nginx
 ```
 
-> `docker compose up -d` 만으로는 bind mount 파일 변경을 감지하지 않습니다.
-> 컨테이너 재생성이 필요한 경우: `docker compose ... up -d --force-recreate nginx`
+> 개발 환경에서만 `nginx/conf.d/dev.conf`를 bind mount로 사용한다.
 
 ### 프로덕션 환경 특징
 
@@ -305,13 +332,12 @@ GitLab Push / MR Merge
      ▼
  Checkout → 변경 디렉토리 감지 (git diff)
      │
-     ├── frontend/ ──▶ npm build → frontend_build 볼륨 주입
-     │                 (Nginx 재시작 불필요, 볼륨 자동 반영)
+     ├── ever/frontend/ ─▶ 프론트엔드 이미지 재빌드 + 앱 코어 재배포
+     │                 (Next.js standalone 서버 교체)
      │
-     ├── backend/ ───▶ docker build (prod 타겟) → compose up -d
+     ├── ever/backend/ ──▶ docker build (prod 타겟) → 앱 코어 재배포
      │
-     ├── nginx/conf.d/ ▶ nginx -s reload (리로드만, 재시작 X)
-     │                   (bind mount라 파일은 이미 반영됨)
+     ├── ever/nginx/ ──▶ nginx 이미지 재빌드 + 앱 코어 재배포
      │
      ├── docker-compose* ▶ compose up -d (전체 재배포)
      │
@@ -327,9 +353,9 @@ GitLab Push / MR Merge
 
 | 변경 디렉토리 | 트리거되는 작업 | 배포 방식 |
 |---------------|----------------|-----------|
-| `frontend/` | 프론트엔드 빌드 | 볼륨 주입 (컨테이너 재시작 불필요) |
-| `backend/` | Backend 이미지 재빌드 + 앱 재배포 | `docker compose up -d` |
-| `nginx/conf.d/` | Nginx 설정 반영 | `nginx -s reload` (zero-downtime) |
+| `ever/frontend/` | 프론트엔드 이미지 재빌드 + 앱 재배포 | Jenkins가 코어 앱 재기동 |
+| `ever/backend/` | Backend 이미지 재빌드 + 앱 재배포 | Jenkins가 코어 앱 재기동 |
+| `ever/nginx/` | Nginx 이미지 재빌드 + 앱 재배포 | Jenkins가 코어 앱 재기동 |
 | `docker-compose*` | Compose 설정 변경 | `docker compose up -d` |
 | `monitoring/` | 모니터링 스택 재배포 | `docker compose up -d` |
 | `jenkins/` | Jenkins 이미지 재빌드 | `docker compose build` (수동 재시작) |
@@ -364,7 +390,7 @@ Compose는 **이미지 → 컨테이너 생성**만 담당하는 것이 올바�
 tests/
 ├── frontend/trigger.txt    → Build Frontend
 ├── backend/trigger.txt     → Build Backend + Deploy App + Health Check
-├── nginx/trigger.txt       → Reload Nginx
+├── nginx/trigger.txt       → Build Nginx + Deploy App
 ├── monitoring/trigger.txt  → Deploy Monitoring
 ├── jenkins/trigger.txt     → Build Jenkins
 └── compose/trigger.txt     → Deploy App (전체 재배포)
@@ -375,7 +401,7 @@ tests/
 echo "$(date)" >> tests/backend/trigger.txt
 git add tests/backend/ && git commit -m "test: backend pipeline" && git push
 
-# 예: Nginx 리로드 테스트
+# 예: Nginx 재배포 테스트
 echo "$(date)" >> tests/nginx/trigger.txt
 git add tests/nginx/ && git commit -m "test: nginx pipeline" && git push
 ```
@@ -467,8 +493,9 @@ docker compose -p ever-mon -f docker-compose.monitoring.yml down
 
 ```bash
 # 1) 환경 변수 설정
-cp .env.example .env
 vim .env
+cp backend/.env.example backend/.env
+vim backend/.env
 
 # 2) 모니터링 (Nginx가 참여할 monitoring 네트워크 생성)
 docker compose -p ever-mon -f docker-compose.monitoring.yml up -d
@@ -496,7 +523,6 @@ docker compose -p ever-mon -f docker-compose.monitoring.yml down
 |------|------|--------|
 | `pg_data` | PostgreSQL 데이터 | `docker volume rm ever-app_pg_data` |
 | `redis_data` | Redis 스냅샷 | `docker volume rm ever-app_redis_data` |
-| `frontend_build` | 프론트엔드 빌드 결과물 | CI 파이프라인에서 주입 |
 | `ever_jenkins_data` | Jenkins 홈 (플러그인, 작업, 히스토리) | 삭제 시 ref/에서 재복사 |
 | `ever_prometheus_data` | 시계열 데이터 (15일 보존) | `docker volume rm ever_prometheus_data` |
 | `ever_grafana_data` | Grafana 내부 DB, 사용자 설정 | `docker volume rm ever_grafana_data` |
@@ -507,7 +533,7 @@ docker compose -p ever-mon -f docker-compose.monitoring.yml down
 
 ```
 S14P21M104/
-├── .env.example                         # 환경 변수 템플릿
+├── .env                                 # compose용 로컬 환경 변수 (수동 생성)
 ├── docker-compose.yml                   # 앱 코어 (공통 베이스)
 ├── docker-compose.override.yml          # 개발 환경 오버라이드 (자동 병합)
 ├── docker-compose.prod.yml              # 프로덕션 오버라이드
@@ -517,13 +543,14 @@ S14P21M104/
 │
 ├── frontend/
 │   ├── package.json                     # Next.js 의존성
-│   ├── next.config.js                   # Next.js 설정 (output: 'export', API 프록시)
+│   ├── next.config.ts                   # Next.js 설정 (standalone, API rewrites)
 │   └── app/
-│       ├── layout.js                    # 루트 레이아웃
-│       ├── page.js                      # 메인 페이지
+│       ├── layout.tsx                   # 루트 레이아웃
+│       ├── page.tsx                     # 메인 페이지
 │       └── globals.css                  # 전역 스타일
 │
 ├── backend/
+│   ├── .env.example                     # backend 앱 설정 템플릿
 │   ├── Dockerfile                       # 멀티스테이지 빌드 (dev / prod 타겟)
 │   ├── requirements.txt                 # Python 의존성 (fastapi, uvicorn)
 │   └── app/
@@ -584,7 +611,7 @@ docker compose -p ever-app up -d --build
 docker compose -p ever-app down
 
 # ── Nginx 설정 변경 후 ──
-docker exec ever-nginx nginx -s reload
+docker build --target prod -t ever-nginx:latest ./nginx && docker compose -p ever-app -f docker-compose.yml -f docker-compose.prod.yml up -d nginx
 
 # ── Jenkins 이미지 재빌드 (플러그인 변경 시) ──
 docker compose -p ever-cicd -f docker-compose.cicd.yml build --no-cache

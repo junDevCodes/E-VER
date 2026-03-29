@@ -220,7 +220,7 @@ v1(매장 미러)은 NVIDIA GPU가 장착된 전용 디바이스를 전제로 �
 | FR-004-01 | 업체가 상품 기본 정보를 등록한다 | 이름, 카테고리, 소재, 핏, 브랜드 입력 |
 | FR-004-02 | 업체가 상품 이미지를 다중 업로드한다 | **정면(front) 필수 / 후면(back) 선택**, 디테일(detail) 선택, 최대 20장. 사람 착용샷은 제외하고 단일 의류 사진만 허용 |
 | FR-004-03 | 업체가 사이즈별 실측 치수를 입력한다 | 어깨너비/가슴단면/총장/허리/힙/소매/인심/밑위, 카테고리별 필수 항목 구분 |
-| FR-004-04 | 외부 VTON 서비스가 의류 착장 전신 이미지를 생성한다 | 업로드된 의류 이미지를 외부 VTON 서비스에 전달하여 dressed full-body 이미지를 획득, 비동기 처리, 상태 추적 (`pending` → `processing` → `ready`/`failed`) |
+| FR-004-04 | 외부 VTON 서비스가 의류 착장 전신 이미지를 생성한다 | 업로드된 의류 이미지를 서버 고정 모델과 조합해 dressed full-body 이미지를 획득한다. 카탈로그 파이프라인은 `pipeline_jobs`의 `pending → processing → completed/failed`와 `garments.asset_status`의 내부 8단계를 함께 사용한다 |
 | FR-004-05 | Trellis.2가 VTON 출력 이미지를 3D GLB로 변환한다 | Trellis.2 Image-to-3D 변환, GLB with PBR 출력 |
 | FR-004-06 | UniRig가 생성된 GLB를 자동 리깅한다 | UniRig 52-joint 스켈레톤 자동 리깅, 포즈 추종 가능한 SkinnedMesh GLB 출력 |
 | FR-004-07 | Masking AI가 리깅된 GLB에서 상의 외 영역을 투명 처리한다 | 상의(upper clothing) 외 바디/하의/배경을 알파 투명 처리, WebAR 오버레이에 적합한 최종 GLB 출력 |
@@ -555,7 +555,7 @@ v1(매장 미러)은 NVIDIA GPU가 장착된 전용 디바이스를 전제로 �
    b. Trellis.2 → Image-to-3D GLB 변환
    c. UniRig → 52-joint 스켈레톤 자동 리깅
    d. Masking AI → 상의 외 영역 투명 처리
-6. 생성 상태(`pending → processing → ready/failed`)를 모니터링한다
+6. 생성 상태(`pipeline_jobs.public_status`, `garments.asset_status`)를 모니터링한다
 7. 완료된 마스킹 완료 GLB를 미리보기로 확인한다
 8. 상품을 게시한다
 ```
@@ -801,7 +801,7 @@ Three.js = 최종 투명 마스킹 의류를 카메라 배경 위에 합성
 /                → Next.js 프론트엔드
 /api/v1/*        → FastAPI 백엔드 (리버스 프록시)
 /assets/*        → 에셋 정적 서빙 (GLB, 이미지)
-/admin/*         → 관리 대시보드 SPA
+/admin/*         → 관리 대시보드 웹 앱
 ```
 
 ---
@@ -1281,7 +1281,7 @@ Step 5: gltf-transform 최적화
 | 입력 | 단일 의류 사진 (정면) |
 | 출력 | dressed full-body 이미지 (전신 착장 합성 이미지) |
 | 처리 방식 | 외부 VTON API 호출, 비동기 처리 |
-| 상태 추적 | `pending` → `processing` → `ready` / `failed` |
+| 상태 추적 | `pipeline_jobs.public_status` + `garments.asset_status` 내부 8단계 |
 
 #### Step 2: Trellis.2 Image-to-3D
 

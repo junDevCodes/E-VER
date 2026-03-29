@@ -70,7 +70,7 @@ export default function GarmentCatalog() {
       });
       setItems(res.items);
       setTotal(res.total);
-      setPages(res.pages);
+      setPages(res.pages ?? Math.max(1, Math.ceil(res.total / res.size)));
     } catch (e) {
       setError(
         e instanceof GarmentApiError
@@ -253,7 +253,7 @@ export default function GarmentCatalog() {
 
 const STAGE_PROGRESS: Record<string, number> = {
   vton: 25,
-  trellis: 50,
+  trellis: 60,
   unirig: 75,
   masking: 90,
 };
@@ -262,7 +262,7 @@ const STAGE_LABELS: Record<string, string> = {
   vton: "VTON 생성",
   trellis: "3D 변환",
   unirig: "리깅",
-  masking: "마스킹",
+  masking: "리깅/마스킹",
 };
 
 const ASSET_STATUS_PROGRESS: Record<string, { progress: number; label: string }> = {

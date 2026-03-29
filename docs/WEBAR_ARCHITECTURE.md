@@ -12,18 +12,18 @@ E-VER는 기존 PySide6 네이티브 파이프라인을 **WebAR 기반 브라우
 ### 핵심 목표
 - **접근성**: 별도 설치 없이 브라우저에서 즉시 피팅
 - **성능**: 모바일 기기에서 30fps 이상 실시간 렌더링
-- **에셋 경량화**: Draco + KTX2 압축으로 2MB 이내 에셋
+- **에셋 경량화**: 현재는 raw `final.glb`를 검증 후 서빙하고, Draco/KTX2 최적화는 후속/수동 경로로 둔다
 
 ### 기술 스택 변경 요약
 
 | 영역 | v1 (네이티브) | v2 (WebAR) |
 |------|---------------|------------|
 | 렌더링 | OpenGL + CUDA interop | Three.js (WebGL 2.0) |
-| UI | PySide6 + QML | Next.js 15 + TypeScript |
+| UI | PySide6 + QML | Next.js 16 + TypeScript |
 | 포즈 추정 | RTMPose (TensorRT) | MediaPipe Pose (WASM) |
 | 물리/의류 변형 | NVIDIA Warp (GPU XPBD) | SkinnedMesh LBS(P0) + 런타임 물리 LBS+Spring(P0) + Normal Map(P0.5) / VAT(P2, 선택) |
-| 에셋 포맷 | OBJ/FBX | glTF 2.0 / GLB (Draco + KTX2) |
-| 배포 | systemd (호스트 직접) | Nginx 정적 서빙 + CDN |
+| 에셋 포맷 | OBJ/FBX | glTF 2.0 / GLB (현재는 raw `final.glb`, 후속 최적화 가능) |
+| 배포 | systemd (호스트 직접) | Nginx -> Next.js standalone + 로컬 파일 서빙 |
 
 ---
 
@@ -52,7 +52,7 @@ E-VER는 기존 PySide6 네이티브 파이프라인을 **WebAR 기반 브라우
 │  └──────────────────────────────────────────────┘               │
 │                                                                 │
 │  ┌──────────────────────────────────────────────┐              │
-│  │  SDK Layer (@e-ver/*, 계획)                 │              │
+│  │  SDK Layer (패키지 통합 런타임)             │              │
 │  │  코어 / 바디트래커 / 렌더러 / UI              │              │
 │  └──────────────────────────────────────────────┘              │
 │               │                         │                      │
@@ -86,65 +86,30 @@ E-VER는 기존 PySide6 네이티브 파이프라인을 **WebAR 기반 브라우
 
 | 라이브러리 | 버전 | 용도 |
 |-----------|------|------|
-| Next.js | 15.x | UI 프레임워크 (App Router) |
+| Next.js | 16.x | UI 프레임워크 (App Router) |
 | TypeScript | 5.x | 타입 안전성 |
-| Vite | 6.x | 빌드 도구 |
-| Three.js | 0.172+ | 3D 렌더링 (WebGL 2.0) |
-| @react-three/fiber | 8.x | React Three.js 바인딩 |
-| @react-three/drei | 9.x | Three.js 유틸리티 |
+| Turbopack | Next.js 내장 | 기본 dev 번들러 |
+| Three.js | 0.183+ | 3D 렌더링 (WebGL 2.0) |
+| @react-three/fiber | 9.x | React Three.js 바인딩 |
+| @react-three/drei | 10.x | Three.js 유틸리티 |
 | MediaPipe Pose Landmarker | @mediapipe/tasks-vision (Lite) | 실시간 포즈 추정 (WASM) |
 | Zustand | 5.x | 상태 관리 |
-| TanStack Query | 5.x | 서버 상태 관리 |
-| Tailwind CSS | 3.x | 스타일링 |
+| fetch 기반 클라이언트 | 내장 API 사용 | 서버 상태 호출/리페치 로직 직접 관리 |
+| Tailwind CSS | 4.x | 스타일링 |
 
 ### 3-2. 디렉토리 구조
 
-``` 
+```
 frontend/
-├── src/
-│   ├── main.tsx
-│   ├── App.tsx
-│   ├── pages/
-│   │   ├── CatalogPage.tsx
-│   │   ├── TryOnPage.tsx
-│   │   └── AdminPage.tsx
-│   ├── ar/                     # AR 코어 모듈
-│   │   ├── BodyTracker.ts
-│   │   ├── PersonTracker.ts
-│   │   ├── LightEstimator.ts
-│   │   ├── PoseMapper.ts       # MediaPipe → UniRig 52-joint 매핑
-│   │   ├── ClothSimulator.ts
-│   │   └── GarmentLoader.ts   # masked-rigged GLB 로더
-│   ├── scene/                  # Three.js 씬
-│   │   ├── TryOnScene.tsx
-│   │   ├── CameraFeed.tsx
-│   │   ├── LightingSetup.tsx
-│   │   └── MaterialVariant.tsx
-│   ├── components/
-│   │   ├── GarmentSelector.tsx
-│   │   ├── SizeSelector.tsx
-│   │   ├── ColorPicker.tsx
-│   │   ├── ShopNowButton.tsx
-│   │   └── LoadingOverlay.tsx
-│   ├── hooks/
-│   │   ├── useBodyTracking.ts
-│   │   ├── useGarment.ts
-│   │   └── useClothSim.ts
-│   ├── services/
-│   │   ├── api/
-│   │   ├── queries/
-│   │   └── mutations/
-│   ├── stores/
-│   │   ├── tryOnStore.ts
-│   │   └── catalogStore.ts
-│   ├── utils/
-│   └── assets/
-├── public/
-│   └── models/                 # 정적 3D 모델 (개발용)
+├── app/                        # App Router 페이지
+├── components/                 # 화면/도메인 컴포넌트
+├── hooks/                      # 커스텀 훅
+├── lib/                        # API, AR, 렌더링 유틸리티
+├── public/                     # 정적 자산
+├── tests/                      # unit/integration 테스트
+├── next.config.ts              # Next.js 설정
 ├── package.json
-├── vite.config.ts
-├── tsconfig.json
-└── tailwind.config.ts
+└── tsconfig.json
 ```
 
 ### 3-3. AR 렌더링 파이프라인
@@ -297,14 +262,14 @@ MediaPipe Pose는 브라우저에서 WASM으로 실행되며, 33개 신체 랜�
 | SQLAlchemy | 2.0 | ORM (비동기) |
 | Alembic | 1.13+ | DB 마이그레이션 |
 | PostgreSQL | 16 | 메인 데이터베이스 |
-| Redis | 7 | 캐시 + 세션 |
+| Redis | 7 (reserved) | compose provisioned, 현재 backend 코드 경로에서는 미사용 |
 | PyJWT | 2.8+ | JWT 인증 (python-jose에서 전환) |
 | passlib | 1.7+ | 비밀번호 해싱 |
 
 ### 4-2. 레이어 구조
 
 ```
-API 라우터 (app/api/v1/)
+API 라우터 (`app/api/*.py`)
     │
     ▼
 서비스 레이어 (app/services/)
@@ -321,8 +286,8 @@ PostgreSQL 16
 ```
 backend/
 ├── app/
-│   ├── main.py                 # FastAPI 앱 팩토리
-│   ├── config.py               # pydantic-settings 설정
+│   ├── main.py                 # FastAPI 엔트리포인트
+│   ├── core/                   # 설정, 보안, deps, 예외
 │   ├── database.py             # SQLAlchemy async engine/session
 │   ├── models/
 │   │   ├── user.py             # User ORM
@@ -331,21 +296,27 @@ backend/
 │   │   ├── garment_image.py    # GarmentImage ORM
 │   │   ├── garment_variant.py  # GarmentVariant ORM
 │   │   ├── fitting_session.py  # FittingSession ORM
-│   │   └── sdk_config.py       # SDKConfig ORM
+│   │   ├── sdk_config.py       # SDKConfig ORM
+│   │   ├── pipeline_job.py     # PipelineJob ORM
+│   │   └── garment_generated_artifact.py
 │   ├── schemas/
 │   │   ├── auth.py             # 인증 요청/응답
 │   │   ├── garment.py          # 의류 요청/응답
-│   │   └── fitting_session.py  # 피팅 세션 요청/응답
-│   ├── api/v1/
+│   │   ├── fitting_session.py  # 피팅 세션 요청/응답
+│   │   └── garment_catalog_pipeline.py
+│   ├── api/
 │   │   ├── auth.py             # 인증 라우터
-│   │   ├── garments.py         # 의류 라우터
-│   │   ├── fitting_sessions.py # 피팅 세션 라우터
-│   │   ├── assets.py           # 에셋 업로드 라우터
-│   │   └── stats.py            # 통계 라우터
+│   │   ├── garment.py          # singular garment 라우터
+│   │   ├── generate_3d.py      # plural generate-3d/status 라우터
+│   │   ├── garment_catalog_pipeline.py
+│   │   ├── fitting_session.py
+│   │   ├── sdk.py
+│   │   └── sdk_public.py
 │   ├── services/
-│   │   ├── auth_service.py     # 인증 비즈니스 로직
-│   │   ├── garment_service.py  # 의류 CRUD
-│   │   └── stats_service.py    # 통계 집계
+│   │   ├── garment.py          # 의류 CRUD
+│   │   ├── garment_catalog_pipeline.py
+│   │   ├── generate_3d.py
+│   │   └── sdk.py
 │   └── core/
 │       ├── security.py         # JWT + 비밀번호
 │       ├── deps.py             # 의존성 주입
@@ -355,7 +326,7 @@ backend/
 │   ├── features/               # BDD .feature 파일
 │   ├── unit/
 │   └── integration/
-└── pyproject.toml
+└── requirements.txt
 ```
 
 ---
@@ -369,28 +340,29 @@ backend/
 services:
   nginx:        # 리버스 프록시 + 정적 서빙 (80, 443)
   backend:      # FastAPI (8000)
-  postgres:     # PostgreSQL 16 (5432)
-  redis:        # Redis 7 (6379)
-  prometheus:   # 메트릭 수집 (9090)
-  grafana:      # 대시보드 (3000)
+  frontend:     # Next.js standalone (3000)
+  db:           # PostgreSQL 16 (5432)
+  redis:        # Redis 7 (reserved, 6379)
+
+  # monitoring/cicd는 별도 compose 프로젝트에서 기동
 ```
 
 ### 5-2. Nginx 라우팅
 
 ```
-/                → 프론트엔드 SPA (정적 파일)
+/                → 프론트엔드 웹 앱 (Next.js standalone 프록시)
 /api/v1/*        → FastAPI 백엔드 (리버스 프록시)
 /assets/*        → 에셋 정적 서빙 (GLB, 이미지)
-/admin/*         → 관리 대시보드 SPA
+/team/*          → 업체 관리 대시보드 웹 앱
 ```
 
 ### 5-3. 환경별 배포
 
 | 환경 | 프론트엔드 | 백엔드 | DB |
 |------|-----------|--------|-----|
-| 개발 | Vite dev server (5173) | uvicorn --reload (8000) | Docker PostgreSQL |
-| 스테이징 | Nginx 정적 서빙 | Docker FastAPI | Docker PostgreSQL |
-| 프로덕션 | Nginx + CDN | Docker FastAPI (gunicorn) | Docker PostgreSQL (볼륨 마운트) |
+| 개발 | Next.js dev server (3000) | uvicorn --reload (8000) | Docker PostgreSQL |
+| 스테이징 | Nginx -> frontend container | Docker FastAPI | Docker PostgreSQL |
+| 프로덕션 | Nginx -> Next.js standalone | Docker FastAPI (uvicorn workers) | Docker PostgreSQL (볼륨 마운트) |
 
 ---
 
@@ -399,7 +371,7 @@ services:
 ### 6-1. 의류 카탈로그 조회
 
 ```
-사용자 → Next.js UI → API 요청 (GET /api/v1/garments)
+사용자 → Next.js UI → API 요청 (GET /api/v1/garment/)
                          → FastAPI → SQLAlchemy → PostgreSQL
                          ← JSON 응답 (의류 목록 + 썸네일 URL)
 Next.js UI ← 의류 목록 렌더링
@@ -409,28 +381,30 @@ Next.js UI ← 의류 목록 렌더링
 
 ```
 1. 사용자가 의류 선택 → POST /api/v1/fitting-sessions (세션 생성)
-2. GLB 모델 다운로드 ← CDN/Nginx (Draco + KTX2 압축)
+2. GLB 모델 다운로드 ← Nginx 로컬 파일 서빙 (`final.glb`, 후속 최적화 전)
 3. 카메라 스트림 시작 → MediaPipe Pose (WASM)
 4. 포즈 랜드마크 → Three.js 본 매핑
 5. 의류 메쉬 스키닝 + 렌더링 (30fps)
 6. 세션 종료 → PUT /api/v1/fitting-sessions/{id} (소요 시간 기록)
 ```
 
-### 6-3. 에셋 업로드 (관리자)
+### 6-3. 에셋 업로드 (vendor|manager|admin)
 
 ```
 관리자 → 관리 대시보드 → POST /api/v1/assets/upload (멀티파트)
                            → FastAPI → 파일 저장 → 정적 에셋 디렉토리
                            ← asset_url 반환
-관리자 → POST /api/v1/garments (model_url = asset_url)
+관리자 → POST /api/v1/garment/ (model_url = asset_url)
 ```
 
-### 6-4. 에셋 생성 호출 (Post-Launch/internal)
+### 6-4. 에셋 생성 호출
 
-Launch에서는 이 경로를 노출하지 않고, 카탈로그 의류는 사전 등록된 GLB를 사용한다.
-- Post-Launch/internal `generate-3d`는 GPU gateway + async job/status 인프라를 전제로 한다
-- 공개 `asset_status`는 `pending`/`processing`/`ready`/`failed` 4단계만 사용한다
-- External VTON, Trellis.2, UniRig, Masking AI, optimize는 내부 trace 단계로만 관리한다
+현재 코드베이스는 두 경로를 함께 유지한다.
+- 카탈로그 고정모델 파이프라인: `POST /api/v1/garments/{id}/catalog-pipeline/run`
+- 내부 `generate-3d`: `POST /api/v1/garments/{id}/generate-3d`
+
+카탈로그 파이프라인은 `pipeline_jobs.public_status`로 `pending/processing/completed/failed`를 추적하고,
+의류 레코드는 `garments.asset_status` 8단계 내부 상태를 유지한다.
 
 ### 6-5. AR 오버레이 렌더링
 
@@ -450,8 +424,8 @@ Launch에서는 이 경로를 노출하지 않고, 카탈로그 의류는 사전
 
 | 전략 | 설명 |
 |------|------|
-| Draco 압축 | 메쉬 크기 80~90% 감소 |
-| KTX2 텍스처 | GPU 네이티브 디코딩, 메모리 절약 |
+| Draco 압축 | 후속/수동 최적화 경로 |
+| KTX2 텍스처 | 후속/수동 최적화 경로 |
 | 지연 로딩 | 카탈로그는 썸네일만, 피팅 시 GLB 로드 |
 | 캐시 | Service Worker + Cache API로 반복 로드 방지 |
 | CDN | 정적 에셋 CDN 서빙 (지연 시간 감소) |
@@ -499,17 +473,11 @@ Launch에서는 이 경로를 노출하지 않고, 카탈로그 의류는 사전
    mkcert localhost 127.0.0.1
    ```
 
-2. **Vite 설정** (`vite.config.ts`):
+2. **Next.js 개발 서버 HTTPS 예시**:
    ```typescript
-   import fs from 'fs';
-   export default defineConfig({
-     server: {
-       https: {
-         key: fs.readFileSync('./localhost-key.pem'),
-         cert: fs.readFileSync('./localhost.pem'),
-       },
-     },
-   });
+   // next dev --experimental-https \
+   //   --experimental-https-key ./localhost-key.pem \
+   //   --experimental-https-cert ./localhost.pem
    ```
 
 ### 에러 핸들링 전략
@@ -524,15 +492,15 @@ Launch에서는 이 경로를 노출하지 않고, 카탈로그 의류는 사전
 ```
 
 **프론트엔드 에러 바운더리**: Next.js ErrorBoundary로 3D 씬 크래시 격리
-**네트워크 장애**: TanStack Query의 retry + offline 감지로 자동 재시도
+**네트워크 장애**: fetch 기반 호출 실패 시 화면별 재시도/오류 UI로 복구
 **카메라 권한 거부**: 폴백 UI (정적 이미지 기반 시착 미리보기)
 
 ---
 
-## 9. SDK Architecture (P3)
+## 9. SDK Architecture
 
-> E-VER SDK(외부 쇼핑몰 임베드) 모듈화는 P3 목표이다. 현재는 frontend/ 단일 앱으로 운영한다.
-> 오프라인 지원도 P3 범위이며, SDK 모듈 구조 설계는 P3에서 착수한다.
+> 외부 배포용 SDK 모듈화 고도화는 후속 작업이지만, 현재 프론트는 이미 패키지된 SDK 런타임(`@ssafy-mhk/e-ver`)을 사용한다.
+> 오프라인 지원은 여전히 후속 범위다.
 
 ### 9-1. 모듈 구조
 
@@ -602,13 +570,13 @@ sdk.on('garmentLoaded', (result) => {
 
 | 자산 | 원본 위치 | 포팅 대상 | 검증 기준 |
 |------|----------|----------|----------|
-| IoU ROI 추적 | `webcam-baseline/app.js:1032-1050` | `src/ar/PersonTracker.ts` | IoU 결과 동일성 |
-| Luma/Blur 측정 | `webcam-baseline/app.js:901-965` | `src/ar/LightEstimator.ts` | 값 동일성 |
+| IoU ROI 추적 | `webcam-baseline/app.js:1032-1050` | `frontend/lib/ar` 또는 `frontend/hooks/ar` 계열 추적 모듈 | IoU 결과 동일성 |
+| Luma/Blur 측정 | `webcam-baseline/app.js:901-965` | `frontend/lib/ar` 계열 조명 추정 유틸리티 | 값 동일성 |
 
 ### 10.2 아키텍처 전환 경로
 
 ```
-Vanilla JS (webcam-baseline/app.js)     Next.js + TypeScript (frontend/src/)
+Vanilla JS (webcam-baseline/app.js)     Next.js + TypeScript (frontend/app + components + lib)
 ──────────────────────────────          ──────────────────────────────────
 단일 파일, 글로벌 상태               →  모듈별 분리, Zustand 상태관리
 직접 DOM 조작                       →  Next.js 컴포넌트 + R3F 씬 그래프

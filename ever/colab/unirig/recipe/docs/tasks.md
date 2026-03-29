@@ -17,7 +17,7 @@
 - [x] Phase 2: Notebook Cell A-B (GPU check + condacolab install)
 - [x] Phase 3: Notebook Cell C (conda verify + torch + spconv)
 - [x] Phase 4: Notebook Cell D-E (UniRig clone + deps + checkpoints)
-- [x] Phase 5: Notebook Cell F-H (pipeline + verify + Gradio)
+- [x] Phase 5: Notebook Cell F-H (pipeline + verify + HTTP task API)
 - [x] Phase 6: Commit + push
 - [x] Audit notebook against upstream UniRig launch scripts and flash-attn imports
 - [x] Patch notebook for `_UNIRIG_PYTHON` propagation, fail-fast verification, and Cell G import safety

@@ -105,12 +105,12 @@ TensorRT, CUDA-GL interop, Warp XPBD 등 네이티브 GPU 스택에 의존하여
 
 | Stage | 기능 | 우선순위 | 현 구현 상태 |
 |-------|------|---------|------------|
-| Stage 1 | Primary Person Lock (IoU 기반) | P0 (필수) | **미구현** — IoU Lock 로직 미포팅 |
-| Stage 2 | Multi-Person Awareness (numPoses=3) | P0 (필수) | **미구현** — numPoses=1 고정 |
+| Stage 1 | Primary Person Lock (IoU 기반) | P0 (필수) | **패키지 통합 활성** — `@ssafy-mhk/e-ver` 런타임을 통해 소비 |
+| Stage 2 | Multi-Person Awareness (numPoses=3) | P0 (필수) | **패키지/테스트 기준 부분 활성** |
 | Stage 3 | Re-Identification (체형 + 의류 색상 히스토그램) | P1 (시간 여건 상 미달성 시 P2 하향) | 미구현 |
 
-- 구현 파일: `src/ar/PersonTracker.ts` — **현재: 실루엣 너비 추출 + 팔 클리핑 전용**. IoU Lock은 별도 `PersonLock.ts` 분리 또는 PersonTracker 내 통합 필요
-- 재활용: webcam-baseline `selectLockedRoiCandidate` IoU 로직 → **미포팅**, 구현 시 포팅 예정 (YOLO detector 자체는 미채택)
+- 구현 위치: `frontend/lib/ar` 및 `frontend/hooks/ar` 계열 추적 모듈. IoU Lock은 별도 모듈 또는 현재 추적 훅 안에서 통합 필요
+- 재활용: webcam-baseline `selectLockedRoiCandidate` IoU 로직 → 현재는 패키지 런타임과 adapter/test 경로에서 소비
 - 성능: PersonTracker(실루엣 추출) < 0.5ms/프레임. IoU Lock + Multi-Person 추가 시 비용 증가 예상
 
 ---
@@ -202,7 +202,7 @@ TensorRT, CUDA-GL interop, Warp XPBD 등 네이티브 GPU 스택에 의존하여
 > - **Tier B (직접 쿼터니언 솔버): 채택** — v2 landmarks에서 직접 본 회전 계산, 1-Euro 필터 내장
 > - Tier C (전면 재작성): 불필요 — Tier B로 충분
 >
-> 구현 파일: `src/ar/PoseMapper.ts`, `src/lib/kalidokit/index.ts` (Tier B 솔버)
+> 구현 위치: `frontend/lib/ar` 계열의 포즈/매핑 유틸리티 (구체 파일명은 App Router 구조에 맞춰 관리)
 
 **라이선스**: MIT (자체 구현)
 
@@ -212,12 +212,12 @@ TensorRT, CUDA-GL interop, Warp XPBD 등 네이티브 GPU 스택에 의존하여
 
 | Tier | 기능 | 비용 | 갱신 주기 | 현 구현 |
 |------|------|------|----------|--------|
-| Tier 0 | 고정 조명 (P0) | 0ms | — | **미구현** (SRS FR-002-11 P0: AmbientLight 0.6 + DirectionalLight 0.4 고정값 → 우선 구현 대상) |
+| Tier 0 | 고정 조명 (P0) | 0ms | — | **구현됨** — 기본 AmbientLight + DirectionalLight 사용 |
 | Tier 1 | 역광 감지 (약한/강한 2단계) | < 0.3ms | 1Hz | **미구현**, MVP(P0) |
 | Tier 2 | 방향 추정 + SH L1 환경 조명 | < 0.5ms | 0.5Hz | **미구현**, P2 |
 | Tier 3 | 색온도 매칭 | < 0.1ms | 0.2Hz | **미구현**, P2 |
 
-- 구현 파일: `src/ar/LightEstimator.ts` (현재 `throw Error` 셸 상태), `src/scene/LightingSetup.tsx`
+- 구현 위치: `frontend/lib/ar` 및 씬 구성 컴포넌트 계열
 - 재활용: webcam-baseline Luma/Blur 측정 로직 → **미포팅**
 - Three.js 연동: DirectionalLight + AmbientLight + LightProbe(Tier 2)
 - **현재 상태**: LightEstimator 전체 Tier가 미구현(셸). Tier 0 고정 조명과 Tier 1 역광 감지는 MVP 대상이며, 방향 추정은 P2에서 활성화한다
@@ -274,7 +274,7 @@ TensorRT, CUDA-GL interop, Warp XPBD 등 네이티브 GPU 스택에 의존하여
 
 **스켈레톤 사양:**
 - **UniRig 52-joint 범용 스켈레톤** — TRELLIS.2 출력 메쉬에 UniRig가 자동 생성
-- @pixiv/three-vrm 미사용 — GLTFLoader 직접 로딩
+- 핵심 의류 로딩 경로는 GLTFLoader 직접 로딩이며, `@pixiv/three-vrm` 계열 패키지는 아바타/VRM 호환 테스트 및 transpile 설정 때문에 저장소에 남아 있다.
 - 의류 리깅: UniRig 자동 리깅 (스켈레톤 생성 + 스키닝 웨이트 동시 할당)
 - UniRig 출력 GLB는 Masking AI 처리 후 WebAR 오버레이에 사용
 - IndexedDB 캐시로 재방문 시 즉시 사용
@@ -305,7 +305,7 @@ TensorRT, CUDA-GL interop, Warp XPBD 등 네이티브 GPU 스택에 의존하여
 **실패 처리:**
 - 마스킹 커버리지 < 90%: 임계값 완화 후 1회 재시도 → 재실패 시 수동 검토 큐
 - 스켈레톤 손상 감지 시: 마스킹 전 GLB로 롤백 + 수동 마스킹 큐 등록
-- 전체 실패: `asset_status` = `failed` + 운영자 알림 (fail-closed 원칙)
+- 전체 실패: `asset_status` = `rigging_failed` + 운영자 알림 (fail-closed 원칙)
 
 ### 2.6c Body Measurement (신체 측정)
 
@@ -324,7 +324,7 @@ TensorRT, CUDA-GL interop, Warp XPBD 등 네이티브 GPU 스택에 의존하여
 | 9 | 다리 안쪽 길이(우) | `inseam_right_cm` | ⚠️ 좌우 평균 반환 | 상동 |
 | 10 | 상체 길이 | `torso_length_cm` | ✅ 구현 | |
 | 11 | 넥-힙 길이 | `neck_to_hip_cm` | ❌ 미구현 | shoulder_mid → hip_mid 수직 거리, torso와 유사 |
-| (추가) | 다리 길이 | `leg_length_cm` | ✅ 구현 | 기획서 11개에 없으나 구현에 존재, 추가 반영 검토 |
+| (추가) | 다리 길이 | `leg_length_cm` | 미반영 | 현재 backend 측정 스키마 기준 필드 미사용 |
 
 > 실루엣 경로: 세그멘테이션 마스크 체표면 너비 기반 (옷 두께 포함 오차 존재)
 > 랜드마크 경로: 키포인트 관절 중심 기반 (체표면 갭 오차 존재)
@@ -336,8 +336,8 @@ TensorRT, CUDA-GL interop, Warp XPBD 등 네이티브 GPU 스택에 의존하여
 
 ### 2.6d SDK Architecture
 
-> **P3 계획**: E-VER SDK(외부 쇼핑몰 임베드) 모듈화(@e-ver/* 패키지 분리)는 P3 목표이다.
-> 현재는 frontend/ 단일 앱으로 운영하며, P3에서 점진적으로 분리한다.
+> 외부 배포용 SDK 모듈화 고도화는 후속 작업이지만, 현재 프론트 런타임은 이미 패키지된 `@ssafy-mhk/e-ver`를 의존성으로 사용한다.
+> 즉 SDK 개념이 완전히 미래 계획인 것은 아니며, 현재는 패키지 통합형 런타임으로 운영 중이다.
 
 **개요**: E-VER 가상 시착 기능을 외부 쇼핑몰에 통합할 수 있도록 모듈러 ES module SDK로 확장하는 경우의 설계 방향이다.
 
@@ -358,13 +358,13 @@ TensorRT, CUDA-GL interop, Warp XPBD 등 네이티브 GPU 스택에 의존하여
 
 | 항목 | 선택 | 근거 |
 |------|------|------|
-| 프레임워크 | Next.js 15 (App Router) | SSR/SSG 선택적 활용, AR 페이지는 클라이언트 렌더링 |
+| 프레임워크 | Next.js 16 (App Router) | SSR/SSG 선택적 활용, AR 페이지는 클라이언트 렌더링 |
 | 언어 | TypeScript (strict) | 타입 안전성, 3D 좌표/본 타입 필수. **참고:** `autofit/frontend/`(비전 검증 하네스)는 E1~E2까지 순수 JS로 운영됐으며, E3-A00b에서 TS strict 전면 전환 예정(2026-03-16 결정). |
 | 빌드 | Next.js (Turbopack dev) | 내장 번들러, HMR 지원 |
 | 상태 관리 | Zustand | 세밀한 상태 제어, 리렌더링 최적화 |
-| 서버 상태 관리 | TanStack Query 5.x | API 캐싱, 자동 리페치, 옵티미스틱 업데이트 |
-| 스타일 | Tailwind CSS 3 | 유틸리티 퍼스트, 반응형 |
-| 3D | Three.js 0.172 + R3F 8.18 + drei | 씬 그래프 선언적 관리 |
+| 서버 상태 관리 | fetch 기반 클라이언트 + 필요 시 향후 Query 계층 | 현재는 전용 Query 라이브러리 비의존, API 캐싱/리페치는 화면별로 직접 제어 |
+| 스타일 | Tailwind CSS 4 | 유틸리티 퍼스트, 반응형 |
+| 3D | Three.js 0.183 + R3F 9.x + drei 10.x | 씬 그래프 선언적 관리 |
 | UI 컴포넌트 | Shadcn/ui (계획) | 커스텀 용이, Tailwind 기반 — 현재 미설치, CLI 기반 복사 방식 |
 
 #### 번들 분할 전략 (Code Splitting)
@@ -373,8 +373,8 @@ NFR-001-10 "카탈로그 < 500KB, 피팅 추가 < 2.5MB" 요구사항 달성을 
 
 | 라우트 | 청크 구성 | 예상 크기 (gzip) | 로딩 시점 |
 |--------|----------|-----------------|----------|
-| `/catalog` | Next.js + Tailwind + TanStack Query + UI | < 500KB | 즉시 |
-| `/fitting` (lazy) | Three.js + R3F + PoseMapper + GLTFLoader | ~1.5MB | "가상 시착" 클릭 시 |
+| `/showcase/*` | Next.js + Tailwind + UI | < 500KB | 즉시 |
+| `/(main)/fit-test/*` (lazy) | Three.js + R3F + PoseMapper + GLTFLoader | ~1.5MB | 가상 시착 진입 시 |
 | MediaPipe (lazy) | WASM + `pose_landmarker_lite.task` | ~10MB (캐시 후 0) | AR 진입 시 (카탈로그 진입 시 백그라운드 프리페치) |
 | ONNX Runtime (lazy, P2) | WASM + depth model FP16 | ~25MB (캐시 후 0) | 측정 모드 진입 시 |
 | 관리자 (lazy) | 통계 차트 + 관리 UI | 별도 청크 | 관리자 라우트 접근 시 |
@@ -385,13 +385,13 @@ NFR-001-10 "카탈로그 < 500KB, 피팅 추가 < 2.5MB" 요구사항 달성을 
 
 | 의존성 | 실제 설치 | 호환 참고사항 |
 |--------|----------|-------------|
-| Three.js | 0.172.0 | R3F 8.18 호환 ✓ |
-| @react-three/fiber | 8.18.x | Three.js 0.172 호환 ✓ |
-| GLTFLoader (Three.js 내장) | Three.js 0.172 내장 | UniRig 52-joint GLB 직접 로딩 |
-| @mediapipe/tasks-vision | 설치 확인 필요 | v2 API 사용 |
-| Next.js | **15.x** | App Router, Turbopack dev mode |
+| Three.js | 0.183.x | 현재 프론트 패키지 버전 축 |
+| @react-three/fiber | 9.5.x | Three.js 0.183 호환 축 |
+| GLTFLoader (Three.js 내장) | Three.js 0.183 내장 | UniRig 52-joint GLB 직접 로딩 |
+| @mediapipe/tasks-vision | 설치됨 | v2 API 사용 |
+| Next.js | **16.1.6** | App Router, Turbopack dev mode |
 | Zustand | **5.x** | `create()` API 변경, persist middleware 호환 확인 |
-| TanStack Query | 5.x | 안정 |
+| TanStack Query | 미설치 | 필요 시 후속 도입 검토 |
 
 ---
 
@@ -402,9 +402,9 @@ NFR-001-10 "카탈로그 < 500KB, 피팅 추가 < 2.5MB" 요구사항 달성을 
 | 프레임워크 | FastAPI | async 네이티브, OpenAPI 자동 생성 |
 | ORM | SQLAlchemy 2.0 + Alembic | async 세션, 마이그레이션 관리 |
 | 인증 | JWT (PyJWT + passlib) | 무상태 인증, 프론트엔드 호환 |
-| 캐시/Pub-Sub | Redis 7 | 에셋 메타 캐시, 세션 이벤트 |
+| 캐시/Pub-Sub | Redis 7 (reserved) | compose에는 포함되지만 현재 backend 코드 경로에서는 미사용 |
 
-> **참고**: python-jose 대신 **PyJWT 2.10+ 채택 완료** (`pyproject.toml`에 `PyJWT>=2.10.0`). python-jose는 미사용.
+> **참고**: python-jose 대신 **PyJWT 2.10+ 채택 완료** (`backend/requirements.txt`). python-jose는 미사용.
 
 ---
 
@@ -413,7 +413,7 @@ NFR-001-10 "카탈로그 < 500KB, 피팅 추가 < 2.5MB" 요구사항 달성을 
 | 항목 | 선택 | 근거 |
 |------|------|------|
 | RDBMS | PostgreSQL 16 | 의류 카탈로그, 피팅 세션, JSON 필드 |
-| 캐시 | Redis 7 | 에셋 URL 캐시, 세션 임시 데이터 |
+| 캐시 | Redis 7 (reserved) | 현재는 PostgreSQL 중심 운영, Redis는 후속 확장 대비 인프라 레벨로만 유지 |
 
 ---
 
@@ -463,7 +463,7 @@ NFR-001-10 "카탈로그 < 500KB, 피팅 추가 < 2.5MB" 요구사항 달성을 
 
 | 항목 | 선택 | 근거 |
 |------|------|------|
-| 컨테이너 | Docker Compose | BE + DB + Redis 통합 |
+| 컨테이너 | Docker Compose | Frontend + BE + DB + Redis(reserved) 통합 |
 | 정적 서빙 | Nginx | FE 빌드 결과물 + 리버스 프록시 |
 | 모니터링 | Prometheus + Grafana | API 레이턴시, 에셋 로드 시간 |
 | CI/CD | Jenkins | GitLab Webhook 연동, 모노레포 변경 감지, Docker 빌드/배포 |
@@ -637,21 +637,21 @@ function detectRenderTier(): 'full' | 'skinned-normalmap' | 'skinned-only' {
 
 ---
 
-## 5. 에셋 생성 기술 스택 (GPU 서버 사이드, Post-Launch/internal)
+## 5. 에셋 생성 기술 스택 (GPU 서버 사이드)
 
-> **런타임 환경**: Google Colab (NVIDIA Blackwell 102GB / A100 80GB)
-> **서빙 구조**: TRELLIS.2 / UniRig / Masking AI 각각 Gradio endpoint 제공
-> **호출 방식**: Launch 공식 사용자 경로에는 미노출. 파이프라인에서 VTON 콜백 → async job 또는 운영자 트리거 방식으로 사용한다.
+> **런타임 환경**: Google Colab / 외부 GPU 런타임 (A100 권장) + 로컬 Masking FastAPI
+> **서빙 구조**: VTON FLUX / TRELLIS.2 / UniRig / Masking은 FastAPI+ngrok HTTP task contract를 우선 사용한다.
+> **호출 방식**: 업체 의류 등록 시 카탈로그 고정모델 파이프라인이 활성 경로이며, 내부 `generate-3d`는 별도 feature flag 경로로 유지된다. Gradio URL은 deprecated fallback이다.
 
 에셋 생성 파이프라인에 적용하는 외부 GPU 런타임용 AI 모델 및 라이브러리이다.
 이들은 클라이언트(브라우저)가 아닌 **Colab / 외부 GPU 런타임**에서 실행된다.
-Launch 카탈로그 시착은 사전 등록된 3D 에셋을 사용하며, 본 절은 Post-Launch/internal `generate-3d` 파이프라인의 참고 기술 스택이다.
+현재 카탈로그 온보딩은 `VTON → Trellis.2 → UniRig → Masking` 자동 파이프라인으로 사이즈별 GLB를 생성할 수 있으며, 프론트엔드 업체 등록 플로우도 이 경로를 사용한다.
 
 ### 5.1 파이프라인 구성 (External VTON → Trellis.2 → UniRig → Masking AI)
 
 | 단계 | 도구 | 근거 |
 |------|------|------|
-| VTON | External VTON API | 외부 서비스 위임으로 파이프라인 복잡도 절감, 콜백 기반 비동기 통합 |
+| VTON | VTON FLUX 서비스 | 서버 고정 모델 + 의류 이미지 기반 사이즈별 착장 이미지 생성 |
 | Image-to-3D | TRELLIS.2 4B (Microsoft, MIT) | 풀 PBR GLB 직접 생성, 열린 표면 네이티브 처리, 의류 메쉬에 유리 |
 | 자동 리깅 | UniRig (MIT, SIGGRAPH 2025) | 52-joint 범용 스켈레톤 자동 생성, reference avatar 불필요, CLI 완전 자동 |
 | 상반신 마스킹 | Masking AI | VTON 출력 기반 전신 메쉬에서 비의류 영역 제거, fail-closed 원칙 |
@@ -664,20 +664,19 @@ Launch 카탈로그 시착은 사전 등록된 3D 에셋을 사용하며, 본 �
 |------|------|------|
 | 런타임 | Google Colab (Blackwell 102GB / A100 80GB) | GPU VRAM 충분, 빠른 실험 반복 |
 | 코드 관리 | Notebook/Recipe 기반 관리 | Colab 환경에서 반복 배포·수정 용이 |
-| API 서빙 | Gradio | 공개 URL 즉시 생성, AI endpoint와 데모를 동일 구조로 운영 가능 |
-| 호출 방식 | VTON 콜백 트리거 또는 운영자 수동 트리거 | Launch 사용자 경로에는 노출하지 않음 |
+| API 서빙 | FastAPI + pyngrok | X-API-Key 인증, `/health` + submit/poll/download task contract |
+| 호출 방식 | 백엔드가 health check 후 task 제출 | 카탈로그 파이프라인과 내부 `generate-3d`에서 공통 사용 |
 | 운영 방식 | 외부 GPU 런타임 오케스트레이션 | 초기 MVP에서 셀프호스트 GPU 운영 부담 축소 |
-| 의존성 | UniRig, TRELLIS.2, Masking AI 각 Gradio endpoint | 선형 파이프라인 순차 호출 |
+| 의존성 | VTON/Trellis/UniRig/Masking HTTP endpoint | 선형 파이프라인 + 단계별 상태 추적 + retry/skip |
 
-> Launch에서는 카탈로그용 3D 에셋을 사전 등록한다.
-> VTON → Trellis.2 → UniRig → Masking AI 자동 파이프라인은 자동 생성 경로로 운영한다.
+> `pipeline_jobs`가 `pending/processing/completed/failed`를 추적하고, `garments.asset_status`는 내부 8단계(`uploaded` ~ `ready`)를 유지한다.
 
 ### 5.3 TRELLIS.2 포팅 상태
 
 | 항목 | 상태 |
 |------|------|
 | 입력 스키마 | 단일 RGBA 이미지 1장 (VTON 시착 이미지) |
-| 서빙 방식 | Google Colab A100 + Gradio endpoint |
+| 서빙 방식 | Google Colab A100 + FastAPI+ngrok (Gradio fallback deprecated) |
 | 출력 | GLB with PBR (Albedo + Normal + Roughness + Metallic) |
 | 통합 해석 | VTON 시착 이미지를 주 shape 입력으로 사용하고, 후면 이미지는 texture/QA 참조로 분리 |
 | 하류 단계 | UniRig 자동 리깅 → Masking AI → masked rigged GLB |
@@ -694,7 +693,7 @@ Launch 카탈로그 시착은 사전 등록된 3D 에셋을 사용하며, 본 �
 | OpenGL + moderngl | Three.js + R3F | React 통합, 선언적 씬 그래프 |
 | PySide6 + QML | Next.js + Tailwind | 웹 UI, 모바일 반응형 |
 | CUDA 스트림 파이프라이닝 | requestAnimationFrame 루프 | 브라우저 이벤트 루프 기반 |
-| systemd 서비스 | Nginx 정적 서빙 | 서버 배포 1회, CDN 가능 |
+| systemd 서비스 | Nginx -> Next.js standalone | 서버 배포 1회, 로컬 파일 서빙 + 필요 시 CDN 확장 가능 |
 
 ---
 
@@ -710,14 +709,14 @@ Launch 카탈로그 시착은 사전 등록된 3D 에셋을 사용하며, 본 �
 | MediaPipe | Apache 2.0 | O |
 | PoseMapper (자체 구현, Kalidokit 참고) | MIT | O |
 | Rapier.js | MIT / Apache 2.0 | O |
-| ~~three-vrm~~ | ~~MIT~~ | 미사용 — GLTFLoader 직접 로딩으로 대체 |
+| @pixiv/three-vrm 계열 | MIT | 설치/트랜스파일 유지, 핵심 의류 로딩 경로는 아님 |
 | Draco | Apache 2.0 | O |
 | Basis Universal (KTX2 트랜스코더) | Apache 2.0 | O |
 | React | MIT | O |
 | Vite | MIT | O |
 | Zustand | MIT | O |
 | Tailwind CSS | MIT | O |
-| TanStack Query | MIT | O |
+| TanStack Query | MIT | 미사용 (후속 검토) |
 | Shadcn/ui | MIT | O |
 | Depth Anything V2 | Apache 2.0 (코드 기준) | O |
 | ONNX Runtime Web | MIT | O |

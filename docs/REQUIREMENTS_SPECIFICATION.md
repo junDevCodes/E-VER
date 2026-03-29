@@ -19,14 +19,14 @@ E-VER는 웹 브라우저에서 실시간 바디 트래킹과 3D 의류 렌더�
 | 사용자 유형 | 설명 |
 |------------|------|
 | 일반 소비자 | 온라인 의류 쇼핑몰에서 구매 전 가상 시착 |
-| 업체 담당자 (vendor) | 상품 등록, 이미지 업로드, 사이즈 치수 입력, 3D 에셋 관리 |
+| 업체 담당자 (vendor) | 상품 등록, 이미지 업로드, 3D 에셋 관리. 사이즈 치수 입력은 운영/API 경로에서 지원 |
 | 운영자 (manager) | 의류 카탈로그 운영, 에셋/세션 통계 조회, 모니터링 |
 | 시스템 관리자 (admin) | 사용자/권한/RBAC, 브랜드, SDK 설정 등 시스템 전체 관리 |
 
 ### 1.3 시스템 범위
 
 - **포함**: 이미지 기반 3D 의류 생성 파이프라인 (External VTON → Trellis.2 → UniRig → Masking AI → masked rigged GLB), 실시간 포즈 트래킹 기반 WebAR 오버레이, 의류 카탈로그, 에셋 관리, 사용자 관리, 관리 대시보드
-- **미포함**: 결제 시스템, 재고 관리, 배송 추적 (외부 쇼핑몰 시스템 연동), 신체 측정/사이즈 추천 (P3 연기), T-Pose 정규화 / Blender 리깅 (파이프라인 변경으로 제거). body_presets는 택소노미 프리셋(preset_id, base_gender, size_band, upper_body_silhouette, torso_or_pelvis_profile)으로 활성 유지
+- **미포함**: 결제 시스템, 재고 관리, 배송 추적 (외부 쇼핑몰 시스템 연동), 핏 기반 사이즈 추천 UI/API (P3 연기), T-Pose 정규화 / Blender 리깅 (파이프라인 변경으로 제거). body_presets, body_measurements, user_body_profiles는 활성 상태다.
 
 ### 1.4 연동 대상
 
@@ -48,7 +48,7 @@ E-VER는 웹 브라우저에서 실시간 바디 트래킹과 3D 의류 렌더�
 | **우선순위** | 필수 (P0) |
 | **설명** | 웹캠을 통해 사용자의 전신 포즈를 실시간으로 감지하고, 3D 의류 GLB를 AR 오버레이하기 위한 포즈 데이터를 제공한다 |
 
-> **MVP 범위 변경 (v2.0)**: 신체 측정(silhouette, BMI 보간, depth, 둘레 산출)과 관련된 FR-001-08/09/14/15는 MVP 범위에서 제거되었다.
+> **MVP 범위 변경 (v2.0)**: 포즈 트래킹의 핵심은 AR 오버레이이며, 고정밀 depth/역광 기반 품질 향상 항목은 후순위다. 다만 신체 측정 API와 정규화 파이프라인 자체는 활성 구현 상태다.
 > 포즈 트래킹의 핵심 역할은 masked rigged GLB를 사용자 포즈에 맞춰 실시간으로 오버레이하는 것이다.
 
 **세부 요구사항**:
@@ -67,7 +67,7 @@ E-VER는 웹 브라우저에서 실시간 바디 트래킹과 3D 의류 렌더�
 | FR-001-13 | 3명 이상 감지 시 시착을 일시 중단하고 안내 메시지를 표시한다 | "1명만 화면에 서 주세요" 안내, 기준 사용자 소실 시 1.5초 유지 후 안내 |
 | FR-001-16 | MediaPipe Pose Landmarker의 현재 한계를 인지하고 설계에 반영한다 | **알려진 한계**: (1) 다중 인원 감지 시 개인별 안정적 라벨링 미지원 → Person Lock(FR-001-11)으로 보완, (2) 랜드마크 33개 고정, (3) numPoses>1 시 추론 비용 선형 증가 → 기본 numPoses=1. |
 
-> **Deferred (P3)**: FR-001-08 (Depth Anything V2 신체 깊이 추정), FR-001-09 (신체 치수 입력 계약), FR-001-12 (사용자 재식별 ReID), FR-001-14/15 (역광 감지/측정 제한). 이들은 신체 측정 파이프라인에 속하며, 현재 MVP에서는 사이즈 추천/신체 측정을 수행하지 않으므로 후순위로 이동한다.
+> **Deferred (P3)**: FR-001-08 (고정밀 Depth Anything V2 신체 깊이 추정), FR-001-12 (사용자 재식별 ReID), FR-001-14/15 (역광 감지/측정 제한). 기본 측정/정규화 API는 활성이나, premium depth 품질 보강은 후순위다.
 
 ---
 
@@ -93,7 +93,7 @@ E-VER는 웹 브라우저에서 실시간 바디 트래킹과 3D 의류 렌더�
 | FR-002-04 | 카메라 피드 위에 사용자가 실제로 옷을 입은 것처럼 보이는 3D 시착 결과를 합성하여 표시한다 | 카메라 배경 + 3D 오버레이 canvas 합성. 상반신 마스크가 적용된 GLB로 자연스러운 합성. **공식 보장 범위**: 단일 사용자, 정면~3-쿼터, 거리 `1.5~2.5m`, 실내 정면광/약한 측면광, 캐주얼 상의 범위(Stage A) |
 | FR-002-06 | 상의+하의 동시 시착을 지원한다 | Stage B/Stretch 범위. Launch 공식 보장은 상의 1벌이며, 최대 2개 의류 동시 렌더링은 후속 최적화 목표로 둔다 |
 | FR-002-10 | 다중 인원 상태(감지 수, 잠금 여부)를 시착 화면에 표시한다 | 기준 사용자 외 감지 시 "다른 사람이 화면에 보입니다" 경고 |
-| FR-002-11 | 3D 의류 렌더링 조명을 설정한다 | **P0 범위**: AmbientLight + DirectionalLight + Pose keypoints 기반 조명 방향 추정. 렌더링은 AR 오버레이 전용(아바타 비표시) |
+| FR-002-11 | 3D 의류 렌더링 조명을 설정한다 | **현재 P0 범위**: 고정 AmbientLight + DirectionalLight. Pose keypoints 기반 조명 방향 추정은 후속 보강 항목 |
 
 > **Deferred (P3)**: FR-002-05 (사이즈별 독립 GLB 자동 생성), FR-002-07 (사이즈 실시간 전환), FR-002-08 (사이즈 매칭 결과 오버레이), FR-002-09 (백그라운드 신체 재측정).
 
@@ -112,7 +112,7 @@ E-VER는 웹 브라우저에서 실시간 바디 트래킹과 3D 의류 렌더�
 | ID | 요구사항 | 수용 기준 |
 |----|---------|----------|
 | FR-003-01 | 카테고리별 의류 목록을 표시한다 | top(상의), bottom(하의), dress(원피스), outer(아우터), accessory(액세서리) 5개 카테고리 |
-| FR-003-02 | 의류별 사이즈를 선택할 수 있다 | XS, S, M, L, XL, 2XL, FREE 7개 사이즈 |
+| FR-003-02 | 의류별 사이즈를 선택할 수 있다 | XS, S, M, L, XL, XXL, 2XL, 3XL, FREE 지원 |
 | FR-003-03 | 의류별 색상/패턴을 변경할 수 있다 | 텍스처 교체 방식, 최소 3개 색상 옵션 |
 | FR-003-04 | 의류 상세 정보를 표시한다 | 이름, 가격, 소재, 사이즈 가이드 |
 | FR-003-05 | 의류 검색 기능을 제공한다 | 이름, 카테고리, 태그 기반 검색 |
@@ -135,16 +135,16 @@ E-VER는 웹 브라우저에서 실시간 바디 트래킹과 3D 의류 렌더�
 
 | ID | 요구사항 | 수용 기준 |
 |----|---------|----------|
-| FR-004-01 | 업체가 상품 기본 정보를 등록한다 | 이름, 카테고리, 소재, 핏, 브랜드 입력 |
-| FR-004-02 | 업체가 상품 이미지를 다중 업로드한다 | **정면(front)+후면(back) 필수**, 디테일(detail) 선택, 최대 20장. 사람 착용샷은 제외하고 단일 의류 사진만 허용 |
-| FR-004-03 | 업체가 사이즈별 실측 치수를 입력한다 | 어깨너비/가슴단면/총장/허리/힙/소매/인심/밑위, 카테고리별 필수 항목 구분 |
-| FR-004-04 | 업로드된 이미지 기반으로 3D 모델을 자동 생성한다 (VTON → Trellis.2 → UniRig → Masking AI) | 비동기 처리, 상태 추적 (`pending` → `processing` → `ready`/`failed`). `processing` 내부: (1) External VTON으로 착용 이미지 생성, (2) Trellis.2로 2D→3D GLB 변환, (3) UniRig로 자동 리깅, (4) Masking AI로 상반신 마스크 적용 → masked rigged GLB 출력 |
-| FR-004-05 | 생성된 3D 모델을 후처리하여 최적화한다 | gltf-transform Draco 압축 + GLB 유효성 검증(core/glb.py) |
+| FR-004-01 | 업체가 상품 기본 정보를 등록한다 | 현재 기본 UI는 이름, 카테고리, 설명을 입력한다. 소재/외부 URL 등 추가 메타데이터는 API/운영 경로에서 보강 가능 |
+| FR-004-02 | 업체가 상품 이미지를 다중 업로드한다 | API/운영 계약상 `front`가 파이프라인 성공의 핵심 입력이다. 현재 기본 UI는 image_type 선택 없이 업로드 파일을 모두 `front`로 등록하며, 후면(back)/디테일(detail)은 별도 API/운영 경로에서만 구분 입력 가능 |
+| FR-004-03 | 업체가 사이즈별 실측 치수를 입력할 수 있다 | 운영/API 경로에서 어깨너비/가슴단면/총장/허리/힙/소매/인심/밑위 입력 지원. 현재 기본 업로드 UI에 입력이 없으면 백엔드가 기본 `M/L/XL`을 생성 |
+| FR-004-04 | 업로드된 이미지 기반으로 3D 모델을 자동 생성한다 (VTON → Trellis.2 → UniRig → Masking AI) | 비동기 처리. 카탈로그 파이프라인은 `pipeline_jobs`로 `pending → processing → completed/failed`를 추적하고, `garments.asset_status`는 `uploaded/trellis_pending/.../ready` 내부 상태를 유지한다. 단계는 (1) 고정 모델 VTON 이미지 생성, (2) Trellis.2 2D→3D GLB 변환, (3) UniRig 자동 리깅, (4) Masking AI 적용 |
+| FR-004-05 | 생성된 3D 모델을 후처리하여 검증한다 | 현재 활성 경로는 GLB 유효성 검증(core/glb.py)까지 포함한다. Draco/KTX2 최적화는 후속/수동 처리 대상으로 둔다 |
 | FR-004-06 | 최종 masked rigged GLB를 상품에 연결한다 | model_url 설정, 시착 화면에서 로드 가능 |
 | FR-004-07 | 카메라 없이도 3D 모델 뷰어로 상품을 확인한다 | 마네킹 뷰, 360도 회전 |
 | FR-004-08 | 의류 이미지(앞/뒤) + 실측 치수를 에셋 검수 기준으로 유지한다 | 이미지/실측 치수를 파이프라인 입력 및 에셋 품질 검수 기준으로 사용한다 |
 
-> **Launch 경계**: 의류 이미지 업로드 후 VTON→Trellis.2→UniRig→Masking AI 파이프라인으로 masked rigged GLB를 자동 생성한다. 파이프라인은 서버 사이드 비동기 작업으로 처리되며, GPU gateway 안정성에 의존한다.
+> **Launch 경계**: 업체 의류 등록 폼은 업로드 후 `POST /api/v1/garments/{id}/catalog-pipeline/run`을 요청한다. 다만 현재 기본 설정에서는 front 업로드 시 기존 front-image pipeline도 자동 트리거될 수 있다.
 
 ---
 
@@ -165,7 +165,7 @@ E-VER는 웹 브라우저에서 실시간 바디 트래킹과 3D 의류 렌더�
 | FR-005-03 | 피팅 세션 기록을 저장한다 | 시착한 의류, 사이즈, 스크린샷(선택), 일시 |
 | FR-005-04 | 의류 즐겨찾기 기능을 제공한다 | 즐겨찾기 추가/제거, 목록 조회 |
 | FR-005-05 | 비회원 시착을 허용한다 | 사용자 이력 미저장, 기본 기능만 사용. 익명 운영 세션 로그는 내부 품질/통계 목적 범위에서만 기록 가능 |
-| FR-005-06 | 소셜 로그인을 지원한다 (선택) | Google OAuth 2.0 (P2, 선택사항) |
+| FR-005-06 | 소셜 로그인을 지원한다 | Google OAuth 2.0 경로가 현재 구현되어 있다 |
 | FR-005-07 | 역할 기반 접근 제어(RBAC)를 지원한다 | role: 'user', 'vendor', 'manager', 'admin' 구분. vendor는 자기 브랜드 범위만, manager/admin은 운영 범위로 접근 |
 
 ---
@@ -191,56 +191,52 @@ E-VER는 웹 브라우저에서 실시간 바디 트래킹과 3D 의류 렌더�
 
 ---
 
-### FR-007: 핏 기반 사이즈 추천 *(P3 연기)*
+### FR-007: 핏 기반 사이즈 추천 *(활성)*
 
 | 항목 | 내용 |
 |------|------|
 | **ID** | FR-007 |
-| **우선순위** | ~~중요 (P1)~~ → **P3 연기** |
+| **우선순위** | P1 |
 | **설명** | 신체 측정 결과와 의류 실측 치수를 비교하여 최적 사이즈를 추천한다 |
 
-> **MVP 범위 변경 (v2.0)**: 신체 측정/사이즈 추천은 MVP 범위에서 제거되었다.
-> 현재 파이프라인은 이미지 기반 3D 생성(VTON → Trellis.2 → UniRig → Masking AI) + 포즈 트래킹 AR 오버레이에 집중한다.
-> FR-007 전체를 P3으로 연기하며, 신체 측정 인프라 구축 후 재검토한다.
+> 현재 프론트엔드와 측정/피팅 훅에는 라이브 추천 UI가 존재한다. 다만 추천 알고리즘과 전용 백엔드 평가 API는 계속 보강 중이다.
 
 ---
 
-### FR-008: Depth 기반 신체 측정 *(P3 연기)*
+### FR-008: 신체 측정 및 정규화 *(부분 활성)*
 
 | 항목 | 내용 |
 |------|------|
 | **ID** | FR-008 |
-| **우선순위** | ~~선택 (P2)~~ → **P3 연기** |
-| **설명** | Depth Anything V2 Metric Depth를 사용해 신체 측정 정확도를 보강한다 |
+| **우선순위** | P1 |
+| **설명** | 신체 측정 입력을 정규화하고 세션별 `body_measurements`를 저장한다. Depth 기반 정확도 향상은 후속 단계다 |
 
-> **MVP 범위 변경 (v2.0)**: 신체 측정 전체가 MVP 범위에서 제거되었으므로 FR-008도 P3으로 연기한다.
-> Python baseline에서 Depth Anything V2 Small ONNX 통합은 완료된 상태이며, 기술 자산은 보존한다.
+> 현재 코드베이스는 `POST /api/v1/measurement/process`, `POST /api/v1/body-measurements`, `GET /api/v1/body-measurements/{id}`, `GET /api/v1/fitting-sessions/{session_id}/measurements`를 구현한다.
+> Depth Anything V2 기반 premium 정확도 향상은 후속 단계(P2/P3)로 둔다.
 
 ---
 
-### FR-009: 실시간 핏 평가 *(P3 연기)*
+### FR-009: 실시간 핏 평가 *(부분 활성)*
 
 | 항목 | 내용 |
 |------|------|
 | **ID** | FR-009 |
-| **우선순위** | ~~필수 (P0)~~ → **P3 연기** |
+| **우선순위** | P2 |
 | **설명** | 신체 치수와 의류 실측 치수를 실시간으로 비교하여 핏 적합도를 평가한다 |
 
-> **MVP 범위 변경 (v2.0)**: 실시간 핏 평가 UI/API는 MVP 범위에서 제거되었다.
-> FR-009는 FR-007(사이즈 추천), FR-008(Depth 측정)과 함께 P3으로 일괄 연기한다.
-> suitability_pct, Size Matching Algorithm 등 전체 하위 항목이 연기 대상이다. fit_evaluations ORM 모델은 활성 상태이나 전용 API 라우터는 미구현이다.
+> fit_evaluations ORM과 프론트엔드 측정/추천 훅은 활성 상태다. 전용 백엔드 평가 라우터는 아직 미구현이므로 계약은 부분 활성로 본다.
 
 ---
 
-### FR-010: 후속 과제 — SDK 및 오프라인 지원
+### FR-010: SDK 및 오프라인 지원
 
 | 항목 | 내용 |
 |------|------|
 | **ID** | FR-010 |
-| **우선순위** | 스코프 아웃 (P3) |
-| **설명** | 외부 쇼핑몰 통합을 위한 개발자 SDK와 오프라인 시착 기능을 제공한다 |
+| **우선순위** | P2 |
+| **설명** | SDK 설정/공개 API는 활성이며, 외부 배포 패키지화와 오프라인 지원은 후속 단계다 |
 
-> **스코프 조정**: SDK 모듈화 및 오프라인 지원은 6주 일정 내 구현이 비현실적이므로 MVP 이후 후속 작업으로 분류한다. 현재 우선순위 P2 → **P3 (스코프 아웃)** 으로 조정.
+> SDK 설정 API와 public SDK API는 현재 코드베이스에 구현되어 있고, 프론트 런타임도 패키지된 SDK를 이미 사용한다. 다만 외부 배포용 패키지 고도화와 오프라인 캐싱은 후속 단계다.
 
 **세부 요구사항**:
 
@@ -299,7 +295,7 @@ E-VER는 웹 브라우저에서 실시간 바디 트래킹과 3D 의류 렌더�
 | NFR-001-07 | MediaPipe 모델 초기화 | < 5초 | WASM + 모델 다운로드 ~ 첫 추론 |
 | NFR-001-08 | API 응답 시간 (95th percentile) | < 200ms | Prometheus 히스토그램 |
 | NFR-001-09 | 메모리 사용량 (모바일) | < 300MB | Chrome DevTools Memory |
-| NFR-001-10 | 번들 크기 (gzip) | 카탈로그 진입 페이지 < 500KB, 피팅 페이지 추가 청크 < 2.5MB (Three.js + MediaPipe 포함). 라우트 기반 코드 분할 전제. Three.js 런타임 제외. | Vite 빌드 결과(라우트별 청크) |
+| NFR-001-10 | 번들 크기 (gzip) | 카탈로그 진입 페이지 < 500KB, 피팅 페이지 추가 청크 < 2.5MB (Three.js + MediaPipe 포함). 라우트 기반 코드 분할 전제. Three.js 런타임 제외. | Next.js build/analyze 결과(라우트별 청크) |
 | NFR-001-11 | 의류 2벌 동시 렌더링 FPS (모바일) | ≥ 25fps | Stage B/Stretch 목표. Launch 성능 합격 기준에는 포함하지 않음 |
 | NFR-001-12 | 의류 2벌 동시 렌더링 FPS (데스크톱) | ≥ 45fps | Stage B/Stretch 목표. Launch 성능 합격 기준에는 포함하지 않음 |
 | NFR-001-13 | Depth 모델 추론 시간 (데스크톱) | WebGPU: < 40ms, WebGL: < 100ms *(384×384 FP16 기준)* | 현재 모델: Depth Anything V2 Metric Indoor Small (미터 출력). FP16 양자화(~25MB) + 384×384 입력(518 대비 ~2x 속도, body depth 정확도 동등) + Web Worker 분리(non-blocking). 518×518 옵션 유지(설정 전환). 현재 역할: 보조/교차검증 신호. 성능 목표 달성 시 primary depth source 승격 검토. WL Z좌표 스케일 퓨전으로 metric depth 정밀도 보정 |
@@ -307,7 +303,7 @@ E-VER는 웹 브라우저에서 실시간 바디 트래킹과 3D 의류 렌더�
 | NFR-001-19 | Depth 모델 초기화 시간 | Cold: < 8초, Warm(IndexedDB 캐시): < 3초 *(Python baseline 실측: ~8.9초)* | IndexedDB 모델 캐싱(idb-keyval) + 세션 warm-up 추론 1회. 측정 화면 진입 전 백그라운드 프리로드(prefetch). FP16 모델 ~25MB로 다운로드 시간 단축 |
 | NFR-001-15 | MediaPipe + Depth 결합 FPS (데스크톱) | Pose ≥ 45fps (Depth 무영향) | Depth는 Web Worker에서 독립 실행 → MediaPipe Pose FPS에 영향 없음. Depth 자체는 측정 캡처 시 1-10회 추론(temporal fusion용). 실시간 프레임 추론 아님 |
 | NFR-001-16 | MediaPipe + Depth 결합 FPS (모바일) | Pose ≥ 25fps (Depth 무영향) | 동일. Depth Worker 분리 전제. 모바일에서 Depth 추론 불가 시 고정 ratio 폴백 |
-| NFR-001-17 | SDK 번들 크기 (@e-ver/core, gzip) | < 200KB | Vite tree-shaking 후 |
+| NFR-001-17 | SDK 번들 크기 (@e-ver/core, gzip) | < 200KB | TypeScript + ESM 번들 분석 결과 |
 | NFR-001-18 | ONNX 모델 캐시 크기 | < 150MB | IndexedDB + Service Worker |
 
 ---
@@ -471,10 +467,10 @@ E-VER는 웹 브라우저에서 실시간 바디 트래킹과 3D 의류 렌더�
 
 ### 5.1 핵심 엔티티
 
-- 상세 스키마/제약/인덱스: `ERD.md`와 `dbdiagram.dbml`을 단일 소스로 사용한다.
+- 상세 스키마/제약/인덱스의 권위 기준은 `ERD.md`, `ever/backend/app/models/*`, `ever/backend/alembic/versions/*`이다. `dbdiagram.dbml`은 비권위 안내 파일이다.
 - **MVP 핵심 엔티티**: users, brands, garments, garment_images, garment_sizes, garment_variants, fitting_sessions, favorites, sdk_configs, refresh_tokens, pipeline_jobs (VTON→Trellis→UniRig→Masking 파이프라인 작업 상태 추적)
 - **활성 엔티티 (ORM 존재, API 단계적 구현)**: body_presets (택소노미 프리셋 — preset_id, base_gender, size_band, upper_body_silhouette, torso_or_pelvis_profile), body_measurements (세션별 신체 측정 저장), fit_evaluations (ORM 활성, 전용 라우터는 미구현)
-- **MVP에서 제거된 엔티티**: user_body_profiles (P3 연기. 기술 자산은 보존하되 MVP 데이터 모델에서 제외)
+- **활성 사용자 엔티티**: user_body_profiles (ORM 및 CRUD API 활성, fitting_sessions.body_profile_id와 연동)
 
 ---
 
@@ -484,7 +480,7 @@ E-VER는 웹 브라우저에서 실시간 바디 트래킹과 3D 의류 렌더�
 
 | 인터페이스 | 프로토콜 | 설명 |
 |-----------|---------|------|
-| 쇼핑몰 연동 API | REST (HTTPS) | 의류 카탈로그 동기화(선택), 상품 상세 딥링크 (SDK 임베드는 Post-MVP, 주문/결제/배송은 범위 제외) |
+| 쇼핑몰 연동 API | REST (HTTPS) | 의류 카탈로그 동기화(선택), 상품 상세 딥링크, SDK API Key 기반 공개 API |
 | External VTON API | REST (HTTPS) | 의류 이미지 → 착용 이미지 생성 (파이프라인 1단계) |
 | Trellis.2 API | REST (HTTPS) | 2D 착용 이미지 → 3D GLB 변환 (파이프라인 2단계) |
 | UniRig API | REST (HTTPS) | GLB 자동 리깅 (파이프라인 3단계) |
@@ -498,7 +494,7 @@ E-VER는 웹 브라우저에서 실시간 바디 트래킹과 3D 의류 렌더�
 |-----------|---------|------|
 | FE → BE API | REST (HTTPS) | 카탈로그, 사용자, 세션, 파이프라인 작업 CRUD |
 | BE → DB | TCP | PostgreSQL 연결 (SQLAlchemy) |
-| BE → Redis | TCP | 캐시 조회/저장, Pub/Sub |
+| BE → Redis | TCP | 현재 앱 런타임 미사용 (compose provisioned only) |
 | BE → Pipeline Services | REST/gRPC | VTON→Trellis.2→UniRig→Masking AI 비동기 작업 오케스트레이션 |
 
 ---
@@ -532,22 +528,22 @@ E-VER는 웹 브라우저에서 실시간 바디 트래킹과 3D 의류 렌더�
 | P0 | 필수 | MVP에 반드시 포함 (시착 핵심 기능) |
 | P1 | 중요 | 제품 완성도에 필요 (관리 기능) |
 | P2 | 선택 | 시간 허용 시 구현 (소셜 로그인 등) |
-| P3 | 스코프 아웃 | MVP 이후 후속 작업 (신체 측정, 사이즈 추천, 핏 평가 API, SDK 모듈화, 오프라인 지원 등). fit_evaluations ORM은 활성, 전용 라우터 미구현 |
+| P3 | 스코프 아웃 | MVP 이후 후속 작업 (오프라인 지원, SDK 모듈화 고도화, 고정밀 추천/평가 고도화 등) |
 
 ### 기능별 우선순위 요약
 
 | 기능 | 우선순위 | 비고 |
 |------|---------|------|
-| FR-001 실시간 포즈 트래킹 (WebAR 오버레이) | P0 | 신체 측정 관련 하위항목은 P3 연기 |
+| FR-001 실시간 포즈 트래킹 (WebAR 오버레이) | P0 | 고정밀 depth/역광 기반 품질 향상 항목은 후순위 |
 | FR-002 가상 시착 (VTON 파이프라인 기반 AR 오버레이) | P0 | 사이즈 매칭 관련 하위항목은 P3 연기 |
 | FR-003 의류 카탈로그 | P0 | |
 | FR-004 상품 등록 및 3D 에셋 파이프라인 | **P0** | VTON→Trellis→UniRig→Masking. P1에서 P0으로 승격 |
 | FR-005 사용자 관리 | P1 | |
 | FR-006 관리 대시보드 | P1 | |
-| FR-007 핏 기반 사이즈 추천 | ~~P1~~ → **P3 연기** | 신체 측정 제거에 따라 연기 |
-| FR-008 Depth 기반 신체 측정 | ~~P2~~ → **P3 연기** | 신체 측정 제거에 따라 연기 |
-| FR-009 실시간 핏 평가 | ~~P0~~ → **P3 연기** | 신체 측정 제거에 따라 연기 |
-| FR-010 SDK (E-VER = SDK) | P3 (SDK 모듈화 및 오프라인 지원은 스코프 아웃) | |
+| FR-007 핏 기반 사이즈 추천 | P1 | 추천 UI 활성, 알고리즘/전용 API는 보강 중 |
+| FR-008 신체 측정 및 정규화 | P1 | body_measurements / measurement API 활성, depth 고정밀화는 후속 |
+| FR-009 실시간 핏 평가 | P2 | ORM/프론트 훅 활성, 전용 백엔드 평가 라우터는 미구현 |
+| FR-010 SDK (E-VER = SDK) | P2 | 설정/public API 활성, 패키지 모듈화/오프라인은 후속 |
 
 ---
 

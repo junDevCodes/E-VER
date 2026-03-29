@@ -1,32 +1,33 @@
 # 에셋 파이프라인 설계 문서
 
 > Ever v2 WebAR — 3D 의류 에셋 생성부터 런타임 배포까지
-> **문서 버전**: 2.0 | **최종 갱신**: 2026-03-27
+> **문서 버전**: 2.1 | **최종 갱신**: 2026-03-29
 
 ## 1. 개요
 
-Ever v2의 3D 에셋 파이프라인은 외부 VTON(Virtual Try-On) 서비스 콜백에서 시작하는 선형 파이프라인이다.
-업로드된 `garment_images`는 3D 전용 자산이 아니라, 2D 이미지 시착(`image_fit_status`) 경로와 프론트 보조 패널이 함께 사용하는 공용 원본 에셋이다.
+Ever v2의 현재 기본 3D 에셋 파이프라인은 **카탈로그 고정모델 파이프라인**이다.
+현재 기본 등록 UI는 의류 사진 중심으로 동작하며, 별도 사이즈 차트를 수집하지 않아도 파이프라인을 요청할 수 있다. 이 경우 백엔드는 기본 `M/L/XL` 사이즈를 자동 생성한 뒤 서버 고정 모델(남/여 T-pose)에 VTON FLUX로 옷을 입혀 사이즈별 착장 이미지를 만들고, 이를 다시 Trellis → UniRig → Masking으로 처리해 사이즈별 GLB를 생성한다.
 
-- **Launch 경로**: 사전 제작/검수된 GLB를 업로드해 카탈로그에 연결
-- **자동 생성 경로**: External VTON → Trellis.2 → UniRig → Masking AI → masked rigged GLB → WebAR overlay
+> 현재 기본 설정(`AUTO_PIPELINE_ON_FRONT_UPLOAD=true`)에서는 front 이미지 업로드 시 기존 front-image pipeline도 자동 트리거될 수 있다. 기본 업체 등록 폼은 업로드 후 별도로 `catalog-pipeline/run`을 호출하므로, 실제로는 두 경로가 함께 시작될 수 있다.
 
-아래 도식은 자동 생성 파이프라인을 설명하며, Launch 공식 사용자 경로는 이 파이프라인에 의존하지 않는다.
+- **수동 경로**: 사전 제작/검수된 GLB를 업로드해 의류 또는 variant에 연결
+- **자동 생성 경로**: VTON FLUX → Trellis.2 → UniRig → Masking AI → 사이즈별 GLB + VTON 이미지 저장
+
+아래 도식은 현재 활성 자동 생성 경로를 설명한다.
 
 ```
-자동 생성 에셋 파이프라인 (선형)
-    │ Launch 카탈로그는 이 파이프라인 결과 또는 사전 제작 GLB를 사용
+자동 생성 에셋 파이프라인 (카탈로그 고정모델)
     ↓
 업체 상품 등록 (관리 대시보드)
-    │ 상품 사진 업로드 (정면 필수 / 후면 선택, 디테일 선택)
-    │ 사이즈별 실측 치수 입력
+    │ 상품 사진 업로드 (현재 기본 UI는 이미지 타입 선택 없음, 업로드 파일이 모두 front로 등록됨)
+    │ 사이즈별 실측 치수 입력 (선택, 미입력 시 기본 M/L/XL 생성)
     ↓
-External VTON (외부 가상 시착 서비스)
-    │ 외부 VTON API 호출 → 콜백으로 시착 이미지 수신
-    │ 출력: 전신 시착 이미지 (의류가 착용된 상태)
+VTON FLUX (서버 고정 모델 착장 이미지 생성)
+    │ 고정 모델 이미지 + 의류 front 이미지 + 사이즈 차트 입력
+    │ 출력: 사이즈별 전신 착장 이미지
     ↓
-Image-to-3D 생성 (TRELLIS.2 4B, Google Colab + Gradio)
-    │ 입력: VTON 시착 이미지 1장 (주 shape 입력) + 후면 이미지 참조
+Image-to-3D 생성 (TRELLIS.2 4B, FastAPI+ngrok task API)
+    │ 입력: 사이즈별 VTON 시착 이미지 1장
     │ 출력: GLB with PBR (Albedo + Normal + Roughness + Metallic)
     │ [폴백] Hunyuan3D-2mini-Turbo — OBJ 형상만 출력 (품질 열위)
     ↓
@@ -40,21 +41,22 @@ Masking AI (상반신 마스킹)
     │ 출력: masked rigged GLB (의류 메쉬만 포함)
     │ QA: 마스킹 커버리지 ≥ 90%, 아티팩트 검사
     ↓
-gltf-transform (자동화)
-    │ Draco 압축 + KTX2 텍스처 + 최적화
+산출물 저장
+    │ `garment_generated_artifacts` upsert
+    │ garment.asset_status = ready / rigging_failed 동기화
     ↓
-최종 masked rigged GLB → CDN 서빙 → WebAR overlay
+사이즈별 GLB + VTON 이미지 → CDN/파일 서빙 → WebAR overlay
 ```
 
 **의류 에셋:**
 - **입력**: 업체가 업로드한 실제 상품 사진 (정면 필수 / 후면 선택, 디테일 선택, 단일 의류 사진만 허용)
-- **출력**: Draco 압축된 masked rigged GLB + KTX2 텍스처
+- **출력**: 검증된 masked rigged GLB + 사이즈별 VTON 이미지
 - **목표**: 모바일 기기에서 60fps 렌더링 가능한 경량 에셋, WebAR 오버레이로 사용자 위에 합성
 
 > 상태 분리 원칙:
-> - `asset_status`: 3D GLB 가용 상태
-> - `image_fit_status`: 2D 이미지 시착 가용 상태
-> 같은 `garment_images`를 공유하되 두 상태는 독립적으로 관리한다.
+> - `garments.asset_status`: 내부 8단계 상태 (`uploaded` ~ `ready`)
+> - `pipeline_jobs.public_status`: 작업 추적 상태 (`pending` / `processing` / `completed` / `failed`)
+> - `garment_generated_artifacts`: 사이즈별 `vton_image` / `glb` 산출물 메타데이터
 
 ---
 
@@ -65,26 +67,27 @@ gltf-transform (자동화)
 업체가 관리 대시보드에서 상품을 등록하는 단계이다.
 
 **상품 기본 정보 입력:**
-- 상품명, 카테고리(top/bottom/dress/outer/accessory), 소재, 핏, 브랜드
+- 현재 기본 업체 등록 UI: 상품명, 카테고리, 설명
+- 소재/외부 URL/썸네일/브랜드 범위 등 추가 메타데이터는 운영자 또는 API 경로에서 보강 가능
 
 **상품 이미지 업로드:**
 
 | 구분 | 이미지 타입 | 설명 |
 |------|-----------|------|
-| 필수 | 정면(front) | 1장 이상. 사람 착용샷 불가, 단일 의류 사진만 허용 |
-| 선택 | 후면(back) | 후면 이미지. 있으면 텍스처 품질 향상 |
-| 선택 | 디테일(detail) | 로고, 버튼, 지퍼, 프린트, 스티치 등 특징 부위 클로즈업 |
+| 현재 UI 기본값 | front | 현재 기본 업체 등록 UI는 모든 업로드 파일을 `front`로 등록 |
+| API/운영 경로 선택 입력 | back | 후면 이미지. 직접 API 호출 시 사용 가능 |
+| API/운영 경로 선택 입력 | detail | 로고, 버튼, 지퍼, 프린트, 스티치 등 특징 부위 클로즈업 |
 
 > 동일한 업로드 이미지는 다음 세 경로에서 공용 사용한다:
-> 1. 3D GLB 생성/검수 입력 (External VTON + Trellis.2)
-> 2. 2D Fashionpedia 속성 인식
-> 3. 프론트엔드 상품 상세/2D 보조 패널 미리보기
+> 1. 카탈로그 고정모델 VTON 입력
+> 2. 내부 `generate-3d` 폴백 입력 (`vton_fullbody` 없을 때 front 사용)
+> 3. 프론트엔드 상품 상세 미리보기
 
 **촬영 방식 권장:**
 - 플랫레이 또는 행거샷 기준, 의류가 프레임의 70% 이상을 차지하도록 촬영
 - 측면/다각도 이미지는 현재 공식 최소 입력 요구사항이 아니며, 품질 보조용 선택 입력으로만 취급
 
-**사이즈별 실측 치수 입력:**
+**사이즈별 실측 치수 입력(선택):**
 
 | 카테고리 | 필수 치수 항목 |
 |---------|---------------|
@@ -94,38 +97,40 @@ gltf-transform (자동화)
 | 아우터 (outer) | 어깨너비, 가슴단면, 총장, 소매길이 |
 | 액세서리 (accessory) | 해당 치수만 |
 
-**사이즈**: XS, S, M, L, XL, 2XL, FREE
+**사이즈**: XS, S, M, L, XL, XXL, 2XL, 3XL, FREE
 
-### Step 0.5: External VTON (가상 시착 이미지 생성)
+> 현재 기본 업체 등록 UI는 사이즈 입력 폼도, image_type 선택 UI도 제공하지 않는다. 운영/API 경로에서 sizes를 미리 등록하지 않으면 백엔드는 기본 `M/L/XL` 값을 생성하고, 업로드 파일은 모두 `front`로 취급된다.
 
-> **런타임**: 외부 VTON API 콜백 기반
+### Step 0.5: VTON FLUX (고정모델 착장 이미지 생성)
 
-업체가 업로드한 의류 이미지를 외부 VTON(Virtual Try-On) 서비스에 전달하여 **전신 시착 이미지**를 생성하는 전처리 단계이다.
-이전의 FLUX.2 Klein 9B + Qwen2.5-VL 기반 T-Pose 정규화 단계를 대체한다.
+> **런타임**: FastAPI + pyngrok HTTP task contract
+
+카탈로그 파이프라인은 업체가 업로드한 의류 이미지를 서버 고정 모델(남/여)과 결합해 **사이즈별 착장 이미지**를 생성한다.
+이 단계는 `POST /api/v1/garments/{id}/catalog-pipeline/run` 이후 백그라운드에서 시작되며, 시작 전 VTON/Trellis/UniRig/Masking 4개 서비스 헬스체크를 수행한다.
 
 | 항목 | 설명 |
 |------|------|
-| 목적 | 의류 사진 → 전신 시착 이미지 생성 (Trellis.2 3D 변환 입력용) |
-| 처리 방식 | 외부 VTON API 호출 → 콜백으로 결과 수신 |
-| 입력 | 단일 의류 사진 정면(front) 필수, 후면(back) 선택 |
-| 출력 | 전신 시착 이미지 (의류 착용 상태) |
-| 상태 추적 | 공개 상태값은 `pending` → `processing` → `ready` / `failed` 4단계만 사용. 세부 단계는 내부 trace로 관리 |
+| 목적 | 의류 사진 + 사이즈 정보(없으면 기본 M/L/XL) → 사이즈별 전신 착장 이미지 생성 |
+| 처리 방식 | `/analyze` + `/generate` 호출 후 결과 파일 저장 |
+| 입력 | 고정 모델 이미지, 의류 정면(front), 사이즈 정보 또는 fallback 기본 사이즈, fit_model_gender |
+| 출력 | 사이즈별 전신 착장 이미지 |
+| 상태 추적 | `pipeline_jobs.current_stage = vton`, `garments.asset_status = trellis_pending` |
 
 **파이프라인 흐름:**
 
 ```
-의류 원본 사진 (정면/후면)
+의류 원본 사진 + 사이즈 정보(선택)
     │
     ▼
-[Phase 1] External VTON API 호출
-    │ └── 의류 이미지 + 모델 이미지 전송
+[Phase 1] /analyze
+    │ └── 사이즈별 프롬프트 + 추천 사이즈 생성
     │
     ▼
-[Phase 2] VTON 콜백 수신
-    │ └── 전신 시착 이미지 수신 + 품질 검증
+[Phase 2] /generate (사이즈별 병렬)
+    │ └── 사이즈별 착장 이미지 생성 + artifact 저장
     │
     ▼
-전신 시착 이미지 (VTON 결과물)
+사이즈별 전신 시착 이미지
     │
     ▼
 [다음 단계] → Step 1: Image-to-3D + PBR 생성 (TRELLIS.2)
@@ -133,9 +138,9 @@ gltf-transform (자동화)
 
 **핵심 기술 결정사항:**
 
-1. **외부 VTON 위임**: 자체 T-Pose 정규화(FLUX.2) 대신 외부 VTON 서비스에 시착 이미지 생성을 위임하여 파이프라인 복잡도를 절감한다
-2. **콜백 기반 비동기 통합**: VTON API는 비동기 콜백으로 결과를 반환하며, 백엔드가 콜백을 수신하여 다음 파이프라인 단계를 트리거한다
-3. **풀바디 시착 이미지**: VTON 출력은 전신(full-body) 시착 이미지이므로, 이후 Masking AI 단계에서 의류 영역만 분리한다
+1. **고정 모델 기준**: 남/여 기본 모델 사진과 키/몸무게 파라미터를 설정으로 관리한다.
+2. **사이즈별 병렬 생성**: VTON 출력은 size별로 저장되며, 이후 GLB도 size별로 생성된다.
+3. **재시도 시 skip**: 기존 VTON/Trellis/UniRig 결과 파일이 존재하면 해당 단계는 건너뛴다.
 
 ---
 
@@ -144,10 +149,10 @@ gltf-transform (자동화)
 | 항목 | 설명 |
 |------|------|
 | 생성 방식 | GPU pipeline 기반 TRELLIS.2 Image-to-3D |
-| 입력 | cutout/RGBA 단일 이미지 1장. **Step 0.5의 VTON 시착 이미지**를 주 shape 입력으로 사용하고, 후면 이미지는 texture/QA 참조로 유지 |
+| 입력 | cutout/RGBA 단일 이미지 1장. **Step 0.5의 VTON 시착 이미지**를 주 shape 입력으로 사용한다 |
 | 출력 포맷 | GLB with PBR (Albedo + Normal + Roughness + Metallic). 폴백 경로에서는 OBJ 메쉬 형상만 허용 |
-| 처리 방식 | Launch 공식 사용자 경로에는 미노출. Post-Launch/internal async job 또는 운영자 트리거 파이프라인 |
-| 상태 추적 | 공개 상태값은 `processing` → `ready` / `failed`만 사용 |
+| 처리 방식 | 카탈로그 파이프라인의 활성 단계. FastAPI가 task 제출/폴링/다운로드를 담당 |
+| 상태 추적 | `pipeline_jobs.current_stage = trellis`, `public_status = processing` |
 
 > **기본 모델**: TRELLIS.2 4B (Microsoft, MIT)
 >
@@ -157,13 +162,13 @@ gltf-transform (자동화)
 > | 파이프라인 | `Trellis2ImageTo3DPipeline` |
 > | VRAM | 24GB+ (A100 권장) |
 > | CUDA 확장 | nvdiffrast, CuMesh, FlexGEMM, o-voxel, spconv 필수 빌드 |
-> | 서빙 형태 | Google Colab A100 + Gradio endpoint |
+> | 서빙 형태 | Google Colab A100 + FastAPI+ngrok (`/generate`) |
 > | 기본 출력 | GLB with PBR (Albedo + Normal + Roughness + Metallic) |
 > | 추론 속도 | 요청당 수십 초 단위 (A100급 기준) |
 >
 > TRELLIS.2는 풀 PBR(Albedo + Normal + Roughness + Metallic)을 포함한 GLB를 직접 생성하며,
 > 열린 표면(open surface)을 O-Voxel로 네이티브 처리하여 의류 메쉬에 유리하다.
-> MVP에서는 이를 Google Colab Gradio endpoint로 서빙하고, 백엔드가 동일 요청 안에서 결과 GLB를 수신·저장한다.
+> 현재는 FastAPI+ngrok task API를 우선 사용하고, 결과 파일은 백엔드가 다운로드 후 `garment_generated_artifacts`에 저장한다.
 >
 > **폴백 모델**: Hunyuan3D-2mini-Turbo (Tencent) — 품질 열위, TRELLIS.2 장애 시 대안
 >
@@ -279,14 +284,17 @@ UniRig 실행
 **실패 처리:**
 - 마스킹 커버리지 미달 (< 90%): 임계값 완화 후 1회 재시도 → 재실패 시 수동 검토 큐
 - 스켈레톤 손상: 마스킹 전 GLB로 롤백 + 수동 마스킹 큐 등록
-- 전체 실패 시 `asset_status` = `failed` + 운영자 알림
+- 전체 실패 시 `pipeline_jobs.public_status` = `failed`, `garments.asset_status` = `rigging_failed` + 운영자 알림
 
 **저장 규칙:**
 - 마스킹 전 rigged GLB: `assets/intermediate/{garment_id}/rigged.glb` (디버깅용 보존)
-- 마스킹 후 최종 GLB: `assets/optimized/garments/{garment_id}/{variant_id}.glb`
+- 마스킹 후 최종 GLB: `CATALOG_GENERATED_DIR/{garment_id}/{garment_size_id}/final_{size}.glb`
 - 마스킹 메타데이터: QA 결과, 커버리지 비율, 처리 시간을 내부 trace에 기록
 
-### Step 3: 에셋 최적화
+### Step 3: 후속/수동 에셋 최적화 참고
+
+> 현재 코드의 활성 카탈로그 파이프라인은 `VTON → Trellis → UniRig → Masking`까지만 수행하고 `final.glb`를 저장한다.
+> 아래 `gltf-transform` 예시는 운영 경로가 아니라 후속 또는 수동 최적화 참고안이다.
 
 #### gltf-transform: GLB 변환 + Draco 메쉬 압축
 ```bash
@@ -328,21 +336,22 @@ npx gltf-transform inspect output.glb
 
 ### 에셋 생성 실패 복구 전략
 
-각 단계별 실패 시 공개 `asset_status`는 `processing` 또는 `failed`로 유지하고, 세부 단계명은 내부 trace 필드에서 관리한다.
+각 단계별 실패 시 `pipeline_jobs.public_status`와 `garments.asset_status`를 함께 본다. 작업 자체가 계속 진행 중이면 `public_status=processing`, 최종 실패면 `public_status=failed`이며, 의류 레코드는 보통 `trellis_pending`/`rigging_in_progress` 또는 최종 `rigging_failed`로 남는다.
 
-| 단계 | 실패 유형 | 공개 asset_status | 복구 전략 | 재시도 |
-|------|----------|-------------------|----------|--------|
+| 단계 | 실패 유형 | 작업 상태 | 복구 전략 | 재시도 |
+|------|----------|----------|----------|--------|
 | Step 0.5 (VTON) | VTON API 오류 / 타임아웃 | `failed` | VTON API 재호출 → 재실패 시 수동 검토 | 최대 2회 |
-| Step 1 (TRELLIS.2) | GPU OOM / 추론 실패 | `failed` | 해상도 512^3로 다운그레이드 재시도 → 재실패 시 수동 검토 | 최대 2회 |
+| Step 1 (TRELLIS.2) | GPU OOM / 추론 실패 | `failed` | 해상도/파라미터 조정 후 재시도 → 재실패 시 수동 검토 | 최대 2회 |
 | Step 1 (TRELLIS.2) | 입력 이미지 품질 부족 | `failed` | 업체에 재업로드 요청 (구체적 가이드라인 안내) | -- |
 | Step 2 (리토폴로지) | 메쉬 방향 오류 | `processing` | `Recalculate Outside` 자동 적용 후 재시도 | 자동 1회 |
 | Step 2 (UniRig 리깅) | UniRig 추론 실패 | `processing` | 재시도 (최대 2회) → 재실패 시 수동 검토 큐 | 최대 2회 |
 | Step 2 (Masking AI) | 마스킹 커버리지 미달 | `processing` | 임계값 완화 후 재시도 → 재실패 시 수동 검토 큐 | 자동 1회 |
 | Step 2 (Masking AI) | 스켈레톤 손상 | `processing` | 마스킹 전 GLB로 롤백 + 수동 마스킹 큐 등록 | -- |
-| Step 3 (압축) | gltf-transform 오류 | `processing` | 압축 없이 원본 GLB 서빙 (임시) + 수동 재처리 큐 | -- |
 | 전체 | 30분 타임아웃 | `failed` | 운영자 알림 + 수동 재시도 버튼 | 수동 |
 
-> **공개 상태 전이**: `pending` → `processing` → `ready` | `failed`
+> **상태 전이**:
+> - 작업 상태: `pipeline_jobs.public_status = pending → processing → completed | failed`
+> - 의류 상태: `garments.asset_status = uploaded → trellis_pending → ... → ready | rigging_failed`
 
 ---
 

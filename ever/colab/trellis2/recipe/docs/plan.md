@@ -15,7 +15,7 @@ Core inference bring-up (single image -> 3D latent/mesh)을 최우선 목표로 
 - Pre-cutout RGBA input (BiRefNet/rembg 의존성 제거)
 
 **Out of scope**
-- Gradio UI (`app.py`)
+- legacy Gradio UI (`app.py`) 직접 포팅
 - Video rendering
 - GLB export (후순위, native ext 전부 성공 시에만)
 - `example.py` full pipeline

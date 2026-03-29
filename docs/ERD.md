@@ -1,14 +1,26 @@
 # 데이터베이스 스키마 설계 (ERD)
 
 > Ever v2 WebAR — PostgreSQL 16 데이터베이스 스키마
-> **문서 버전**: 4.0
-> **최종 갱신**: 2026-03-27
-> **변경 사유**: v3.5 → v4.0 Full-Body VTON 파이프라인 정합 (generated_avatars 테이블 삭제, body_presets taxonomy 재정의, garment_images VTON 타입 통합, fitting_sessions body_preset_id/body_profile_id/measurement_id FK 유지, body_measurements/fit_evaluations ORM 활성, 2D 이미지 시착 테이블 아카이브)
+> **문서 버전**: 4.1
+> **최종 갱신**: 2026-03-29
+> **변경 사유**: 카탈로그 고정모델 파이프라인 정합 (`garment_generated_artifacts`, `garments.fit_model_gender`, `pipeline_jobs.catalog_fixed_model_vton`, fitting_sessions retention 필드 제거 반영)
 > **스키마 권위 문서**: Launch MVP 기준 DB 단일 진실원본
 
 ---
 
 ## 0. 변경 이력
+
+### v4.0 → v4.1 변경 이력 (카탈로그 고정모델 파이프라인)
+
+| 항목 | v4.0 (이전) | v4.1 (현재) | 사유 |
+|------|------------|------------|------|
+| garments.fit_model_gender | 미존재 | **추가 (nullable)** | 카탈로그 고정모델 파이프라인에서 남/여 기본 모델 선택 |
+| garment_generated_artifacts | 미존재 | **추가** | 사이즈별 VTON 이미지/GLB 산출물 저장 |
+| pipeline_jobs.pipeline_kind | `catalog_3d`, `personal_vton` | + `catalog_fixed_model_vton` | 카탈로그 고정모델 파이프라인 작업 추적 |
+| garments.asset_status | 문서상 4단계 상태 | **실제 8단계 내부 상태로 정합** | `uploaded ~ ready` 상태를 코드/DB CHECK에 맞춤 |
+| fitting_session_artifacts | 잔존 가능성 | **삭제** | Phase 8 개인화 파이프라인 제거 |
+| fitting_sessions.viewer_token_hash | 잔존 가능성 | **삭제** | Phase 8 retention/viewer token 제거 |
+| fitting_sessions.retention_expires_at | 잔존 가능성 | **삭제** | Phase 8 retention 제거 |
 
 ### v3.5 → v4.0 변경 이력 (Full-Body VTON 파이프라인 정합)
 
@@ -65,15 +77,10 @@
 | 문서 상태 | 마이그레이션 순서 섹션에 merge conflict 흔적 존재 | 충돌 제거 및 최종 순서 확정 | 구현 계약 문서 신뢰성 회복 |
 | 문서 운영 | 암묵적 권위 문서 | Launch MVP DB 단일 진실원본 명시 | API/설계 문서와의 역할 구분 명확화 |
 
-### ⚠️ 백엔드 ORM 구현 현황 (2026-03-27 기준)
+### 백엔드 ORM/Alembic 구현 현황 (2026-03-29 기준)
 
-> **ERD v4.0 Core MVP 15개 테이블 중 3개만 ORM 구현 완료** (users, garments, garment_sizes — v1 수준).
-> 나머지 12개 Core MVP 테이블 미구현. PK 타입도 ORM `int` vs ERD `UUID`로 불일치.
-> Alembic 마이그레이션 생성 시 아래 우선순위로 진행:
-> 1. users (UUID PK + role/brand_id 추가) → 2. user_credentials → 3. brands
-> → 4. garments (brand_id FK, image_fit_status 삭제) → 5. garment_images (vton_fullbody) → 6. garment_sizes → 7. garment_variants
-> → 8. fitting_sessions (간소화) → 9. 나머지 (favorites, sdk_configs, refresh_tokens 등)
-> body_presets는 ACTIVE (taxonomy 재정의), body_measurements/fit_evaluations는 ACTIVE, generated_avatars는 삭제.
+> 현재 문서의 핵심 테이블은 SQLAlchemy ORM과 Alembic 마이그레이션 기준으로 정합화되어 있다.
+> 스키마 단일 진실원본은 `ever/backend/app/models/*`와 `ever/backend/alembic/versions/*`이다.
 
 ### v3.0 → v3.1 변경 이력
 
@@ -114,6 +121,10 @@
 ```
 brands ──< garments ──< garment_images
                │
+               ├──< pipeline_jobs
+               │
+               ├──< garment_generated_artifacts >── garment_sizes
+               │
                ├──< garment_sizes ──< garment_variants     (3D 전용)
                │
                └──< garment_tags >── tags
@@ -146,6 +157,8 @@ generated_avatars
 **Core MVP (v4.0)**:
 - `brands` → `garments` (1:N) — 브랜드가 의류를 등록
 - `garments` → `garment_images` (1:N) — 의류 다각도 이미지 + VTON 합성 결과
+- `garments` → `pipeline_jobs` (1:N) — 내부 파이프라인 작업 상태 추적
+- `garments` + `garment_sizes` → `garment_generated_artifacts` — 카탈로그 고정모델 산출물(VTON 이미지, GLB)
 - `garments` → `garment_sizes` (1:N) — 의류별 사이즈·핏 치수 (**정규화 핵심**)
 - `garment_sizes` → `garment_variants` (1:N) — 같은 사이즈에 색상·패턴 변형 (**Composite FK**: 같은 garment 소속 강제)
 - `garments` → `garment_tags` → `tags` (N:M) — 의류 태그
@@ -364,19 +377,26 @@ CREATE TABLE refresh_tokens (
 | material | VARCHAR(100) | - | 소재 (FR-004-01: 이름/카테고리/소재/핏/브랜드) |
 | price | NUMERIC(10,2) | - | 표시 가격 (FR-003-04, 결제 미포함 — 디스플레이 전용) |
 | external_url | VARCHAR(500) | - | 외부 쇼핑몰 상품 페이지 URL (딥링크) |
+| occlusion_hint | VARCHAR(30) | CHECK, NULL | 전경 복원 힌트 (`none`, `upper_body`, `hooded_outer`, `headwear`, `accessory`) |
 | thumbnail_url | VARCHAR(500) | - | 썸네일 이미지 URL |
 | model_url | VARCHAR(500) | - | 기본 3D 모델 URL (glTF/GLB, 에셋 생성 완료 후 설정) |
-| asset_status | VARCHAR(20) | NOT NULL, DEFAULT 'pending', CHECK | 3D 에셋 생성 상태 |
+| asset_status | VARCHAR(30) | NOT NULL, DEFAULT 'uploaded', CHECK | 3D 에셋 생성 내부 상태 |
 | asset_error_message | TEXT | - | 3D 에셋 생성 실패 사유 |
-| is_active | BOOLEAN | NOT NULL, DEFAULT TRUE | 활성화 여부 (소프트 삭제용) |
+| fit_model_gender | VARCHAR(10) | NULL | 카탈로그 고정모델 성별 (`male` / `female`) |
+| pipeline_retry_count | INTEGER | NOT NULL, DEFAULT 0 | 파이프라인 재시도 횟수 |
+| is_active | BOOLEAN | NOT NULL, DEFAULT TRUE | 활성화 여부 플래그 |
 | created_at | TIMESTAMPTZ | DEFAULT NOW() | 생성 일시 |
 | updated_at | TIMESTAMPTZ | DEFAULT NOW() | 수정 일시 |
 
-`asset_status` 상태 (API 명세 일치):
-- `pending`: 이미지만 업로드됨, 3D 미생성
-- `processing`: 에셋 처리 중
-- `ready`: 3D 에셋 준비 완료
-- `failed`: 생성 실패 (asset_error_message에 원인 저장)
+`asset_status` 상태:
+- `uploaded`: 이미지 업로드만 완료, 파이프라인 미시작
+- `trellis_pending`: Trellis 이전 단계 대기 또는 catalog job 수락 직후
+- `trellis_complete`: Trellis 완료
+- `rigging_pending`: UniRig 대기
+- `rigging_in_progress`: UniRig/Masking 진행 중
+- `rigging_complete`: 리깅 완료 후 후속 처리 중
+- `rigging_failed`: 파이프라인 실패
+- `ready`: 최종 GLB 준비 완료
 
 ```sql
 CREATE TABLE garments (
@@ -390,16 +410,31 @@ CREATE TABLE garments (
     material VARCHAR(100),
     price NUMERIC(10,2) CHECK (price IS NULL OR price >= 0),
     external_url VARCHAR(500),
+    occlusion_hint VARCHAR(30),
     thumbnail_url VARCHAR(500),
     model_url VARCHAR(500),
-    asset_status VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (
-        asset_status IN ('pending', 'processing', 'ready', 'failed')
+    asset_status VARCHAR(30) NOT NULL DEFAULT 'uploaded' CHECK (
+        asset_status IN (
+            'uploaded', 'trellis_pending', 'trellis_complete',
+            'rigging_pending', 'rigging_in_progress', 'rigging_complete',
+            'rigging_failed', 'ready'
+        )
     ),
     asset_error_message TEXT,
+    fit_model_gender VARCHAR(10),
+    pipeline_retry_count INTEGER NOT NULL DEFAULT 0,
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
     created_at TIMESTAMPTZ DEFAULT NOW(),
     updated_at TIMESTAMPTZ DEFAULT NOW(),
-    CONSTRAINT chk_garments_failed_error CHECK (asset_status <> 'failed' OR asset_error_message IS NOT NULL)
+    CONSTRAINT chk_garments_failed_error CHECK (
+        asset_status <> 'rigging_failed' OR asset_error_message IS NOT NULL
+    ),
+    CONSTRAINT chk_garments_occlusion_hint CHECK (
+        occlusion_hint IS NULL OR occlusion_hint IN (
+            'none', 'upper_body', 'hooded_outer', 'headwear', 'accessory'
+        )
+    ),
+    CONSTRAINT chk_garments_pipeline_retry_count CHECK (pipeline_retry_count >= 0)
 );
 ```
 
@@ -433,6 +468,108 @@ CREATE TABLE garment_images (
     is_primary BOOLEAN NOT NULL DEFAULT FALSE,
     created_at TIMESTAMPTZ DEFAULT NOW(),
     updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+```
+
+---
+
+### pipeline_jobs — 파이프라인 작업 추적
+
+> 카탈로그 고정모델 파이프라인과 내부 파이프라인의 단계별 진행 상황을 추적한다.
+
+| 컬럼 | 타입 | 제약조건 | 설명 |
+|------|------|----------|------|
+| id | UUID | PK | 작업 고유 ID |
+| subject_type | VARCHAR(30) | NOT NULL, CHECK | `garment` 또는 `fitting_session` |
+| subject_id | UUID | NOT NULL | 대상 엔티티 ID |
+| pipeline_kind | VARCHAR(30) | NOT NULL, CHECK | `catalog_3d`, `personal_vton`, `catalog_fixed_model_vton` |
+| public_status | VARCHAR(30) | NOT NULL, DEFAULT `pending` | 외부 노출 상태 (`pending`, `processing`, `completed`, `failed`) |
+| current_stage | VARCHAR(30) | NOT NULL, CHECK | `vton`, `trellis`, `unirig`, `masking` |
+| current_stage_status | VARCHAR(30) | NOT NULL, CHECK | `pending`, `running`, `completed`, `failed` |
+| external_task_id | VARCHAR(200) | NULL | 외부 GPU task ID |
+| external_service_instance_id | VARCHAR(200) | NULL | GPU 서비스 인스턴스 ID |
+| attempt_count | INTEGER | NOT NULL, DEFAULT 0 | 실패/재시도 횟수 |
+| input_manifest | JSON | NULL | 입력 메타데이터 |
+| output_manifest | JSON | NULL | 결과 메타데이터 |
+| error_detail | TEXT | NULL | 실패 상세 메시지 |
+| created_at | TIMESTAMPTZ | DEFAULT NOW() | 생성 일시 |
+| updated_at | TIMESTAMPTZ | DEFAULT NOW() | 수정 일시 |
+| finished_at | TIMESTAMPTZ | NULL | 종료 일시 |
+
+```sql
+CREATE TABLE pipeline_jobs (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    subject_type VARCHAR(30) NOT NULL CHECK (
+        subject_type IN ('garment', 'fitting_session')
+    ),
+    subject_id UUID NOT NULL,
+    pipeline_kind VARCHAR(30) NOT NULL CHECK (
+        pipeline_kind IN ('catalog_3d', 'personal_vton', 'catalog_fixed_model_vton')
+    ),
+    public_status VARCHAR(30) NOT NULL DEFAULT 'pending',
+    current_stage VARCHAR(30) NOT NULL CHECK (
+        current_stage IN ('vton', 'trellis', 'unirig', 'masking')
+    ),
+    current_stage_status VARCHAR(30) NOT NULL CHECK (
+        current_stage_status IN ('pending', 'running', 'completed', 'failed')
+    ),
+    external_task_id VARCHAR(200),
+    external_service_instance_id VARCHAR(200),
+    attempt_count INTEGER NOT NULL DEFAULT 0 CHECK (attempt_count >= 0),
+    input_manifest JSON,
+    output_manifest JSON,
+    error_detail TEXT,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
+    finished_at TIMESTAMPTZ
+);
+
+CREATE INDEX ix_pipeline_jobs_subject ON pipeline_jobs(subject_type, subject_id);
+CREATE INDEX ix_pipeline_jobs_public_status ON pipeline_jobs(public_status);
+```
+
+---
+
+### garment_generated_artifacts — 카탈로그 파이프라인 산출물
+
+> 카탈로그 고정모델 파이프라인이 생성한 사이즈별 VTON 이미지와 최종 GLB를 저장한다.
+
+| 컬럼 | 타입 | 제약조건 | 설명 |
+|------|------|----------|------|
+| id | UUID | PK | 산출물 고유 ID |
+| garment_id | UUID | FK → garments(id), NOT NULL | 의류 ID |
+| garment_size_id | UUID | FK → garment_sizes(id), NOT NULL | 사이즈 ID |
+| pipeline_job_id | UUID | FK → pipeline_jobs(id), NULL | 생성 작업 ID |
+| artifact_type | VARCHAR(30) | NOT NULL, CHECK | `vton_image` 또는 `glb` |
+| model_gender | VARCHAR(10) | NOT NULL | 고정 모델 성별 |
+| relative_path | TEXT | NOT NULL | `CATALOG_GENERATED_DIR` 기준 상대 경로 |
+| media_type | VARCHAR(100) | NOT NULL | MIME 타입 |
+| file_name | VARCHAR(255) | NOT NULL | 파일명 |
+| size_bytes | INTEGER | NOT NULL, DEFAULT 0 | 파일 크기 |
+| metadata_json | JSON | NULL | 추가 메타데이터 |
+| created_at | TIMESTAMPTZ | DEFAULT NOW() | 생성 일시 |
+| updated_at | TIMESTAMPTZ | DEFAULT NOW() | 수정 일시 |
+
+```sql
+CREATE TABLE garment_generated_artifacts (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    garment_id UUID NOT NULL REFERENCES garments(id) ON DELETE CASCADE,
+    garment_size_id UUID NOT NULL REFERENCES garment_sizes(id) ON DELETE CASCADE,
+    pipeline_job_id UUID REFERENCES pipeline_jobs(id) ON DELETE SET NULL,
+    artifact_type VARCHAR(30) NOT NULL CHECK (
+        artifact_type IN ('vton_image', 'glb')
+    ),
+    model_gender VARCHAR(10) NOT NULL,
+    relative_path TEXT NOT NULL,
+    media_type VARCHAR(100) NOT NULL,
+    file_name VARCHAR(255) NOT NULL,
+    size_bytes INTEGER NOT NULL DEFAULT 0,
+    metadata_json JSON,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
+    CONSTRAINT uq_gga_garment_size_type UNIQUE (
+        garment_id, garment_size_id, artifact_type
+    )
 );
 ```
 
@@ -760,6 +897,7 @@ CREATE TABLE sdk_configs (
 > **v4.0 현황**: body_preset_id, body_profile_id, measurement_id FK가 유지된다.
 > generated_avatar_id FK만 삭제되었다 (generated_avatars 테이블 삭제에 따름).
 > body_data_consent/body_data_consented_at/depth_distance_m 컬럼도 유지된다.
+> `viewer_token_hash`, `retention_expires_at` 컬럼과 `fitting_session_artifacts` 테이블은 Phase 8 제거와 함께 삭제되었다.
 
 ```sql
 CREATE TABLE fitting_sessions (
@@ -1447,10 +1585,13 @@ erDiagram
         VARCHAR material
         NUMERIC price
         VARCHAR external_url
+        VARCHAR occlusion_hint
         VARCHAR thumbnail_url
         VARCHAR model_url
-        VARCHAR asset_status "NOT NULL DEFAULT 'pending'"
+        VARCHAR asset_status "NOT NULL DEFAULT 'uploaded'"
         TEXT asset_error_message
+        VARCHAR fit_model_gender
+        INTEGER pipeline_retry_count "NOT NULL DEFAULT 0"
         BOOLEAN is_active "NOT NULL DEFAULT TRUE"
         TIMESTAMPTZ created_at
         TIMESTAMPTZ updated_at
@@ -1463,6 +1604,41 @@ erDiagram
         VARCHAR image_type "NOT NULL"
         INTEGER sort_order "NOT NULL DEFAULT 0"
         BOOLEAN is_primary "NOT NULL DEFAULT FALSE"
+        TIMESTAMPTZ created_at
+        TIMESTAMPTZ updated_at
+    }
+
+    pipeline_jobs {
+        UUID id PK
+        VARCHAR subject_type "NOT NULL"
+        UUID subject_id "NOT NULL"
+        VARCHAR pipeline_kind "NOT NULL"
+        VARCHAR public_status "NOT NULL DEFAULT 'pending'"
+        VARCHAR current_stage "NOT NULL"
+        VARCHAR current_stage_status "NOT NULL"
+        VARCHAR external_task_id
+        VARCHAR external_service_instance_id
+        INTEGER attempt_count "NOT NULL DEFAULT 0"
+        JSON input_manifest
+        JSON output_manifest
+        TEXT error_detail
+        TIMESTAMPTZ created_at
+        TIMESTAMPTZ updated_at
+        TIMESTAMPTZ finished_at
+    }
+
+    garment_generated_artifacts {
+        UUID id PK
+        UUID garment_id FK "NOT NULL"
+        UUID garment_size_id FK "NOT NULL"
+        UUID pipeline_job_id FK
+        VARCHAR artifact_type "NOT NULL"
+        VARCHAR model_gender "NOT NULL"
+        TEXT relative_path "NOT NULL"
+        VARCHAR media_type "NOT NULL"
+        VARCHAR file_name "NOT NULL"
+        INTEGER size_bytes "NOT NULL DEFAULT 0"
+        JSON metadata_json
         TIMESTAMPTZ created_at
         TIMESTAMPTZ updated_at
     }
@@ -1681,8 +1857,12 @@ erDiagram
     brands ||--o{ sdk_configs : "SDK 설정"
 
     garments ||--o{ garment_images : "이미지 보유"
+    garments ||--o{ pipeline_jobs : "파이프라인 작업"
     garments ||--o{ garment_sizes : "사이즈 정의"
+    garments ||--o{ garment_generated_artifacts : "카탈로그 산출물"
     garment_sizes ||--o{ garment_variants : "색상 변형"
+    garment_sizes ||--o{ garment_generated_artifacts : "사이즈 산출물"
+    pipeline_jobs ||--o{ garment_generated_artifacts : "생성 작업"
 
     garments ||--o{ garment_tags : "태그 부여"
     tags ||--o{ garment_tags : "태그 대상"
@@ -1794,7 +1974,7 @@ Alembic 마이그레이션 실행 순서 (v4.0 기준):
 
 > API 계층에서의 호환성 가이드. `garment_sizes` 분리 후 API 응답은 JOIN으로 조합한다.
 
-### 의류 변형 목록 조회 (GET /api/v1/garments/{id}/variants)
+### 의류 변형 목록 조회 (GET /api/v1/garment/{id}/variants)
 
 ```sql
 -- API 응답에서 variant + size 정보를 조합하여 반환
@@ -1829,45 +2009,13 @@ ORDER BY gs.size_label;
 
 ---
 
-## 8. 현재 ORM 구현 상태 (2026-03-10 기준)
+## 8. 구현 상태 메모 (2026-03-29 기준)
 
-> **ERD v4.0은 목표 설계이며, 백엔드 ORM은 v1 수준의 초기 스캐폴딩 상태이다.**
-> 아래 표는 ERD v4.0 Core MVP 테이블과 실제 ORM 모델(`backend/app/models/`)의 괴리를 정리한다.
+현재 핵심 스키마는 SQLAlchemy ORM과 Alembic 마이그레이션으로 실제 구현되어 있다.
 
-| ERD v4.0 테이블 | ORM 파일 | 구현 상태 | 주요 차이 |
-|--------------|---------|----------|----------|
-| users | user.py `User` | ⚠️ v1 | `int` PK (ERD: UUID), `hashed_password` 직접 포함 (ERD: user_credentials 분리), role/brand_id/is_active 없음 |
-| user_credentials | — | ❌ 미구현 | ERD v3에서 추가된 인증 분리 테이블 |
-| user_oauth_accounts | — | ❌ 미구현 | OAuth 연동 |
-| user_body_profiles | — | ❌ 미구현 | 사용자 신체 프로필 (좌우 분리 치수 포함) |
-| brands | — | ❌ 미구현 | garments.brand가 VARCHAR(100), FK 관계 아님 |
-| garments | garment.py `Garment` | ⚠️ v1 | `int` PK, `brand` VARCHAR, material/price/asset_status/is_active 없음 |
-| garment_images | — | ❌ 미구현 | 상품 이미지 다각도 (vton_fullbody 타입 포함) |
-| garment_sizes | garment.py `GarmentSize` | ⚠️ v1 | `label` vs ERD `size_label`, fit_type DEPRECATED, sleeve_length/inseam/rise/thigh/hem 없음 |
-| garment_variants | — | ❌ 미구현 | 색상·패턴·3D 모델 변형 |
-| tags, garment_tags | — | ❌ 미구현 | 태그 시스템 |
-| favorites | — | ❌ 미구현 | 즐겨찾기 |
-| fitting_sessions | — | ❌ 미구현 | 피팅 세션 (v4.0 간소화) |
-| refresh_tokens | — | ❌ 미구현 | JWT 리프레시 토큰 |
-| sdk_configs | — | ❌ 미구현 | SDK 설정 |
-| body_presets | body_preset.py `BodyPreset` | ✅ ACTIVE | taxonomy 기반 시드 프리셋 (preset_id, base_gender, size_band, upper_body_silhouette, torso_or_pelvis_profile + 9 측정 차원) |
-| body_measurements | body_measurement.py `BodyMeasurement` | ✅ ACTIVE | 세션 기반 신체 측정 저장. API 라우터 구현됨 |
-| fit_evaluations | ORM 활성 | ✅ ACTIVE (ORM only) | ORM 활성 상태이나 전용 API 라우터 미구현 |
-| ~~generated_avatars~~ | — | 삭제 (v4.0) | Full-Body VTON으로 대체 |
-| ~~garment_attributes~~ | — | Archived (v4.0) | 2D 시착이 VTON으로 통합 |
-| ~~image_fitting_sessions~~ | — | Archived (v4.0) | 2D 시착이 VTON으로 통합 |
-| ~~image_fit_analyses~~ | — | Archived (v4.0) | 2D 시착이 VTON으로 통합 |
+- 권위 소스: `ever/backend/app/models/*`, `ever/backend/alembic/versions/*`
+- 실제 구현됨: users, user_credentials, user_oauth_accounts, brands, garments, garment_images, garment_sizes, garment_variants, tags, garment_tags, favorites, user_body_profiles, body_presets, fitting_sessions, body_measurements, fit_evaluations(ORM), refresh_tokens, sdk_configs, pipeline_jobs, garment_generated_artifacts
+- 삭제됨: generated_avatars, fitting_session_artifacts, fitting_sessions.viewer_token_hash, fitting_sessions.retention_expires_at
+- Archived 문서 전용 개념: garment_attributes, image_fitting_sessions, image_fit_analyses
 
-### 구현 현황 요약
-
-- **Core MVP 테이블**: 18개 (users, user_credentials, user_oauth_accounts, brands, garments, garment_images, garment_sizes, garment_variants, tags, garment_tags, favorites, user_body_profiles, body_presets, fitting_sessions, body_measurements, fit_evaluations, refresh_tokens, sdk_configs)
-- **Archived 테이블**: 4개 (generated_avatars, garment_attributes, image_fitting_sessions, image_fit_analyses)
-- **PK 타입 불일치**: ORM `int` → ERD `UUID` 전환 필요 (초기 단계에서 진행 시 비용 최소)
-
-### 마이그레이션 권장 순서
-
-1. `users` (UUID PK + user_credentials 분리) → `brands`
-2. `garments` (brand_id FK + asset_status, image_fit_status 삭제) → `garment_sizes` (size_label primary, fit_type DEPRECATED) → `garment_variants`
-3. `body_presets` (taxonomy 시드) → `fitting_sessions` (body_preset_id/body_profile_id/measurement_id FK 유지)
-4. `body_measurements` → `fit_evaluations`
-5. 나머지: refresh_tokens, user_body_profiles, garment_images (vton_fullbody), tags, favorites, sdk_configs
+> 이 문서와 실제 코드가 충돌할 경우 항상 Alembic + ORM 구현을 우선한다.

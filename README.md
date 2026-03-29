@@ -23,8 +23,8 @@
 
 ## 0. 에셋 파이프라인 문서
 
-현재 3D 에셋 파이프라인은 Trellis (3D 생성) + UniRig (리깅) + Masking (상체 마스크) 으로 구성된다.
-파이프라인 상세는 `ever/backend/` 소스 코드 및 `docs/garment-workflow` 브랜치를 참고한다.
+현재 E-VER v2의 대표 자동 에셋 파이프라인은 `VTON → Trellis → UniRig → Masking`이다.
+다만 현재 설정 기본값에서는 front 이미지 업로드 시 기존 front-image pipeline이 자동 트리거될 수 있고, 업체 등록 폼은 별도로 `POST /api/v1/garments/{id}/catalog-pipeline/run`도 호출한다. 상세 계약은 `docs/API_SPECIFICATION.md`, `docs/ASSET_PIPELINE.md`, `docs/ERD.md`를 기준으로 한다.
 
 ---
 

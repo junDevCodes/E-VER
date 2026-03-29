@@ -47,4 +47,4 @@ Solution: condacolab isolated conda environment (proven pattern from trellis2)
 5. Cell E: Download HuggingFace checkpoints
 6. Cell F: Upload GLB + 3-step pipeline (skeleton -> skin -> merge)
 7. Cell G: Verify rigged GLB + download
-8. Cell H: Gradio endpoint
+8. Cell H: FastAPI + pyngrok task endpoint (legacy Gradio out of scope)

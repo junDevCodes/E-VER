@@ -39,8 +39,8 @@ GET /health
 ```
 
 **핵심 필드:**
-- `service_instance_id`: 노트북 재시작 감지용. Backend가 이전 task poll 중 이 값이 바뀌면 "노트북 재시작"으로 판단하고 stage를 재제출한다.
-- `model_ready`: 모델 로딩 완료 전에는 `false`. Backend는 `true`일 때만 task를 제출한다.
+- `service_instance_id`: 노트북 재시작 감지용. Backend는 poll 중 이 값이 바뀌면 현재 stage를 실패로 간주하고 예외를 발생시킨다. 재제출 여부는 상위 오케스트레이터가 결정한다.
+- `model_ready`: 모델 로딩 완료 전에는 `false`. Backend는 `false`일 때만 거부하며, 필드가 아예 없으면 `status == ok`인 legacy 응답으로 간주하고 통과시킨다.
 
 ---
 
@@ -109,6 +109,10 @@ GET /tasks/{task_id}/result
 
 VTON 호환 alias: `GET /tasks/{task_id}/image` (JPEG 결과)
 
+추가 호환 규칙:
+- Backend는 task 상태 응답의 `result.download_url`을 우선 사용한다.
+- legacy VTON 응답이 `image_url`만 반환해도 download path fallback으로 허용한다.
+
 ---
 
 ## 6. 동기 엔드포인트 (VTON 전용)
@@ -161,11 +165,11 @@ public_url = ngrok.connect(
 
 Backend(`colab_api.py`)가 이 계약을 사용할 때:
 
-1. **Health check first**: task 제출 전 `/health`로 `model_ready == true` 확인
+1. **Health check first**: task 제출 전 `/health` 확인. `model_ready`가 명시적으로 `false`이면 거부하고, 필드가 없으면 legacy 호환으로 통과
 2. **Submit**: multipart POST → 202 수신 → `task_id` 획득
 3. **Poll**: `GET /tasks/{task_id}`를 `poll_interval_seconds` 간격으로 반복
 4. **Download**: terminal state `completed` 시 `result.download_url`에서 스트리밍 다운로드
-5. **Instance restart detection**: poll 중 `service_instance_id` 변경 감지 시 stage 재제출
+5. **Instance restart detection**: poll 중 `service_instance_id` 변경 감지 시 예외 발생. 재제출은 상위 서비스가 담당
 6. **Timeout**: submit/poll/download 각각 별도 timeout 적용
 
 ---
@@ -177,4 +181,4 @@ Backend(`colab_api.py`)가 이 계약을 사용할 때:
 | Trellis | 30s | 5s | 300s | 300s | 1 |
 | UniRig | 30s | 10s | 900s | 900s | 1 |
 | Masking | 30s | 5s | 120s | 120s | 2 |
-| VTON | 30s | 5s | 120s (generate) | 60s | 1 |
+| VTON | 30s | 5s | 600s (generate) | 60s | 1 |
