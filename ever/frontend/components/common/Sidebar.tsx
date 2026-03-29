@@ -57,11 +57,7 @@ export default function Sidebar() {
     };
   }, []);
 
-  useEffect(() => {
-    for (const href of [...LINKS.map((item) => item.href), "/showcase"]) {
-      router.prefetch(href);
-    }
-  }, [router]);
+  // GlobalRoutePrefetch에서 전체 경로를 프리페치하므로 여기서는 생략
 
   const announceNavItem = (href: string, trigger: "hover" | "focus") => {
     const message = NAV_GUIDANCE[href];
