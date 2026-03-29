@@ -186,11 +186,15 @@ async def test_이메일_인증_후_로그인이_가능하다(
         "/api/v1/auth/verify-email",
         params={"token": token},
     )
-    assert verify_response.status_code == 303
-    assert (
-        verify_response.headers["location"]
-        == settings.email_verification_success_redirect_url
-    )
+    if settings.email_verification_success_redirect_url:
+        assert verify_response.status_code == 303
+        assert (
+            verify_response.headers["location"]
+            == settings.email_verification_success_redirect_url
+        )
+    else:
+        assert verify_response.status_code == 200
+        assert verify_response.json()["verified"] is True
 
     login_response = await async_client.post(
         "/api/v1/auth/login",
