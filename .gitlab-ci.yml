@@ -49,6 +49,7 @@ validate-frontend:
   script:
     - pnpm lint
     - pnpm tsc
+    - pnpm build
     - pnpm test
   allow_failure: false
 
