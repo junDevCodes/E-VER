@@ -55,7 +55,7 @@ export default function TableOfContents({ content }: TableOfContentsProps) {
   };
 
   return (
-    <nav className="sticky top-24 max-h-[calc(100vh-6rem)] overflow-y-auto px-[30px] py-5 hidden lg:flex flex-col justify-start items-end gap-[10px]">
+    <nav className="sticky top-24 max-h-screen docs-scroll-container scrollbar-docs overflow-y-auto px-[30px] py-5 hidden lg:flex flex-col justify-start items-end gap-[10px]">
       <ul className="flex flex-col items-end gap-[10px] w-full font-pretendard">
         {headings.map((heading) => {
           const isH1 = heading.level === 1;

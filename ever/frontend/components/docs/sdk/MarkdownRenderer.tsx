@@ -10,7 +10,7 @@ import { oneLight } from "react-syntax-highlighter/dist/esm/styles/prism";
 
 export default function MarkdownRenderer({ content }: { content: string }) {
   return (
-    <article className="prose prose-slate max-w-none font-pretendard">
+    <article className="prose prose-slate max-w-none font-pretendard pb-36">
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         rehypePlugins={[rehypeSlug]}
