@@ -162,12 +162,13 @@ pipeline {
                                 ls -la frontend/
                             fi
 
-                            docker build \
+                            DOCKER_BUILDKIT=1 docker build \
                                 --target prod \
                                 --file frontend/Dockerfile \
+                                --build-context sdk_tarballs=sdk/.tarballs \
                                 --tag ever-frontend:latest \
                                 --tag ever-frontend:build-${BUILD_NUMBER} \
-                                .
+                                frontend
 
                             rm -f frontend/.env
                         '''
