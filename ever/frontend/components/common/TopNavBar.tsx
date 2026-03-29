@@ -8,7 +8,7 @@ export default function TopNavBar() {
   const { user, isAuthenticated, isReady, logout } = useAuth();
 
   return (
-    <nav className="w-full h-16 border-b border-secondary/40 flex items-center px-8 gap-4 bg-white dark:bg-[#C9C2B1] shrink-0">
+    <nav className="w-full h-16 border-b border-secondary/40 flex items-center px-8 gap-4 bg-[var(--bg-secondary)] shrink-0">
       <Link href="/" className="relative h-10 w-28 shrink-0">
         <Image
           src="/images/logo.png"
@@ -34,7 +34,7 @@ export default function TopNavBar() {
 
       {isReady && isAuthenticated && (
         <>
-          <span className="text-base text-ink-black/60">{user?.name}</span>
+          <span className="text-base text-ink-black/60 dark:text-[var(--text-secondary)]">{user?.name}</span>
           <button
             type="button"
             onClick={() => logout()}
