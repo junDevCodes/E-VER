@@ -74,7 +74,10 @@ pipeline {
                     passwordVariable: 'GIT_PASS'
                 )]) {
                     sh '''
-                        git lfs install --local
+                        git config --local filter.lfs.smudge "git-lfs smudge -- %f"
+                        git config --local filter.lfs.clean "git-lfs clean -- %f"
+                        git config --local filter.lfs.process "git-lfs filter-process"
+                        git config --local filter.lfs.required true
                         git config credential.helper store
                         echo "https://${GIT_USER}:${GIT_PASS}@lab.ssafy.com" > "$HOME/.git-credentials"
                         git lfs pull
