@@ -10,7 +10,6 @@ from pathlib import Path
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
-import app.services.colab_api as colab_api
 import app.services.garment_catalog_pipeline as catalog_pipeline
 import app.services.masking as masking_service
 import app.services.trellis as trellis_service
