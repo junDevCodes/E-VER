@@ -1,3 +1,4 @@
+
 """FastAPI 메인 애플리케이션을 구성한다."""
 
 from __future__ import annotations
