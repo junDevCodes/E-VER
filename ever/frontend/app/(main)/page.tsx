@@ -1,53 +1,28 @@
 import Link from "next/link";
-import { ArrowRight, Blocks, Code2, ScanFace, ShieldCheck } from "lucide-react";
+import { ArrowRight, ShieldCheck } from "lucide-react";
+import { Prism as SyntaxHighlighter } from "react-syntax-highlighter";
+import { oneDark } from "react-syntax-highlighter/dist/esm/styles/prism";
 
 const PROMO_VIDEO_URL =
   process.env.NEXT_PUBLIC_PROMO_VIDEO_URL ||
   "https://storage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4";
 
-const capabilities = [
-  {
-    title: "SDK 중심 구조",
-    description:
-      "React와 Next.js 환경에 맞춰 가상 피팅 흐름을 빠르게 연결할 수 있도록 구성했습니다.",
-    icon: Code2,
-  },
-  {
-    title: "실시간 피팅 경험",
-    description:
-      "웹캠 입력과 의류 데이터를 연결해 사용자가 브라우저에서 바로 피팅을 시도할 수 있습니다.",
-    icon: ScanFace,
-  },
-  {
-    title: "운영까지 고려한 허브",
-    description:
-      "문서, 브랜드 허브, 팀 관리 화면까지 포함해 데모 이후 운영 단계로 이어집니다.",
-    icon: Blocks,
-  },
-];
+const quickStartInstallCode = `pnpm add @ssafy-mhk/e-ver`;
 
-const buildSteps = [
-  {
-    title: "1. SDK 연동",
-    description:
-      "문서를 따라 프로젝트에 SDK를 추가하고 기본 설정을 연결합니다.",
-  },
-  {
-    title: "2. 피팅 화면 구성",
-    description: "쇼케이스나 자체 상품 페이지에 피팅 흐름을 임베드합니다.",
-  },
-  {
-    title: "3. 팀 단위 운영",
-    description: "API 키와 브랜드 리소스를 관리하며 실제 서비스에 적용합니다.",
-  },
-];
-
-const quickStartCode = `pnpm add @ssafy-mhk/e-ver
-
-import { EverProvider } from "@ssafy-mhk/e-ver";
+const quickStartAppCode = `import { EverFittingScene } from "@ssafy-mhk/e-ver";
 
 export default function App() {
-  return <EverProvider>{/* your fitting UI */}</EverProvider>;
+  return (
+    <div className="h-screen w-full">
+      <EverFittingScene
+        garmentUrl={garmentUrl}
+        enabled
+        measurementEnabled
+        autoStartMeasurement
+        fitType="regular"
+      />
+    </div>
+  );
 }`;
 
 export default function Home() {
@@ -167,9 +142,71 @@ export default function Home() {
                   <ShieldCheck className="h-4 w-4" aria-hidden="true" />
                   QUICK START
                 </div>
-                <pre className="mt-4 overflow-x-auto rounded-2xl border border-white/10 bg-black/25 p-4 font-d2coding text-[13px] leading-6 text-white/92">
-                  <code>{quickStartCode}</code>
-                </pre>
+                <div className="mt-4 space-y-4">
+                  <div className="overflow-hidden rounded-2xl border border-white/10 bg-black/25">
+                    <div className="border-b border-white/8 px-4 py-2 text-xs font-semibold uppercase tracking-[0.18em] text-white/55">
+                      Install
+                    </div>
+                    <SyntaxHighlighter
+                      language="sh"
+                      style={oneDark}
+                      customStyle={{
+                        margin: 0,
+                        padding: "1rem",
+                        background: "transparent",
+                        fontSize: "0.8125rem",
+                        lineHeight: "1.6",
+                      }}
+                      codeTagProps={{
+                        style: {
+                          fontFamily: "var(--font-d2coding)",
+                        },
+                      }}
+                    >
+                      {quickStartInstallCode}
+                    </SyntaxHighlighter>
+                  </div>
+
+                  <div className="overflow-hidden rounded-2xl border border-white/10 bg-black/25">
+                    <div className="border-b border-white/8 px-4 py-2 text-xs font-semibold uppercase tracking-[0.18em] text-white/55">
+                      App.tsx
+                    </div>
+                    <SyntaxHighlighter
+                      language="tsx"
+                      style={oneDark}
+                      customStyle={{
+                        margin: 0,
+                        padding: "1rem",
+                        background: "transparent",
+                        fontSize: "0.8125rem",
+                        lineHeight: "1.6",
+                      }}
+                      codeTagProps={{
+                        style: {
+                          fontFamily: "var(--font-d2coding)",
+                        },
+                      }}
+                      wrapLongLines
+                    >
+                      {quickStartAppCode}
+                    </SyntaxHighlighter>
+                  </div>
+
+                  <p className="text-sm leading-6 text-white/68">
+                    <span className="font-semibold text-white/82">
+                      `garmentUrl`
+                    </span>
+                    에는 생성 완료된 GLB URL 또는 준비된 의류 asset URL을 넣으면
+                    됩니다. 의류 생성 플로우는 SDK 문서의
+                    <Link
+                      href="/docs/sdk"
+                      className="mx-1 font-semibold text-primary transition-colors hover:text-white"
+                    >
+                      Quick Start
+                    </Link>
+                    예제를 참고하세요.
+                  </p>
+                </div>
               </div>
             </div>
           </div>

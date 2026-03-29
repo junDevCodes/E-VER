@@ -196,7 +196,7 @@ function FittingDemo() {
 
 웹캠, 포즈 추적, 측정, body preset 선택 상태를 한 번에 반환하는 고수준 훅입니다.
 
-```typescript
+```tsx
 import { useEverFitting } from "@ssafy-mhk/e-ver";
 
 function RuntimeView() {
@@ -222,7 +222,7 @@ function RuntimeView() {
 
 측정 결과를 바탕으로 body preset을 자동 선택합니다.
 
-```typescript
+```tsx
 import { useBodyPresetSelection } from "@ssafy-mhk/e-ver";
 
 function PresetBadge({ measurements }) {
@@ -243,7 +243,7 @@ function PresetBadge({ measurements }) {
 
 가장 권장되는 고수준 Scene 컴포넌트입니다. webcam, tracking, measurement, garment rendering을 한 번에 제공합니다.
 
-```typescript
+```tsx
 import { EverFittingScene } from "@ssafy-mhk/e-ver";
 
 function FittingScene({ garmentUrl }) {
@@ -282,7 +282,7 @@ function FittingScene({ garmentUrl }) {
 
 준비된 의류 GLB URL을 canvas 안에서 추적 렌더링하는 저수준 컴포넌트입니다.
 
-```typescript
+```tsx
 import { EverCanvas, EverTrackedGarment, useEverFitting } from "@ssafy-mhk/e-ver";
 
 function Scene({ garmentUrl }) {
