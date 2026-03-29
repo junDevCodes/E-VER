@@ -7,4 +7,3 @@ frontend/node_modules
 frontend/.next
 sdk/node_modules
 sdk/.pnpm-store
-sdk/.tarballs
