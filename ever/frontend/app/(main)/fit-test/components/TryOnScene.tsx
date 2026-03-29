@@ -373,7 +373,6 @@ function PoseDriver({ boneBindingMap, fitProfile, garmentRoot, onFacingChange }:
     const yawFreezeState = yawFreezeControllerRef.current.update(
       facing.zone,
       stableYaw,
-      nextDisplayYaw,
     )
     const isYawFrozen = yawFreezeState.isFrozen
 
