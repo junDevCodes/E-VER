@@ -186,9 +186,8 @@ async def run_catalog_pipeline(
 
     try:
         # ── 0. 헬스체크 ──
-        from app.services.colab_api import check_health
+        from app.services import colab_api as _colab_api
 
-        settings = get_settings()
         failed_services = []
         for name, url, key in [
             ("VTON", settings.vton_flux_api_url, settings.vton_flux_api_key),
@@ -201,7 +200,7 @@ async def run_catalog_pipeline(
                     failed_services.append(f"{name} (URL 미설정)")
                     continue
                 try:
-                    await check_health(url, key, timeout_seconds=5)
+                    await _colab_api.check_health(url, key, timeout_seconds=5)
                 except Exception as e:
                     failed_services.append(f"{name} ({e})")
 
