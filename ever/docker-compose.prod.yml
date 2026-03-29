@@ -7,8 +7,10 @@
 services:
   frontend:
     build:
-      context: .
-      dockerfile: frontend/Dockerfile
+      context: ./frontend
+      dockerfile: Dockerfile
+      additional_contexts:
+        sdk_tarballs: ./sdk/.tarballs
       target: prod
     deploy:
       resources:
@@ -43,7 +45,10 @@ services:
         limits:
           memory: 256M
     depends_on:
-      - frontend
+      backend:
+        condition: service_healthy
+      frontend:
+        condition: service_healthy
     volumes:
       # TLS 인증서 (Let's Encrypt 심볼릭 링크 해소를 위해 archive 포함 전체 마운트)
       - /etc/letsencrypt:/etc/letsencrypt:ro
