@@ -21,8 +21,8 @@ importers:
         specifier: ^9.5.0
         version: 9.5.0(@types/react@19.2.14)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(three@0.183.2)
       '@ssafy-mhk/e-ver':
-        specifier: 1.0.6
-        version: 1.0.6(@mediapipe/tasks-vision@0.10.32)(@react-three/drei@10.7.7(@react-three/fiber@9.5.0(@types/react@19.2.14)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(three@0.183.2))(@types/react@19.2.14)(@types/three@0.183.1)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(three@0.183.2))(@react-three/fiber@9.5.0(@types/react@19.2.14)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(three@0.183.2))(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(three@0.183.2)(zustand@5.0.12(@types/react@19.2.14)(react@19.2.3)(use-sync-external-store@1.6.0(react@19.2.3)))
+        specifier: file:../sdk
+        version: file:../sdk(@mediapipe/tasks-vision@0.10.32)(@react-three/drei@10.7.7(@react-three/fiber@9.5.0(@types/react@19.2.14)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(three@0.183.2))(@types/react@19.2.14)(@types/three@0.183.1)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(three@0.183.2))(@react-three/fiber@9.5.0(@types/react@19.2.14)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(three@0.183.2))(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(three@0.183.2)(zustand@5.0.12(@types/react@19.2.14)(react@19.2.3)(use-sync-external-store@1.6.0(react@19.2.3)))
       github-slugger:
         specifier: ^2.0.0
         version: 2.0.0
@@ -1187,8 +1187,8 @@ packages:
   '@shikijs/vscode-textmate@10.0.2':
     resolution: {integrity: sha512-83yeghZ2xxin3Nj8z1NMd/NCuca+gsYXswywDy5bHvwlWL8tpTQmzGeUuHd9FC3E/SBEMvzJRwWEOz5gGes9Qg==}
 
-  '@ssafy-mhk/e-ver@1.0.6':
-    resolution: {integrity: sha512-/OAaOiR8vxwueaDUpytndr0foYSDNJ9J9KTZuN7PACXmOKriFaAzLcBYR/4X7s0Q8ZPBmEATpUtmyHxew9aojg==}
+  '@ssafy-mhk/e-ver@file:../sdk':
+    resolution: {directory: ../sdk, type: directory}
     peerDependencies:
       '@mediapipe/tasks-vision': '>=0.10.0'
       '@react-three/drei': '>=9.0.0'
@@ -4911,7 +4911,7 @@ snapshots:
 
   '@shikijs/vscode-textmate@10.0.2': {}
 
-  '@ssafy-mhk/e-ver@1.0.6(@mediapipe/tasks-vision@0.10.32)(@react-three/drei@10.7.7(@react-three/fiber@9.5.0(@types/react@19.2.14)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(three@0.183.2))(@types/react@19.2.14)(@types/three@0.183.1)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(three@0.183.2))(@react-three/fiber@9.5.0(@types/react@19.2.14)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(three@0.183.2))(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(three@0.183.2)(zustand@5.0.12(@types/react@19.2.14)(react@19.2.3)(use-sync-external-store@1.6.0(react@19.2.3)))':
+  '@ssafy-mhk/e-ver@file:../sdk(@mediapipe/tasks-vision@0.10.32)(@react-three/drei@10.7.7(@react-three/fiber@9.5.0(@types/react@19.2.14)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(three@0.183.2))(@types/react@19.2.14)(@types/three@0.183.1)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(three@0.183.2))(@react-three/fiber@9.5.0(@types/react@19.2.14)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(three@0.183.2))(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(three@0.183.2)(zustand@5.0.12(@types/react@19.2.14)(react@19.2.3)(use-sync-external-store@1.6.0(react@19.2.3)))':
     dependencies:
       '@mediapipe/tasks-vision': 0.10.32
       '@pixiv/three-vrm': 3.5.1(three@0.183.2)
