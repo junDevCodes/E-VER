@@ -67,6 +67,14 @@ pipeline {
         stage('Checkout') {
             steps {
                 checkout scm
+                sh '''
+                    if ! command -v git-lfs >/dev/null 2>&1; then
+                        echo "ERROR: git-lfs is not installed on this agent"
+                        exit 1
+                    fi
+                    git lfs install
+                    git lfs pull
+                '''
             }
         }
 
