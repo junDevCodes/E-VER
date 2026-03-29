@@ -66,6 +66,14 @@ async def test_run_catalog_pipeline_요청이_pending_job과_processing_status�
     )
     from app.core.config import settings
     monkeypatch.setattr(settings, "catalog_fixed_model_pipeline_enabled", True)
+    monkeypatch.setattr(settings, "vton_flux_api_url", "http://fake-vton")
+    monkeypatch.setattr(settings, "vton_flux_api_key", "fake")
+    monkeypatch.setattr(settings, "trellis_api_url", "http://fake-trellis")
+    monkeypatch.setattr(settings, "trellis_api_key", "fake")
+    monkeypatch.setattr(settings, "unirig_api_url", "http://fake-unirig")
+    monkeypatch.setattr(settings, "unirig_api_key", "fake")
+    monkeypatch.setattr(settings, "masking_api_url", "http://fake-masking")
+    monkeypatch.setattr(settings, "masking_api_key", "fake")
 
     response = await async_client.post(f"{BASE_URL}/{garment.id}/catalog-pipeline/run")
     body = response.json()
