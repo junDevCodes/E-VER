@@ -24,9 +24,8 @@ from fastapi.exceptions import RequestValidationError
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import GLB_DIR, RIGGED_DIR, UPLOAD_DIR as _UPLOAD_DIR_CFG, settings
+from app.core.config import GLB_DIR, UPLOAD_DIR as _UPLOAD_DIR_CFG, settings
 from app.core.deps import require_admin, require_vendor_access, verify_brand_access
-from app.core.utils import supports_parameter
 from app.core.exceptions import (
     ConflictError,
     InternalError,
@@ -35,7 +34,6 @@ from app.core.exceptions import (
     ValidationError as AppValidationError,
 )
 from app.models.user import User
-from app.core.paths import resolve_mesh_path
 from app.database import get_db
 from app.schemas.garment import (
     SOURCE_IMAGE_TYPES,
@@ -61,15 +59,12 @@ from app.schemas.pipeline import (
     Generate3DAcceptedResponse,
     Generate3DRequest,
     PipelineStatus,
-    RigRequest,
-    RigResponse,
 )
 from app.models.garment_variant import GarmentVariant
 from app.services import garment as garment_service
 from app.services import generate_3d as generate_3d_service
 from app.services import pipeline as pipeline_service
 from app.services.fabric_physics import resolve_fabric_physics, to_dict
-from app.services.rigging import rig_garment
 
 from app.core.image_validation import (
     ALLOWED_EXTENSIONS as ALLOWED_IMAGE_EXTENSIONS,
@@ -92,35 +87,12 @@ def _start_asset_pipeline(
     input_glb_path: Path,
     category: str,
 ) -> None:
-    """테스트 monkeypatch와 실제 구현 모두 호환되게 파이프라인을 시작한다."""
-    if supports_parameter(pipeline_service.start_asset_pipeline, "category"):
-        pipeline_service.start_asset_pipeline(
-            garment_id,
-            input_glb_path,
-            category=category,
-        )
-        return
-
-    pipeline_service.start_asset_pipeline(garment_id, input_glb_path)
-
-
-async def _rig_garment_compat(
-    *,
-    input_path: str,
-    output_path: str | None,
-    use_blender: bool,
-    category: str,
-) -> dict[str, str]:
-    """테스트 monkeypatch와 실제 구현 모두 호환되게 리깅 함수를 호출한다."""
-    kwargs: dict[str, object] = {
-        "input_path": input_path,
-        "output_path": output_path,
-        "use_blender": use_blender,
-    }
-    if supports_parameter(rig_garment, "category"):
-        kwargs["category"] = category
-
-    return await rig_garment(**kwargs)
+    """에셋 파이프라인을 백그라운드로 시작한다."""
+    pipeline_service.start_asset_pipeline(
+        garment_id,
+        input_glb_path,
+        category=category,
+    )
 
 
 async def _read_upload_image(image: UploadFile) -> bytes:
@@ -240,13 +212,15 @@ async def get_garment(
 
     variants = [_build_variant_response(v) for v in garment.variants]
     sizes = [GarmentSizeResponse.model_validate(s) for s in garment.sizes]
-    physics = resolve_fabric_physics(garment.material, garment.category)
     response = GarmentDetailResponse.model_validate(garment)
     response.variants = variants
     response.sizes = sizes
+
+    # 직물 물리 파라미터 산출
+    physics = resolve_fabric_physics(garment.material, garment.category or "top")
     response.fabric_physics = FabricPhysicsResponse(**to_dict(physics))
 
-    # internal 이미지(tpose_*) 숨김 — source-only 목록으로 명시적 덮어쓰기
+    # 내부 이미지(vton_fullbody 등) 숨김
     public_images = await garment_service.list_public_garment_images(db, garment_id)
     response.images = [
         GarmentImageResponse.model_validate(img) for img in public_images
@@ -288,11 +262,7 @@ async def request_generate_3d(
     generate_3d_service.start_generate_3d_pipeline(
         command.garment_id,
         image_path=command.image_path,
-        front_path=command.front_path,
-        back_path=command.back_path,
         category=command.category,
-        include_measurements=command.include_measurements,
-        target_fit_types=command.target_fit_types,
     )
 
     return Generate3DAcceptedResponse(
@@ -300,8 +270,6 @@ async def request_generate_3d(
         asset_status=status_response.internal_status,
         status_url=f"/api/v1/pipeline/{garment_id}",
         message="내부 generate-3d 요청이 접수되었습니다.",
-        include_measurements=body.include_measurements,
-        target_fit_types=body.target_fit_types,
     )
 
 
@@ -412,10 +380,15 @@ async def upload_garment_images(
     await db.commit()
 
     # front 이미지 업로드 시에만 파이프라인 자동 트리거
-    if image_type == "front" and garment.asset_status in {
-        PipelineStage.UPLOADED,
-        PipelineStage.RIGGING_FAILED,
-    }:
+    if (
+        settings.auto_pipeline_on_front_upload
+        and image_type == "front"
+        and garment.asset_status
+        in {
+            PipelineStage.UPLOADED,
+            PipelineStage.RIGGING_FAILED,
+        }
+    ):
         asyncio.ensure_future(pipeline_service.maybe_trigger_pipeline(garment_id))
 
     return [GarmentImageResponse.model_validate(img) for img in images]
@@ -673,7 +646,9 @@ async def create_garment_sizes(
 
     size_entries = [entry.model_dump() for entry in body.sizes]
     sizes = await garment_service.bulk_upsert_garment_sizes(
-        db, garment_id, size_entries,
+        db,
+        garment_id,
+        size_entries,
     )
     await db.commit()
 
@@ -714,8 +689,11 @@ async def update_garment_size(
 
     try:
         updated = await garment_service.update_garment_size(
-            db, garment_id, size_id,
-            size=size_label, fit_type=fit_type,
+            db,
+            garment_id,
+            size_id,
+            size=size_label,
+            fit_type=fit_type,
             measurements=update_data,
         )
         if updated is None:
@@ -1340,100 +1318,6 @@ async def upload_garment(
         id=garment.id,
         asset_status=PipelineStage.RIGGING_PENDING,
     )
-
-
-@router.post("/{garment_id}/rig", response_model=RigResponse)
-async def rig_garment_endpoint(
-    garment_id: uuid.UUID,
-    db: Annotated[AsyncSession, Depends(get_db)],
-    _: Annotated[object, Depends(require_admin)],
-    req: RigRequest | None = None,
-) -> RigResponse:
-    """의류 GLB에 대한 리깅을 수행한다."""
-    garment = await garment_service.get_garment(db, garment_id)
-    if garment is None:
-        raise NotFoundError("의류를 찾을 수 없습니다.")
-
-    model_url = garment.model_url
-    if not model_url:
-        raise AppValidationError("리깅할 GLB 파일이 없습니다.")
-
-    request_body = req or RigRequest()
-    previous_stage = garment.asset_status
-    previous_model_url = garment.model_url
-    can_keep_previous_asset = previous_model_url is not None and previous_stage in {
-        PipelineStage.READY,
-        PipelineStage.RIGGING_FALLBACK,
-    }
-    input_path = resolve_mesh_path(model_url)
-    if input_path is None:
-        raise AppValidationError("지원하지 않는 GLB 경로입니다.")
-
-    input_path = str(input_path)
-    glb_filename = Path(input_path).name
-    rigged_filename = (
-        glb_filename
-        if model_url.startswith("/static/rigged/")
-        else glb_filename.replace(".glb", "_rigged.glb")
-    )
-    output_path = str(RIGGED_DIR / rigged_filename)
-
-    await garment_service.update_garment_stage(
-        db, garment_id, PipelineStage.RIGGING_IN_PROGRESS
-    )
-    garment_category = getattr(garment, "category", "dress") or "dress"
-    result = await _rig_garment_compat(
-        input_path=input_path,
-        output_path=output_path,
-        use_blender=request_body.use_blender,
-        category=garment_category,
-    )
-
-    if result["status"] == "success":
-        rigged_url = f"/static/rigged/{rigged_filename}"
-        await garment_service.update_garment_stage(
-            db,
-            garment_id,
-            PipelineStage.READY,
-            model_url=rigged_url,
-            asset_error_message=None,
-        )
-        return RigResponse(
-            status="success",
-            message=result["message"],
-            rigged_glb_url=rigged_url,
-        )
-
-    if result["status"] == "fallback":
-        fallback_stage = (
-            previous_stage
-            if can_keep_previous_asset
-            else PipelineStage.RIGGING_FALLBACK
-        )
-        await garment_service.update_garment_stage(
-            db,
-            garment_id,
-            fallback_stage,
-            model_url=previous_model_url,
-            asset_error_message=result["message"],
-        )
-        return RigResponse(
-            status="fallback",
-            message=result["message"],
-            rigged_glb_url=previous_model_url,
-        )
-
-    failure_stage = (
-        previous_stage if can_keep_previous_asset else PipelineStage.RIGGING_FAILED
-    )
-    await garment_service.update_garment_stage(
-        db,
-        garment_id,
-        failure_stage,
-        model_url=previous_model_url,
-        asset_error_message=result["message"],
-    )
-    return RigResponse(status="error", message=result["message"])
 
 
 @router.get("/{garment_id}/status", response_model=PipelineStatus)

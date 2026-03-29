@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.core.deps import get_current_user
 from app.core.exceptions import ForbiddenError, UnauthorizedError, ValidationError
-from app.core.security import create_access_token
+from app.core.security import create_access_token, create_email_verification_token
 from app.database import get_db
 from app.models.user import User
 from app.schemas.auth import (
@@ -122,7 +122,17 @@ async def register(
         password=payload.password,
         name=payload.name,
     )
-    return UserRegistrationResponse.model_validate(user)
+    response = UserRegistrationResponse.model_validate(user)
+    if settings.e2e_expose_verify_token:
+        token = create_email_verification_token(
+            user_id=str(user.id),
+            email=user.email,
+            expires_delta=timedelta(
+                minutes=settings.email_verification_expire_minutes,
+            ),
+        )
+        response.e2e_verify_token = token
+    return response
 
 
 @auth_router.post(

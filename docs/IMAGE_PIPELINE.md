@@ -1,12 +1,14 @@
 # 이미지 파이프라인 설계 문서 (Post-MVP 실험)
 
-> **문서 버전**: 1.2
+> **DEPRECATED (2026-03-27)**: 이 문서에서 설명하는 내부 FLUX/ease-analysis/face-swap 기반 이미지 생성 파이프라인은 더 이상 활성 개발 대상이 아니다. 외부 VTON(Virtual Try-On) 서비스가 내부 이미지 생성을 대체하였다. 이 문서는 초기 실험 기록으로 보존하며, 현재 에셋 파이프라인은 `ASSET_PIPELINE.md`를, 현재 아키텍처는 `TECH_STACK_AND_ARCHITECTURE.md`를 참조한다.
+
+> **문서 버전**: 1.2 (deprecated)
 > **최종 갱신**: 2026-03-11
 > **프로토타입 노트북**: `outputs/notebooks/clothing-fit-ratio.ipynb`
 > **레시피**: `recipes/clothing-fit-ratio/`
 > **검증 환경**: Google Colab (A100 80GB)
-> **문서 성격**: 전신 사진 업로드 기반 2D 핏 분석/생성 기능을 위한 실험 문서. 동일 `garment_images`를 3D 에셋 경로와 공유한다.
-> **Launch 범위**: 포함되지 않음. Live WebAR Try-On과 분리된 Post-MVP/베타 트랙으로 관리
+> **문서 성격**: ~~전신 사진 업로드 기반 2D 핏 분석/생성 기능을 위한 실험 문서~~ -- 내부 FLUX 파이프라인은 외부 VTON으로 대체됨. 아래 내용은 초기 실험 기록이다.
+> **Launch 범위**: 포함되지 않음. Live WebAR Try-On과 분리된 Post-MVP/베타 트랙으로 관리. 외부 VTON이 이 경로를 대체함.
 
 ---
 

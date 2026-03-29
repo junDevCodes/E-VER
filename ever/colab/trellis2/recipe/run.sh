@@ -1,11 +1,15 @@
 #!/usr/bin/env bash
-# Run trellis2 recipe — generates Colab notebook
+# trellis2 — 노트북은 .ipynb로 직접 관리
+# Colab에서 trellis2.ipynb를 열고 순서대로 실행한다.
 set -euo pipefail
 
 RECIPE_DIR="$(cd "$(dirname "$0")" && pwd)"
-REPO_ROOT="$(cd "$RECIPE_DIR/../.." && pwd)"
+NOTEBOOK="$RECIPE_DIR/../trellis2.ipynb"
 
-echo "[run] Recipe: trellis2"
-echo "[run] Generating Colab notebook..."
-python "$REPO_ROOT/tools/generate_notebook.py" trellis2
-echo "[run] Done. Check outputs/notebooks/trellis2.ipynb"
+if [ -f "$NOTEBOOK" ]; then
+  echo "[OK] Notebook exists: $NOTEBOOK"
+  echo "[INFO] Open this notebook in Google Colab and run all cells."
+else
+  echo "[ERROR] Notebook not found: $NOTEBOOK"
+  exit 1
+fi

@@ -1,7 +1,7 @@
 # E-VER v2 — 개발자 가이드
 
 > **도메인**: `j14m104.p.ssafy.io`
-> **기술 스택**: Nginx 1.25 + Next.js 14 + FastAPI 0.115 + PostgreSQL 16 + Redis 7 + Jenkins LTS + Prometheus + Grafana
+> **기술 스택**: Nginx 1.25 + Next.js 16.1.6 + FastAPI 0.115 + PostgreSQL 16 + Redis 7 + Jenkins LTS + Prometheus + Grafana
 
 ---
 
@@ -10,7 +10,7 @@
 ```
 ┌───────────────────────────────────────────────────────────────┐
 │                   Nginx (80 / 443)                             │
-│            단일 진입점 · SPA 서빙 · 리버스 프록시                │
+│            단일 진입점 · 웹 앱 프록시 · 리버스 프록시             │
 ├──────────┬──────────┬──────────────┬──────────────────────────┤
 │ Frontend │ API 프록시 │   Jenkins    │       Grafana            │
 │    /     │ /api/v1/ │  /jenkins/   │      /grafana/           │
@@ -29,9 +29,11 @@
 
 3개의 독립된 Compose 프로젝트로 분리되어 있어서 서로 간섭하지 않습니다.
 
+> 참고: Redis 컨테이너는 compose에 포함되지만, 현재 backend 애플리케이션은 Redis를 런타임 필수 의존성으로 사용하지 않는다.
+
 | 프로젝트 (`-p`) | Compose 파일 | 서비스 |
 |------------------|--------------|--------|
-| `ever-app` | `docker-compose.yml` + `override.yml`(개발) 또는 `prod.yml`(운영) | Nginx, Backend, Frontend(개발만), DB, Redis |
+| `ever-app` | `docker-compose.yml` + `docker-compose.override.yml`(개발) 또는 `docker-compose.prod.yml`(운영) | Nginx, Frontend, Backend, DB, Redis |
 | `ever-cicd` | `docker-compose.cicd.yml` | Jenkins |
 | `ever-mon` | `docker-compose.monitoring.yml` | Prometheus, Grafana, Node/Process Exporter |
 
@@ -45,14 +47,20 @@ docker compose version    # v2.x 이상
 ```
 
 ```bash
-cp .env.example .env
+# compose용 루트 .env는 수동 생성
 vim .env
+
+# backend 앱 설정은 예제 파일에서 시작 가능
+cp backend/.env.example backend/.env
+vim backend/.env
 ```
+
+> `backend/.env`는 개발/수동 운영용이다. Jenkins 기반 프로덕션 배포 경로는 이 파일을 자동 주입하지 않는다.
 
 | 변수 | 설명 | 생성 방법 |
 |------|------|-----------|
 | `DB_PASSWORD` | PostgreSQL 비밀번호 | 직접 지정 |
-| `JWT_SECRET_KEY` | JWT 서명 키 | `openssl rand -hex 32` |
+| `SECRET_KEY` | Backend JWT/서명 키 | `openssl rand -hex 32` |
 | `REDIS_PASSWORD` | Redis 인증 비밀번호 | 직접 지정 |
 | `JENKINS_ADMIN_PASSWORD` | Jenkins 관리자 비밀번호 | 직접 지정 |
 | `GRAFANA_PASSWORD` | Grafana 관리자 비밀번호 | 직접 지정 |
@@ -76,7 +84,7 @@ docker compose -p ever-app up -d --build
 - **Frontend** (Next.js dev server `:3000`) — 핫 리로드
 - **Backend** (FastAPI uvicorn `--reload`) — 핫 리로드
 - **DB** (PostgreSQL `:5432`) — 로컬 직접 접속 가능
-- **Redis** (`:6379`) — 로컬 직접 접속 가능
+- **Redis** (`:6379`) — 로컬 직접 접속 가능 (현재 앱 코드는 미사용)
 
 ### 접속 정보
 
@@ -85,7 +93,7 @@ docker compose -p ever-app up -d --build
 | 프론트엔드 | http://localhost |
 | API | http://localhost/api/v1/ |
 | DB 직접 접속 | `postgresql://ever:<DB_PASSWORD>@localhost:5432/ever_db` |
-| Redis | `redis://:${REDIS_PASSWORD}@localhost:6379/0` |
+| Redis | `redis://:${REDIS_PASSWORD}@localhost:6379/0` (운영/점검용) |
 
 ### 핫 리로드 동작 방식
 
@@ -93,7 +101,7 @@ docker compose -p ever-app up -d --build
 
 | 서비스 | 마운트 | 동작 |
 |--------|--------|------|
-| Frontend | `./frontend:/app` | Next.js HMR — 저장 즉시 브라우저 반영 |
+| Frontend | `./frontend:/app/frontend` | Next.js HMR — 저장 즉시 브라우저 반영 |
 | Backend | `./backend/app:/app/app` | uvicorn `--reload` — 저장 즉시 서버 재시작 |
 
 > Nginx 설정(`nginx/conf.d/dev.conf`)을 수정한 경우에만 `docker exec ever-nginx nginx -s reload` 실행이 필요합니다.
@@ -134,7 +142,7 @@ docker compose -p ever-app up -d --build frontend
 
 `--build`를 붙이면 Dockerfile의 `npm install`이 다시 실행됩니다.
 
-> **참고**: `package.json`만 수정한 경우, 사실 프론트엔드 컨테이너는 시작 시 `npm install && npx next dev`를 실행하도록 되어 있어서 단순 재시작만으로도 새 의존성이 설치됩니다.
+> **참고**: 프론트엔드 dev 이미지는 빌드 단계에서 `pnpm install` 결과를 포함한다. `package.json`이 바뀌면 단순 재시작이 아니라 `docker compose -p ever-app up -d --build frontend`가 필요하다.
 
 #### 백엔드만 재시작
 
@@ -153,7 +161,7 @@ docker compose -p ever-app up -d --build backend
 ```bash
 docker logs ever-backend -f        # 백엔드 로그 (실시간)
 docker logs ever-nginx -f          # Nginx 접근/에러 로그
-docker logs ever-app-frontend-1 -f # 프론트엔드 로그
+docker logs ever-frontend -f       # 프론트엔드 로그
 ```
 
 #### DB 직접 접속
@@ -177,30 +185,30 @@ docker ps --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}"
 Next.js HMR이 정상이면 저장 즉시 반영됩니다. 안 되는 경우:
 
 1. 브라우저 캐시 → 강력 새로고침 (`Ctrl+Shift+R`)
-2. `.next` 캐시 문제 → 프론트엔드 컨테이너 재시작: `docker compose -p ever-app restart frontend`
+2. 파일 감지 누락 → 프론트엔드 컨테이너 재시작: `docker compose -p ever-app restart frontend`
 3. `node_modules` 문제 → 이미지 재빌드: `docker compose -p ever-app up -d --build frontend`
+
+> 개발 compose는 더 이상 `.next` named volume을 마운트하지 않는다. Windows bind mount 환경에서는 polling(`WATCHPACK_POLLING=true`, `CHOKIDAR_USEPOLLING=1`)으로 변경 감지를 보강한다.
 
 #### "DB 스키마를 변경했어요"
 
-현재 마이그레이션 도구가 없으므로 DB를 초기화하거나 직접 ALTER TABLE을 실행합니다:
+현재 스키마 변경은 Alembic으로 관리한다. 보통은 백엔드 이미지/컨테이너 재배포 후 `alembic upgrade head`를 적용한다:
 
 ```bash
-# 방법 1: DB만 초기화
-docker compose -p ever-app down
-docker volume rm ever-app_pg_data
-docker compose -p ever-app up -d --build
+# 마이그레이션 적용
+docker exec -it ever-backend alembic upgrade head
 
-# 방법 2: 직접 SQL 실행
-docker exec -it ever-db psql -U ever -d ever_db -c "ALTER TABLE ..."
+# 현재 revision 확인
+docker exec -it ever-backend alembic current
 ```
 
 #### "새 API 엔드포인트를 추가했는데 404가 나와요"
 
 Nginx가 `/api/v1/` 경로를 백엔드로 프록시합니다. 확인 사항:
 
-1. FastAPI 라우트가 `/api/v1/` 없이 정의되어 있는지 확인 (Nginx가 prefix를 strip함)
+1. FastAPI 라우트가 실제로 `/api/v1/...` prefix를 포함하는지 확인 (Nginx는 경로를 strip하지 않음)
 2. 백엔드 로그에서 실제 요청 경로 확인: `docker logs ever-backend -f`
-3. Nginx 우회하여 직접 테스트: `curl http://localhost:8000/your-endpoint` (개발 환경에서 백엔드 포트가 직접 노출되지 않으므로 `docker exec ever-nginx curl http://backend:8000/your-endpoint` 사용)
+3. Nginx 우회하여 직접 테스트: `docker exec ever-nginx curl http://backend:8000/api/v1/your-endpoint`
 
 ---
 
@@ -212,28 +220,32 @@ Nginx가 `/api/v1/` 경로를 백엔드로 프록시합니다. 확인 사항:
 
 ```bash
 # 1) 환경 변수 설정
-cp .env.example .env
 vim .env
+cp backend/.env.example backend/.env
+vim backend/.env
 
-# 2) 모니터링 먼저 (Nginx가 참여할 네트워크 생성)
+# 2) 외부 네트워크 선생성
+docker network create --driver bridge ever_monitoring || true
+docker network create --driver bridge ever_cicd || true
+
+# 3) 앱 코어 먼저 (ever_app_backend 생성)
+docker compose -p ever-app -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+
+# 4) 모니터링
 docker compose -p ever-mon -f docker-compose.monitoring.yml up -d
 
-# 3) CI/CD (Jenkins)
+# 5) CI/CD (Jenkins)
 docker compose -p ever-cicd -f docker-compose.cicd.yml up -d --build
-
-# 4) 앱 코어 — 반드시 마지막 (monitoring/cicd 네트워크에 Nginx가 참여해야 함)
-docker compose -p ever-app -f docker-compose.yml -f docker-compose.prod.yml up -d --build
 ```
 
-> **기동 순서가 중요합니다.** 프로덕션에서 Nginx는 `app_frontend` + `monitoring` + `cicd` 3개 네트워크에 참여합니다.
-> 모니터링/CI·CD 네트워크가 먼저 존재해야 Nginx 컨테이너가 정상 기동됩니다.
+> **초회 기동 순서가 중요합니다.** 앱 코어가 `ever_app_backend`를 만들고, monitoring/cicd는 외부 네트워크(`ever_monitoring`, `ever_cicd`)를 사용한다.
 
 ### 프로덕션 환경 특징
 
 | 항목 | 개발 | 프로덕션 |
 |------|------|----------|
 | TLS | 없음 (HTTP) | TLS 1.3 (`/etc/letsencrypt/`) |
-| Frontend | Next.js dev server (HMR) | 정적 빌드 → Nginx가 직접 서빙 |
+| Frontend | Next.js dev server (HMR) | Next.js standalone 서버 → Nginx가 프록시 |
 | Backend | uvicorn `--reload` (1 워커) | uvicorn `--workers 4` (non-root) |
 | DB/Redis 포트 | 로컬 노출 (`127.0.0.1`) | **외부 노출 없음** (internal 네트워크) |
 | Jenkins/Grafana | 별도 기동 필요 | Nginx가 리버스 프록시 (`/jenkins/`, `/grafana/`) |
@@ -262,14 +274,14 @@ GitLab Push
     ▼
  git diff로 변경된 디렉토리 감지
     │
-    ├── frontend/ 변경 ──▶ npm build → frontend_build 볼륨에 주입
-    │                      (Nginx 재시작 불필요, 볼륨이 자동 반영)
+    ├── ever/frontend/ 변경 ─▶ frontend 이미지 재빌드 → 앱 코어 재배포
+    │                      (Next.js standalone 컨테이너 교체)
     │
-    ├── backend/ 변경 ───▶ docker build (prod) → compose up -d
+    ├── ever/backend/ 변경 ──▶ docker build (prod) → 앱 코어 재배포
     │                      (이미지 사전 빌드 후 컨테이너 교체)
     │
-    ├── nginx/ 변경 ─────▶ nginx -t && nginx -s reload
-    │                      (설정 검증 후 zero-downtime 리로드)
+    ├── ever/nginx/ 변경 ───▶ nginx 이미지 재빌드 → 앱 코어 재배포
+    │                      (prod.conf는 이미지에 베이킹됨)
     │
     ├── docker-compose* ─▶ compose up -d (전체 재배포)
     │
@@ -283,13 +295,11 @@ GitLab Push
 
 **핵심 포인트:**
 
-- **프론트엔드만 바꿨으면** 컨테이너 재시작 없이 볼륨 교체만 일어남 (가장 빠름)
-- **백엔드만 바꿨으면** 이미지 빌드 후 백엔드 컨테이너만 교체
-- **Nginx 설정만 바꿨으면** 리로드만 (연결 끊김 없음)
+- **frontend/backend/nginx 중 하나만 바뀌어도** Jenkins 운영 경로에서는 좀비 컨테이너 정리 후 앱 코어를 다시 올리는 방식에 가깝다.
+- 개별 이미지 빌드는 변경된 서비스만 수행하지만, 배포 단계는 `frontend/backend/nginx` 코어 서비스를 함께 재기동할 수 있다.
 - **변경 안 된 서비스는 아무것도 안 함** (불필요한 재배포 없음)
 
-> 프론트엔드 빌드가 특이한데, Jenkins 워크스페이스가 named volume 안에 있어서 호스트 Docker가 bind mount로 접근할 수 없습니다.
-> 그래서 `node:20-alpine` 컨테이너를 별도로 띄워서 `frontend_build` 볼륨에 직접 결과물을 복사합니다.
+> 프론트엔드는 `frontend/Dockerfile`의 `prod` 타겟으로 standalone 서버 이미지를 빌드한다. 별도 `frontend_build` 볼륨은 사용하지 않는다.
 
 ---
 
@@ -302,15 +312,14 @@ GitLab Push
 ```bash
 cd $HOST_PROJECT_DIR
 
-# 프론트엔드 빌드 → frontend_build 볼륨에 주입
-docker run --rm \
-  -v $(pwd)/frontend:/src \
-  -v ever-app_frontend_build:/output \
-  node:20-alpine \
-  sh -c "cd /src && npm install && npm run build && rm -rf /output/* && cp -r out/* /output/"
+# 1) 프론트엔드 이미지 빌드
+docker build --target prod --tag ever-frontend:latest -f frontend/Dockerfile .
+
+# 2) frontend 컨테이너 교체
+docker compose -p ever-app -f docker-compose.yml -f docker-compose.prod.yml up -d frontend
 ```
 
-빌드가 끝나면 Nginx가 바로 새 파일을 서빙합니다. 컨테이너 재시작 필요 없음.
+빌드가 끝나면 Nginx는 `frontend:3000` standalone 서버를 프록시한다.
 
 #### 백엔드 수동 배포
 
@@ -327,10 +336,12 @@ docker compose -p ever-app -f docker-compose.yml -f docker-compose.prod.yml up -
 #### Nginx 설정 변경
 
 ```bash
-# 설정 파일 수정 후
-docker exec ever-nginx nginx -t          # 문법 검증
-docker exec ever-nginx nginx -s reload   # 적용 (zero-downtime)
+# prod.conf 변경 후
+docker build --target prod --tag ever-nginx:latest ./nginx
+docker compose -p ever-app -f docker-compose.yml -f docker-compose.prod.yml up -d nginx
 ```
+
+> 프로덕션 Nginx 설정은 이미지에 베이킹된다. bind mount 리로드 방식은 개발용 `dev.conf`에만 해당한다.
 
 #### 전체 재시작
 
@@ -356,9 +367,9 @@ docker compose -p ever-mon -f docker-compose.monitoring.yml down
 
 ```
 tests/
-├── frontend/trigger.txt    → 프론트엔드 빌드
-├── backend/trigger.txt     → 백엔드 빌드 + 앱 배포 + 헬스체크
-├── nginx/trigger.txt       → Nginx 리로드
+├── frontend/trigger.txt    → Frontend 빌드 + 앱 배포
+├── backend/trigger.txt     → Backend 빌드 + 앱 배포 + 헬스체크
+├── nginx/trigger.txt       → Nginx 빌드 + 앱 배포
 ├── monitoring/trigger.txt  → 모니터링 스택 배포
 ├── jenkins/trigger.txt     → Jenkins 이미지 빌드
 └── compose/trigger.txt     → 전체 앱 재배포
@@ -391,7 +402,7 @@ localhost:6379 ──▶ Redis (직접 접속 가능)
 
 [프로덕션 환경]
 https://j14m104.p.ssafy.io (Nginx :443, TLS)
-  ├── / ──────────▶ 정적 파일 (frontend_build 볼륨)
+  ├── / ──────────▶ frontend:3000 (Next.js standalone)
   ├── /api/v1/ ───▶ backend:8000
   ├── /jenkins/ ──▶ ever-jenkins:8080 (cicd 네트워크)
   ├── /grafana/ ──▶ ever-grafana:3000 (monitoring 네트워크)
@@ -417,7 +428,6 @@ DB, Redis ─▶ internal 네트워크 (외부 접근 차단)
 |------|------|-------------|
 | `pg_data` | PostgreSQL 데이터 | `docker volume rm ever-app_pg_data` |
 | `redis_data` | Redis 스냅샷 | `docker volume rm ever-app_redis_data` |
-| `frontend_build` | 프론트엔드 빌드 결과물 (Nginx가 서빙) | Jenkins가 빌드 시 자동 교체 |
 | `jenkins_data` | Jenkins 홈 (플러그인, 작업, 히스토리) | `docker volume rm ever_jenkins_data` |
 | `prometheus_data` | 시계열 데이터 (15일 보존) | `docker volume rm ever_prometheus_data` |
 | `grafana_data` | Grafana 내부 DB, 사용자 설정 | `docker volume rm ever_grafana_data` |
@@ -445,12 +455,12 @@ docker compose -p ever-app  -f docker-compose.yml -f docker-compose.prod.yml up 
 
 # ── Nginx ──
 docker exec ever-nginx nginx -t                    # 설정 문법 검증
-docker exec ever-nginx nginx -s reload             # 설정 리로드
+docker build --target prod --tag ever-nginx:latest ./nginx && docker compose -p ever-app -f docker-compose.yml -f docker-compose.prod.yml up -d nginx
 
 # ── 로그 ──
 docker logs ever-backend -f
 docker logs ever-nginx -f
-docker logs ever-app-frontend-1 -f
+docker logs ever-frontend -f
 
 # ── 상태 확인 ──
 docker ps --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}"

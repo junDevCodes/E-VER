@@ -6,7 +6,7 @@ import { useAuth } from "@/components/auth/AuthProvider";
 import {
   createGarment,
   uploadGarmentImages,
-  requestGenerate3D,
+  requestCatalogPipeline,
   GARMENT_CATEGORIES,
   GarmentApiError,
 } from "@/lib/api/garment";
@@ -87,11 +87,14 @@ export default function GarmentUploadForm() {
       if (files.length > 0) {
         await uploadGarmentImages(accessToken, createdId, files);
       }
-      // 3D 생성 요청 (비동기, 202)
+      // 카탈로그 파이프라인 요청
       try {
-        await requestGenerate3D(accessToken, createdId);
-      } catch {
-        // 3D 생성 실패해도 의류 등록은 성공
+        await requestCatalogPipeline(accessToken, createdId);
+      } catch (pipelineErr) {
+        const msg = pipelineErr instanceof GarmentApiError
+          ? pipelineErr.message
+          : "GPU 서비스가 응답하지 않습니다. 서비스 상태를 확인해주세요.";
+        setError(`의류는 등록되었지만 3D 생성에 실패했습니다: ${msg}`);
       }
       setStep("done");
     } catch (e) {
@@ -252,19 +255,39 @@ export default function GarmentUploadForm() {
       {/* Step 3: 완료 */}
       {step === "done" && (
         <div className="flex flex-col items-center gap-6 rounded-2xl border border-secondary/70 bg-white/90 p-8 text-center">
-          <div className="flex items-center justify-center w-16 h-16 rounded-full bg-primary/20">
-            <svg width="32" height="32" viewBox="0 0 24 24" fill="none" className="text-tertiary">
-              <path d="M5 13l4 4L19 7" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-          </div>
-          <div>
-            <h2 className="text-xl font-black text-ink-black">
-              의류 등록 완료
-            </h2>
-            <p className="mt-2 text-base text-ink-black/55">
-              3D 모델 생성이 요청되었습니다. 파이프라인 진행 상태는 의류 목록에서 확인할 수 있습니다.
-            </p>
-          </div>
+          {error ? (
+            <>
+              <div className="flex items-center justify-center w-16 h-16 rounded-full bg-red-100">
+                <svg width="32" height="32" viewBox="0 0 24 24" fill="none" className="text-red-500">
+                  <path d="M6 18L18 6M6 6l12 12" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              </div>
+              <div>
+                <h2 className="text-xl font-black text-ink-black">
+                  3D 생성 실패
+                </h2>
+                <p className="mt-2 text-base text-red-600">
+                  {error}
+                </p>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="flex items-center justify-center w-16 h-16 rounded-full bg-primary/20">
+                <svg width="32" height="32" viewBox="0 0 24 24" fill="none" className="text-tertiary">
+                  <path d="M5 13l4 4L19 7" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              </div>
+              <div>
+                <h2 className="text-xl font-black text-ink-black">
+                  의류 등록 완료
+                </h2>
+                <p className="mt-2 text-base text-ink-black/55">
+                  3D 모델 생성이 요청되었습니다. 파이프라인 진행 상태는 의류 목록에서 확인할 수 있습니다.
+                </p>
+              </div>
+            </>
+          )}
           <button
             type="button"
             onClick={() => router.push("/team/garments")}

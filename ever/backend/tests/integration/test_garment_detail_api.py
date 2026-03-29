@@ -118,9 +118,7 @@ class TestGarmentDetail:
     async def test_상세_응답에_brand_객체가_포함된다(
         self, async_client: AsyncClient, garment_with_relations: Garment
     ):
-        response = await async_client.get(
-            f"{BASE_URL}/{garment_with_relations.id}"
-        )
+        response = await async_client.get(f"{BASE_URL}/{garment_with_relations.id}")
 
         assert response.status_code == 200
         data = response.json()
@@ -133,9 +131,7 @@ class TestGarmentDetail:
     async def test_상세_응답에_images_배열이_포함된다(
         self, async_client: AsyncClient, garment_with_relations: Garment
     ):
-        response = await async_client.get(
-            f"{BASE_URL}/{garment_with_relations.id}"
-        )
+        response = await async_client.get(f"{BASE_URL}/{garment_with_relations.id}")
 
         assert response.status_code == 200
         data = response.json()
@@ -151,9 +147,7 @@ class TestGarmentDetail:
     async def test_상세_응답에_variants_배열이_포함된다(
         self, async_client: AsyncClient, garment_with_relations: Garment
     ):
-        response = await async_client.get(
-            f"{BASE_URL}/{garment_with_relations.id}"
-        )
+        response = await async_client.get(f"{BASE_URL}/{garment_with_relations.id}")
 
         assert response.status_code == 200
         data = response.json()
@@ -170,9 +164,7 @@ class TestGarmentDetail:
     async def test_variant에_garment_size_실측_치수가_포함된다(
         self, async_client: AsyncClient, garment_with_relations: Garment
     ):
-        response = await async_client.get(
-            f"{BASE_URL}/{garment_with_relations.id}"
-        )
+        response = await async_client.get(f"{BASE_URL}/{garment_with_relations.id}")
 
         variant = response.json()["variants"][0]
         assert variant["size"] == "M"
@@ -185,9 +177,7 @@ class TestGarmentDetail:
     async def test_이미지_변형_없는_의류는_빈_배열을_반환한다(
         self, async_client: AsyncClient, garment_no_relations: Garment
     ):
-        response = await async_client.get(
-            f"{BASE_URL}/{garment_no_relations.id}"
-        )
+        response = await async_client.get(f"{BASE_URL}/{garment_no_relations.id}")
 
         assert response.status_code == 200
         data = response.json()
@@ -208,9 +198,7 @@ class TestGarmentDetail:
     async def test_기존_필드도_유지된다(
         self, async_client: AsyncClient, garment_with_relations: Garment
     ):
-        response = await async_client.get(
-            f"{BASE_URL}/{garment_with_relations.id}"
-        )
+        response = await async_client.get(f"{BASE_URL}/{garment_with_relations.id}")
 
         data = response.json()
         assert data["name"] == "테스트 티셔츠"
@@ -223,13 +211,13 @@ class TestGarmentDetail:
         assert "created_at" in data
 
     @pytest.mark.asyncio
-    async def test_detail_hides_internal_tpose_images(
+    async def test_detail_hides_internal_generated_images(
         self,
         async_client: AsyncClient,
         async_session: AsyncSession,
         brand_for_detail: Brand,
     ):
-        """상세 응답에서 내부 tpose 이미지는 숨겨져야 한다."""
+        """상세 응답에서 내부 생성 이미지는 숨겨져야 한다."""
         garment = Garment(
             name="tpose 필터 테스트",
             category="top",
@@ -247,15 +235,15 @@ class TestGarmentDetail:
             sort_order=0,
             is_primary=True,
         )
-        # internal tpose_front 이미지 (숨겨져야 한다)
-        tpose_img = GarmentImage(
+        # internal vton_fullbody 이미지 (숨겨져야 한다)
+        internal_img = GarmentImage(
             garment_id=garment.id,
-            image_url="/images/tpose_front.jpg",
-            image_type="tpose_front",
+            image_url="/images/vton_fullbody.jpg",
+            image_type="vton_fullbody",
             sort_order=1,
             is_primary=False,
         )
-        async_session.add_all([source_img, tpose_img])
+        async_session.add_all([source_img, internal_img])
         await async_session.flush()
 
         response = await async_client.get(f"{BASE_URL}/{garment.id}")
@@ -265,4 +253,4 @@ class TestGarmentDetail:
         assert len(data["images"]) == 1
         assert data["images"][0]["image_type"] == "front"
         image_types = [img["image_type"] for img in data["images"]]
-        assert "tpose_front" not in image_types
+        assert "vton_fullbody" not in image_types

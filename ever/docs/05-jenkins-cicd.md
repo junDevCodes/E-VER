@@ -14,37 +14,37 @@
 
 | # | 변경 경로 | 감지 변수 | 트리거 스테이지 | 실행 명령 | 컨테이너 영향 | 다운타임 |
 |---|----------|-----------|----------------|-----------|-------------|---------|
-| R1 | `frontend/` | FRONTEND_CHANGED | Build Frontend | `docker run node:20-alpine npm ci && npm run build` → 볼륨 주입 | 없음 (볼륨만 갱신) | **0** |
-| R2 | `backend/` | BACKEND_CHANGED | Build Backend → Deploy App → Health Check | `docker build` → `docker compose up -d` → wget health | ever-backend 재생성 | **수 초** |
-| R3 | `nginx/conf.d/` | NGINX_CONF_CHANGED | Reload Nginx | `nginx -t && nginx -s reload` | 없음 (리로드만) | **0** |
-| R4 | `docker-compose*` | COMPOSE_CHANGED | Deploy App → Health Check | `docker compose up -d` | 변경된 서비스만 재생성 | **수 초** |
-| R5 | `monitoring/` | MONITORING_CHANGED | Deploy Monitoring | `docker compose -p ever-mon up -d` | 모니터링 서비스만 | **0** (앱 무관) |
-| R6 | `jenkins/` | JENKINS_CHANGED | Build Jenkins | `docker compose build --no-cache` | 없음 (이미지만 빌드) | **0** |
-| R7 | `tests/<항목>/` | 해당 항목과 동일 | 해당 스테이지 | 위와 동일 | 위와 동일 | 위와 동일 |
+| R1 | `ever/frontend/` | FRONTEND_CHANGED | Build Frontend → Deploy App → Health Check | `docker build --target prod -f frontend/Dockerfile .` → `docker compose up -d` | 코어 앱 재배포 | **수 초** |
+| R2 | `ever/backend/` | BACKEND_CHANGED | Build Backend → Deploy App → Health Check | `docker build` → `docker compose up -d` → wget health | 코어 앱 재배포 | **수 초** |
+| R3 | `ever/nginx/` | NGINX_CONF_CHANGED | Build Nginx + Deploy App | `docker build` → `docker compose up -d` | 코어 앱 재배포 | **수 초** |
+| R4 | `ever/docker-compose*` | COMPOSE_CHANGED | Deploy App → Health Check | `docker compose up -d` | 코어 앱 재배포 | **수 초** |
+| R5 | `ever/monitoring/` | MONITORING_CHANGED | Deploy Monitoring | `docker compose -p ever-mon up -d` | 모니터링 서비스만 | **0** (앱 무관) |
+| R6 | `ever/jenkins/` | JENKINS_CHANGED | Build Jenkins | `docker compose build --no-cache` | 없음 (이미지만 빌드) | **0** |
+| R7 | `ever/tests/<항목>/` | 해당 항목과 동일 | 해당 스테이지 | 위와 동일 | 위와 동일 | 위와 동일 |
 
 ### 1-2. 파생 규칙 (Derived Rules)
 
 | 조건 | 파생 변수 | 의미 |
 |------|----------|------|
-| BACKEND_CHANGED=true **OR** COMPOSE_CHANGED=true | **APP_REDEPLOY=true** | 앱 코어 재배포 필요 |
-| NGINX_CONF_CHANGED=true **AND** APP_REDEPLOY=false | Reload Nginx 실행 | compose up이 nginx도 재생성하므로, 중복 방지 |
+| FRONTEND_CHANGED=true **OR** BACKEND_CHANGED=true **OR** NGINX_CONF_CHANGED=true **OR** COMPOSE_CHANGED=true | **APP_REDEPLOY=true** | 앱 코어 재배포 필요 |
+| NGINX_CONF_CHANGED=true | Build Nginx + Deploy App 실행 | nginx 설정은 이미지에 베이킹되므로 reload 스테이지가 아니라 재배포가 필요 |
 | 첫 빌드 (이전 성공 빌드 없음) | 모든 변수 = true | 전체 빌드 + 전체 배포 |
 
 ### 1-3. 동시 변경 시 결정표
 
 여러 디렉토리가 동시에 변경된 경우의 실행 결과:
 
-| frontend/ | backend/ | nginx/ | compose* | monitoring/ | jenkins/ | 실행 스테이지 |
+| ever/frontend/ | ever/backend/ | ever/nginx/ | compose* | monitoring/ | jenkins/ | 실행 스테이지 |
 |:---------:|:--------:|:------:|:--------:|:-----------:|:--------:|-------------|
-| O | - | - | - | - | - | Build Frontend |
+| O | - | - | - | - | - | Build Frontend → Deploy App → Health Check |
 | - | O | - | - | - | - | Build Backend → Deploy App → Health Check |
-| - | - | O | - | - | - | Reload Nginx |
+| - | - | O | - | - | - | Build Nginx + Deploy App |
 | - | - | - | O | - | - | Deploy App → Health Check |
 | O | O | - | - | - | - | Build Frontend → Build Backend → Deploy App → Health Check |
-| O | O | O | - | - | - | Build Frontend → Build Backend → Deploy App → Health Check (**Nginx reload 생략** — Deploy App이 Nginx 포함) |
+| O | O | O | - | - | - | Build Frontend → Build Backend → Build Nginx → Deploy App → Health Check |
 | O | O | O | O | O | O | **전체 실행** (Build Frontend → Build Backend → Deploy App → Deploy Monitoring → Build Jenkins → Health Check) |
 
-> **핵심 원칙**: APP_REDEPLOY=true이면 Nginx reload 스테이지는 건너뜀 (compose up이 Nginx를 재생성하므로 reload가 불필요)
+> **핵심 원칙**: Nginx 변경은 항상 이미지 재빌드 + 앱 재배포로 처리한다.
 
 ---
 
@@ -58,7 +58,7 @@
 ├─────────────────────────────────────────────────────────┤
 │                                                          │
 │  PostgreSQL ◄── Backend (service_healthy 대기)           │
-│  Redis      ◄── Backend (service_started 대기)           │
+│  Redis      ◄── Compose 인프라 구성 요소 (현재 앱 런타임 미사용) │
 │  Backend    ◄── Nginx   (depends_on, 조건 없음)          │
 │  Prometheus ◄── Grafana (depends_on, 조건 없음)          │
 │                                                          │
@@ -66,8 +66,8 @@
 │  ever_cicd 네트워크       ◄── Nginx (external: true)     │
 │                                                          │
 │  Docker 소켓 ◄── Jenkins (docker.sock bind mount)        │
-│  frontend_build 볼륨 ◄── Nginx (SPA 서빙)               │
-│  frontend_build 볼륨 ◄── Jenkins 파이프라인 (빌드 주입)   │
+│  frontend 컨테이너 ◄── Nginx (Next.js standalone 프록시) │
+│  frontend 이미지    ◄── Jenkins 파이프라인 (재빌드/재배포) │
 │                                                          │
 └─────────────────────────────────────────────────────────┘
 ```
@@ -84,7 +84,7 @@
 | **Prometheus** | O (*) | X | X | X | X | X | - |
 | **Grafana** | X | X | X | X | X | - | O |
 
-> (*) Prometheus → Backend: `host.docker.internal` (호스트 네트워크 경유)
+> (*) Prometheus → Backend: `ever-backend:8000` (공유 `ever_app_backend` 네트워크 경유)
 > Jenkins → Backend: **직접 불가** → `docker exec ever-nginx wget http://backend:8000` 으로 우회
 
 ### 2-3. Compose 프로젝트 기동 순서
@@ -93,17 +93,17 @@
                  ┌──────────────────────────────────────────────────┐
                  │          기동 순서 (반드시 준수)                    │
                  │                                                    │
-  Step 1         │   ever-mon  ─── ever_monitoring 네트워크 생성       │
-                 │                                                    │
-  Step 2         │   ever-cicd ─── ever_cicd 네트워크 생성            │
-                 │                                                    │
-  Step 3         │   ever-app  ─── Nginx가 위 네트워크에 참여          │
-                 │                    (external: true 선언)            │
+  Step 1         │   docker network create ever_monitoring / ever_cicd │
+  │                                                    │
+  Step 2         │   ever-app  ─── ever_app_backend 네트워크 생성      │
+  │                                                    │
+  Step 3         │   ever-mon / ever-cicd 기동                        │
+  │                    (Nginx는 external network 참가) │
                  │                                                    │
                  └──────────────────────────────────────────────────┘
 
-  ⚠ Step 3을 먼저 실행하면:
-    "Network ever_monitoring not found" 에러 → 전체 앱 스택 기동 실패
+  ⚠ first boot에서 ever-mon을 먼저 실행하면:
+    "Network ever_app_backend not found" 에러 → monitoring 기동 실패
 ```
 
 ---
@@ -116,9 +116,9 @@
 
 | 장애 서비스 | Backend | Nginx | Jenkins | Grafana | Prometheus | DB | Redis | 사용자 영향 |
 |------------|:-------:|:-----:|:-------:|:-------:|:----------:|:--:|:-----:|-----------|
-| **DB 다운** | **치명** | 정상 | 정상 | 정상 | 정상 | - | 정상 | API 502, SPA는 로드됨 |
-| **Redis 다운** | **치명** | 정상 | 정상 | 정상 | 정상 | 정상 | - | API 502, SPA는 로드됨 |
-| **Backend 다운** | - | 정상 | 정상 | 정상 | 메트릭 누락 | 정상 | 정상 | API 502, SPA는 로드됨 |
+| **DB 다운** | **치명** | 정상 | 정상 | 정상 | 정상 | - | 정상 | API 502, 프론트는 로드되나 데이터 조회 실패 |
+| **Redis 다운** | 경미 | 정상 | 정상 | 정상 | 정상 | 정상 | - | 현재 앱 코드 기준 직접 영향 없음 |
+| **Backend 다운** | - | 정상 | 정상 | 정상 | 메트릭 누락 | 정상 | 정상 | API 502, 프론트는 로드되나 데이터 없음 |
 | **Nginx 다운** | 정상 | - | 정상(*) | 정상(*) | 정상 | 정상 | 정상 | **전체 접속 불가** |
 | **Jenkins 다운** | 정상 | 정상 | - | 정상 | 정상 | 정상 | 정상 | CI/CD 중단, 앱 무관 |
 | **Prometheus 다운** | 정상 | 정상 | 정상 | 데이터 없음 | - | 정상 | 정상 | 모니터링 불가, 앱 무관 |
@@ -136,16 +136,16 @@
 |------|------|------|----------|----------|
 | Nginx 다운 | 컨테이너 crash, 설정 오류 | 모든 URL 접속 불가 | `docker compose ... up -d` (자동 재시작) | 30초 |
 | 외부 네트워크 부재 + 앱 재시작 | `ever-mon`/`ever-cicd` 미기동 상태에서 `ever-app` 시작 | "Network not found" 에러 | 기동 순서 준수 (mon → cicd → app) | 1~2분 |
-| Nginx 설정 파일 누락 | `prod.conf` 삭제됨 | 모든 경로 404 | git에서 복구 + `nginx -s reload` | 1분 |
-| frontend_build 볼륨 손상 | 볼륨 삭제 | SPA UI 404 (API는 정상) | Jenkins 파이프라인 재실행 | 2~3분 |
+| Nginx 설정 파일 누락 | `prod.conf` 삭제됨 | 모든 경로 404 | git에서 복구 + nginx 이미지 재빌드/재배포 | 1~2분 |
+| frontend 이미지/컨테이너 불일치 | 배포 실패 | 프론트 UI 502/오래된 화면 | Jenkins 파이프라인 재실행 | 2~3분 |
 
 #### SEVERE — 핵심 기능 중단
 
 | 장애 | 원인 | 증상 | 복구 방법 | 복구 시간 |
 |------|------|------|----------|----------|
 | PostgreSQL 다운 | 디스크 부족, OOM, 데이터 손상 | Backend 502 (무한 재시작) | DB 복구 후 Backend 자동 복구 | 1~5분 |
-| Redis 다운 | 메모리 초과, 프로세스 kill | Backend 502 (세션/캐시 실패) | `docker restart ever-redis` | 30초 |
-| Backend crash | 앱 버그, 의존성 오류 | API 502, SPA 로드되나 데이터 없음 | 코드 수정 → 재배포 (또는 자동 재시작) | 5~10초 |
+| Redis 다운 | 메모리 초과, 프로세스 kill | 현재 앱 코드 기준 직접 영향 없음 | `docker restart ever-redis` | 30초 |
+| Backend crash | 앱 버그, 의존성 오류 | API 502, 프론트 로드되나 데이터 없음 | 코드 수정 → 재배포 (또는 자동 재시작) | 5~10초 |
 
 #### DEGRADED — 부분 기능 저하
 
@@ -160,7 +160,7 @@
 ```
  DB 다운 ─────────┐
                    ├──▶ Backend 502 ──▶ Nginx가 502 반환 ──▶ 사용자: API 실패
- Redis 다운 ──────┘                                          (SPA는 로드됨)
+ Redis 다운 ──────┘                                          (현재 앱 코드 기준 직접 영향 없음)
 
  Nginx 다운 ──────────────────────────────────────────────▶ 사용자: 전체 접속 불가
                                                              (내부 서비스는 정상)
@@ -196,8 +196,8 @@
  └────┬───────────────┘
       │
       ├─ FRONTEND_CHANGED ──▶ ┌─────────────────┐
-      │                        │ Build Frontend  │  node:20-alpine 컨테이너
-      │                        │ npm ci + build  │  → ever-app_frontend_build 볼륨
+      │                        │ Build Frontend  │  docker build --target prod
+      │                        │ image redeploy  │  → frontend 컨테이너 교체
       │                        └─────────────────┘
       │
       ├─ BACKEND_CHANGED ───▶ ┌─────────────────┐
@@ -211,7 +211,8 @@
       │                        └─────────────────┘     └───────────────┘
       │
       ├─ NGINX_CONF_CHANGED ▶ ┌─────────────────┐
-      │   (AND !APP_REDEPLOY)  │ Reload Nginx   │  nginx -t && nginx -s reload
+      │                        │ Build Nginx    │  docker build --target prod
+      │                        │ + Deploy App   │  → nginx 컨테이너 재생성
       │                        └─────────────────┘
       │
       ├─ MONITORING_CHANGED ─▶ ┌─────────────────┐
@@ -265,7 +266,7 @@ Jenkins (ever_cicd 네트워크)
 | Build Backend | Deploy App 차단 | 이전 이미지 유지 | 이전 API 버전 유지 | Dockerfile/코드 수정 → 재푸시 |
 | Deploy App | Health Check 차단 | **신규 컨테이너 생성 실패 가능** | 502 발생 가능 | 네트워크 확인 → 수동 compose up |
 | Health Check | 파이프라인 FAIL | 배포는 이미 완료됨 | 정상 또는 502 | Backend 로그 확인 → 코드/DB 수정 |
-| Reload Nginx | 파이프라인 FAIL | 이전 설정 유지 | 이전 라우팅 유지 | `nginx -t`로 문법 검증 → 수정 |
+| Build Nginx | 파이프라인 FAIL | 이전 설정 유지 | 이전 라우팅 유지 | Dockerfile/`prod.conf` 수정 후 재배포 |
 | Deploy Monitoring | 파이프라인 FAIL | 앱 무관 | 모니터링만 영향 | 모니터링 설정 수정 → 재푸시 |
 | Build Jenkins | 파이프라인 FAIL | 현재 Jenkins 유지 | 무관 | Dockerfile 수정 → 재푸시 |
 
@@ -303,8 +304,8 @@ Jenkins (ever_cicd 네트워크)
 | 변수 | 사용처 | 미설정 시 |
 |------|--------|----------|
 | `DB_PASSWORD` | Backend → PostgreSQL 연결 | Backend 기동 실패 |
-| `REDIS_PASSWORD` | Backend → Redis 연결 | **compose up 자체 실패** (required) |
-| `JWT_SECRET_KEY` | Backend JWT 서명 | 인증 동작 불가 |
+| `REDIS_PASSWORD` | Redis 컨테이너 기동/인증 | **compose up 자체 실패** (required) |
+| `SECRET_KEY` | Backend JWT 서명 | 인증 동작 불가 |
 | `JENKINS_ADMIN_PASSWORD` | Jenkins 로그인 | 기본값 `admin` 사용 |
 | `GRAFANA_PASSWORD` | Grafana 로그인 | 기본값 `admin` 사용 |
 | `DOCKER_GID` | Jenkins Docker 소켓 접근 | 기본값 `999` (호스트와 불일치 가능) |
@@ -326,7 +327,7 @@ git add tests/frontend/ && git commit -m "test: frontend pipeline" && git push
 echo "$(date)" >> tests/backend/trigger.txt
 git add tests/backend/ && git commit -m "test: backend pipeline" && git push
 
-# Nginx 리로드 테스트
+# Nginx 이미지 재빌드/재배포 테스트
 echo "$(date)" >> tests/nginx/trigger.txt
 git add tests/nginx/ && git commit -m "test: nginx pipeline" && git push
 
@@ -347,9 +348,9 @@ git add tests/compose/ && git commit -m "test: full deploy pipeline" && git push
 
 | 테스트 | 성공 기준 | 확인 방법 |
 |-------|----------|----------|
-| Frontend | SPA 페이지 갱신됨 | 브라우저에서 `https://j14m104.p.ssafy.io/` 확인 |
+| Frontend | 최신 프론트 화면 반영됨 | 브라우저에서 `https://j14m104.p.ssafy.io/` 확인 |
 | Backend | Health Check 통과 | Jenkins 콘솔 로그 확인 |
-| Nginx | 설정 문법 통과 + 리로드 | `docker exec ever-nginx nginx -t` |
+| Nginx | 설정 문법 통과 + 컨테이너 재배포 | `docker exec ever-nginx nginx -t` + Jenkins 로그 확인 |
 | Monitoring | Prometheus/Grafana 접속 | `https://j14m104.p.ssafy.io/grafana/` 확인 |
 | Jenkins | 이미지 빌드 성공 | Jenkins 콘솔 "빌드 완료" 메시지 |
 | 전체 배포 | Health Check 10회 내 통과 | Jenkins 콘솔 로그 확인 |
@@ -377,8 +378,8 @@ docker exec ever-nginx wget -qO- http://backend:8000/api/v1/health
 # Nginx 설정 문법 검증
 docker exec ever-nginx nginx -t
 
-# Nginx 리로드 (zero-downtime)
-docker exec ever-nginx nginx -s reload
+# Nginx 이미지 재빌드 + 재배포
+docker build --target prod -t ever-nginx:latest ./nginx && docker compose -p ever-app -f docker-compose.yml -f docker-compose.prod.yml up -d nginx
 
 # 개별 서비스 재시작
 docker restart ever-backend

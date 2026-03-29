@@ -29,8 +29,25 @@ function Demo() {
   );
 }`;
 
+function fallbackCopyText(text: string): boolean {
+  const textarea = document.createElement("textarea");
+  textarea.value = text;
+  textarea.style.position = "fixed";
+  textarea.style.opacity = "0";
+  document.body.appendChild(textarea);
+  textarea.select();
+  try {
+    return document.execCommand("copy");
+  } catch {
+    return false;
+  } finally {
+    document.body.removeChild(textarea);
+  }
+}
+
 function CopyButton({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
 
   const handleCopy = useCallback(async () => {
     try {
@@ -38,7 +55,13 @@ function CopyButton({ text }: { text: string }) {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
-      /* clipboard 실패 무시 */
+      if (fallbackCopyText(text)) {
+        setCopied(true);
+        setTimeout(() => setCopied(false), 2000);
+      } else {
+        setCopyFailed(true);
+        setTimeout(() => setCopyFailed(false), 2000);
+      }
     }
   }, [text]);
 
@@ -46,9 +69,13 @@ function CopyButton({ text }: { text: string }) {
     <button
       type="button"
       onClick={handleCopy}
-      className="shrink-0 rounded-lg border border-secondary/60 bg-white px-3 py-1 text-xs font-semibold text-ink-black/60 transition-colors hover:bg-eggshell-white"
+      className={`shrink-0 rounded-lg border px-3 py-1 text-xs font-semibold transition-colors ${
+        copyFailed
+          ? "border-red-300 bg-red-50 text-red-600"
+          : "border-secondary/60 bg-white text-ink-black/60 hover:bg-eggshell-white"
+      }`}
     >
-      {copied ? "복사됨" : "복사"}
+      {copyFailed ? "복사 실패" : copied ? "복사됨" : "복사"}
     </button>
   );
 }

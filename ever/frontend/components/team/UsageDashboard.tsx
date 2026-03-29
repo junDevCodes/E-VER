@@ -136,7 +136,7 @@ export default function UsageDashboard() {
   const { accessToken } = useAuth();
   const [range, setRange] = useState<TimeRange>("30d");
   const [apiData, setApiData] = useState<SdkUsageResponse | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [fetchError, setFetchError] = useState<string | null>(null);
 
   const fetchUsage = useCallback(async (token: string, r: TimeRange) => {
@@ -205,76 +205,114 @@ export default function UsageDashboard() {
         </div>
       </div>
 
-      {/* 로딩 / 에러 */}
-      {loading && (
-        <div className="text-center py-4 text-base text-ink-black/50">
-          데이터를 불러오는 중...
-        </div>
-      )}
+      {/* 에러 */}
       {fetchError && (
-        <div className="text-center py-2 text-xs text-amber-600 bg-amber-50 rounded-lg border border-amber-200 px-4">
-          {fetchError}
+        <div className="flex items-center gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-5 py-4">
+          <span className="text-amber-500 text-lg" aria-hidden="true">!</span>
+          <div>
+            <p className="text-sm font-semibold text-amber-700">데이터 로드 실패</p>
+            <p className="text-xs text-amber-600 mt-0.5">{fetchError}</p>
+          </div>
         </div>
       )}
 
-      {/* 요약 카드 */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <SummaryCard label="총 호출 수" value={totalCalls.toLocaleString()} unit="회" />
-        <SummaryCard label="일 평균" value={avgDaily.toLocaleString()} unit="회/일" />
-        <SummaryCard
-          label="피크"
-          value={peakDay?.calls.toLocaleString() ?? "0"}
-          unit={`회 (${peakDay?.date.slice(5) ?? "-"})`}
-        />
-      </div>
+      {/* 로딩: 스켈레톤 UI */}
+      {loading ? (
+        <>
+          {/* 요약 카드 스켈레톤 */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            {Array.from({ length: 3 }).map((_, i) => (
+              <div
+                key={i}
+                className="rounded-2xl border border-secondary/70 bg-white/90 p-5 animate-pulse"
+              >
+                <div className="h-3 w-16 rounded bg-secondary/50" />
+                <div className="mt-3 h-7 w-28 rounded bg-secondary/50" />
+              </div>
+            ))}
+          </div>
 
-      {/* 일별 차트 */}
-      <section className="rounded-2xl border border-secondary/70 bg-white/90 p-6">
-        <h2 className="mb-4 text-lg font-bold text-ink-black">
-          일별 API 호출
-        </h2>
-        <BarChart data={dailyData} maxBars={range === "7d" ? 7 : 30} />
-      </section>
+          {/* 일별 차트 스켈레톤 */}
+          <section className="rounded-2xl border border-secondary/70 bg-white/90 p-6 animate-pulse">
+            <div className="mb-4 h-5 w-28 rounded bg-secondary/50" />
+            <div className="h-56 w-full rounded-lg bg-secondary/30" />
+          </section>
 
-      {/* 엔드포인트 테이블 */}
-      <section className="rounded-2xl border border-secondary/70 bg-white/90 p-5">
-        <h2 className="text-base font-bold text-ink-black mb-3">
-          엔드포인트별 사용량
-        </h2>
-        <div className="overflow-x-auto">
-          <table className="w-full text-base">
-            <thead>
-              <tr className="border-b border-secondary/40 text-left">
-                <th className="pb-2 font-semibold text-ink-black/60">엔드포인트</th>
-                <th className="pb-2 font-semibold text-ink-black/60 text-right">호출 수</th>
-                {endpointData.some((ep) => ep.avgLatencyMs > 0) && (
-                  <th className="pb-2 font-semibold text-ink-black/60 text-right">평균 응답</th>
-                )}
-              </tr>
-            </thead>
-            <tbody>
-              {endpointData.map((ep) => (
-                <tr
-                  key={ep.endpoint}
-                  className="border-b border-secondary/20 last:border-0"
-                >
-                  <td className="py-2.5 font-mono text-xs text-ink-black/80">
-                    {ep.endpoint}
-                  </td>
-                  <td className="py-2.5 text-right font-semibold text-ink-black">
-                    {ep.calls.toLocaleString()}
-                  </td>
-                  {ep.avgLatencyMs > 0 && (
-                    <td className="py-2.5 text-right text-ink-black/60">
-                      {ep.avgLatencyMs}ms
-                    </td>
-                  )}
-                </tr>
+          {/* 엔드포인트 테이블 스켈레톤 */}
+          <section className="rounded-2xl border border-secondary/70 bg-white/90 p-5 animate-pulse">
+            <div className="mb-3 h-4 w-32 rounded bg-secondary/50" />
+            <div className="space-y-3">
+              {Array.from({ length: 5 }).map((_, i) => (
+                <div key={i} className="flex items-center gap-4">
+                  <div className="h-4 flex-1 rounded bg-secondary/40" />
+                  <div className="h-4 w-16 rounded bg-secondary/40" />
+                </div>
               ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
+            </div>
+          </section>
+        </>
+      ) : (
+        <>
+          {/* 요약 카드 */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <SummaryCard label="총 호출 수" value={totalCalls.toLocaleString()} unit="회" />
+            <SummaryCard label="일 평균" value={avgDaily.toLocaleString()} unit="회/일" />
+            <SummaryCard
+              label="피크"
+              value={peakDay?.calls.toLocaleString() ?? "0"}
+              unit={`회 (${peakDay?.date.slice(5) ?? "-"})`}
+            />
+          </div>
+
+          {/* 일별 차트 */}
+          <section className="rounded-2xl border border-secondary/70 bg-white/90 p-6">
+            <h2 className="mb-4 text-lg font-bold text-ink-black">
+              일별 API 호출
+            </h2>
+            <BarChart data={dailyData} maxBars={range === "7d" ? 7 : 30} />
+          </section>
+
+          {/* 엔드포인트 테이블 */}
+          <section className="rounded-2xl border border-secondary/70 bg-white/90 p-5">
+            <h2 className="text-base font-bold text-ink-black mb-3">
+              엔드포인트별 사용량
+            </h2>
+            <div className="overflow-x-auto">
+              <table className="w-full text-base">
+                <thead>
+                  <tr className="border-b border-secondary/40 text-left">
+                    <th className="pb-2 font-semibold text-ink-black/60">엔드포인트</th>
+                    <th className="pb-2 font-semibold text-ink-black/60 text-right">호출 수</th>
+                    {endpointData.some((ep) => ep.avgLatencyMs > 0) && (
+                      <th className="pb-2 font-semibold text-ink-black/60 text-right">평균 응답</th>
+                    )}
+                  </tr>
+                </thead>
+                <tbody>
+                  {endpointData.map((ep) => (
+                    <tr
+                      key={ep.endpoint}
+                      className="border-b border-secondary/20 last:border-0"
+                    >
+                      <td className="py-2.5 font-mono text-xs text-ink-black/80">
+                        {ep.endpoint}
+                      </td>
+                      <td className="py-2.5 text-right font-semibold text-ink-black">
+                        {ep.calls.toLocaleString()}
+                      </td>
+                      {endpointData.some((e) => e.avgLatencyMs > 0) && (
+                        <td className="py-2.5 text-right text-ink-black/60">
+                          {ep.avgLatencyMs > 0 ? `${ep.avgLatencyMs}ms` : "-"}
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </>
+      )}
 
       {/* 안내 */}
       {!apiData && !loading && (

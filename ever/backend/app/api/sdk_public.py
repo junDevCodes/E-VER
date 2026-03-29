@@ -85,11 +85,19 @@ async def sdk_get_garment(
 
     variants = [_build_variant_response(v) for v in garment.variants]
     sizes = [GarmentSizeResponse.model_validate(s) for s in garment.sizes]
-    physics = resolve_fabric_physics(garment.material, garment.category)
     response = GarmentDetailResponse.model_validate(garment)
     response.variants = variants
     response.sizes = sizes
+
+    # 직물 물리 파라미터 산출
+    physics = resolve_fabric_physics(garment.material, garment.category or "top")
     response.fabric_physics = FabricPhysicsResponse(**to_dict(physics))
+
+    # 내부 이미지(vton_fullbody 등) 숨김
+    public_images = await garment_service.list_public_garment_images(db, garment_id)
+    response.images = [
+        GarmentImageResponse.model_validate(img) for img in public_images
+    ]
     return response
 
 
@@ -214,7 +222,10 @@ async def sdk_upload_garment_images(
             await file.close()
 
     images = await garment_service.create_garment_images(
-        db, garment_id, image_type, image_entries,
+        db,
+        garment_id,
+        image_type,
+        image_entries,
     )
     await db.commit()
     return [GarmentImageResponse.model_validate(img) for img in images]
@@ -242,18 +253,16 @@ async def sdk_request_generate_3d(
     _ensure_sdk_brand_scope(config, garment.brand_id)
 
     command, status_response = await generate_3d_service.prepare_generate_3d_request(
-        db, garment, body,
+        db,
+        garment,
+        body,
     )
     await db.commit()
 
     generate_3d_service.start_generate_3d_pipeline(
         command.garment_id,
         image_path=command.image_path,
-        front_path=command.front_path,
-        back_path=command.back_path,
         category=command.category,
-        include_measurements=command.include_measurements,
-        target_fit_types=command.target_fit_types,
     )
 
     return Generate3DAcceptedResponse(
@@ -261,6 +270,4 @@ async def sdk_request_generate_3d(
         asset_status=status_response.internal_status,
         status_url=f"/api/v1/pipeline/{garment_id}",
         message="내부 generate-3d 요청이 접수되었습니다.",
-        include_measurements=body.include_measurements,
-        target_fit_types=body.target_fit_types,
     )

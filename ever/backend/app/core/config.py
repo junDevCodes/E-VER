@@ -24,11 +24,28 @@ ASSETS_DIR = _resolve_path_from_env("ASSETS_DIR", PROJECT_ROOT / "data" / "asset
 GLB_DIR = ASSETS_DIR / "glb"
 RIGGED_DIR = ASSETS_DIR / "rigged"
 GARMENTS_ASSETS_DIR = ASSETS_DIR / "garments"
-BODY_PRESET_ASSETS_DIR = ASSETS_DIR / "body-presets"
 THUMBNAIL_ASSETS_DIR = ASSETS_DIR / "thumbnails"
 MEASUREMENT_DIR = PROJECT_ROOT / "measurement"
-AVATAR_ASSETS_DIR = ASSETS_DIR / "avatars"
-AVATAR_SOURCE_DIR = PROJECT_ROOT / "data" / "avatar-sources"
+BODY_PRESET_ASSETS_DIR = ASSETS_DIR / "body-presets"
+
+# 카탈로그 고정모델 파이프라인 산출물
+CATALOG_GENERATED_DIR = _resolve_path_from_env(
+    "CATALOG_GENERATED_DIR",
+    ASSETS_DIR / "catalog-generated",
+)
+
+# 고정 모델 사진 디렉토리
+FIXED_MODEL_DIR = _resolve_path_from_env(
+    "FIXED_MODEL_DIR",
+    ASSETS_DIR / "models",
+)
+
+# 내부 에셋 랩 — /data/assets 밖에 격리
+INTERNAL_ASSET_LAB_DIR = _resolve_path_from_env(
+    "INTERNAL_ASSET_LAB_DIR",
+    PROJECT_ROOT / "data" / "internal-lab",
+)
+INTERNAL_ASSET_LAB_JOBS_DIR = INTERNAL_ASSET_LAB_DIR / "jobs"
 
 
 def ensure_directories() -> None:
@@ -38,10 +55,12 @@ def ensure_directories() -> None:
         GLB_DIR,
         RIGGED_DIR,
         GARMENTS_ASSETS_DIR,
-        BODY_PRESET_ASSETS_DIR,
         THUMBNAIL_ASSETS_DIR,
-        AVATAR_ASSETS_DIR,
-        AVATAR_SOURCE_DIR,
+        BODY_PRESET_ASSETS_DIR,
+        CATALOG_GENERATED_DIR,
+        FIXED_MODEL_DIR,
+        INTERNAL_ASSET_LAB_DIR,
+        INTERNAL_ASSET_LAB_JOBS_DIR,
     ):
         directory.mkdir(parents=True, exist_ok=True)
 
@@ -89,59 +108,99 @@ class Settings(BaseSettings):
     google_oauth_userinfo_url: str = "https://openidconnect.googleapis.com/v1/userinfo"
     google_oauth_scope: str = "openid email profile"
 
-    # TRELLIS API 설정 (외부 GPU 서버 Image-to-3D)
-    trellis_api_url: str = ""
-    trellis_api_key: str = ""
-    trellis_timeout_seconds: int = 300
-    trellis_poll_interval_seconds: int = 5
+    # --- 3D 생성 파이프라인: Trellis → UniRig → Masking ---
     internal_generate_3d_enabled: bool = False
 
-    # TRELLIS provider 설정 ("" = disabled, "bearer" = 기존 job API, "gradio" = Colab Gradio)
-    trellis_provider: str = ""
-    trellis_gradio_url: str = ""
-    trellis_gradio_timeout_seconds: int = 300
-
-    # flux2-tpose 설정 (Colab Gradio T-pose 정규화)
-    flux_tpose_api_url: str = ""
-    flux_tpose_timeout_seconds: int = 120
-
-    # 리깅 파이프라인 설정
-    blender_path: str = ""
-    rigging_scan_interval_seconds: int = 60
-    rigging_max_retries: int = 3
-    rigging_retry_face_reduction: float = 0.7
-    rigging_target_face_count: int = 5000
-
-    # TRELLIS 재시도 설정
+    # TRELLIS 설정 (FastAPI+ngrok 우선, Gradio fallback)
+    trellis_api_url: str = ""
+    trellis_api_key: str = ""
+    trellis_gradio_url: str = ""  # deprecated: trellis_api_url 사용 권장
+    trellis_submit_timeout_seconds: int = 30
+    trellis_poll_interval_seconds: int = 5
+    trellis_task_timeout_seconds: int = 300
+    trellis_download_timeout_seconds: int = 300
     trellis_max_retries: int = 3
     trellis_retry_backoff_base_seconds: int = 5
 
-    # 전체 파이프라인 최대 재시도 횟수 (백그라운드 스캐너 복구 시)
+    # UniRig 설정 (FastAPI+ngrok 우선, Gradio fallback)
+    unirig_api_url: str = ""
+    unirig_api_key: str = ""
+    unirig_gradio_url: str = ""  # deprecated: unirig_api_url 사용 권장
+    unirig_submit_timeout_seconds: int = 30
+    unirig_poll_interval_seconds: int = 10
+    unirig_task_timeout_seconds: int = 900
+    unirig_download_timeout_seconds: int = 900
+    unirig_concurrency_limit: int = 1
+
+    # Clothing Masking 설정 (FastAPI+ngrok 우선, Gradio fallback)
+    masking_api_url: str = ""
+    masking_api_key: str = ""
+    masking_gradio_url: str = ""  # deprecated: masking_api_url 사용 권장
+    masking_submit_timeout_seconds: int = 30
+    masking_poll_interval_seconds: int = 5
+    masking_task_timeout_seconds: int = 120
+    masking_download_timeout_seconds: int = 120
+    masking_concurrency_limit: int = 2
+
+    # VTON FLUX 설정 (FastAPI+ngrok)
+    vton_flux_api_url: str = ""
+    vton_flux_api_key: str = ""
+    vton_flux_analyze_timeout_seconds: int = 60
+    vton_flux_submit_timeout_seconds: int = 30
+    vton_flux_poll_interval_seconds: int = 5
+    vton_flux_task_timeout_seconds: int = 600
+    vton_flux_download_timeout_seconds: int = 60
+
+    # 파이프라인 스캐너/재시도 설정
+    rigging_scan_interval_seconds: int = 60
     pipeline_max_retries: int = 3
 
-    # body-avatar
-    body_avatar_enabled: bool = False
-    sam3d_api_url: str = ""
-    sam3d_timeout_seconds: int = 180
+    # --- 카탈로그 고정모델 파이프라인 ---
+    catalog_fixed_model_pipeline_enabled: bool = False
+    # 고정 모델 사진 + 체형 (남자)
+    fixed_model_male_image: str = "male_default.png"
+    fixed_model_male_height_cm: float = 180.0
+    fixed_model_male_weight_kg: float = 75.0
+    # 고정 모델 사진 + 체형 (여자)
+    fixed_model_female_image: str = "female_default.png"
+    fixed_model_female_height_cm: float = 165.0
+    fixed_model_female_weight_kg: float = 55.0
+    # VTON 해상도 (3:4 비율 2배)
+    catalog_vton_width: int = 1536
+    catalog_vton_height: int = 2048
+    # Trellis 카탈로그 전용 파라미터
+    catalog_trellis_steps: int = 20
+    catalog_trellis_decimation_target: int = 1000000
+    catalog_trellis_texture_size: int = 2048
+    catalog_trellis_remesh: bool = True
+    # 사이즈별 병렬 동시성 제한
+    catalog_size_concurrency: int = 3
 
-    @field_validator("trellis_provider")
-    @classmethod
-    def validate_trellis_provider(cls, value: str) -> str:
-        """TRELLIS_PROVIDER는 빈 문자열, bearer, gradio만 허용한다."""
-        allowed = {"", "bearer", "gradio"}
-        if value not in allowed:
-            raise ValueError(
-                f"TRELLIS_PROVIDER는 {allowed} 중 하나여야 합니다. "
-                f"현재 값: '{value}'"
-            )
-        return value
+    # --- 내부 에셋 랩 ---
+    internal_asset_lab_enabled: bool = False
+    internal_asset_lab_retention_hours: int = 72
+    internal_asset_lab_heartbeat_seconds: int = 3
+    internal_asset_lab_stale_seconds: int = 45
+    internal_asset_lab_default_run_rigging: bool = False
+    internal_asset_lab_max_bundle_size_mb: int = 1024
 
-    @field_validator("rigging_target_face_count")
+    # --- E2E 제어 플래그 ---
+    # front 업로드 시 파이프라인 자동 트리거 (기본: 활성)
+    auto_pipeline_on_front_upload: bool = True
+    # 백그라운드 스캐너 (기본: 활성)
+    background_scanner_enabled: bool = True
+    # 시드 분리: admin만 / 데모 데이터 포함 (기본: 비활성 — dev/e2e에서 opt-in)
+    startup_seed_admin_enabled: bool = False
+    startup_seed_demo_data_enabled: bool = False
+    # E2E 전용: register 응답에 이메일 인증 토큰 노출 (기본: 비활성)
+    e2e_expose_verify_token: bool = False
+
+    @field_validator("unirig_concurrency_limit", "masking_concurrency_limit")
     @classmethod
-    def validate_target_face_count(cls, value: int) -> int:
-        """RIGGING_TARGET_FACE_COUNT는 양수여야 한다."""
+    def validate_concurrency_limit(cls, value: int) -> int:
+        """동시성 제한 값은 양수여야 한다."""
         if value <= 0:
-            raise ValueError("RIGGING_TARGET_FACE_COUNT는 양수여야 합니다.")
+            raise ValueError("동시성 제한 값은 양수여야 합니다.")
         return value
 
     @property

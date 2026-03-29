@@ -8,7 +8,17 @@ import { Check, Copy } from "lucide-react";
 import { Prism as SyntaxHighlighter } from "react-syntax-highlighter";
 import { oneLight } from "react-syntax-highlighter/dist/esm/styles/prism";
 
-export default function MarkdownRenderer({ content }: { content: string }) {
+interface MarkdownRendererProps {
+  content: string;
+  /** Pre-highlighted code blocks from server-side Shiki processing.
+   *  Key format: `${lang}:::${code}` -> highlighted HTML string. */
+  highlightedBlocks?: Record<string, string>;
+}
+
+export default function MarkdownRenderer({
+  content,
+  highlightedBlocks = {},
+}: MarkdownRendererProps) {
   return (
     <article className="prose prose-slate max-w-none font-pretendard pb-36">
       <ReactMarkdown
@@ -25,12 +35,16 @@ export default function MarkdownRenderer({ content }: { content: string }) {
           code({ className, children, ...props }) {
             const match = /language-(\w+)/.exec(className || "");
             const language = match ? match[1] : "";
+            const code = String(children).replace(/\n$/, "");
+            const isBlock = Boolean(language) || code.includes("\n");
 
-            if (language) {
+            if (isBlock) {
+              const highlightKey = `${language}:::${code}`;
               return (
                 <CodeBlock
                   language={language}
-                  code={String(children).replace(/\n$/, "")}
+                  code={code}
+                  highlightedHtml={highlightedBlocks[highlightKey]}
                 />
               );
             }
@@ -55,15 +69,44 @@ export default function MarkdownRenderer({ content }: { content: string }) {
 interface CodeBlockProps {
   language: string;
   code: string;
+  /** Pre-highlighted HTML from server-side Shiki. Undefined for unsupported languages. */
+  highlightedHtml?: string;
 }
 
-function CodeBlock({ language, code }: CodeBlockProps) {
-  const [copied, setCopied] = useState(false);
+function fallbackCopyText(text: string): boolean {
+  const textarea = document.createElement("textarea");
+  textarea.value = text;
+  textarea.style.position = "fixed";
+  textarea.style.opacity = "0";
+  document.body.appendChild(textarea);
+  textarea.select();
+  try {
+    return document.execCommand("copy");
+  } catch {
+    return false;
+  } finally {
+    document.body.removeChild(textarea);
+  }
+}
 
-  const handleCopy = () => {
-    navigator.clipboard.writeText(code);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+function CodeBlock({ language, code, highlightedHtml }: CodeBlockProps) {
+  const [copied, setCopied] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      if (fallbackCopyText(code)) {
+        setCopied(true);
+        setTimeout(() => setCopied(false), 2000);
+      } else {
+        setCopyFailed(true);
+        setTimeout(() => setCopyFailed(false), 2000);
+      }
+    }
   };
 
   return (
@@ -75,31 +118,45 @@ function CodeBlock({ language, code }: CodeBlockProps) {
           className="flex items-center gap-1.5 transition-colors hover:text-black/70"
           aria-label="Copy code"
         >
-          {copied ? <Check size={16} /> : <Copy size={16} />}
-          <span className="text-base">{copied ? "Copied!" : "copy"}</span>
+          {copyFailed ? (
+            <Copy size={16} className="text-red-600" />
+          ) : copied ? (
+            <Check size={16} />
+          ) : (
+            <Copy size={16} />
+          )}
+          <span className={`text-base ${copyFailed ? "text-red-600" : ""}`}>
+            {copyFailed ? "복사 실패" : copied ? "Copied!" : "copy"}
+          </span>
         </button>
       </div>
-
-      <div className="overflow-x-auto bg-[#F4EFE6] p-4">
-        <SyntaxHighlighter
-          language={language}
-          style={oneLight}
-          customStyle={{
-            margin: 0,
-            padding: 0,
-            background: "transparent",
-            fontSize: "1rem",
-            lineHeight: "1.7",
-          }}
-          codeTagProps={{
-            style: {
-              fontFamily: "var(--font-d2coding)",
-            },
-          }}
-          wrapLongLines
-        >
-          {code}
-        </SyntaxHighlighter>
+      <div className="p-4 bg-[#F4EFE6] text-black overflow-x-auto">
+        {highlightedHtml ? (
+          <div
+            className="shiki-container [&>pre]:m-0 [&>pre]:bg-transparent [&>pre]:p-0 [&_code]:font-d2coding"
+            dangerouslySetInnerHTML={{ __html: highlightedHtml }}
+          />
+        ) : (
+          <SyntaxHighlighter
+            language={language}
+            style={oneLight}
+            customStyle={{
+              margin: 0,
+              padding: 0,
+              background: "transparent",
+              fontSize: "1rem",
+              lineHeight: "1.7",
+            }}
+            codeTagProps={{
+              style: {
+                fontFamily: "var(--font-d2coding)",
+              },
+            }}
+            wrapLongLines
+          >
+            {code}
+          </SyntaxHighlighter>
+        )}
       </div>
     </div>
   );

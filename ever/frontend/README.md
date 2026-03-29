@@ -1,94 +1,45 @@
-# E-ver 프로젝트 API 문서 프론트엔드
+# E-VER Frontend
 
-## 프로젝트 실행
+Next.js 16 기반 프론트엔드이다. 업체 의류 등록/카탈로그 관리 UI와 WebAR 피팅 UI를 함께 포함한다.
+
+## 실행
 
 ```bash
-pnpm i
+pnpm install
 pnpm dev
 ```
 
+개발 서버는 기본적으로 `next dev`를 사용한다. Docker 개발 환경에서는 Windows bind mount 이슈를 피하기 위해 polling 기반 파일 감지를 사용한다.
+
+## 주요 API 연동
+
+- 의류 CRUD/이미지 업로드: `lib/api/garment.ts`
+- 내부 `generate-3d` 상태 API: `POST/GET /api/v1/garments/{id}/generate-3d*`
+- 카탈로그 고정모델 파이프라인 API: `POST /api/v1/garments/{id}/catalog-pipeline/run`, `GET /status`, `GET /catalog-assets`
+- 현재 업체 의류 등록 폼은 `components/team/GarmentUploadForm.tsx`에서 `catalog-pipeline/run`을 호출한다.
+- 단, 기본 backend 설정에서 `AUTO_PIPELINE_ON_FRONT_UPLOAD=true`이면 front 이미지 업로드 시 기존 front-image pipeline도 함께 트리거될 수 있다.
+
 ## SDK 로컬 검증
 
-`frontend`에서 로컬 `sdk` 변경사항을 확인할 때는 `package.json`을 손으로 `link:`로 바꾸지 않고 tarball 설치 스크립트를 사용합니다.
+`frontend`에서 로컬 `sdk` 변경사항을 확인할 때는 tarball 설치 스크립트를 사용한다.
 
 ```bash
-# frontend 디렉토리에서 실행
 pnpm run sdk:use-tarball
-```
-
-이 명령은 아래 순서로 동작합니다.
-
-1. `../sdk`에서 `pnpm build`
-2. `../sdk/.tarballs/*.tgz` 생성
-3. 생성된 tarball을 현재 `frontend`에 설치
-
-검증이 끝나고 퍼블리시된 SDK 버전으로 되돌릴 때는 아래처럼 실행합니다.
-
-```bash
-# 예시: 1.0.3으로 복귀
 pnpm run sdk:use-version -- 1.0.3
 ```
 
-권장 흐름은 다음과 같습니다.
-
-1. SDK 수정
-2. `frontend`에서 `pnpm run sdk:use-tarball`
-3. `frontend` 빌드/테스트로 검증
-4. SDK publish
-5. `frontend`에서 `pnpm run sdk:use-version -- <published-version>`
-6. `frontend` 최종 빌드 후 배포
-
-## 프로젝트 디렉토리 구조
+## 현재 디렉토리 구조
 
 ```
-📦 ever
-├── 📂 sdk/               # sdk
-├── 📂 frontend/          # 프론트엔드
-│   ├── 📂 src/
-│   │   ├── 📂 app/
-│   │   ├── 📂 components
-│   │   │   ├── 📂 common/
-│   │   │   └── 📂 <page>/
-│   │   ├── 📂 ar/
-│   │   ├── 📂 scene/
-│   │   ├── 📂 hooks/
-│   │   │   ├── 📂 common/
-│   │   │   └── 📂 <domain>/
-│   │   ├── 📂 services/<domain>/
-│   │   ├── 📂 stores/<domain>/
-│   │   ├── 📂 utils/
-│   │   └── 📂 assets/
-│   └── ...
-├── 📂 backend/           # 백엔드
-│   ├── 📂 src/
-│   │   ├── 📂 controllers/
-│   │   ├── 📂 services/
-│   │   ├── 📂 repositories/
-│   │   ├── 📂 models/
-│   │   ├── 📂 config/
-│   │   └── 📂 utils/
-│   └── ...
-├── 📂 data/              # 데이터 파이프라인
-│   ├── 📂 datasets/
-│   ├── 📂 preprocessing/
-│   ├── 📂 models/
-│   ├── 📂 notebooks/
-│   └── 📂 scripts/
-├── 📂 embedded/          # 임베디드 / 비전
-│   ├── 📂 vision/
-│   ├── 📂 drivers/
-│   └── 📂 configs/
-├── 📂 infra/             # 인프라 / 배포
-│   ├── 📂 docker/
-│   ├── 📂 nginx/
-│   ├── 📂 scripts/
-│   └── 📂 k8s/           # (선택)
-├── 📂 docs/              # 프로젝트 문서
-│   ├── 📂 api/
-│   ├── 📂 architecture/
-│   └── 📂 meeting/
-├── .gitignore
-├── .gitlab-ci.yml
-├── docker-compose.yml
-└── README.md
+frontend/
+├── app/                 # App Router 페이지
+├── components/          # 화면/도메인 컴포넌트
+├── hooks/               # 커스텀 훅
+├── lib/                 # API, AR, 유틸리티
+├── public/              # 정적 자산
+├── tests/               # unit/integration 테스트
+├── Dockerfile           # dev/prod 멀티스테이지
+├── next.config.ts       # standalone + rewrites
+├── package.json
+└── tsconfig.json
 ```

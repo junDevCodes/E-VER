@@ -345,7 +345,9 @@ class TestImageUploadValidation:
             f"{BASE}/{brand_garment.id}/images",
             headers={"Authorization": f"Bearer {admin_token}"},
             data={"image_type": "front"},
-            files=[("files", ("extra.png", io.BytesIO(_make_png_bytes()), "image/png"))],
+            files=[
+                ("files", ("extra.png", io.BytesIO(_make_png_bytes()), "image/png"))
+            ],
         )
         assert response.status_code == 400
 
@@ -378,7 +380,16 @@ class TestImageUploadValidation:
             f"{BASE}/{brand_garment.id}/images",
             headers={"Authorization": f"Bearer {admin_token}"},
             data={"image_type": "front"},
-            files=[("files", ("test.png", io.BytesIO(_make_png_bytes()), "application/octet-stream"))],
+            files=[
+                (
+                    "files",
+                    (
+                        "test.png",
+                        io.BytesIO(_make_png_bytes()),
+                        "application/octet-stream",
+                    ),
+                )
+            ],
         )
         assert response.status_code == 415
 
@@ -618,7 +629,7 @@ class TestDeleteGarmentImage:
 
 
 class TestInternalImageProtection:
-    """internal(tpose) 이미지에 대한 PUT/DELETE 차단을 검증한다."""
+    """internal(vton_fullbody) 이미지에 대한 PUT/DELETE 차단을 검증한다."""
 
     @pytest.mark.asyncio
     async def test_internal_image_put_returns_404(
@@ -628,11 +639,11 @@ class TestInternalImageProtection:
         brand_garment: Garment,
         async_session: AsyncSession,
     ) -> None:
-        """internal tpose_front 이미지를 PUT하면 404를 반환한다."""
+        """internal vton_fullbody 이미지를 PUT하면 404를 반환한다."""
         img = GarmentImage(
             garment_id=brand_garment.id,
-            image_url="/static/uploads/tpose_front.png",
-            image_type="tpose_front",
+            image_url="/static/uploads/vton_fullbody.png",
+            image_type="vton_fullbody",
             sort_order=9000,
             is_primary=False,
         )
@@ -654,11 +665,11 @@ class TestInternalImageProtection:
         brand_garment: Garment,
         async_session: AsyncSession,
     ) -> None:
-        """internal tpose_front 이미지를 DELETE하면 404를 반환한다."""
+        """internal vton_fullbody 이미지를 DELETE하면 404를 반환한다."""
         img = GarmentImage(
             garment_id=brand_garment.id,
-            image_url="/static/uploads/tpose_front.png",
-            image_type="tpose_front",
+            image_url="/static/uploads/vton_fullbody.png",
+            image_type="vton_fullbody",
             sort_order=9000,
             is_primary=False,
         )
@@ -679,13 +690,13 @@ class TestGetImagesExcludesInternal:
     """GET /images 목록에서 internal 이미지가 제외되는지 검증한다."""
 
     @pytest.mark.asyncio
-    async def test_get_images_excludes_internal_tpose(
+    async def test_get_images_excludes_internal_generated_image(
         self,
         async_client: AsyncClient,
         brand_garment: Garment,
         async_session: AsyncSession,
     ) -> None:
-        """front source 이미지 + tpose_front internal 이미지가 있을 때 source만 반환한다."""
+        """front source 이미지 + vton_fullbody internal 이미지가 있을 때 source만 반환한다."""
         source_img = GarmentImage(
             garment_id=brand_garment.id,
             image_url="/static/uploads/source_front.png",
@@ -693,21 +704,21 @@ class TestGetImagesExcludesInternal:
             sort_order=0,
             is_primary=True,
         )
-        tpose_img = GarmentImage(
+        internal_img = GarmentImage(
             garment_id=brand_garment.id,
-            image_url="/static/uploads/tpose_front.png",
-            image_type="tpose_front",
+            image_url="/static/uploads/vton_fullbody.png",
+            image_type="vton_fullbody",
             sort_order=9000,
             is_primary=False,
         )
-        async_session.add_all([source_img, tpose_img])
+        async_session.add_all([source_img, internal_img])
         await async_session.flush()
 
         response = await async_client.get(f"{BASE}/{brand_garment.id}/images")
 
         assert response.status_code == 200
         body = response.json()
-        # source 이미지만 반환 (tpose_front 제외)
+        # source 이미지만 반환 (vton_fullbody 제외)
         assert len(body) == 1
         assert body[0]["image_type"] == "front"
 

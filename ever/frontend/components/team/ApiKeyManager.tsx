@@ -12,6 +12,23 @@ import {
   type SdkConfigCreated,
 } from "@/lib/api/sdk";
 
+/* ── execCommand fallback ───────────────────────────────────────── */
+function fallbackCopyText(text: string): boolean {
+  const textarea = document.createElement("textarea");
+  textarea.value = text;
+  textarea.style.position = "fixed";
+  textarea.style.opacity = "0";
+  document.body.appendChild(textarea);
+  textarea.select();
+  try {
+    return document.execCommand("copy");
+  } catch {
+    return false;
+  } finally {
+    document.body.removeChild(textarea);
+  }
+}
+
 /* ── 새로 발급된 키 배너 (1회 표시, 복사 가능) ──────────────────── */
 function NewKeyBanner({
   apiKey,
@@ -21,6 +38,7 @@ function NewKeyBanner({
   onDismiss: () => void;
 }) {
   const [copied, setCopied] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
 
   const handleCopy = async () => {
     try {
@@ -28,7 +46,13 @@ function NewKeyBanner({
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
-      /* 무시 */
+      if (fallbackCopyText(apiKey)) {
+        setCopied(true);
+        setTimeout(() => setCopied(false), 2000);
+      } else {
+        setCopyFailed(true);
+        setTimeout(() => setCopyFailed(false), 2000);
+      }
     }
   };
 
@@ -62,12 +86,21 @@ function NewKeyBanner({
           </svg>
         </button>
       </div>
+      {copyFailed && (
+        <p className="mt-2 text-xs font-semibold text-red-600">
+          복사에 실패했습니다. 직접 키를 선택하여 복사해주세요.
+        </p>
+      )}
       <button
         type="button"
         onClick={handleCopy}
-        className="mt-2 rounded-lg border border-green-300 bg-white px-3 py-1 text-xs font-semibold text-green-800 transition-colors hover:bg-green-100"
+        className={`mt-2 rounded-lg border px-3 py-1 text-xs font-semibold transition-colors ${
+          copyFailed
+            ? "border-red-300 bg-red-50 text-red-600"
+            : "border-green-300 bg-white text-green-800 hover:bg-green-100"
+        }`}
       >
-        {copied ? "복사됨!" : "키 복사"}
+        {copyFailed ? "복사 실패" : copied ? "복사됨!" : "키 복사"}
       </button>
     </div>
   );

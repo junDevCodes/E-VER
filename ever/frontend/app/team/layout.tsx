@@ -21,7 +21,9 @@ function isTabActive(pathname: string, href: string, exact: boolean): boolean {
 }
 
 function isProtectedTeamRoute(pathname: string): boolean {
-  return pathname !== TEAM_HOME_PATH && pathname.startsWith(`${TEAM_HOME_PATH}/`);
+  return (
+    pathname !== TEAM_HOME_PATH && pathname.startsWith(`${TEAM_HOME_PATH}/`)
+  );
 }
 
 function getProtectedRouteState({
@@ -53,6 +55,7 @@ export default function TeamLayout({
 }) {
   const router = useRouter();
   const pathname = usePathname();
+
   const { user, isAuthenticated, isReady } = useAuth();
   const isVendor = hasVendorAccess(user);
   const protectedRouteState = getProtectedRouteState({
@@ -67,6 +70,30 @@ export default function TeamLayout({
       router.replace(TEAM_HOME_PATH);
     }
   }, [protectedRouteState, router]);
+
+  const isTeamRoot = pathname === "/team";
+  const needsRedirect = isReady && !isAuthenticated && !isTeamRoot;
+
+  useEffect(() => {
+    if (needsRedirect) {
+      router.replace("/team");
+    }
+  }, [needsRedirect, router]);
+
+  if (!isReady) {
+    return (
+      <div className="flex flex-col min-h-screen w-full bg-[#F0EBD8] dark:bg-[#DCD5C3]">
+        <TopNavBar />
+        <main className="flex-1 relative flex items-center justify-center">
+          <div className="h-8 w-8 animate-spin rounded-full border-4 border-secondary border-t-primary" />
+        </main>
+      </div>
+    );
+  }
+
+  if (needsRedirect) {
+    return null;
+  }
 
   return (
     <div className="flex flex-col min-h-screen w-full bg-eggshell-white dark:bg-[#DCD5C3]">

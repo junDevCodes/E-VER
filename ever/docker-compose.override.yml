@@ -15,8 +15,11 @@ services:
       - ./frontend:/app/frontend
       - ./sdk:/app/frontend/sdk
       - ./sdk:/app/sdk
-      - /app/frontend/node_modules          # 호스트 node_modules 격리
-      - /app/frontend/.next                 # 빌드 캐시 격리
+      - frontend_node_modules:/app/frontend/node_modules   # 호스트 node_modules 격리
+    environment:
+      - WATCHPACK_POLLING=true
+      - CHOKIDAR_USEPOLLING=1
+      - CHOKIDAR_INTERVAL=1000
     networks:
       - app_frontend
 
@@ -54,3 +57,6 @@ services:
   redis:
     ports:
       - "127.0.0.1:6379:6379"          # 로컬 Redis 직접 접속
+
+volumes:
+  frontend_node_modules:                # node_modules 격리 (named volume)

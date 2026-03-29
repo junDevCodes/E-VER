@@ -6,7 +6,6 @@ import uuid
 from pathlib import Path
 
 import pytest
-from pydantic import ValidationError as PydanticValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import UPLOAD_DIR
@@ -14,7 +13,6 @@ from app.models.brand import Brand
 from app.models.garment import Garment
 from app.models.garment_image import GarmentImage
 from app.schemas.garment import AssetStatus
-from app.schemas.generate_3d import Generate3DRequest
 from app.services import generate_3d as generate_3d_service
 
 
@@ -28,7 +26,6 @@ from app.services import generate_3d as generate_3d_service
         (AssetStatus.RIGGING_IN_PROGRESS.value, "processing"),
         (AssetStatus.READY.value, "ready"),
         (AssetStatus.RIGGING_FAILED.value, "failed"),
-        (AssetStatus.RIGGING_FALLBACK.value, "failed"),
     ],
 )
 def test_공개_상태_매핑(
@@ -57,7 +54,6 @@ async def _create_garment_with_images(
 
     filenames = {
         "front": f"{garment.id}_front.png",
-        "back": f"{garment.id}_back.png",
         "front_secondary": f"{garment.id}_front_secondary.png",
     }
     for filename in filenames.values():
@@ -79,13 +75,6 @@ async def _create_garment_with_images(
                 is_primary=True,
                 sort_order=0,
             ),
-            GarmentImage(
-                garment_id=garment.id,
-                image_url=f"/static/uploads/{filenames['back']}",
-                image_type="back",
-                is_primary=True,
-                sort_order=1,
-            ),
         ]
     )
     await async_session.commit()
@@ -97,16 +86,15 @@ async def test_generate_3d_이미지_선택은_primary_front를_우선한다(
     async_session: AsyncSession,
     test_brand: Brand,
 ) -> None:
-    """정면 이미지는 primary front를, 후면 이미지는 back을 선택해야 한다."""
+    """정면 이미지는 primary front를 선택해야 한다."""
     garment = await _create_garment_with_images(async_session, test_brand)
 
-    sources = await generate_3d_service.get_generate_3d_image_sources(
+    source = await generate_3d_service.get_generate_3d_source_image(
         async_session,
         garment.id,
     )
 
-    assert sources.front_path == Path(UPLOAD_DIR / f"{garment.id}_front.png")
-    assert sources.back_path == Path(UPLOAD_DIR / f"{garment.id}_back.png")
+    assert source == Path(UPLOAD_DIR / f"{garment.id}_front.png")
 
 
 @pytest.mark.asyncio
@@ -217,30 +205,12 @@ async def test_front_only_sources_success(
     async_session: AsyncSession,
     test_brand: Brand,
 ) -> None:
-    """front만 있고 back이 없으면 back_path=None으로 정상 반환한다."""
+    """front만 있으면 해당 front 이미지 경로를 정상 반환한다."""
     garment = await _create_garment_front_only(async_session, test_brand)
 
-    sources = await generate_3d_service.get_generate_3d_image_sources(
+    source = await generate_3d_service.get_generate_3d_source_image(
         async_session,
         garment.id,
     )
 
-    assert sources.front_path == Path(UPLOAD_DIR / f"{garment.id}_front.png")
-    assert sources.back_path is None
-
-
-# ---------------------------------------------------------------------------
-# C-7: target_fit_types 검증 테스트
-# ---------------------------------------------------------------------------
-
-
-def test_target_fit_types_slim_rejected() -> None:
-    """target_fit_types=["slim"]은 현재 지원하지 않으므로 ValidationError가 발생한다."""
-    with pytest.raises(PydanticValidationError):
-        Generate3DRequest(target_fit_types=["slim"])
-
-
-def test_target_fit_types_oversize_rejected() -> None:
-    """target_fit_types=["oversize"]은 현재 지원하지 않으므로 ValidationError가 발생한다."""
-    with pytest.raises(PydanticValidationError):
-        Generate3DRequest(target_fit_types=["oversize"])
+    assert source == Path(UPLOAD_DIR / f"{garment.id}_front.png")

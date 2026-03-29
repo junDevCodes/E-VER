@@ -8,7 +8,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -32,7 +32,6 @@ PIPELINE_PROGRESS: dict[str, int] = {
     AssetStatus.RIGGING_IN_PROGRESS: 50,
     AssetStatus.RIGGING_COMPLETE: 80,
     AssetStatus.RIGGING_FAILED: 100,
-    AssetStatus.RIGGING_FALLBACK: 100,
     AssetStatus.READY: 100,
 }
 PIPELINE_MESSAGES: dict[str, str] = {
@@ -43,7 +42,6 @@ PIPELINE_MESSAGES: dict[str, str] = {
     AssetStatus.RIGGING_IN_PROGRESS: "리깅 작업을 진행 중입니다.",
     AssetStatus.RIGGING_COMPLETE: "리깅 결과 생성이 완료되었습니다.",
     AssetStatus.RIGGING_FAILED: "리깅 파이프라인 실행에 실패했습니다.",
-    AssetStatus.RIGGING_FALLBACK: "Blender 없이 원본 GLB를 그대로 서빙합니다.",
     AssetStatus.READY: "프론트엔드에서 사용할 준비가 완료되었습니다.",
 }
 
@@ -140,19 +138,10 @@ async def list_garments_for_pipeline_scan(
     *,
     pending_statuses: list[str],
 ) -> list[Garment]:
-    """파이프라인 스캔 대상 의류를 반환한다.
-
-    기존에 `/static/garments/...`로 저장된 원본 GLB도 복구 대상에 포함한다.
-    """
+    """파이프라인 스캔 대상 의류를 반환한다."""
     stmt = (
         select(Garment)
-        .where(
-            or_(
-                Garment.asset_status.in_(pending_statuses),
-                Garment.model_url.like("/static/garments/%"),
-                Garment.model_url.like("/assets/garments/%"),
-            )
-        )
+        .where(Garment.asset_status.in_(pending_statuses))
         .order_by(Garment.created_at.asc())
     )
     result = await db.execute(stmt)
@@ -648,77 +637,44 @@ async def get_front_image_path(
     return _resolve_garment_image_path(image.image_url)
 
 
-async def upsert_internal_tpose_images(
+async def upsert_vton_fullbody_image(
     db: AsyncSession,
     garment_id: uuid.UUID,
-    front_path: Path,
-    back_path: Path | None = None,
-) -> None:
-    """내부 tpose_front/tpose_back 이미지를 upsert한다.
+    source_path: Path,
+) -> str:
+    """VTON 전신 이미지를 내부 이미지로 저장/갱신한다.
 
-    front는 항상 overwrite. back이 None이면 기존 tpose_back row+file을 삭제한다.
+    Returns:
+        저장된 이미지의 URL.
     """
     import shutil
 
-    # ── front 처리 ──
-    dest_front = UPLOAD_DIR / f"{garment_id}_tpose_front.png"
-    dest_front.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(front_path, dest_front)
-    front_url = f"/static/uploads/{garment_id}_tpose_front.png"
+    dest = UPLOAD_DIR / f"{garment_id}_vton_fullbody.png"
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(source_path, dest)
+    image_url = f"/static/uploads/{garment_id}_vton_fullbody.png"
 
     stmt = select(GarmentImage).where(
         GarmentImage.garment_id == garment_id,
-        GarmentImage.image_type == "tpose_front",
+        GarmentImage.image_type == "vton_fullbody",
     )
     result = await db.execute(stmt)
-    existing_front = result.scalar_one_or_none()
+    existing = result.scalar_one_or_none()
 
-    if existing_front is not None:
-        existing_front.image_url = front_url
-        existing_front.updated_at = _now()
+    if existing is not None:
+        existing.image_url = image_url
+        existing.updated_at = _now()
     else:
         db.add(GarmentImage(
             garment_id=garment_id,
-            image_url=front_url,
-            image_type="tpose_front",
+            image_url=image_url,
+            image_type="vton_fullbody",
             sort_order=9000,
             is_primary=False,
         ))
 
-    # ── back 처리 ──
-    stmt = select(GarmentImage).where(
-        GarmentImage.garment_id == garment_id,
-        GarmentImage.image_type == "tpose_back",
-    )
-    result = await db.execute(stmt)
-    existing_back = result.scalar_one_or_none()
-
-    if back_path is not None:
-        dest_back = UPLOAD_DIR / f"{garment_id}_tpose_back.png"
-        shutil.copy2(back_path, dest_back)
-        back_url = f"/static/uploads/{garment_id}_tpose_back.png"
-
-        if existing_back is not None:
-            existing_back.image_url = back_url
-            existing_back.updated_at = _now()
-        else:
-            db.add(GarmentImage(
-                garment_id=garment_id,
-                image_url=back_url,
-                image_type="tpose_back",
-                sort_order=9001,
-                is_primary=False,
-            ))
-    else:
-        # back_path=None → 기존 tpose_back stale cleanup
-        if existing_back is not None:
-            # file 삭제
-            old_path = _resolve_garment_image_path(existing_back.image_url)
-            if old_path is not None and old_path.exists():
-                old_path.unlink(missing_ok=True)
-            await db.delete(existing_back)
-
     await db.flush()
+    return image_url
 
 
 # ── Variant CRUD ──────────────────────────────────────────────

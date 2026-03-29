@@ -10,35 +10,23 @@ _BASE = {"database_url": "sqlite+aiosqlite:///:memory:"}
 
 
 # ---------------------------------------------------------------------------
-# trellis_provider validation
+# unirig_concurrency_limit / masking_concurrency_limit validation
 # ---------------------------------------------------------------------------
 
 
-def test_invalid_trellis_provider_rejected():
-    """Settings rejects an unknown TRELLIS_PROVIDER value."""
+def test_concurrency_limit_zero_rejected():
+    """Settings rejects unirig_concurrency_limit=0 (must be positive)."""
     with pytest.raises(PydanticValidationError):
-        Settings(trellis_provider="invalid", **_BASE)
+        Settings(unirig_concurrency_limit=0, **_BASE)
 
 
-@pytest.mark.parametrize("provider", ["", "bearer", "gradio"])
-def test_valid_trellis_providers_accepted(provider: str):
-    """Settings accepts '', 'bearer', and 'gradio' as valid TRELLIS_PROVIDER."""
-    s = Settings(trellis_provider=provider, **_BASE)
-    assert s.trellis_provider == provider
+def test_concurrency_limit_positive_accepted():
+    """Settings accepts a positive unirig_concurrency_limit."""
+    s = Settings(unirig_concurrency_limit=3, **_BASE)
+    assert s.unirig_concurrency_limit == 3
 
 
-# ---------------------------------------------------------------------------
-# rigging_target_face_count validation
-# ---------------------------------------------------------------------------
-
-
-def test_rigging_target_face_count_positive():
-    """Settings rejects RIGGING_TARGET_FACE_COUNT=0 (must be positive)."""
+def test_masking_concurrency_limit_zero_rejected():
+    """Settings rejects masking_concurrency_limit=0 (must be positive)."""
     with pytest.raises(PydanticValidationError):
-        Settings(rigging_target_face_count=0, **_BASE)
-
-
-def test_rigging_target_face_count_override():
-    """Settings stores an explicit RIGGING_TARGET_FACE_COUNT override."""
-    s = Settings(rigging_target_face_count=8000, **_BASE)
-    assert s.rigging_target_face_count == 8000
+        Settings(masking_concurrency_limit=0, **_BASE)

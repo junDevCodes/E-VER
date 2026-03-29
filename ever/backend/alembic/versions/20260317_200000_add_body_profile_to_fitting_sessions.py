@@ -11,7 +11,7 @@ import sqlalchemy as sa
 
 # revision identifiers
 revision = "a1b2c3d4e5f6"
-down_revision = "3f0d9ca7357f"
+down_revision = "20260317_180000"
 branch_labels = None
 depends_on = None
 
