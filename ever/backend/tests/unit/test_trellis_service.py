@@ -40,7 +40,9 @@ class TestGetTrellisRuntimeState:
     ) -> None:
         """gradio_url이 설정되지 않으면 disabled이다."""
         monkeypatch.setattr(
-            trellis_service, "get_settings", lambda: _make_settings(trellis_gradio_url="")
+            trellis_service,
+            "get_settings",
+            lambda: _make_settings(trellis_gradio_url=""),
         )
         assert trellis_service.get_trellis_runtime_state() == "disabled"
 
@@ -126,7 +128,10 @@ class TestRunGradioPipeline:
             captured_kwargs["timeout_seconds"] = timeout_seconds
             captured_kwargs["download_files"] = kw.get("download_files", True)
             # download_files=False 시 raw FileData dict 반환
-            return ({"url": "http://fake:7860/gradio_api/file=/tmp/result.glb"}, {"vertices": 100})
+            return (
+                {"url": "http://fake:7860/gradio_api/file=/tmp/result.glb"},
+                {"vertices": 100},
+            )
 
         async def fake_download(url, dest, *, timeout_seconds=300):
             dest.parent.mkdir(parents=True, exist_ok=True)
@@ -189,14 +194,14 @@ class TestRunGradioPipeline:
         assert len(captured_args) == 9
 
         assert captured_args[0] == f"handle_file({image_path})"
-        assert captured_args[1] == 0            # seed
-        assert captured_args[2] is True         # randomize_seed
-        assert captured_args[3] == 12           # steps
-        assert captured_args[4] == 7.5          # ss_guidance
-        assert captured_args[5] == 7.5          # slat_guidance
-        assert captured_args[6] == 1.0          # tex_guidance
-        assert captured_args[7] == 100_000      # decimation_target (default)
-        assert captured_args[8] == 2048         # texture_size
+        assert captured_args[1] == 0  # seed
+        assert captured_args[2] is True  # randomize_seed
+        assert captured_args[3] == 12  # steps
+        assert captured_args[4] == 7.5  # ss_guidance
+        assert captured_args[5] == 7.5  # slat_guidance
+        assert captured_args[6] == 1.0  # tex_guidance
+        assert captured_args[7] == 100_000  # decimation_target (default)
+        assert captured_args[8] == 2048  # texture_size
 
 
 # ---------------------------------------------------------------------------
@@ -211,18 +216,23 @@ class TestRunTrellisPipeline:
     async def test_성공_시_True를_반환한다(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """_run_gradio_pipeline이 성공하면 True를 반환한다."""
+        """선택된 런타임 파이프라인이 성공하면 True를 반환한다."""
         garment_id = uuid.uuid4()
         image_path = tmp_path / "garment.png"
         image_path.write_bytes(b"\x89PNG\r\n")
         output_glb = tmp_path / "output" / "result.glb"
 
-        async def fake_gradio_pipeline(img_path, out_path, *, decimation_target=100_000, texture_size=2048):
+        async def fake_gradio_pipeline(
+            img_path, out_path, *, decimation_target=100_000, texture_size=2048
+        ):
             out_path.parent.mkdir(parents=True, exist_ok=True)
             out_path.write_bytes(b"GLB_DATA")
             return True
 
-        monkeypatch.setattr(trellis_service, "_run_gradio_pipeline", fake_gradio_pipeline)
+        monkeypatch.setattr(trellis_service, "_is_http_mode", lambda: False)
+        monkeypatch.setattr(
+            trellis_service, "_run_gradio_pipeline", fake_gradio_pipeline
+        )
 
         result = await trellis_service.run_trellis_pipeline(
             garment_id, image_path, output_glb
@@ -234,16 +244,21 @@ class TestRunTrellisPipeline:
     async def test_실패_시_False를_반환한다(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """_run_gradio_pipeline이 실패하면 False를 반환한다."""
+        """선택된 런타임 파이프라인이 실패하면 False를 반환한다."""
         garment_id = uuid.uuid4()
         image_path = tmp_path / "garment.png"
         image_path.write_bytes(b"\x89PNG\r\n")
         output_glb = tmp_path / "output" / "result.glb"
 
-        async def fake_gradio_pipeline(img_path, out_path, *, decimation_target=100_000, texture_size=2048):
+        async def fake_gradio_pipeline(
+            img_path, out_path, *, decimation_target=100_000, texture_size=2048
+        ):
             return False
 
-        monkeypatch.setattr(trellis_service, "_run_gradio_pipeline", fake_gradio_pipeline)
+        monkeypatch.setattr(trellis_service, "_is_http_mode", lambda: False)
+        monkeypatch.setattr(
+            trellis_service, "_run_gradio_pipeline", fake_gradio_pipeline
+        )
 
         result = await trellis_service.run_trellis_pipeline(
             garment_id, image_path, output_glb
@@ -255,16 +270,21 @@ class TestRunTrellisPipeline:
     async def test_예외_발생_시_False를_반환한다(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """_run_gradio_pipeline에서 예외가 발생하면 False를 반환한다."""
+        """선택된 런타임 파이프라인에서 예외가 나면 False를 반환한다."""
         garment_id = uuid.uuid4()
         image_path = tmp_path / "garment.png"
         image_path.write_bytes(b"\x89PNG\r\n")
         output_glb = tmp_path / "output" / "result.glb"
 
-        async def fake_gradio_pipeline(img_path, out_path, *, decimation_target=100_000, texture_size=2048):
+        async def fake_gradio_pipeline(
+            img_path, out_path, *, decimation_target=100_000, texture_size=2048
+        ):
             raise RuntimeError("Gradio 오류")
 
-        monkeypatch.setattr(trellis_service, "_run_gradio_pipeline", fake_gradio_pipeline)
+        monkeypatch.setattr(trellis_service, "_is_http_mode", lambda: False)
+        monkeypatch.setattr(
+            trellis_service, "_run_gradio_pipeline", fake_gradio_pipeline
+        )
 
         result = await trellis_service.run_trellis_pipeline(
             garment_id, image_path, output_glb

@@ -123,10 +123,7 @@ async def test_front_back_이미지가_모두_있으면_generate_3d_요청이_�
 
     response = await async_client.post(
         f"{BASE_URL}/{garment.id}/generate-3d",
-        json={
-            "include_measurements": True,
-            "target_fit_types": ["M"],
-        },
+        json={},
         headers={"Authorization": f"Bearer {admin_token}"},
     )
 
@@ -137,8 +134,6 @@ async def test_front_back_이미지가_모두_있으면_generate_3d_요청이_�
     assert body["garment_id"] == str(garment.id)
     assert body["asset_status"] == "trellis_pending"
     assert body["status_url"] == f"{PIPELINE_URL}/{garment.id}"
-    assert body["include_measurements"] is True
-    assert body["target_fit_types"] == ["M"]
     assert scheduled["garment_id"] == str(garment.id)
     assert scheduled["category"] == "top"
     assert scheduled["image_path"].endswith("_front.png")

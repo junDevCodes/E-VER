@@ -172,7 +172,9 @@ async def test_이메일_인증_후_로그인이_가능하다(
             "name": "인증대상",
         },
     )
-    user = await get_user_by_email(async_session, "verified@example.com", with_auth=True)
+    user = await get_user_by_email(
+        async_session, "verified@example.com", with_auth=True
+    )
     assert user is not None
 
     token = create_email_verification_token(
@@ -184,8 +186,11 @@ async def test_이메일_인증_후_로그인이_가능하다(
         "/api/v1/auth/verify-email",
         params={"token": token},
     )
-    assert verify_response.status_code == 200
-    assert verify_response.json()["verified"] is True
+    assert verify_response.status_code == 303
+    assert (
+        verify_response.headers["location"]
+        == settings.email_verification_success_redirect_url
+    )
 
     login_response = await async_client.post(
         "/api/v1/auth/login",
@@ -248,7 +253,9 @@ async def test_google_callback이_기존_이메일_계정에_자동연동하지_
             avatar_url="https://example.com/avatar.png",
         )
 
-    monkeypatch.setattr("app.services.auth._exchange_google_authorization_code", fake_exchange)
+    monkeypatch.setattr(
+        "app.services.auth._exchange_google_authorization_code", fake_exchange
+    )
     monkeypatch.setattr("app.services.auth._fetch_google_user_profile", fake_profile)
 
     authorize_response = await async_client.get(
@@ -295,7 +302,9 @@ async def test_google_only_계정도_이메일인증_상태를_true로_반환한
             avatar_url="https://example.com/google-only.png",
         )
 
-    monkeypatch.setattr("app.services.auth._exchange_google_authorization_code", fake_exchange)
+    monkeypatch.setattr(
+        "app.services.auth._exchange_google_authorization_code", fake_exchange
+    )
     monkeypatch.setattr("app.services.auth._fetch_google_user_profile", fake_profile)
 
     authorize_response = await async_client.get(
@@ -325,7 +334,9 @@ async def test_google_only_계정도_이메일인증_상태를_true로_반환한
     assert me_response.status_code == 200
     assert me_response.json()["email_verified"] is True
 
-    user = await get_user_by_email(async_session, "google-only@example.com", with_auth=True)
+    user = await get_user_by_email(
+        async_session, "google-only@example.com", with_auth=True
+    )
     assert user is not None
     assert user.email_verified is True
     assert user.credential is None

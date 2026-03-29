@@ -262,11 +262,7 @@ async def request_generate_3d(
     generate_3d_service.start_generate_3d_pipeline(
         command.garment_id,
         image_path=command.image_path,
-        front_path=command.front_path,
-        back_path=command.back_path,
         category=command.category,
-        include_measurements=command.include_measurements,
-        target_fit_types=command.target_fit_types,
     )
 
     return Generate3DAcceptedResponse(
@@ -274,8 +270,6 @@ async def request_generate_3d(
         asset_status=status_response.internal_status,
         status_url=f"/api/v1/pipeline/{garment_id}",
         message="내부 generate-3d 요청이 접수되었습니다.",
-        include_measurements=body.include_measurements,
-        target_fit_types=body.target_fit_types,
     )
 
 
@@ -389,7 +383,8 @@ async def upload_garment_images(
     if (
         settings.auto_pipeline_on_front_upload
         and image_type == "front"
-        and garment.asset_status in {
+        and garment.asset_status
+        in {
             PipelineStage.UPLOADED,
             PipelineStage.RIGGING_FAILED,
         }
@@ -651,7 +646,9 @@ async def create_garment_sizes(
 
     size_entries = [entry.model_dump() for entry in body.sizes]
     sizes = await garment_service.bulk_upsert_garment_sizes(
-        db, garment_id, size_entries,
+        db,
+        garment_id,
+        size_entries,
     )
     await db.commit()
 
@@ -692,8 +689,11 @@ async def update_garment_size(
 
     try:
         updated = await garment_service.update_garment_size(
-            db, garment_id, size_id,
-            size=size_label, fit_type=fit_type,
+            db,
+            garment_id,
+            size_id,
+            size=size_label,
+            fit_type=fit_type,
             measurements=update_data,
         )
         if updated is None:
