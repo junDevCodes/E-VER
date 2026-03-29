@@ -162,6 +162,7 @@ pipeline {
                                 ls -la frontend/
                             fi
 
+                            DB_PASSWORD=build REDIS_PASSWORD=build \
                             docker compose \
                                 -f docker-compose.yml \
                                 -f docker-compose.prod.yml \
