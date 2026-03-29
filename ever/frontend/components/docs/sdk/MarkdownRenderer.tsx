@@ -49,7 +49,7 @@ export default function MarkdownRenderer({
 
             return (
               <code
-                className="bg-gray-100 dark:bg-gray-800 px-1.5 py-0.5 rounded text-base text-pink-600 dark:text-pink-400 font-d2coding"
+                className="bg-gray-100 dark:bg-[var(--code-bg)] px-1.5 py-0.5 rounded text-base text-pink-600 dark:text-[var(--inline-code-text)] font-d2coding"
                 {...props}
               >
                 {children}
@@ -130,7 +130,7 @@ function CodeBlock({ language, code, highlightedHtml }: CodeBlockProps) {
         </button>
       </div>
       {/* Code body (Beige) */}
-      <div className="p-4 bg-[#F4EFE6] text-black overflow-x-auto">
+      <div className="p-4 bg-[#F4EFE6] dark:bg-[var(--code-bg)] text-black dark:text-[var(--code-text)] overflow-x-auto">
         {highlightedHtml ? (
           <div
             className="shiki-container [&>pre]:m-0 [&>pre]:bg-transparent [&>pre]:p-0 [&_code]:font-d2coding"

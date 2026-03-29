@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import localFont from "next/font/local";
 import { AppProviders } from "@/components/auth/AppProviders";
+import { Providers } from "./providers";
 import "./globals.css";
 
 const pretendard = localFont({
@@ -27,11 +28,13 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className={`${pretendard.variable} ${d2coding.variable}`} style={{ colorScheme: 'light' }}>
+    <html lang="en" className={`${pretendard.variable} ${d2coding.variable}`} suppressHydrationWarning>
       <body
-        className={`font-pretendard antialiased bg-white`}
+        className={`font-pretendard antialiased bg-[var(--background)]`}
       >
-        <AppProviders>{children}</AppProviders>
+        <Providers>
+          <AppProviders>{children}</AppProviders>
+        </Providers>
       </body>
     </html>
   );
