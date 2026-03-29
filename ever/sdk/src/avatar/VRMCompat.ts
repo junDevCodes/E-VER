@@ -1,5 +1,6 @@
 import type { VRM } from "@pixiv/three-vrm";
 import * as THREE from "three";
+import { inferNumberedHumanoidBoneAliases } from "../humanoid/numberedBoneAliases";
 
 const SAM3BODY_TO_VRM: Record<string, string> = {
   root: "hips",
@@ -23,29 +24,6 @@ const SAM3BODY_TO_VRM: Record<string, string> = {
   r_upleg: "rightUpperLeg",
   r_lowleg: "rightLowerLeg",
   r_foot: "rightFoot",
-};
-
-const NUMBERED_BONE_TO_VRM: Record<string, string> = {
-  bone_0: "hips",
-  bone_1: "spine",
-  bone_2: "chest",
-  bone_3: "upperChest",
-  bone_4: "neck",
-  bone_5: "head",
-  bone_6: "leftShoulder",
-  bone_7: "leftUpperArm",
-  bone_8: "leftLowerArm",
-  bone_9: "leftHand",
-  bone_25: "rightShoulder",
-  bone_26: "rightUpperArm",
-  bone_27: "rightLowerArm",
-  bone_28: "rightHand",
-  bone_44: "leftUpperLeg",
-  bone_45: "leftLowerLeg",
-  bone_46: "leftFoot",
-  bone_48: "rightUpperLeg",
-  bone_49: "rightLowerLeg",
-  bone_50: "rightFoot",
 };
 
 const STANDARD_TO_VRM: Record<string, string> = {
@@ -97,8 +75,13 @@ export function createVRMCompat(
   }
 
   const boneMap = new Map<string, THREE.Object3D>();
+  const numberedSkeletons: THREE.Skeleton[] = [];
 
   scene.traverse((child) => {
+    if (child instanceof THREE.SkinnedMesh) {
+      numberedSkeletons.push(child.skeleton);
+    }
+
     if (!(child instanceof THREE.Bone)) {
       return;
     }
@@ -113,11 +96,17 @@ export function createVRMCompat(
     if (stdVrmName && !boneMap.has(stdVrmName)) {
       boneMap.set(stdVrmName, child);
     }
+  });
 
-    const numVrmName = NUMBERED_BONE_TO_VRM[name];
-    if (numVrmName && !boneMap.has(numVrmName)) {
-      boneMap.set(numVrmName, child);
-    }
+  // 이름 기반 매핑으로 충분하지 않으면 위치 기반 동적 추론 실행
+  numberedSkeletons.forEach((skeleton) => {
+    const inferredAliases = inferNumberedHumanoidBoneAliases(skeleton);
+    inferredAliases.forEach((alias, bone) => {
+      const vrmName = STANDARD_TO_VRM[alias];
+      if (vrmName && !boneMap.has(vrmName)) {
+        boneMap.set(vrmName, bone);
+      }
+    });
   });
 
   return {

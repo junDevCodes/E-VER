@@ -37,6 +37,7 @@ export * from "./garment/trackedModelTransform";
 export * from "./garment/constants";
 export * from "./garment/poseApplication";
 export * from "./garment/trackedGarmentMotion";
+export * from "./humanoid/numberedBoneAliases";
 export * from "./avatar/avatarLoader";
 export * from "./avatar/VRMCompat";
 export * from "./avatar/humanoidBindings";
