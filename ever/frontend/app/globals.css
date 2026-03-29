@@ -15,12 +15,12 @@
   --font-sans: var(--font-pretendard), ui-sans-serif, system-ui, sans-serif;
 
   /* Custom Color Palette */
-  --color-primary: #A1C349;
-  --color-secondary: #CAD593;
-  --color-tertiary: #87A330;
-  --color-eggshell-white: #F0EBD8;
-  --color-white: #FCFBF8;
-  --color-ink-black: #0D1321;
+  --color-primary: #a1c349;
+  --color-secondary: #cad593;
+  --color-tertiary: #87a330;
+  --color-eggshell-white: #f0ebd8;
+  --color-white: #fcfbf8;
+  --color-ink-black: #0d1321;
 }
 
 /* [다크모드 비활성화] 시스템 다크모드 감지 중단 — 재활성화 시 주석 해제 */
@@ -32,9 +32,7 @@
 } */
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: var(--font-sans);
+  font-family: var(--font-pretendard);
 }
 
 button {
@@ -44,38 +42,86 @@ button {
 /* ═══ Film Transition Keyframes ═══ */
 
 @keyframes iris-close {
-  from { width: 120vmax; height: 120vmax; }
-  to { width: 0; height: 0; }
+  from {
+    width: 120vmax;
+    height: 120vmax;
+  }
+  to {
+    width: 0;
+    height: 0;
+  }
 }
 
 @keyframes iris-open {
-  from { width: 0; height: 0; }
-  to { width: 120vmax; height: 120vmax; }
+  from {
+    width: 0;
+    height: 0;
+  }
+  to {
+    width: 120vmax;
+    height: 120vmax;
+  }
 }
 
 @keyframes camera-enter {
-  from { transform: scale(0.7); opacity: 0; }
-  to { transform: scale(1); opacity: 1; }
+  from {
+    transform: scale(0.7);
+    opacity: 0;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
 }
 
 @keyframes camera-shutter-exit {
-  0% { transform: scale(1); opacity: 1; }
-  35% { transform: scale(1.04); opacity: 1; }
-  100% { transform: scale(0.88); opacity: 0; }
+  0% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  35% {
+    transform: scale(1.04);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(0.88);
+    opacity: 0;
+  }
 }
 
 @keyframes camera-vibrate {
-  0%, 100% { transform: translate(0, 0); }
-  15% { transform: translate(0.8px, -0.4px); }
-  30% { transform: translate(-0.6px, 0.3px); }
-  45% { transform: translate(0.4px, 0.6px); }
-  60% { transform: translate(-0.8px, -0.3px); }
-  75% { transform: translate(0.5px, -0.5px); }
-  90% { transform: translate(-0.3px, 0.4px); }
+  0%,
+  100% {
+    transform: translate(0, 0);
+  }
+  15% {
+    transform: translate(0.8px, -0.4px);
+  }
+  30% {
+    transform: translate(-0.6px, 0.3px);
+  }
+  45% {
+    transform: translate(0.4px, 0.6px);
+  }
+  60% {
+    transform: translate(-0.8px, -0.3px);
+  }
+  75% {
+    transform: translate(0.5px, -0.5px);
+  }
+  90% {
+    transform: translate(-0.3px, 0.4px);
+  }
 }
 
 @keyframes soft-flash {
-  0% { opacity: 0; }
-  25% { opacity: 1; }
-  100% { opacity: 0; }
+  0% {
+    opacity: 0;
+  }
+  25% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
 }

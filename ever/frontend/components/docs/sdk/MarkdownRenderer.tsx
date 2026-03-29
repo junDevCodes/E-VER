@@ -5,6 +5,8 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import rehypeSlug from "rehype-slug";
 import { Check, Copy } from "lucide-react";
+import { Prism as SyntaxHighlighter } from "react-syntax-highlighter";
+import { oneLight } from "react-syntax-highlighter/dist/esm/styles/prism";
 
 interface MarkdownRendererProps {
   content: string;
@@ -18,14 +20,14 @@ export default function MarkdownRenderer({
   highlightedBlocks = {},
 }: MarkdownRendererProps) {
   return (
-    <article className="prose prose-slate max-w-none font-pretendard">
+    <article className="prose prose-slate max-w-none font-pretendard pb-36">
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         rehypePlugins={[rehypeSlug]}
         components={{
           pre({ children }) {
             return (
-              <div className="not-prose my-6 rounded-lg overflow-hidden border border-[#A2C753]/30">
+              <div className="not-prose my-6 overflow-hidden rounded-lg border border-[#A2C753]/30">
                 {children}
               </div>
             );
@@ -33,10 +35,10 @@ export default function MarkdownRenderer({
           code({ className, children, ...props }) {
             const match = /language-(\w+)/.exec(className || "");
             const language = match ? match[1] : "";
-            const isBlock = match;
+            const code = String(children).replace(/\n$/, "");
+            const isBlock = Boolean(language) || code.includes("\n");
 
             if (isBlock) {
-              const code = String(children).replace(/\n$/, "");
               const highlightKey = `${language}:::${code}`;
               return (
                 <CodeBlock
@@ -49,7 +51,7 @@ export default function MarkdownRenderer({
 
             return (
               <code
-                className="bg-gray-100 dark:bg-gray-800 px-1.5 py-0.5 rounded text-base text-pink-600 dark:text-pink-400 font-d2coding"
+                className="rounded-md border border-[#A2C753]/35 bg-[#F1F5E7] px-1.5 py-0.5 text-base font-d2coding text-[#4E6224]"
                 {...props}
               >
                 {children}
@@ -108,13 +110,12 @@ function CodeBlock({ language, code, highlightedHtml }: CodeBlockProps) {
   };
 
   return (
-    <div className="flex flex-col w-full font-d2coding text-base">
-      {/* Header bar (Green) */}
-      <div className="flex items-center justify-between px-4 py-2 bg-[#A2C753] text-black">
+    <div className="flex w-full flex-col font-d2coding text-base">
+      <div className="flex items-center justify-between bg-[#A2C753] px-4 py-2 text-black">
         <span className="font-semibold">{language || "text"}</span>
         <button
           onClick={handleCopy}
-          className="flex items-center gap-1.5 hover:text-black/70 transition-colors"
+          className="flex items-center gap-1.5 transition-colors hover:text-black/70"
           aria-label="Copy code"
         >
           {copyFailed ? (
@@ -129,7 +130,6 @@ function CodeBlock({ language, code, highlightedHtml }: CodeBlockProps) {
           </span>
         </button>
       </div>
-      {/* Code body (Beige) */}
       <div className="p-4 bg-[#F4EFE6] text-black overflow-x-auto">
         {highlightedHtml ? (
           <div
@@ -137,10 +137,25 @@ function CodeBlock({ language, code, highlightedHtml }: CodeBlockProps) {
             dangerouslySetInnerHTML={{ __html: highlightedHtml }}
           />
         ) : (
-          /* Fallback: plain text for unsupported languages (CA3) */
-          <pre className="m-0 bg-transparent p-0">
-            <code>{code}</code>
-          </pre>
+          <SyntaxHighlighter
+            language={language}
+            style={oneLight}
+            customStyle={{
+              margin: 0,
+              padding: 0,
+              background: "transparent",
+              fontSize: "1rem",
+              lineHeight: "1.7",
+            }}
+            codeTagProps={{
+              style: {
+                fontFamily: "var(--font-d2coding)",
+              },
+            }}
+            wrapLongLines
+          >
+            {code}
+          </SyntaxHighlighter>
         )}
       </div>
     </div>

@@ -96,7 +96,9 @@ export default function SdkInstallGuide() {
       <div className="space-y-2">
         <span className="text-base font-semibold text-ink-black">1. 설치</span>
         <div className="flex items-center gap-2 rounded-xl bg-ink-black/[0.04] px-4 py-3">
-          <code className="flex-1 text-base text-ink-black/80">{INSTALL_CMD}</code>
+          <code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap text-base text-ink-black/80 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
+            {INSTALL_CMD}
+          </code>
           <CopyButton text={INSTALL_CMD} />
         </div>
       </div>
@@ -106,14 +108,19 @@ export default function SdkInstallGuide() {
         <span className="text-base font-semibold text-ink-black">
           2. 환경 변수
         </span>
-        <div className="flex items-center gap-2 rounded-xl bg-ink-black/[0.04] px-4 py-3">
-          <code className="flex-1 text-base text-ink-black/80">
-            NEXT_PUBLIC_EVER_API_KEY=ever_live_xxxxxxxx...
-          </code>
-          <CopyButton text="NEXT_PUBLIC_EVER_API_KEY=ever_live_" />
+        <div className="rounded-xl bg-ink-black/[0.04] px-4 py-3">
+          <div className="flex items-center gap-2">
+            <span className="rounded-full bg-white px-2.5 py-1 text-xs font-semibold text-ink-black/50">
+              예시
+            </span>
+            <code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap text-base text-ink-black/80 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
+              NEXT_PUBLIC_EVER_API_KEY=발급받은_API_KEY
+            </code>
+          </div>
         </div>
         <p className="text-xs text-ink-black/40">
-          브라우저에서 API Key 모드로 사용할 때는 공개 가능한 키만 사용하세요.
+          API 키 관리에서 새 키를 발급받은 뒤 실제 키 값을 환경 변수에 넣어야
+          합니다. 위 값은 복사용 secret이 아니라 형식을 보여주는 예시입니다.
         </p>
       </div>
 

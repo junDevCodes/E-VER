@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { LINKS } from "@/components/common/constants";
 import { showcaseProducts } from "@/components/showcase/data";
 
-const PREFETCH_ROUTES = Array.from(
+const PRIORITY_ROUTES = Array.from(
   new Set([
     ...LINKS.map(({ href }) => href),
     "/auth/verified",
@@ -14,12 +14,18 @@ const PREFETCH_ROUTES = Array.from(
     "/fit-test",
     "/login",
     "/showcase",
-    "/showcase/lab",
     "/signup",
+    "/team",
     "/team/garments",
     "/team/garments/new",
     "/team/usage",
     "/vision-harness",
+  ]),
+);
+
+const BACKGROUND_ROUTES = Array.from(
+  new Set([
+    "/showcase/lab",
     ...showcaseProducts.flatMap(({ slug }) => [
       `/showcase/${slug}`,
       `/showcase/${slug}/fit`,
@@ -32,12 +38,24 @@ export default function GlobalRoutePrefetch() {
   const router = useRouter();
 
   useEffect(() => {
-    const queue = [...PREFETCH_ROUTES];
+    const prefetched = new Set<string>();
+    const queue = [...BACKGROUND_ROUTES];
     let cancelled = false;
     let idleHandle: number | null = null;
     let timeoutHandle: number | null = null;
 
+    const prefetchRoute = (href: string) => {
+      if (cancelled || prefetched.has(href)) {
+        return;
+      }
+
+      prefetched.add(href);
+      router.prefetch(href);
+    };
+
     const flushQueue = (deadline?: IdleDeadline) => {
+      idleHandle = null;
+      timeoutHandle = null;
       let processed = 0;
 
       while (queue.length > 0) {
@@ -55,7 +73,7 @@ export default function GlobalRoutePrefetch() {
           break;
         }
 
-        router.prefetch(href);
+        prefetchRoute(href);
         processed += 1;
       }
 
@@ -71,11 +89,14 @@ export default function GlobalRoutePrefetch() {
 
       if (typeof window.requestIdleCallback === "function") {
         idleHandle = window.requestIdleCallback(flushQueue, { timeout: 1500 });
-        return;
       }
 
-      timeoutHandle = window.setTimeout(() => flushQueue(), 250);
+      timeoutHandle = window.setTimeout(() => flushQueue(), 200);
     };
+
+    for (const href of PRIORITY_ROUTES) {
+      prefetchRoute(href);
+    }
 
     schedule();
 

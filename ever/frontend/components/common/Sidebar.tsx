@@ -5,10 +5,16 @@ import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { LINKS } from "./constants";
 import { useFilmTransition } from "@/hooks/useFilmTransition";
-import { FILM_TRANSITION_EASING, FILM_TRANSITION_TIMING } from "@/lib/navigation/filmTransitionTiming";
+import {
+  FILM_TRANSITION_EASING,
+  FILM_TRANSITION_TIMING,
+} from "@/lib/navigation/filmTransitionTiming";
 import Css3DFilmRoll from "@/components/common/icons/Css3DFilmRoll";
 
-const NAV_CONFIG: Record<string, { main: string; hidden: string; slide: number }> = {
+const NAV_CONFIG: Record<
+  string,
+  { main: string; hidden: string; slide: number }
+> = {
   "/": { main: "HOME", hidden: "E-VER", slide: 74 },
   "/docs/sdk": { main: "DOCS", hidden: "READ", slide: 79 },
   "/team": { main: "TEAM", hidden: "JOIN", slide: 73 },
@@ -20,14 +26,17 @@ const DEMO_CONFIG = { main: "DEMO", hidden: "ENTER", slide: 94 };
 const NAV_GUIDANCE: Record<string, string> = {
   "/": "홈입니다. E-VER 가상 피팅 SDK 소개와 시작 경로를 확인할 수 있습니다.",
   "/docs/sdk": "문서 페이지입니다. SDK 설치와 연동 방법을 확인할 수 있습니다.",
-  "/team": "팀 관리 페이지입니다. 브랜드 등록과 API 키 관리를 진행할 수 있습니다.",
+  "/team":
+    "팀 관리 페이지입니다. 브랜드 등록과 API 키 관리를 진행할 수 있습니다.",
   "/hub": "허브 페이지입니다. 연동 중인 브랜드 목록을 확인할 수 있습니다.",
-  "/showcase": "쇼케이스 데모입니다. 실제 가상 피팅 흐름을 미리 체험할 수 있습니다.",
+  "/showcase":
+    "쇼케이스 데모입니다. 실제 가상 피팅 흐름을 미리 체험할 수 있습니다.",
 };
 
 export default function Sidebar() {
   const router = useRouter();
-  const { triggerTransition, isActive, targetHref, originRect, step } = useFilmTransition();
+  const { triggerTransition, isActive, targetHref, originRect, step } =
+    useFilmTransition();
   const [hoveredPath, setHoveredPath] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState("");
   const [shouldSpeakGuide, setShouldSpeakGuide] = useState(false);
@@ -39,11 +48,15 @@ export default function Sidebar() {
   }, []);
 
   useEffect(() => {
-    const reduceMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const reduceMotionQuery = window.matchMedia(
+      "(prefers-reduced-motion: reduce)",
+    );
     const forcedColorsQuery = window.matchMedia("(forced-colors: active)");
 
     const syncAssistivePreference = () => {
-      setShouldSpeakGuide(reduceMotionQuery.matches || forcedColorsQuery.matches);
+      setShouldSpeakGuide(
+        reduceMotionQuery.matches || forcedColorsQuery.matches,
+      );
     };
 
     syncAssistivePreference();
@@ -78,10 +91,13 @@ export default function Sidebar() {
     window.speechSynthesis.speak(utterance);
   };
 
-  const handleClick = (e: React.MouseEvent<HTMLButtonElement>, href: string) => {
+  const handleClick = (
+    e: React.MouseEvent<HTMLButtonElement>,
+    href: string,
+  ) => {
     e.preventDefault();
     if (isActive) return;
-    const rect = e.currentTarget.getBoundingClientRect(); 
+    const rect = e.currentTarget.getBoundingClientRect();
     triggerTransition(href, {
       top: rect.top,
       left: rect.left,
@@ -94,9 +110,20 @@ export default function Sidebar() {
   const isDimOrBrighten = step === "dim_and_navigate" || step === "brighten";
   const targetY = windowSize.h / 2 + 15;
   const currentY = originRect ? originRect.top + originRect.height / 2 : 0;
-  const diffY = isActive && originRect && windowSize.h > 0 && isTravelling && !isDimOrBrighten ? targetY - currentY : 0;
+  const diffY =
+    isActive &&
+    originRect &&
+    windowSize.h > 0 &&
+    isTravelling &&
+    !isDimOrBrighten
+      ? targetY - currentY
+      : 0;
 
-  const renderNavButton = (href: string, config: { main: string; hidden: string; slide: number }, isDemoBtn = false) => {
+  const renderNavButton = (
+    href: string,
+    config: { main: string; hidden: string; slide: number },
+    isDemoBtn = false,
+  ) => {
     const isTarget = isActive && targetHref === href;
     const isHovered = hoveredPath === href;
     const guidance = NAV_GUIDANCE[href];
@@ -111,19 +138,27 @@ export default function Sidebar() {
 
     const baseScale = isDemoBtn ? 0.714 : 0.85;
     const flightScale = isDemoBtn ? 0.85 : 1.0;
-    
+
     // [Fix] DEMO 버튼과 일반 버튼의 출발 Y/X 좌표 분기 논리 복구
     const originLeft = "203px";
 
     // [Fix] 시각적 클리핑을 막기 위한 DEMO hover 폭 증가
-    let targetWidthStr = isHovered ? (isDemoBtn ? "248px" : "220px") : (isDemoBtn ? "110px" : "140px");
+    let targetWidthStr = isHovered
+      ? isDemoBtn
+        ? "248px"
+        : "220px"
+      : isDemoBtn
+        ? "110px"
+        : "140px";
     let targetLeftStr = originLeft;
     const targetTopStr = isDemoBtn ? "-35px" : "-25px";
-    
+
     // [Fix] 외부 wrapper에는 scale과 translate만 남겨, Css3DFilmRoll의 내부 rotateY(690deg)와 충돌 차단
     let targetTransform = `scale(${baseScale})`;
-    
-    let textTranslateX = isHovered ? `translateX(${config.slide}px)` : "translateX(0px)";
+
+    let textTranslateX = isHovered
+      ? `translateX(${config.slide}px)`
+      : "translateX(0px)";
     let stripLeft = "0px";
 
     if (isTarget && isActive) {
@@ -132,7 +167,9 @@ export default function Sidebar() {
         targetTransform = `scale(${baseScale})`;
         targetLeftStr = originLeft;
         stripLeft = "0px";
-        textTranslateX = isHovered ? `translateX(${config.slide}px)` : "translateX(0px)";
+        textTranslateX = isHovered
+          ? `translateX(${config.slide}px)`
+          : "translateX(0px)";
       } else if (isFlight) {
         targetWidthStr = `${chamberCenterX}px`;
         targetTransform = `scale(${flightScale})`;
@@ -161,16 +198,16 @@ export default function Sidebar() {
       ? isDimReset
         ? "none"
         : isRewind
-        ? `width ${FILM_TRANSITION_TIMING.REWIND}ms ${FILM_TRANSITION_EASING}, left ${FILM_TRANSITION_TIMING.REWIND}ms ${FILM_TRANSITION_EASING}`
-        : `width ${FILM_TRANSITION_TIMING.FLIGHT}ms ${FILM_TRANSITION_EASING}, left ${FILM_TRANSITION_TIMING.FLIGHT}ms ${FILM_TRANSITION_EASING}`
+          ? `width ${FILM_TRANSITION_TIMING.REWIND}ms ${FILM_TRANSITION_EASING}, left ${FILM_TRANSITION_TIMING.REWIND}ms ${FILM_TRANSITION_EASING}`
+          : `width ${FILM_TRANSITION_TIMING.FLIGHT}ms ${FILM_TRANSITION_EASING}, left ${FILM_TRANSITION_TIMING.FLIGHT}ms ${FILM_TRANSITION_EASING}`
       : `width ${FILM_TRANSITION_TIMING.FLIGHT}ms ${FILM_TRANSITION_EASING}, left 0s`;
 
     const rollTransition = isTarget
       ? isDimReset
         ? "none"
         : isRewind
-        ? `all ${FILM_TRANSITION_TIMING.REWIND}ms ${FILM_TRANSITION_EASING}`
-        : `all ${FILM_TRANSITION_TIMING.FLIGHT}ms ${FILM_TRANSITION_EASING}`
+          ? `all ${FILM_TRANSITION_TIMING.REWIND}ms ${FILM_TRANSITION_EASING}`
+          : `all ${FILM_TRANSITION_TIMING.FLIGHT}ms ${FILM_TRANSITION_EASING}`
       : "none";
 
     return (
@@ -201,11 +238,15 @@ export default function Sidebar() {
           window.speechSynthesis?.cancel();
         }}
         aria-label={guidance ? `${config.main}. ${guidance}` : config.main}
-        aria-describedby={guidance ? `sidebar-nav-guide-${href.replaceAll("/", "-") || "home"}` : undefined}
+        aria-describedby={
+          guidance
+            ? `sidebar-nav-guide-${href.replaceAll("/", "-") || "home"}`
+            : undefined
+        }
         className={`relative w-full cursor-pointer group flex items-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tertiary ${isDemoBtn ? "h-[50px] mb-0" : "h-[70px] mb-4"} ${isTarget ? "z-50" : "z-10"}`}
         style={{
           opacity: btnOpacity,
-          transition: `opacity ${FILM_TRANSITION_TIMING.DIM_SETTLE}ms ease-out`
+          transition: `opacity ${FILM_TRANSITION_TIMING.DIM_SETTLE}ms ease-out`,
         }}
       >
         {guidance ? (
@@ -233,21 +274,31 @@ export default function Sidebar() {
               backgroundSize: "auto 100%",
               backgroundRepeat: "repeat-x",
               backgroundPosition: "100px center",
-              transition: (isTarget && isDimReset)
-                ? "none"
-                : (isTarget && isRewind)
-                ? `transform ${FILM_TRANSITION_TIMING.REWIND}ms ${FILM_TRANSITION_EASING}`
-                : `transform ${FILM_TRANSITION_TIMING.FLIGHT}ms ${FILM_TRANSITION_EASING}`
+              transition:
+                isTarget && isDimReset
+                  ? "none"
+                  : isTarget && isRewind
+                    ? `transform ${FILM_TRANSITION_TIMING.REWIND}ms ${FILM_TRANSITION_EASING}`
+                    : `transform ${FILM_TRANSITION_TIMING.FLIGHT}ms ${FILM_TRANSITION_EASING}`,
             }}
           >
-            <div className="absolute top-0 h-full flex items-center" style={{ left: isDemoBtn ? "275px" : "282px" }}>
+            <div
+              className="absolute top-0 h-full flex items-center"
+              style={{ left: isDemoBtn ? "275px" : "282px" }}
+            >
               <span
                 className={`absolute right-[100%] text-[#F0EBD8] font-bold whitespace-nowrap drop-shadow-[2px_2px_4px_rgba(0,0,0,0.8)] ${isDemoBtn ? "mr-[10px] text-[20px] tracking-[2px]" : "mr-[12px] text-[26px] tracking-[3px]"}`}
-                style={{ opacity: (isHovered || (isTarget && (isFlight || isRewind))) ? 1 : 0, transition: "opacity 0ms" }}
+                style={{
+                  opacity:
+                    isHovered || (isTarget && (isFlight || isRewind)) ? 1 : 0,
+                  transition: "opacity 0ms",
+                }}
               >
                 {config.hidden}
               </span>
-              <span className={`text-white font-bold whitespace-nowrap drop-shadow-[2px_2px_4px_rgba(0,0,0,0.8)] ${isDemoBtn ? "text-[20px] tracking-[2px]" : "text-[26px] tracking-[3px]"}`}>
+              <span
+                className={`text-white font-bold whitespace-nowrap drop-shadow-[2px_2px_4px_rgba(0,0,0,0.8)] ${isDemoBtn ? "text-[20px] tracking-[2px]" : "text-[26px] tracking-[3px]"}`}
+              >
                 {config.main}
               </span>
             </div>
@@ -262,7 +313,7 @@ export default function Sidebar() {
             top: targetTopStr,
             transformOrigin: "50% 50%",
             transform: targetTransform,
-            visibility: (isTarget && isDimReset) ? "hidden" : "visible",
+            visibility: isTarget && isDimReset ? "hidden" : "visible",
           }}
         >
           <Css3DFilmRoll
@@ -278,28 +329,29 @@ export default function Sidebar() {
 
   return (
     <aside
-      className="h-full bg-eggshell-white dark:bg-[#DCD5C3] dark:bg-blend-multiply bg-[url('/images/nav-bg.svg')] bg-cover bg-center shrink-0 py-[12px] w-[248px] z-50 content-center overflow-visible relative"
+      className="h-full  dark:bg-[#DCD5C3] dark:bg-blend-multiply bg-[url('/images/nav-bg.svg')] bg-cover bg-center shrink-0 py-[12px] w-[248px] z-50 content-center overflow-visible relative"
       aria-label="주요 탐색 메뉴"
     >
       <p className="sr-only">
-        사이드바 메뉴는 포커스 시 목적지를 안내합니다. 접근성 환경이 감지되면 호버 시에도 음성 안내를 시도합니다.
+        사이드바 메뉴는 포커스 시 목적지를 안내합니다. 접근성 환경이 감지되면
+        호버 시에도 음성 안내를 시도합니다.
       </p>
       <div className="sr-only" aria-live="polite" aria-atomic="true">
         {announcement}
       </div>
-      <div 
+      <div
         className="flex flex-col gap-[70px] h-full max-h-160 relative"
         style={{
           transform: isActive ? `translateY(${diffY}px)` : "translateY(0px)",
-          transition: `transform ${FILM_TRANSITION_TIMING.FLIGHT}ms ${FILM_TRANSITION_EASING}`
+          transition: `transform ${FILM_TRANSITION_TIMING.FLIGHT}ms ${FILM_TRANSITION_EASING}`,
         }}
       >
         {/* [Fix] Inner Dim Overlay를 flex-col(transform 생성) 컨텍스트 내부에 배치하여, 하위 아이템(z-10, z-50)과 동일 덱킹 컨텍스트에서 오직 원거리 버튼들만 가려지도록 안전하게 설계 */}
-        <div 
+        <div
           className="absolute top-[-100vh] bottom-[-100vh] left-[-20px] right-[-20px] bg-[#1e1e1e] z-[15] pointer-events-none"
           style={{
             opacity: step === "dim_and_navigate" ? 0.7 : 0,
-            transition: `opacity ${FILM_TRANSITION_TIMING.DIM_SETTLE}ms ease-out`
+            transition: `opacity ${FILM_TRANSITION_TIMING.DIM_SETTLE}ms ease-out`,
           }}
         />
 
@@ -318,7 +370,11 @@ export default function Sidebar() {
         <div className="w-full flex flex-col h-full justify-between items-center px-0">
           <div className="flex flex-col w-full px-0">
             {LINKS.map((item) => {
-              const config = NAV_CONFIG[item.href] || { main: item.label, hidden: "VIEW", slide: 80 };
+              const config = NAV_CONFIG[item.href] || {
+                main: item.label,
+                hidden: "VIEW",
+                slide: 80,
+              };
               return renderNavButton(item.href, config, false);
             })}
           </div>

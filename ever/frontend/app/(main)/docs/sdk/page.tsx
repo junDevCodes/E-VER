@@ -1,11 +1,15 @@
+import { readFile } from "node:fs/promises";
+import path from "node:path";
 import MarkdownRenderer from "@/components/docs/sdk/MarkdownRenderer";
 import TableOfContents from "@/components/docs/sdk/TableOfContents";
 import { highlightMarkdownCodeBlocks } from "@/lib/shiki";
-// We configure Webpack/Turbopack in next.config.ts to treat .md files as raw strings
-import content from "@/components/docs/sdk/content.md";
 import "./scrollbar.css";
 
 export default async function SdkDocsPage() {
+  const content = await readFile(
+    path.join(process.cwd(), "components/docs/sdk/content.md"),
+    "utf8",
+  );
   const highlightedBlocks = await highlightMarkdownCodeBlocks(content);
 
   return (
