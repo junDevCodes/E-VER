@@ -38,7 +38,7 @@ class Garment(Base):
             "asset_status IN ("
             "'uploaded', 'trellis_pending', 'trellis_complete', "
             "'rigging_pending', 'rigging_in_progress', 'rigging_complete', "
-            "'rigging_failed', 'rigging_fallback', 'ready')",
+            "'rigging_failed', 'ready')",
             name="ck_garments_asset_status",
         ),
         CheckConstraint(
@@ -46,7 +46,7 @@ class Garment(Base):
             name="ck_garments_price_positive",
         ),
         CheckConstraint(
-            "asset_status NOT IN ('rigging_failed', 'rigging_fallback') "
+            "asset_status != 'rigging_failed' "
             "OR asset_error_message IS NOT NULL",
             name="ck_garments_failed_has_error",
         ),
@@ -82,6 +82,7 @@ class Garment(Base):
         default="uploaded",
     )
     asset_error_message: Mapped[str | None] = mapped_column(Text)
+    fit_model_gender: Mapped[str | None] = mapped_column(String(10))
     pipeline_retry_count: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default="0",
     )

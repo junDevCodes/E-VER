@@ -104,6 +104,8 @@ class UserRegistrationResponse(UserResponse):
     """회원가입 응답 모델이다."""
 
     email_verification_required: bool = True
+    # E2E 전용: 이메일 인증 토큰 (E2E_EXPOSE_VERIFY_TOKEN=true 시에만 채워짐)
+    e2e_verify_token: str | None = None
 
 
 class UserCreateRequest(BaseModel):

@@ -229,8 +229,8 @@ docs/plans/
 .agent/
 .agents/
 
-# Jupyter Notebooks
-*.ipynb
+# Jupyter Notebook checkpoints (output은 .ipynb_checkpoints에서 이미 무시)
+# *.ipynb  ← Colab 노트북이 핵심 소스이므로 추적 허용
 
 # Large binary assets
 ever/backend/scripts/mhr/mhr_assets/
@@ -241,3 +241,10 @@ __MACOSX/
 scripts/test_output/
 scripts/garment.jpg
 scripts/person.jpg
+
+# E2E 테스트 결과
+e2e_results/
+ever/e2e_results/
+ever/backend/e2e_results/trellis2_pinned_5565
+ever/backend/data/*.glb
+ever/backend/data/*.jpg

@@ -68,19 +68,6 @@ async def require_manager_or_admin(
     return user
 
 
-async def require_body_avatar_access(
-    user: Annotated[User, Depends(get_current_user)],
-) -> User:
-    """body-avatar 기능 접근이 허용된 사용자를 검증한다.
-
-    허용: user, manager, admin. 차단: vendor.
-    요청에 user_id를 받지 않으며, 현재 로그인 사용자 자신만 대상이다.
-    """
-    if user.role_enum == UserRole.VENDOR:
-        raise ForbiddenError("Vendor 계정은 body avatar 생성을 사용할 수 없습니다.")
-    return user
-
-
 async def require_vendor_access(
     user: Annotated[User, Depends(get_current_user)],
 ) -> User:

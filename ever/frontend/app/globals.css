@@ -4,6 +4,7 @@
 :root {
   --background: #ffffff;
   --foreground: #171717;
+  color-scheme: light;
 }
 
 @theme inline {
@@ -22,12 +23,13 @@
   --color-ink-black: #0D1321;
 }
 
-@media (prefers-color-scheme: dark) {
+/* [다크모드 비활성화] 시스템 다크모드 감지 중단 — 재활성화 시 주석 해제 */
+/* @media (prefers-color-scheme: dark) {
   :root {
     --background: #0a0a0a;
     --foreground: #ededed;
   }
-}
+} */
 
 body {
   background: var(--background);

@@ -1,8 +1,9 @@
 # REST API 명세서
 
 > Ever v2 WebAR — 백엔드 REST API 전체 명세
-> **문서 버전**: 1.3 | **최종 갱신**: 2026-03-17
-> **적용 범위**: 1~15장은 Launch MVP 구현 계약이다. 단, Section 7 `generate-3d` 및 Colab GPU 파이프라인 엔드포인트(`body-avatars/generate`, `vton/image`)는 Post-Launch/internal 참고 계약이며 Launch 범위에 포함되지 않는다. 16장은 Post-MVP 참고 부록이다.
+> **문서 버전**: 2.0 | **최종 갱신**: 2026-03-27
+> **적용 범위**: 1~12장은 Launch MVP 구현 계약이다. Section 7 `generate-3d`는 새 파이프라인(External VTON → Trellis.2 → UniRig → Masking AI → masked rigged GLB → WebAR overlay)을 기술한다. 13장 body-measurements는 ACTIVE, 14장 fit-evaluations는 ORM active / API pending이다. 15장 이후는 Post-MVP 참고 부록이다.
+> **아키텍처 변경 (v2.0)**: SAM3D body-avatar 생성, 수동 rigging, tryon/configure 엔드포인트는 삭제되었다. body-presets는 taxonomy 프리셋 매칭 API로 활성 상태이다. body-measurements API는 활성 상태이다. fit-evaluations는 ORM 활성이나 전용 API 라우터 미구현이다.
 > **스키마 기준**: DB 컬럼/관계/참조 무결성은 `ERD.md`를 단일 기준으로 한다
 
 ## 1. 공통 설계 원칙
@@ -13,7 +14,7 @@
 | 인증 방식 | `public` + JWT Bearer Token (Launch MVP), SDK API Key (`X-API-Key`, Post-MVP 참고) |
 | 응답 형식 | `application/json` |
 | 문자 인코딩 | UTF-8 |
-| 페이지네이션 | 오프셋 기반 (`page`, `per_page`) |
+| 페이지네이션 | 오프셋 기반 (`page` + `per_page` 또는 `size`, 엔드포인트별 명시) |
 | API 버전 | v1 |
 
 ### 공통 응답 형식
@@ -34,7 +35,7 @@
 ```
 
 - 페이지네이션이 필요 없는 소규모 목록(예: 바디 프리셋)은 **배열(JSON array)** 을 직접 반환할 수 있다.
-- 페이지네이션이 필요한 목록은 위의 envelope(`items/total/page/per_page`) 형식을 사용한다.
+- 페이지네이션이 필요한 목록은 `items/total/page/*` envelope를 사용한다. 일부 신규 엔드포인트(`garment`, `sdk/public/garments`)는 `per_page` 대신 `size`를 사용한다.
 
 **에러 응답:**
 ```json
@@ -92,15 +93,10 @@ X-API-Key: <api_key>
 
 ### 멱등성 (Idempotency)
 
-네트워크 재시도/중복 클릭으로 동일한 `POST`가 반복 호출될 수 있으므로, 아래 헤더를 지원한다.
+현재 코드베이스에는 `Idempotency-Key` 처리가 구현되어 있지 않다.
 
-```
-Idempotency-Key: <uuid>
-```
-
-- **적용 대상(권장)**: 세션 생성/저장, 신체 측정 저장, 핏 평가 저장, 3D 생성 요청, 업로드 계열
-- **보관 기간(권장)**: 24시간
-- 동일 키로 동일 요청이 들어오면 동일 응답을 반환한다.
+- 네트워크 재시도/중복 클릭 방지는 클라이언트 UX와 서버 비즈니스 제약(예: 처리 중 상태 409, unique constraint)으로 일부만 보장한다.
+- 멱등성 키 기반 재시도 계약은 후속 확장 항목이다.
 
 ### 부분 업데이트 규칙
 
@@ -111,14 +107,15 @@ Idempotency-Key: <uuid>
 
 ### SDK(임베드) 호출 범위
 
-> 본 섹션은 **Post-MVP SDK 도입 시** 적용한다. Launch MVP에서는 JWT 기반 웹 애플리케이션 호출만 구현 범위에 포함된다.
+> SDK 라우터는 현재 코드베이스에 구현되어 있다. 다만 외부 파트너 공개 범위와 운영 정책은 별도로 통제한다.
 
-`X-API-Key` 기반으로 호출 가능한 엔드포인트는 아래로 제한한다(권장).
+`X-API-Key` 기반 주요 엔드포인트:
 
-- 카탈로그 조회: `GET /api/v1/garments`, `GET /api/v1/garments/{id}`, `GET /api/v1/garments/{garment_id}/variants`
-- 바디 프리셋 조회: `GET /api/v1/body-presets`
-- 즉석 핏 평가(저장 없음): `POST /api/v1/garments/{garment_id}/evaluate-fit`
-- (선택) 익명 세션 로그: `POST /api/v1/fitting-sessions` (Post-MVP SDK 경유 시 `user_id=NULL`, `sdk_config_id` 자동 설정)
+- 설정 관리: `/api/v1/sdk/*`
+- 카탈로그/의류 관리: `/api/v1/sdk/public/garments*`
+- 이미지 업로드: `/api/v1/sdk/public/garments/{id}/images`
+- 유효성 검증: `/api/v1/sdk/validate`
+- 세션 생성은 별도 공개 SDK router가 아니라 코어 `POST /api/v1/fitting-sessions` 경로를 사용하며, 일부 코드 경로에서 `X-API-Key`를 선택적으로 처리한다.
 
 ---
 
@@ -211,7 +208,7 @@ Idempotency-Key: <uuid>
 **부가 동작:** Refresh Token을 `HttpOnly` 쿠키로 설정한다.
 
 ```
-Set-Cookie: refresh_token=<token>; HttpOnly; Secure; SameSite=Lax; Path=/api/v1/auth/; Max-Age=604800
+Set-Cookie: refresh_token=<token>; HttpOnly; Secure; SameSite=Lax; Path=/api/v1/auth; Max-Age=604800
 ```
 
 **에러:**
@@ -686,7 +683,7 @@ Google authorization code를 Ever 세션으로 교환한다. 성공 시 이메�
 
 ## 5. 의류 카탈로그 API (Garments)
 
-### GET /api/v1/garments
+### GET /api/v1/garment/ (`/list` alias)
 
 의류 목록 조회. 카테고리 필터링, 검색, 페이지네이션을 지원한다.
 
@@ -697,7 +694,7 @@ Google authorization code를 Ever 세션으로 교환한다. 성공 시 이메�
 | category | string | X | - | 카테고리 필터 (`top`, `bottom`, `dress`, `outer`, `accessory`) |
 | search | string | X | - | 의류명 검색 (LIKE 매칭) |
 | page | integer | X | 1 | 페이지 번호 |
-| per_page | integer | X | 20 | 페이지당 항목 수 (최대 100) |
+| size | integer | X | 20 | 페이지당 항목 수 (최대 100) |
 
 **응답 (200 OK):**
 ```json
@@ -705,52 +702,33 @@ Google authorization code를 Ever 세션으로 교환한다. 성공 시 이메�
   "items": [
     {
       "id": "550e8400-e29b-41d4-a716-446655440001",
+      "brand_id": "aa0e8400-e29b-41d4-a716-446655440001",
       "name": "기본 티셔츠",
       "category": "top",
+      "occlusion_hint": "upper_body",
       "description": "편안한 면 소재의 기본 티셔츠",
+      "material": "cotton",
+      "price": null,
+      "external_url": null,
       "thumbnail_url": "/assets/thumbnails/top_tshirt_white.jpg",
-      "model_url": "/assets/garments/550e8400-e29b-41d4-a716-446655440001/660e8400-e29b-41d4-a716-446655440010.glb",
+      "model_url": null,
       "asset_status": "ready",
-      "image_fit_status": "available",
-      "try_on_support": {
-        "available_modes": ["ar_3d", "image_2d"],
-        "primary_mode": "ar_3d",
-        "show_image_fit_panel": true
-      },
-      "brand": {
-        "id": "aa0e8400-e29b-41d4-a716-446655440001",
-        "name": "모던웨어",
-        "logo_url": "/assets/brands/modernwear_logo.png"
-      },
-      "images": [
-        {
-          "id": "bb0e8400-e29b-41d4-a716-446655440001",
-          "image_url": "/assets/images/top_tshirt_front.jpg",
-          "image_type": "front",
-          "is_primary": true
-        }
-      ],
-      "variant_count": 4,
-      "created_at": "2026-02-20T12:00:00Z"
+      "is_active": true,
+      "created_at": "2026-02-20T12:00:00Z",
+      "updated_at": "2026-02-20T12:00:00Z"
     }
   ],
   "total": 42,
   "page": 1,
-  "per_page": 20
+  "size": 20
 }
 ```
 
-> 카탈로그 응답은 같은 `garment_images`를 3D/2D 경로가 공유한다는 전제를 가진다.
-> - `asset_status`: 3D GLB 시착 가용 상태
-> - `image_fit_status`: 2D 이미지 시착 가용 상태
-> - `try_on_support`: 프론트엔드 편의를 위한 파생 계약
->   - `available_modes`: `ar_3d`, `image_2d` 조합
->   - `primary_mode`: `asset_status='ready'`면 `ar_3d`, 아니면 `image_fit_status='available'`일 때 `image_2d`, 둘 다 아니면 `none`
->   - `show_image_fit_panel`: 3D와 2D가 모두 가능할 때 `true`이며, 3D 시착 화면의 보조 패널/탭을 노출한다
+> 현재 목록 응답은 `GarmentResponse` 스키마를 그대로 반환하며, `image_fit_status` / `try_on_support` 같은 2D 시착 파생 필드는 포함하지 않는다.
 
 ---
 
-### GET /api/v1/garments/{id}
+### GET /api/v1/garment/{id}
 
 의류 상세 조회. 변형(variants) 목록을 포함한다.
 
@@ -764,18 +742,17 @@ Google authorization code를 Ever 세션으로 교환한다. 성공 시 이메�
 ```json
 {
   "id": "550e8400-e29b-41d4-a716-446655440001",
+  "brand_id": "aa0e8400-e29b-41d4-a716-446655440001",
   "name": "기본 티셔츠",
   "category": "top",
+  "occlusion_hint": "upper_body",
   "description": "편안한 면 소재의 기본 티셔츠",
+  "material": "cotton",
+  "price": null,
+  "external_url": null,
   "thumbnail_url": "/assets/thumbnails/top_tshirt_white.jpg",
-  "model_url": "/assets/garments/550e8400-e29b-41d4-a716-446655440001/660e8400-e29b-41d4-a716-446655440010.glb",
+  "model_url": "/assets/garments/550e8400-e29b-41d4-a716-446655440001/source.glb",
   "asset_status": "ready",
-  "image_fit_status": "available",
-  "try_on_support": {
-    "available_modes": ["ar_3d", "image_2d"],
-    "primary_mode": "ar_3d",
-    "show_image_fit_panel": true
-  },
   "brand": {
     "id": "aa0e8400-e29b-41d4-a716-446655440001",
     "name": "모던웨어",
@@ -803,35 +780,37 @@ Google authorization code를 Ever 세션으로 교환한다. 성공 시 이메�
       "id": "660e8400-e29b-41d4-a716-446655440010",
       "color": "white",
       "pattern": "solid",
-      "size_label": "M",
+      "size": "M",
+      "fit_type": "regular",
       "is_default": true,
       "model_url": "/assets/garments/550e8400-e29b-41d4-a716-446655440001/660e8400-e29b-41d4-a716-446655440010.glb",
       "shoulder_width_cm": 44.0,
-      "chest_width_cm": 96.0,
+      "chest_cm": 96.0,
       "total_length_cm": 68.0,
-      "waist_width_cm": null,
-      "hip_width_cm": null,
+      "waist_cm": null,
+      "hip_cm": null,
       "sleeve_length_cm": 22.0,
       "inseam_cm": null,
-      "rise_cm": null
-    },
-    {
-      "id": "660e8400-e29b-41d4-a716-446655440011",
-      "color": "black",
-      "pattern": "solid",
-      "size_label": "M",
-      "is_default": false,
-      "model_url": "/assets/garments/550e8400-e29b-41d4-a716-446655440001/660e8400-e29b-41d4-a716-446655440011.glb",
-      "shoulder_width_cm": 44.0,
-      "chest_width_cm": 96.0,
-      "total_length_cm": 68.0,
-      "waist_width_cm": null,
-      "hip_width_cm": null,
-      "sleeve_length_cm": 22.0,
-      "inseam_cm": null,
-      "rise_cm": null
+      "rise_cm": null,
+      "thigh_cm": null,
+      "hem_cm": null
     }
   ],
+  "fabric_physics": {
+    "fabric_key": "cotton_top",
+    "fabric_label": "Cotton Top",
+    "density_kg_m2": 0.24,
+    "stretch_stiffness": 0.2,
+    "bend_stiffness": 0.6,
+    "shear_stiffness": 0.4,
+    "damping": 0.3,
+    "friction": 0.5,
+    "spring_stiffness": 0.35,
+    "spring_damping": 0.25,
+    "distance_compliance": 0.001,
+    "bending_compliance": 0.003
+  },
+  "is_active": true,
   "created_at": "2026-02-20T12:00:00Z"
 }
 ```
@@ -839,11 +818,11 @@ Google authorization code를 Ever 세션으로 교환한다. 성공 시 이메�
 **에러:**
 - `404 NOT_FOUND`: 해당 ID의 의류 없음
 
-> `images`는 3D 에셋 생성/검수, 2D 보조 시착 프롬프트 참조, 카탈로그 미리보기에 공용 사용되는 canonical source asset이다.
+> `images`는 공개 source 타입만 내려간다. 내부 `vton_fullbody` 이미지는 상세 응답에서 숨긴다.
 
 ---
 
-### POST /api/v1/garments (vendor|manager|admin)
+### POST /api/v1/garment/ (vendor|manager|admin)
 
 의류(상품) 등록. vendor/manager/admin 권한 필요. 업체가 상품을 등록하고, 이미지 업로드 후 3D 에셋을 생성하는 플로우의 첫 단계.
 
@@ -854,8 +833,10 @@ Google authorization code를 Ever 세션으로 교환한다. 성공 시 이메�
   "name": "기본 티셔츠",
   "category": "top",
   "description": "편안한 면 소재의 기본 티셔츠",
+  "occlusion_hint": "upper_body",
+  "material": "cotton",
   "thumbnail_url": "/assets/thumbnails/top_tshirt_white.jpg",
-  "model_url": "/assets/garments/550e8400-e29b-41d4-a716-446655440001/660e8400-e29b-41d4-a716-446655440010.glb"
+  "model_url": null
 }
 ```
 
@@ -865,6 +846,8 @@ Google authorization code를 Ever 세션으로 교환한다. 성공 시 이메�
 | name | string | O | 의류명 (1~200자) |
 | category | string | O | 카테고리 (`top`, `bottom`, `dress`, `outer`, `accessory`) |
 | description | string | X | 설명 |
+| occlusion_hint | string | X | 전경 복원 힌트 (`none`, `upper_body`, `hooded_outer`, `headwear`, `accessory`) |
+| material | string | X | 소재 |
 | thumbnail_url | string | X | 썸네일 URL |
 | model_url | string | X | 3D 모델 URL (GLB, 직접 업로드 시) |
 
@@ -872,24 +855,14 @@ Google authorization code를 Ever 세션으로 교환한다. 성공 시 이메�
 ```json
 {
   "id": "550e8400-e29b-41d4-a716-446655440001",
+  "brand_id": "aa0e8400-e29b-41d4-a716-446655440001",
   "name": "기본 티셔츠",
   "category": "top",
+  "occlusion_hint": "upper_body",
   "description": "편안한 면 소재의 기본 티셔츠",
   "thumbnail_url": "/assets/thumbnails/top_tshirt_white.jpg",
   "model_url": null,
-  "asset_status": "pending",
-  "image_fit_status": "none",
-  "try_on_support": {
-    "available_modes": [],
-    "primary_mode": "none",
-    "show_image_fit_panel": false
-  },
-  "brand": {
-    "id": "aa0e8400-e29b-41d4-a716-446655440001",
-    "name": "모던웨어",
-    "logo_url": "/assets/brands/modernwear_logo.png"
-  },
-  "images": [],
+  "asset_status": "uploaded",
   "is_active": true,
   "created_at": "2026-02-27T09:00:00Z"
 }
@@ -897,7 +870,7 @@ Google authorization code를 Ever 세션으로 교환한다. 성공 시 이메�
 
 ---
 
-### PUT /api/v1/garments/{id} (vendor|manager|admin)
+### PUT /api/v1/garment/{id} (vendor|manager|admin)
 
 의류 정보 수정. vendor/manager/admin 권한 필요.
 
@@ -912,16 +885,15 @@ Google authorization code를 Ever 세션으로 교환한다. 성공 시 이메�
 
 모든 필드는 선택적이며, 전달된 필드만 업데이트된다.
 
-> `image_fit_status`는 시스템 계산값이 기본이며, 운영자는 필요 시 `disabled`로 수동 비활성화할 수 있다.
-> 프론트엔드는 이미지 존재 여부만으로 2D 가용성을 추론하지 말고 항상 `image_fit_status`/`try_on_support`를 사용한다.
+> `brand_id`와 `asset_status`는 수정 대상이 아니다.
 
 **응답 (200 OK):** 수정된 의류 객체 반환
 
 ---
 
-### DELETE /api/v1/garments/{id} (vendor|manager|admin)
+### DELETE /api/v1/garment/{id} (vendor|manager|admin)
 
-의류 삭제 (소프트 삭제: `is_active = false`). vendor/manager/admin 권한 필요.
+의류 삭제. 현재 구현은 소프트 삭제가 아니라 실제 레코드 삭제(hard delete)이며, 관련 자식 레코드는 FK 정책에 따라 함께 정리된다. vendor/manager/admin 권한 필요.
 
 **응답 (204 No Content):** 본문 없음
 
@@ -929,12 +901,12 @@ Google authorization code를 Ever 세션으로 교환한다. 성공 시 이메�
 
 ## 6. 상품 이미지 API (Garment Images)
 
-### POST /api/v1/garments/{garment_id}/images (vendor|manager|admin)
+### POST /api/v1/garment/{garment_id}/images (vendor|manager|admin)
 
 상품 이미지 업로드. 멀티파트 파일 업로드로 다중 파일을 지원한다. vendor/manager/admin 권한 필요.
 
-> 3D 생성의 공식 최소 입력은 `front` 1장 필수 / `back` 선택이다. `detail` 이미지는 선택이며, 사람 착용샷은 허용하지 않는다.
-> 업로드된 `garment_images`는 3D 에셋 생성 입력이면서 동시에 2D 이미지 시착의 속성 인식/프롬프트 참조/보조 패널 미리보기 자산으로 공유된다.
+> 파이프라인 성공 기준의 핵심 입력은 `front` 이미지이며 `back`/`detail`은 선택이다. 현재 업로드 API/기본 UI는 제출 시점에 이를 강제 차단하지 않고, 실제 파이프라인 단계에서 `front` 부재 시 실패할 수 있다.
+> 공개 `/images` API는 source 이미지 타입만 허용하며, 내부 `vton_fullbody`는 시스템이 별도로 생성한다.
 
 **경로 파라미터:**
 
@@ -946,8 +918,8 @@ Google authorization code를 Ever 세션으로 교환한다. 성공 시 이메�
 
 | 필드 | 타입 | 필수 | 설명 |
 |------|------|------|------|
-| files[] | file[] | O | 업로드할 이미지 파일들 (PNG, JPG, WEBP) |
-| image_type | string | O | 이미지 유형 (`front`, `back`, `detail`, `side_left`, `side_right`, `multi_angle`, `flat_lay`). 현재 3D 생성 최소 요구사항은 `front` 필수 / `back` 선택. `tpose_front`, `tpose_back`는 시스템이 자동 생성하는 내부 artifact이며, 공개 /images API에서는 source 타입만 허용된다 |
+| files | file[] | O | 업로드할 이미지 파일들 (PNG, JPG, WEBP) |
+| image_type | string | O | 이미지 유형 (`front`, `back`, `detail`, `side_left`, `side_right`, `multi_angle`, `flat_lay`). 현재 3D 생성 최소 요구사항은 `front` 필수 / `back` 선택. `vton_fullbody`는 시스템이 자동 생성하는 내부 artifact이며, 공개 /images API에서는 source 타입만 허용된다 |
 
 **파일 크기 제한:** 파일당 최대 10MB
 
@@ -974,11 +946,9 @@ Google authorization code를 Ever 세션으로 교환한다. 성공 시 이메�
 - `413 REQUEST_ENTITY_TOO_LARGE`: 파일 크기 초과
 - `415 UNSUPPORTED_MEDIA_TYPE`: 지원하지 않는 파일 형식
 
-> `front/back` 이미지와 사이즈 차트, Fashionpedia 속성이 모두 준비되면 백엔드는 `image_fit_status`를 `available`로 승격할 수 있다.
-
 ---
 
-### GET /api/v1/garments/{garment_id}/images
+### GET /api/v1/garment/{garment_id}/images
 
 특정 의류의 이미지 목록 조회. `is_primary=true`인 이미지가 우선 정렬된다.
 
@@ -1010,7 +980,7 @@ Google authorization code를 Ever 세션으로 교환한다. 성공 시 이메�
 
 ---
 
-### PUT /api/v1/garments/{garment_id}/images/{image_id} (vendor|manager|admin)
+### PUT /api/v1/garment/{garment_id}/images/{image_id} (vendor|manager|admin)
 
 이미지 정보 수정 (정렬 순서, 대표 이미지 설정). vendor/manager/admin 권한 필요.
 
@@ -1038,7 +1008,7 @@ Google authorization code를 Ever 세션으로 교환한다. 성공 시 이메�
 
 ---
 
-### DELETE /api/v1/garments/{garment_id}/images/{image_id} (vendor|manager|admin)
+### DELETE /api/v1/garment/{garment_id}/images/{image_id} (vendor|manager|admin)
 
 이미지 삭제. vendor/manager/admin 권한 필요.
 
@@ -1046,24 +1016,19 @@ Google authorization code를 Ever 세션으로 교환한다. 성공 시 이메�
 
 ---
 
-## 7. 3D 에셋 생성 API (Generate 3D) — Post-Launch/internal
+## 7. 3D 에셋 생성 API (Generate 3D)
 
 ### POST /api/v1/garments/{garment_id}/generate-3d (vendor|manager|admin)
 
-> **Launch 범위 아님**: Launch에서는 카탈로그용 에셋을 사전 등록하고, 공식 경로는 `POST /api/v1/assets/upload` + 상품 메타데이터 연결이다. 현재 `/garments/{garment_id}/generate-3d`는 운영자 내부 에셋 생성 참고 계약이며, 개인 의류 업로드 기반 `generate-3d` 제품화 시에는 별도 업로드/잡 엔드포인트로 분리할 수 있다.
+내부 `generate-3d` 기능을 트리거한다. 이 경로는 `INTERNAL_GENERATE_3D_ENABLED=true`일 때만 활성화되며, `vton_fullbody` 이미지를 우선 사용하고 없으면 `front` 이미지를 폴백 입력으로 사용한다.
 
-업로드된 상품 이미지 기반으로 TRELLIS.2 Image-to-3D 생성을 요청한다. Post-Launch에서는 별도 GPU gateway + async job/status 인프라를 전제로 하며, 공개 `asset_status`는 `pending`/`processing`/`ready`/`failed` 4단계만 사용한다. 세부 단계(T-Pose, mesh generation, rigging, optimize)는 내부 trace로 관리한다. vendor/manager/admin 권한 필요.
+> 현재 코드에는 plural route(`/api/v1/garments/...`)와 singular route(`/api/v1/garment/...`)가 함께 존재한다. 전용 status endpoint는 plural router에 연결되어 있다.
 
-**기술 전제:**
-- Launch 사용자 경로에는 노출하지 않는다
-- Post-Launch에서는 안정 GPU gateway + async job/status 엔드포인트를 전제로 한다
-- 세부 생성 스택(T-Pose, TRELLIS.2, 후처리)은 내부 파이프라인 구현 선택 사항이며, 공개 계약은 4단계 `asset_status`만 보장한다
+**파이프라인:** Trellis.2 → UniRig → Masking AI
 
-**입력 해석:**
-- 정면/후면 상품 이미지는 모두 저장하지만, TRELLIS.2 shape 생성 입력은 **단일 RGBA 이미지 1장**으로 통일한다
-- 따라서 MVP에서는 T-Pose 정규화 결과 중 **정면 이미지 1장**을 TRELLIS.2 주 shape 입력으로 사용하고, 후면 이미지는 후처리/텍스처 QA용 참조로 유지한다
-
-**전제조건:** 해당 의류에 `garment_images`로 `front` 1장이 필수이며, `back`은 선택이다.
+**공개 상태 vs 내부 상태:**
+- 응답의 `asset_status`: `pending / processing / ready / failed` 4단계 공개 상태
+- 응답의 `internal_status`: `uploaded / trellis_pending / trellis_complete / rigging_pending / rigging_in_progress / rigging_complete / rigging_failed / ready`
 
 **경로 파라미터:**
 
@@ -1071,141 +1036,162 @@ Google authorization code를 Ever 세션으로 교환한다. 성공 시 이메�
 |----------|------|------|
 | garment_id | UUID | 의류 ID |
 
-**요청 (선택):**
+**요청:**
 ```json
-{
-  "include_measurements": true,
-  "target_sizes": ["S", "M", "L", "XL", "2XL", "3XL"]
-}
+{}
 ```
 
-| 필드 | 타입 | 필수 | 설명 |
-|------|------|------|------|
-| include_measurements | boolean | X | true 시 의류 실측 치수를 Blender 후처리의 스케일 보정/검수 기준으로 사용 |
-| target_sizes | string[] | X | 생성할 사이즈 목록 (S~3XL). 미지정 시 사이즈 차트에 등록된 전체 사이즈 생성 |
+> 요청 본문은 빈 객체이다. 소스 이미지는 사전 업로드된 garment_images에서 자동 선택한다 (`vton_fullbody` 타입 우선, 없으면 `front` 이미지 폴백).
 
 **응답 (202 Accepted):**
 ```json
 {
   "garment_id": "550e8400-e29b-41d4-a716-446655440001",
-  "asset_status": "trellis_pending",
-  "status_url": "/api/v1/garments/550e8400-e29b-41d4-a716-446655440001/generate-3d/status",
-  "include_measurements": true,
-  "target_fit_types": ["M"]
+  "asset_status": "processing",
+  "internal_status": "trellis_pending",
+  "model_url": null,
+  "error_message": null,
+  "pipeline_retry_count": 0,
+  "status_url": "/api/v1/garments/550e8400-e29b-41d4-a716-446655440001/generate-3d/status"
+}
+```
+
+**에러:**
+- `404 NOT_FOUND`: 기능 비활성화 또는 해당 ID의 의류 없음
+- `400 VALIDATION_ERROR`: `vton_fullbody` 또는 `front` 입력 이미지가 없음
+- `409 CONFLICT`: 이미 처리 중인 의류
+- `503 SERVICE_UNAVAILABLE`: Trellis runtime 미준비
+
+---
+
+### GET /api/v1/garments/{garment_id}/generate-3d/status (vendor|manager|admin)
+
+대체 상태 조회 엔드포인트이다. 현재 코드베이스에는 `POST /api/v1/garment/{id}/generate-3d`가 반환하는 `/api/v1/pipeline/{id}` 상태 URL과, 별도의 plural status endpoint가 공존한다.
+
+**응답 (200 OK):** 위 `POST /generate-3d`와 동일한 스키마를 반환한다.
+
+**상태 매핑:**
+- `pending`: `internal_status = uploaded`
+- `processing`: `internal_status in {trellis_pending, trellis_complete, rigging_pending, rigging_in_progress, rigging_complete}`
+- `ready`: `internal_status = ready`
+- `failed`: `internal_status = rigging_failed`
+
+---
+
+### POST /api/v1/garments/{garment_id}/catalog-pipeline/run
+
+카탈로그 고정모델 파이프라인을 시작한다. 업체 의류 등록 UI의 현재 기본 자동 생성 경로이다.
+
+> 현재 코드 기준으로는 이 라우터에 별도 auth/role dependency가 연결되어 있지 않다. 프론트엔드는 Bearer 토큰을 함께 보내지만, 백엔드 라우터 자체는 DB 조회만 의존한다.
+
+**동작:**
+1. VTON / Trellis / UniRig / Masking `/health`를 먼저 확인한다.
+2. 최신 `pipeline_job`를 `pending` 상태로 생성한다.
+3. `garments.asset_status`를 즉시 `trellis_pending`으로 갱신한다.
+4. 백그라운드에서 `VTON → Trellis → UniRig → Masking`을 실행한다.
+5. 완료 시 `garments.asset_status = ready`, 실패 시 `rigging_failed`로 동기화한다.
+
+**재시도 규칙:**
+- 동일 의류 재실행 시 기존 VTON / Trellis / UniRig / Masking 산출물이 남아 있으면 해당 단계는 건너뛴다.
+- 산출물 메타데이터는 `garment_generated_artifacts`에 upsert된다.
+
+**응답 (202 Accepted):**
+```json
+{
+  "garment_id": "550e8400-e29b-41d4-a716-446655440001",
+  "status": "accepted",
+  "status_url": "/api/v1/garments/550e8400-e29b-41d4-a716-446655440001/catalog-pipeline/status",
+  "assets_url": "/api/v1/garments/550e8400-e29b-41d4-a716-446655440001/catalog-assets"
 }
 ```
 
 **에러:**
 - `404 NOT_FOUND`: 해당 ID의 의류 없음
-- `400 VALIDATION_ERROR`: 업로드된 이미지가 없음
-- `409 CONFLICT`: 이미 처리 중인 상태 (`processing`)
-- `500 INTERNAL_ERROR`: Colab Gradio 호출 또는 후처리 실패
-- `503 SERVICE_UNAVAILABLE`: 3D 생성 서비스 일시 불가 (Colab 세션 비활성 등)
+- `503 SERVICE_UNAVAILABLE`: 카탈로그 파이프라인 비활성화 또는 GPU 서비스 헬스체크 실패
 
 ---
 
-### 상태 확인
+### GET /api/v1/garments/{garment_id}/catalog-pipeline/status
 
-Launch에는 본 엔드포인트가 노출되지 않는다. Post-Launch 승격 시 `/asset-status` 또는 SSE/Webhook 중 하나를 추가하는 것을 전제로 한다.
+최신 카탈로그 파이프라인 작업 상태와 산출물 목록을 반환한다.
 
-`asset_status` 값:
-- `pending`: 이미지만 업로드됨, 3D 미생성
-- `processing`: 에셋 처리 중
-- `ready`: 3D 에셋 준비 완료 (`model_url` 설정됨)
-- `failed`: 생성 실패 (`error_message`에 원인 포함)
-
-관리 대시보드 또는 후속 개인 업로드 UX는 `GET /api/v1/garments/{id}` 또는 별도 job status API에서 `asset_status`, `model_url`를 확인한다.
-
----
-
-### Colab Gradio 동적 URL 관리 패턴
-
-> Gradio `share=True`로 생성되는 공개 URL(예: `https://xxxxx.gradio.live`)은 **Colab 세션마다 변경**된다.
-> 클라이언트가 Gradio URL을 직접 호출하지 않고, **백엔드가 proxy로 중계**하여 URL 변경을 흡수한다.
-
-**설계 원칙:**
-
-| 원칙 | 설명 |
-|------|------|
-| 클라이언트 격리 | 프론트엔드/소비자는 Gradio URL을 알 필요 없음. 모든 호출은 `/api/v1/*` 경유 |
-| URL 설정 방식 | 환경 변수 또는 Redis 키로 관리. Colab 노트북 시작 시 자동 등록 또는 운영자 수동 갱신 |
-| 헬스체크 | 백엔드가 Gradio URL에 주기적 health check → 비정상 시 `503` 반환 + 운영자 알림 |
-| 타임아웃 | Gradio 호출 시 요청별 타임아웃 설정 (기본 120초, 모델에 따라 조정) |
-
-**환경 변수 예시:**
-
-```bash
-# .env (백엔드 서버)
-FLUX_TPOSE_API_URL=https://xxxxx.gradio.live        # flux2-tpose Gradio endpoint
-TRELLIS_PROVIDER=gradio                              # "" (disabled), "bearer" (job API), "gradio" (Colab)
-TRELLIS_GRADIO_URL=https://yyyyy.gradio.live         # TRELLIS.2 Gradio endpoint (provider=gradio 시)
-TRELLIS_API_URL=https://yyyyy.example.com            # TRELLIS.2 bearer job API (provider=bearer 시)
-TRELLIS_API_KEY=your-api-key                         # TRELLIS.2 bearer job API key (provider=bearer 시)
-SAM3D_API_URL=https://zzzzz.gradio.live              # SAM 3D Body Gradio endpoint
-# FLUX.2 VTON — 후속 계획, 현재 미구현
-```
-
-**백엔드 proxy 패턴:**
-
-```python
-# 백엔드에서 Colab Gradio를 호출하는 공통 패턴
-from gradio_client import Client
-
-def call_colab_endpoint(colab_url: str, api_name: str, **kwargs):
-    """Gradio endpoint를 동기식으로 호출한다."""
-    client = Client(colab_url)
-    result = client.predict(**kwargs, api_name=api_name)
-    return result
-```
-
-> **향후 전환**: Colab→셀프호스트 GPU 전환 시, 환경 변수만 내부 GPU 서버 URL로 교체하면 클라이언트 코드 변경 없이 전환 가능.
-
----
-
-### POST /api/v1/body-avatars/generate (user|manager|admin) — Post-Launch/internal
-
-> **Launch 범위 아님**: SAM 3D Body 기반 개인화 아바타 생성. Post-Launch/internal 참고 계약.
-
-사용자 전신 사진으로부터 개인화된 리깅 3D 아바타(GLB)를 생성한다. 백엔드가 Colab SAM 3D Body Gradio endpoint를 proxy 호출한다.
-
-> **Self-service 전용**: `user_id`는 JWT에서 추출하며 요청 바디에 포함하지 않는다. 본인 아바타만 생성/교체 가능.
-
-**요청 (multipart/form-data):**
-
-| 필드 | 타입 | 필수 | 설명 |
-|------|------|------|------|
-| photo | File (image/*) | O | 전신 사진 (정면, 서 있는 자세, WEBP/PNG/JPEG. 최대 10MB. magic byte 검증) |
+> 현재 코드 기준으로는 이 라우터에도 별도 auth/role dependency가 연결되어 있지 않다.
 
 **응답 (200 OK):**
 
 ```json
 {
-  "avatar_url": "/assets/avatars/{user_id}/rigged_avatar.glb",
-  "status": "ready",
-  "vertices": 7432,
-  "joints": 53,
-  "skinning_verified": true,
-  "method": "personalized",
-  "file_size_kb": 128,
-  "elapsed_seconds": 42.1
+  "garment_id": "550e8400-e29b-41d4-a716-446655440001",
+  "job_id": "9d747257-8f25-4c82-a77e-6c6b0b7ee111",
+  "public_status": "processing",
+  "current_stage": "trellis",
+  "current_stage_status": "running",
+  "error_detail": null,
+  "recommended_size": "M",
+  "total_sizes": 3,
+  "succeeded": 1,
+  "artifacts": [
+    {
+      "id": "f9aa2109-0fcb-4e90-8ec5-2b1bc0f6d111",
+      "garment_size_id": "2d77d5f0-1caf-4f98-8f39-4db7be24e111",
+      "artifact_type": "vton_image",
+      "model_gender": "male",
+      "media_type": "image/jpeg",
+      "file_name": "vton_M.jpg",
+      "size_bytes": 183442,
+      "download_url": "/api/v1/garments/550e8400-e29b-41d4-a716-446655440001/catalog-assets/f9aa2109-0fcb-4e90-8ec5-2b1bc0f6d111",
+      "created_at": "2026-03-29T12:00:00Z"
+    }
+  ]
 }
 ```
 
-**에러:**
+`public_status` 값:
+- `none`: 아직 catalog pipeline job 없음
+- `pending`: API 수락 후 job 생성 완료, 백그라운드 실행 대기
+- `processing`: 현재 단계 진행 중
+- `completed`: 전체 파이프라인 완료
+- `failed`: 전체 파이프라인 실패
 
-- `400 VALIDATION_ERROR`: 이미지 누락 또는 형식 오류
-- `403 FORBIDDEN`: vendor 역할은 사용 불가
-- `409 CONFLICT`: 동일 사용자의 아바타 생성이 이미 진행 중 (same-user concurrent request)
-- `422 UNPROCESSABLE_ENTITY`: 인물 미검출 ("No person detected. Use a clear full-body photo.")
-- `500 INTERNAL_ERROR`: Colab Gradio 호출 실패 또는 MHR/Blender 오류
-- `413 PAYLOAD_TOO_LARGE`: 업로드 이미지 크기 초과 (최대 10MB)
-- `415 UNSUPPORTED_MEDIA_TYPE`: 지원하지 않는 이미지 형식 (허용: JPEG, PNG, WEBP)
-- `503 SERVICE_UNAVAILABLE`: Colab 세션 비활성 (Gradio URL 만료)
+---
 
-**폴백 동작:**
+### GET /api/v1/garments/{garment_id}/catalog-assets
 
-- FBX 정점 수 불일치 시: 비개인화 기본 형상 리깅 GLB 반환 (`method: "stock"`)
-- 스키닝 검증 실패 시: `skinning_verified: false` + `avatar_url`에 `_unverified` 접미사
+카탈로그 산출물 메타데이터를 조회한다.
+
+> 현재 코드 기준으로는 이 라우터에도 별도 auth/role dependency가 연결되어 있지 않다.
+
+**응답 (200 OK):**
+
+```json
+{
+  "garment_id": "550e8400-e29b-41d4-a716-446655440001",
+  "items": [
+    {
+      "id": "f9aa2109-0fcb-4e90-8ec5-2b1bc0f6d111",
+      "garment_size_id": "2d77d5f0-1caf-4f98-8f39-4db7be24e111",
+      "artifact_type": "glb",
+      "model_gender": "male",
+      "media_type": "model/gltf-binary",
+      "file_name": "final_M.glb",
+      "size_bytes": 5233442,
+      "download_url": "/api/v1/garments/550e8400-e29b-41d4-a716-446655440001/catalog-assets/f9aa2109-0fcb-4e90-8ec5-2b1bc0f6d111",
+      "created_at": "2026-03-29T12:10:00Z"
+    }
+  ],
+  "total": 1
+}
+```
+
+---
+
+### GET /api/v1/garments/{garment_id}/catalog-assets/{artifact_id}
+
+카탈로그 산출물 파일을 다운로드한다. `Content-Type`은 artifact의 `media_type`을 따른다.
+
+> 현재 코드 기준으로는 이 라우터에도 별도 auth/role dependency가 연결되어 있지 않다.
+
+**응답 (200 OK):** 파일 바이너리 (`image/jpeg`, `image/png`, `model/gltf-binary` 등)
 
 ---
 
@@ -1253,7 +1239,7 @@ def call_colab_endpoint(colab_url: str, api_name: str, **kwargs):
 
 ## 8. 의류 변형 API (Garment Variants)
 
-### GET /api/v1/garments/{garment_id}/variants
+### GET /api/v1/garment/{garment_id}/variants
 
 특정 의류의 변형(색상/패턴/사이즈) 목록 조회.
 
@@ -1268,37 +1254,41 @@ def call_colab_endpoint(colab_url: str, api_name: str, **kwargs):
 [
   {
     "id": "660e8400-e29b-41d4-a716-446655440010",
-    "garment_size_id": "770e8400-e29b-41d4-a716-446655440010",
     "color": "white",
     "pattern": "solid",
-    "size_label": "M",
+    "size": "M",
+    "fit_type": "regular",
     "is_default": true,
     "model_url": "/assets/garments/550e8400-e29b-41d4-a716-446655440001/660e8400-e29b-41d4-a716-446655440010.glb",
     "shoulder_width_cm": 44.0,
-    "chest_width_cm": 96.0,
+    "chest_cm": 96.0,
     "total_length_cm": 68.0,
-    "waist_width_cm": null,
-    "hip_width_cm": null,
+    "waist_cm": null,
+    "hip_cm": null,
     "sleeve_length_cm": 22.0,
     "inseam_cm": null,
-    "rise_cm": null
+    "rise_cm": null,
+    "thigh_cm": null,
+    "hem_cm": null
   },
   {
     "id": "660e8400-e29b-41d4-a716-446655440011",
-    "garment_size_id": "770e8400-e29b-41d4-a716-446655440011",
     "color": "white",
     "pattern": "solid",
-    "size_label": "L",
+    "size": "L",
+    "fit_type": "regular",
     "is_default": false,
     "model_url": "/assets/garments/550e8400-e29b-41d4-a716-446655440001/660e8400-e29b-41d4-a716-446655440011.glb",
     "shoulder_width_cm": 46.0,
-    "chest_width_cm": 100.0,
+    "chest_cm": 100.0,
     "total_length_cm": 70.0,
-    "waist_width_cm": null,
-    "hip_width_cm": null,
+    "waist_cm": null,
+    "hip_cm": null,
     "sleeve_length_cm": 23.0,
     "inseam_cm": null,
-    "rise_cm": null
+    "rise_cm": null,
+    "thigh_cm": null,
+    "hem_cm": null
   }
 ]
 ```
@@ -1307,12 +1297,12 @@ def call_colab_endpoint(colab_url: str, api_name: str, **kwargs):
 
 ---
 
-### POST /api/v1/garments/{garment_id}/variants (vendor|manager|admin)
+### POST /api/v1/garment/{garment_id}/variants (vendor|manager|admin)
 
 의류 변형 추가. vendor/manager/admin 권한 필요.
 
-> **저장 규칙**: 입력 DTO는 대시보드 UX 단순화를 위해 `size_label`, 치수 필드를 함께 받는다.
-> 서버는 내부에서 `(garment_id, size_label, 치수)` 기준으로 `garment_sizes`를 upsert한 뒤
+> **저장 규칙**: 입력 DTO는 대시보드 UX 단순화를 위해 `size`, `fit_type`, 치수 필드를 함께 받는다.
+> 서버는 내부에서 `(garment_id, size, fit_type)` 기준으로 `garment_sizes`를 upsert한 뒤
 > 생성/조회된 `garment_size_id`를 `garment_variants`에 연결한다.
 
 **요청:**
@@ -1320,11 +1310,12 @@ def call_colab_endpoint(colab_url: str, api_name: str, **kwargs):
 {
   "color": "navy",
   "pattern": "stripe",
-  "size_label": "L",
+  "size": "L",
+  "fit_type": "regular",
   "is_default": false,
   "model_url": "/assets/garments/550e8400-e29b-41d4-a716-446655440001/660e8400-e29b-41d4-a716-446655440099.glb",
   "shoulder_width_cm": 46.0,
-  "chest_width_cm": 100.0,
+  "chest_cm": 100.0,
   "total_length_cm": 70.0,
   "sleeve_length_cm": 23.0
 }
@@ -1334,32 +1325,36 @@ def call_colab_endpoint(colab_url: str, api_name: str, **kwargs):
 |------|------|------|------|
 | color | string | O | 색상 (1~50자) |
 | pattern | string | X | 패턴 (무지, 스트라이프 등) |
-| size_label | string | O | 사이즈 라벨 (`XS`, `S`, `M`, `L`, `XL`, `2XL`, `3XL`, `FREE`) — primary identifier |
+| size | string | O | 사이즈 라벨 (`XS`, `S`, `M`, `L`, `XL`, `2XL`, `3XL`, `FREE`) |
+| fit_type | string | X | 핏 타입 (`slim`, `regular`, `oversize`) |
 | is_default | boolean | X | 기본 변형 여부 (의류당 1개만 true 가능) |
 | model_url | string | X | 변형별 별도 3D 모델 URL |
 | shoulder_width_cm | float | X | `garment_sizes` upsert용 어깨너비 (cm) |
-| chest_width_cm | float | X | `garment_sizes` upsert용 가슴단면 (cm) |
+| chest_cm | float | X | `garment_sizes` upsert용 가슴단면 (cm) |
 | total_length_cm | float | X | `garment_sizes` upsert용 총장 (cm) |
-| waist_width_cm | float | X | `garment_sizes` upsert용 허리단면 (cm) |
-| hip_width_cm | float | X | `garment_sizes` upsert용 힙단면 (cm) |
+| waist_cm | float | X | `garment_sizes` upsert용 허리단면 (cm) |
+| hip_cm | float | X | `garment_sizes` upsert용 힙단면 (cm) |
 | sleeve_length_cm | float | X | `garment_sizes` upsert용 소매길이 (cm) |
 | inseam_cm | float | X | `garment_sizes` upsert용 인심 (cm, 하의용) |
 | rise_cm | float | X | `garment_sizes` upsert용 밑위 (cm, 하의용) |
+| thigh_cm | float | X | `garment_sizes` upsert용 허벅지 (cm) |
+| hem_cm | float | X | `garment_sizes` upsert용 밑단 (cm) |
 
 **응답 (201 Created):**
 ```json
 {
   "id": "660e8400-e29b-41d4-a716-446655440099",
-  "garment_id": "550e8400-e29b-41d4-a716-446655440001",
-  "garment_size_id": "770e8400-e29b-41d4-a716-446655440099",
   "color": "navy",
   "pattern": "stripe",
-  "size_label": "L",
+  "size": "L",
+  "fit_type": "regular",
   "is_default": false,
   "model_url": "/assets/garments/550e8400-e29b-41d4-a716-446655440001/660e8400-e29b-41d4-a716-446655440099.glb",
   "shoulder_width_cm": 46.0,
-  "chest_width_cm": 100.0,
+  "chest_cm": 100.0,
   "total_length_cm": 70.0,
+  "waist_cm": null,
+  "hip_cm": null,
   "sleeve_length_cm": 23.0
 }
 ```
@@ -1385,7 +1380,7 @@ def call_colab_endpoint(colab_url: str, api_name: str, **kwargs):
 {
   "garment_id": "550e8400-e29b-41d4-a716-446655440001",
   "variant_id": "660e8400-e29b-41d4-a716-446655440010",
-  "body_preset_id": "770e8400-e29b-41d4-a716-446655440002",
+  "body_preset_id": "aa0e8400-e29b-41d4-a716-446655440001",
   "body_profile_id": "771e8400-e29b-41d4-a716-446655440001",
   "depth_distance_m": 1.85
 }
@@ -1395,12 +1390,12 @@ def call_colab_endpoint(colab_url: str, api_name: str, **kwargs):
 |------|------|------|------|
 | garment_id | UUID | O | 피팅할 의류 ID |
 | variant_id | UUID | X | 변형 ID (미지정 시 기본 변형) |
-| body_preset_id | UUID | X | 바디 프리셋 ID |
+| body_preset_id | UUID | X | 바디 프리셋 ID (taxonomy 프리셋 매칭 결과) |
 | body_profile_id | UUID | X | 저장된 사용자 신체 프로필 ID (로그인 사용자 전용, 본인 소유만 허용) |
 | depth_distance_m | float | X | 카메라-사용자 거리 (m, Depth Anything V2 측정) |
 | body_data_consent | boolean | X | 신체 측정/핏 평가 서버 저장에 대한 명시적 동의 여부. 로그인 사용자만 `true` 가능 |
 
-> `body_profile_id`는 영구 저장된 사용자 신체 프로필을 가리키고, `body_preset_id`는 런타임 렌더링용 preset snapshot을 가리킨다. 둘은 함께 존재할 수 있다.
+> `generated_avatar_id`는 v2.0에서 제거되었다 (generated_avatars 테이블 삭제). `body_preset_id`는 ORM에서 유지되며 taxonomy 프리셋 기반 피팅에 사용한다.
 
 **응답 (201 Created):**
 ```json
@@ -1408,7 +1403,7 @@ def call_colab_endpoint(colab_url: str, api_name: str, **kwargs):
   "id": "880e8400-e29b-41d4-a716-446655440099",
   "garment_id": "550e8400-e29b-41d4-a716-446655440001",
   "variant_id": "660e8400-e29b-41d4-a716-446655440010",
-  "body_preset_id": "770e8400-e29b-41d4-a716-446655440002",
+  "body_preset_id": "aa0e8400-e29b-41d4-a716-446655440001",
   "body_profile_id": "771e8400-e29b-41d4-a716-446655440001",
   "depth_distance_m": 1.85,
   "body_data_consent": false,
@@ -1484,6 +1479,34 @@ def call_colab_endpoint(colab_url: str, api_name: str, **kwargs):
 }
 ```
 
+> 현재 사용자용 `GET /api/v1/fitting-sessions`는 paginated envelope 안에 `FittingSessionResponse` 목록을 담아 반환한다. `garment`/`variant` 중첩 요약은 관리자용 응답과 다르다.
+
+**예시 (현재 응답 모델 기준):**
+```json
+{
+  "items": [
+    {
+      "id": "880e8400-e29b-41d4-a716-446655440099",
+      "user_id": "110e8400-e29b-41d4-a716-446655440001",
+      "garment_id": "550e8400-e29b-41d4-a716-446655440001",
+      "variant_id": null,
+      "body_preset_id": null,
+      "body_profile_id": null,
+      "measurement_id": null,
+      "depth_distance_m": null,
+      "duration_seconds": 45,
+      "body_data_consent": false,
+      "body_data_consented_at": null,
+      "created_at": "2026-02-27T09:30:00Z",
+      "updated_at": "2026-02-27T09:31:00Z"
+    }
+  ],
+  "total": 15,
+  "page": 1,
+  "per_page": 20
+}
+```
+
 ---
 
 ## 10. 즐겨찾기 API (Favorites)
@@ -1529,8 +1552,6 @@ def call_colab_endpoint(colab_url: str, api_name: str, **kwargs):
   "items": [
     {
       "garment_id": "550e8400-e29b-41d4-a716-446655440001",
-      "name": "기본 티셔츠",
-      "thumbnail_url": "/assets/thumbnails/top_tshirt_white.jpg",
       "created_at": "2026-03-01T10:10:00Z"
     }
   ],
@@ -1550,92 +1571,34 @@ def call_colab_endpoint(colab_url: str, api_name: str, **kwargs):
 
 ---
 
-## 11. 바디 프리셋 API (Body Presets)
+## 11. 에셋 업로드 API (Asset Upload)
 
-### GET /api/v1/body-presets
-
-사용 가능한 바디 프리셋 목록 조회.
-
-**쿼리 파라미터:**
-
-| 파라미터 | 타입 | 필수 | 설명 |
-|----------|------|------|------|
-| base_gender | string | X | 기본 성별 축 필터 (`male`, `female`) |
-
-**응답 (200 OK):**
-```json
-[
-  {
-    "id": "770e8400-e29b-41d4-a716-446655440001",
-    "preset_id": "male_m_balanced_balanced",
-    "base_gender": "male",
-    "size_band": "M",
-    "upper_body_silhouette": "balanced",
-    "torso_or_pelvis_profile": "balanced",
-    "model_url": "/assets/body-presets/body_male_m_balanced_balanced.glb",
-    "shoulder_width_cm": 44.0,
-    "chest_circumference_cm": 92.0,
-    "waist_circumference_cm": 80.0,
-    "hip_circumference_cm": 96.0,
-    "height_cm": 175.0,
-    "arm_length_cm": 60.0,
-    "inseam_cm": 78.0,
-    "torso_length_cm": 43.0,
-    "neck_to_hip_cm": 58.0
-  },
-  {
-    "id": "770e8400-e29b-41d4-a716-446655440002",
-    "preset_id": "female_s_narrow_tapered",
-    "base_gender": "female",
-    "size_band": "S",
-    "upper_body_silhouette": "narrow",
-    "torso_or_pelvis_profile": "tapered",
-    "model_url": "/assets/body-presets/body_female_s_narrow_tapered.glb",
-    "shoulder_width_cm": 36.0,
-    "chest_circumference_cm": 82.0,
-    "waist_circumference_cm": 64.0,
-    "hip_circumference_cm": 88.0,
-    "height_cm": 158.0,
-    "arm_length_cm": 52.0,
-    "inseam_cm": 70.0,
-    "torso_length_cm": 37.0,
-    "neck_to_hip_cm": 50.0
-  }
-]
-```
-
-> 응답 필드명은 API 전반의 단위 표기 규칙에 맞춰 `_cm` 접미사를 사용한다.
-> `body_presets`는 SAM3DBody shape_params 사용자별 캐시를 반환한다 (archive.md §14).
-> `body_presets`는 좌우 대칭을 전제하므로 `arm_length_cm`, `inseam_cm` 단일 필드를 사용한다. 좌우 분리 측정값은 `body_measurements`에서 관리한다.
-
----
-
-## 12. 에셋 업로드 API (Asset Upload)
+> **Note**: 바디 프리셋 API (`GET /api/v1/body-presets`, `POST /api/v1/body-presets/match`, `POST /api/v1/body-presets/generate` 등)는 ACTIVE 상태이다. taxonomy 기반 시드 프리셋 조회 및 측정값 매칭을 제공한다.
 
 ### POST /api/v1/assets/upload (vendor|manager|admin)
 
-에셋 파일 직접 업로드. Blender 후처리 완료된 GLB, body preset VRM, 썸네일 등을 직접 업로드하는 용도다. 멀티파트 폼 데이터로 전송한다. vendor/manager/admin 권한 필요.
+에셋 파일 직접 업로드. 파이프라인 생성 GLB, 썸네일 등을 직접 업로드하는 용도다. 멀티파트 폼 데이터로 전송한다. vendor/manager/admin 권한 필요.
 
 **요청:** `multipart/form-data`
 
 | 필드 | 타입 | 필수 | 설명 |
 |------|------|------|------|
 | file | file | O | 업로드할 파일 (GLB, PNG, JPG, WEBP) |
-| category | string | O | 에셋 카테고리 (`garment`, `body_preset`, `thumbnail`) |
+| category | string | O | 에셋 카테고리 (`garment`, `thumbnail`, `body_preset`) |
 
 **파일 크기 제한:** 최대 50MB
 
 **응답 (201 Created):**
 ```json
 {
-  "asset_url": "/assets/garments/550e8400-e29b-41d4-a716-446655440001/880e8400-e29b-41d4-a716-446655440002.glb",
+  "asset_url": "/assets/garments/880e8400-e29b-41d4-a716-446655440002.glb",
   "file_size": 1847293,
   "format": "glb",
   "uploaded_at": "2026-02-27T10:00:00Z"
 }
 ```
 
-> Launch MVP에서는 standalone `asset_id` 리소스를 생성하지 않는다. 업로드 결과는 `asset_url`로만 참조하며, 파일 수명주기는 `garments`, `body_presets` 등 소유 리소스의 갱신/비활성화로 관리한다.
+> Launch MVP에서는 standalone `asset_id` 리소스를 생성하지 않는다. 업로드 결과는 `asset_url`로만 참조하며, 파일 수명주기는 `garments` 등 소유 리소스의 갱신/비활성화로 관리한다.
 > 소비자 전신 사진이나 2D 시착 생성 결과 이미지는 본 엔드포인트를 사용하지 않으며, private storage + 단기 서명 URL 정책을 따른다.
 
 **에러:**
@@ -1644,545 +1607,47 @@ def call_colab_endpoint(colab_url: str, api_name: str, **kwargs):
 
 ---
 
-## 13. 통계 API (Stats)
+## 12. 통계 API (Stats) — 현재 미구현
 
-### GET /api/v1/stats/fitting-sessions (vendor|manager|admin)
+`/api/v1/stats/*` 라우터는 현재 코드베이스에 존재하지 않는다.
 
-피팅 세션 통계 조회.
-
-- `vendor`: 자기 브랜드 범위만 조회 가능
-- `manager|admin`: 전체 또는 특정 브랜드 조회 가능
-
-**쿼리 파라미터:**
-
-| 파라미터 | 타입 | 필수 | 기본값 | 설명 |
-|----------|------|------|--------|------|
-| period | string | X | `7d` | 기간 (`1d`, `7d`, `30d`, `90d`) |
-| brand_id | UUID | X | - | 브랜드 스코프(선택). `vendor`는 무시되고 자기 `brand_id`로 강제된다 |
-
-**응답 (200 OK):**
-```json
-{
-  "total_sessions": 1523,
-  "avg_duration": 38.5,
-  "total_users": 342,
-  "top_garments": [
-    {
-      "garment_id": "550e8400-e29b-41d4-a716-446655440001",
-      "name": "기본 티셔츠",
-      "session_count": 234,
-      "avg_duration": 42.1
-    },
-    {
-      "garment_id": "550e8400-e29b-41d4-a716-446655440005",
-      "name": "슬림핏 청바지",
-      "session_count": 189,
-      "avg_duration": 35.7
-    }
-  ],
-  "daily_trend": [
-    { "date": "2026-02-21", "sessions": 198 },
-    { "date": "2026-02-22", "sessions": 215 },
-    { "date": "2026-02-23", "sessions": 243 },
-    { "date": "2026-02-24", "sessions": 201 },
-    { "date": "2026-02-25", "sessions": 189 },
-    { "date": "2026-02-26", "sessions": 232 },
-    { "date": "2026-02-27", "sessions": 245 }
-  ],
-  "period": "7d"
-}
-```
+- 관리자용 통계 UI 요구사항은 문서상 유지되지만, 별도 stats API는 아직 추가되지 않았다.
+- 현재 백엔드에서 직접 구현된 통계/집계 라우터는 없다.
 
 ---
 
-## 14. 신체 측정 API (Body Measurements)
+## 13. 신체 측정 API (Body Measurements) — ACTIVE
 
-### POST /api/v1/body-measurements
-
-신체 측정 결과를 저장한다. 클라이언트에서 MediaPipe 기반으로 산출한 측정 결과를 서버에 기록하며, Depth Anything V2가 활성화된 경우 보조 입력으로 함께 반영한다.
-
-- **인증**: JWT Bearer
-- 연결된 `fitting_session`은 인증 사용자 본인 소유여야 하며, `body_data_consent = true` 여야 한다.
-- 게스트 세션 또는 미동의 세션은 `403 FORBIDDEN`을 반환한다.
-
-**요청:**
-```json
-{
-  "session_id": "880e8400-e29b-41d4-a716-446655440099",
-  "measurement_method": "silhouette_bmi",
-  "shoulder_width_cm": 44.2,
-  "chest_circumference_cm": 96.5,
-  "waist_circumference_cm": 80.3,
-  "hip_circumference_cm": 95.8,
-  "height_cm": 175.5,
-  "arm_length_left_cm": 60.2,
-  "arm_length_right_cm": 60.5,
-  "inseam_left_cm": 78.5,
-  "inseam_right_cm": 78.3,
-  "torso_length_cm": 42.8,
-  "neck_to_hip_cm": 58.1,
-  "accuracy_grade": "standard",
-  "confidence_score": 0.92
-}
-```
-
-| 필드 | 타입 | 필수 | 설명 |
-|------|------|------|------|
-| session_id | UUID | O | 피팅 세션 ID |
-| measurement_method | string | X | 측정 방식: `silhouette_depth`(Path1·premium, **P2 이후 지원 — MVP에서 전송 시 서버가 422 반환**), `silhouette_bmi`(Path2·standard), `keypoint`(Path3·estimate), `user_input`. MVP 우선 경로는 `silhouette_bmi`, 실패 시 `user_input` 또는 `keypoint`로 폴백 |
-| camera_distance_m | float | X | 카메라-사용자 거리 (m, silhouette_depth 사용 시) |
-| shoulder_width_cm | float | X | 어깨너비 (cm) |
-| chest_circumference_cm | float | X | 가슴둘레 (cm) |
-| waist_circumference_cm | float | X | 허리둘레 (cm) |
-| hip_circumference_cm | float | X | 힙둘레 (cm) |
-| height_cm | float | X | 키 (cm) |
-| arm_length_left_cm | float | X | 좌측 팔길이 (cm) |
-| arm_length_right_cm | float | X | 우측 팔길이 (cm) |
-| inseam_left_cm | float | X | 좌측 인심 (cm) |
-| inseam_right_cm | float | X | 우측 인심 (cm) |
-| torso_length_cm | float | X | 몸통길이 (cm) |
-| neck_to_hip_cm | float | X | 목-엉덩이 길이 (cm) |
-| accuracy_grade | string | X | 측정 정확도 등급 (`premium`·±1cm, `standard`·±2cm, `estimate`·±5cm) |
-| confidence_score | float | X | 내부 신뢰도 점수 (0~1, 상한 `0.99`) |
-| depth_model_version | string | X | Depth 모델 버전 |
-
-> **연계 계약 (Level 2)**:
-> - 본 엔드포인트가 저장하는 측정 레코드는 `BodyMeasurement`에 해당한다.
-> - `BodyShapeProfile`, `PresetSelectorOutput`, `BodyMorphResult`, `GarmentAdjustmentInput`은 후속 AR fitting 파이프라인 계약으로 사용되며, 세션 API 또는 preset/garment metadata API에서 별도 전달한다.
-> - PersonLock/다중 인원/역광/조명 방향 같은 런타임 품질 신호는 Launch MVP에서 개별 컬럼으로 저장하지 않고, `accuracy_grade`/`confidence_score` 및 UI 안내에 반영한다.
-> - `preset_id`는 Level 2와 초기 Level 3에서 초기 바디 선택용 키로 사용하며, 장기적으로는 continuous body parameter 기반 morph의 초기화값 역할로 축소될 수 있다.
-> - Level 2 preset taxonomy는 `base_gender(2: female/male)`를 기본 분기축으로 두고, 최소 3축(`size_band`, `upper_body_silhouette`, `torso_or_pelvis_profile`) 조합을 사용한다.
-> - 초기 preset metadata는 전체 조합이 아니라 대표 조합 우선 제공을 원칙으로 하며, API는 이후 조합 수 확장에도 동일한 `preset_id` 계약을 유지한다.
-> - 초기 권장 preset 세트는 `female 6 + male 6 = 총 12개`이며, `preset_id`는 `{base_gender}_{size_band}_{upper_body_silhouette}_{torso_or_pelvis_profile}` 규칙을 따른다.
-> - 내부 검증용 preset/garment 조합은 남성 캐주얼 우선, 여성 캐주얼 보조 순으로 운영하되, API 스키마는 장기 서비스 범위를 고려한 범용형을 유지한다.
-
-**후속 AR fitting 계약 (초안):**
-
-```json
-{
-  "shape_profile": {
-    "shoulder_slope": "normal",
-    "torso_profile": "balanced",
-    "pelvis_profile": "balanced",
-    "posture_class": "neutral"
-  },
-  "preset_selector_output": {
-    "preset_id": "female_m_balanced_balanced",
-    "preset_score": 0.18,
-    "size_band": "M"
-  },
-  "body_morph_result": {
-    "torso_scale": 1.02,
-    "chest_scale": 1.04,
-    "waist_scale": 0.98,
-    "hip_scale": 1.01,
-    "shoulder_adjust": 0.03,
-    "posture_adjust": "neutral"
-  },
-  "garment_adjustment_input": {
-    "garment_id": "garment_123",
-    "size_label": "M",
-    "preset_id": "female_m_balanced_balanced"
-  }
-}
-```
-
-**응답 (201 Created):**
-```json
-{
-  "id": "990e8400-e29b-41d4-a716-446655440001",
-  "session_id": "880e8400-e29b-41d4-a716-446655440099",
-  "measurement_method": "silhouette_bmi",
-  "shoulder_width_cm": 44.2,
-  "chest_circumference_cm": 96.5,
-  "waist_circumference_cm": 80.3,
-  "hip_circumference_cm": 95.8,
-  "height_cm": 175.5,
-  "arm_length_left_cm": 60.2,
-  "arm_length_right_cm": 60.5,
-  "inseam_left_cm": 78.5,
-  "inseam_right_cm": 78.3,
-  "torso_length_cm": 42.8,
-  "neck_to_hip_cm": 58.1,
-  "accuracy_grade": "standard",
-  "confidence_score": 0.92,
-  "created_at": "2026-03-01T10:00:00Z"
-}
-```
+> **ACTIVE**: 본 섹션의 엔드포인트(`POST /api/v1/body-measurements`, `GET /api/v1/body-measurements/{id}`, `GET /api/v1/fitting-sessions/{session_id}/measurements`)는 ORM 및 API 라우터가 구현되어 있다. 세션 기반 신체 측정 저장/조회를 제공한다.
 
 ---
 
-### GET /api/v1/body-measurements/{id}
+## 14. 핏 평가 API (Fit Evaluations) — ORM ACTIVE, API pending
 
-신체 측정 결과 상세 조회.
-
-**경로 파라미터:**
-
-| 파라미터 | 타입 | 설명 |
-|----------|------|------|
-| id | UUID | 측정 ID |
-
-**응답 (200 OK):** 측정 객체 반환 (POST 응답과 동일 형식)
-
-**에러:**
-- `404 NOT_FOUND`: 해당 ID의 측정 없음
+> **ORM ACTIVE, API 구현 대기**: fit_evaluations ORM 모델은 활성 상태이나, 전용 API 라우터(`POST /api/v1/fit-evaluations`, `POST /api/v1/garment/{garment_id}/evaluate-fit`)는 아직 구현되지 않았다. 향후 사이즈 추천 기능 확장 시 API를 추가할 예정이다. 기존 상세 스키마(4부위 가중 매칭, 비대칭 페널티 등)는 archive.md 참조.
 
 ---
 
-### GET /api/v1/fitting-sessions/{session_id}/measurements
+## 15. Post-MVP 2D 이미지 시착 API (Removed)
 
-특정 피팅 세션의 신체 측정 이력 조회.
+이 섹션에 있던 `/api/v1/image-fitting-sessions*` 계약은 현재 코드베이스에 존재하지 않는다.
 
-**경로 파라미터:**
+- Phase 8 관련 `viewer_token_hash`, `retention_expires_at`, `fitting_session_artifacts`는 제거되었다.
+- `image-fitting-sessions` 라우터도 현재 백엔드에 포함되어 있지 않다.
+- 2D 이미지 시착 관련 실험 기록은 `IMAGE_PIPELINE.md`, `IMAGE_FITTING_SUPPLEMENT.md`에 historical 문서로만 보존한다.
 
-| 파라미터 | 타입 | 설명 |
-|----------|------|------|
-| session_id | UUID | 피팅 세션 ID |
+현재 활성 상태의 관련 API는 다음뿐이다.
 
-**응답 (200 OK):**
-```json
-[
-  {
-    "id": "990e8400-e29b-41d4-a716-446655440001",
-    "measurement_method": "silhouette_bmi",
-    "shoulder_width_cm": 44.2,
-    "chest_circumference_cm": 96.5,
-    "accuracy_grade": "standard",
-    "confidence_score": 0.92,
-    "created_at": "2026-03-01T10:00:00Z"
-  }
-]
-```
+- `POST /api/v1/fitting-sessions`
+- `PUT /api/v1/fitting-sessions/{id}`
+- `GET /api/v1/fitting-sessions`
+- `POST /api/v1/body-measurements`
+- `GET /api/v1/body-measurements/{id}`
+- `GET /api/v1/fitting-sessions/{session_id}/measurements`
 
 ---
 
-## 15. 핏 평가 API (Fit Evaluations)
-
-### POST /api/v1/fit-evaluations
-
-핏 평가 결과를 저장한다.
-
-> 기존 suitability % 기반 핏 평가는 폐기. 4부위 가중 사이즈 매칭(어깨 0.35, 가슴 0.35, 소매 0.15, 총장 0.15)으로 대체. 응답에 recommended_size(S~3XL) + confidence를 포함한다.
-> `suitability_pct`, `fit_type` 필드는 deprecated이다.
->
-> **Size Matching Algorithm 상세**: 4부위 가중 매칭 — shoulder 0.35, chest 0.35, sleeve 0.15, length 0.15. 비대칭 페널티 적용(빡빡한 핏이 헐렁한 핏보다 높은 페널티). 상세 명세는 archive.md §13 참조.
->
-> **단위 환산**: 매칭 시 신체 둘레 ÷ 2 → 단면 환산 후 의류 단면과 비교
-
-> 핏 평가는 색상/패턴과 무관한 **치수 비교 결과**이므로 `variant_id`가 아니라
-> `garment_size_id`를 저장한다. 시각적 선택 맥락은 `fitting_sessions.variant_id`에서 조회한다.
-
-- **인증**: JWT Bearer
-- 연결된 `measurement_id`는 인증 사용자 본인의 동의된 세션에서 생성된 측정이어야 한다.
-- 게스트 세션 또는 미동의 세션에서 파생된 `measurement_id`는 `403 FORBIDDEN`을 반환한다.
-
-**요청:**
-```json
-{
-  "measurement_id": "990e8400-e29b-41d4-a716-446655440001",
-  "garment_size_id": "770e8400-e29b-41d4-a716-446655440010",
-  "accuracy_grade": "standard",
-  "shoulder_diff_cm": 2.8,
-  "chest_diff_cm": 3.5,
-  "waist_diff_cm": -0.3,
-  "hip_diff_cm": 4.2,
-  "evaluation_details": {
-    "shoulder": {"body_cm": 44.2, "garment_cm": 47.0, "fit": "regular"},
-    "chest": {"body_cm": 96.5, "garment_cm": 100.0, "fit": "regular"},
-    "waist": {"body_cm": 80.3, "garment_cm": 80.0, "fit": "slim"},
-    "hip": {"body_cm": 95.8, "garment_cm": 100.0, "fit": "regular"}
-  }
-}
-```
-
-| 필드 | 타입 | 필수 | 설명 |
-|------|------|------|------|
-| measurement_id | UUID | O | 신체 측정 ID |
-| garment_size_id | UUID | O | 의류 사이즈 ID (`garment_sizes.id`, 치수 비교 기준) |
-| accuracy_grade | string | O | 측정 정확도 등급 (`premium`·±1cm, `standard`·±2cm, `estimate`·±5cm) |
-| shoulder_diff_cm | float | X | 어깨 차이 (cm) |
-| chest_diff_cm | float | X | 가슴 차이 (cm) |
-| waist_diff_cm | float | X | 허리 차이 (cm) |
-| hip_diff_cm | float | X | 힙 차이 (cm) |
-| evaluation_details | object | X | 항목별 상세 평가 (JSON) |
-
-**응답 (201 Created):** 생성된 평가 객체 반환 (id, created_at 포함)
-
----
-
-### POST /api/v1/garments/{garment_id}/evaluate-fit
-
-특정 의류에 대해 즉석 핏 평가를 수행한다. 신체 측정 결과를 입력받아 모든 사이즈(S~3XL)의 적합도를 반환한다.
-
-- **인증**: `(public)` 또는 JWT Bearer (`X-API-Key`는 Post-MVP SDK 참고)
-- 본 엔드포인트는 **저장 없이 계산 결과만 반환**한다.
-- **클라이언트/서버 이중 계산 정합성**: 클라이언트(AR_BODY_TRACKING.md Section 4.4 `evaluateFit()`)에서 실시간 UI 피드백용으로 동일 로직 수행. 서버 결과와의 수치 동일성은 `CrossValidation.test.ts`에서 Python↔TS 교차 검증으로 보장한다. **MVP 전략**: 클라이언트 계산 결과를 서버에 그대로 POST(서버는 저장만), 서버측 재계산은 P1 검토.
-
-**경로 파라미터:**
-
-| 파라미터 | 타입 | 설명 |
-|----------|------|------|
-| garment_id | UUID | 의류 ID |
-
-**요청:**
-```json
-{
-  "shoulder_width_cm": 44.2,
-  "chest_circumference_cm": 96.5,
-  "waist_circumference_cm": 80.3,
-  "hip_circumference_cm": 95.8
-}
-```
-
-**응답 (200 OK):**
-```json
-{
-  "garment_id": "550e8400-e29b-41d4-a716-446655440001",
-  "recommendations": [
-    {
-      "garment_size_id": "770e8400-e29b-41d4-a716-446655440010",
-      "variant_id": "660e8400-e29b-41d4-a716-446655440010",
-      "size_label": "M",
-      "confidence": 0.923,
-      "is_recommended": true
-    },
-    {
-      "garment_size_id": "770e8400-e29b-41d4-a716-446655440011",
-      "variant_id": "660e8400-e29b-41d4-a716-446655440011",
-      "size_label": "L",
-      "confidence": 0.851,
-      "is_recommended": false
-    }
-  ]
-}
-```
-
-> `garment_size_id`가 추천/저장의 기준이며, `variant_id`는 화면 표시용 대표 변형(기본 변형 또는 선택된 색상)이다.
-
----
-
-## 16. Post-MVP 2D 이미지 시착 API (Image Fitting)
-
-> 본 장은 Launch MVP 공개 API 범위에 포함되지 않는다.
-> 다만 `GET /api/v1/garments*`의 `image_fit_status`와 `try_on_support`는 Launch 시점에도 내려줄 수 있으며,
-> 실제 `/image-fitting-sessions` 호출은 Post-MVP feature flag 뒤에서만 활성화한다.
-
-### POST /api/v1/image-fitting-sessions
-
-2D 이미지 시착 세션을 생성하고, 업로드된 사용자 사진과 선택한 의류를 기반으로 Ease 기반 핏 분석 + 가상 착장 이미지를 생성한다.
-
-- **인증**: `(public)` 또는 JWT Bearer
-- 인증 없이 호출하면 `user_id = NULL`인 게스트 세션으로 생성된다.
-- `body_data_consent = true`는 **로그인 사용자만** 설정할 수 있다.
-- 사용자 전신 사진과 생성 이미지는 공개 `/assets/*` 경로가 아니라 **private storage + 단기 서명 URL**로 관리한다.
-- DB에는 signed URL이 아니라 private object key/메타데이터를 저장하고, 응답 시마다 fresh signed URL을 발급한다.
-- 인증 없이 생성한 게스트 세션은 후속 조회용 `viewer_token`을 함께 반환한다.
-
-**요청:** `multipart/form-data`
-
-| 필드 | 타입 | 필수 | 설명 |
-|------|------|------|------|
-| garment_id | UUID | O | 시착할 의류 ID |
-| user_photo | file | O | 사용자 정면 전신 사진 (JPEG/PNG) |
-| user_side_photo | file | X | 사용자 측면 사진 (선택) |
-| height_cm | number | O | 키 (cm) |
-| weight_kg | number | X | 몸무게 (kg) |
-| gender | string | O | `male` 또는 `female` |
-| selected_size | string | X | 특정 사이즈만 분석할 경우 (`XS`/`S`/`M`/`L`/`XL`/`2XL`/`FREE`) |
-| operation | string | X | 착장 모드 (`replace`, `layer_outside`, `layer_under`) |
-| outfit_state | string(JSON) | X | 현재 착장 상태. `layer_outside`/`layer_under`일 때 기준 의류/슬롯 정보를 전달 |
-| body_data_consent | boolean | X | 신체 데이터/생성 결과 저장 동의 여부. 로그인 사용자만 `true` 가능 |
-| manual_measurements | string(JSON) | X | 구조화된 직접 입력 치수. 존재 시 서버가 `measurement_method = user_input`으로 저장 |
-
-> `measurement_method`는 서버가 자동 결정한다.
-> - `manual_measurements` 존재 → `user_input`
-> - `user_side_photo` 존재 → `silhouette_side`
-> - 그 외 → `silhouette_front`
->
-> `operation = layer_outside | layer_under`인 경우 `outfit_state`가 필수다.
-> 서버는 현재 착장 맥락 없이 레이어링 합성을 추론하지 않으며, 누락 시 `422 UNPROCESSABLE_ENTITY`를 반환한다.
->
-> `accuracy_grade`는 3D 경로와 동일한 enum(`premium`/`standard`/`estimate`)을 사용한다.
-> 현재 2D 공개 경로에서 일반적으로 반환되는 값은 `standard`와 `estimate`이며, `premium`은 reserved value다.
-
-**응답 (201 Created):**
-```json
-{
-  "id": "a80e8400-e29b-41d4-a716-446655440199",
-  "garment_id": "550e8400-e29b-41d4-a716-446655440001",
-  "measurement_method": "silhouette_side",
-  "accuracy_grade": "standard",
-  "selected_size": "M",
-  "operation": "replace",
-  "outfit_state": {
-    "top": null,
-    "bottom": null
-  },
-  "viewer_token": "ift_guest_opaque_token",
-  "signed_url_expires_at": "2026-03-16T12:15:00Z",
-  "generated_images": [
-    {
-      "garment_size_id": "770e8400-e29b-41d4-a716-446655440010",
-      "size": "M",
-      "image_url": "https://signed.example.com/image-fit/generated/m-session-m.png",
-      "is_recommended": true
-    }
-  ],
-  "analyses": [
-    {
-      "id": "b80e8400-e29b-41d4-a716-446655440201",
-      "garment_id": "550e8400-e29b-41d4-a716-446655440001",
-      "garment_size_id": "770e8400-e29b-41d4-a716-446655440010",
-      "size": "M",
-      "is_wearable": true,
-      "overall_fit_label": "semi-fitted",
-      "shoulder_ease_cm": 2.8,
-      "chest_ease_cm": 3.5,
-      "waist_ease_cm": 1.0,
-      "hip_ease_cm": null,
-      "thigh_ease_cm": null,
-      "shoulder_fit_label": "fitted",
-      "chest_fit_label": "semi-fitted",
-      "waist_fit_label": "close fitting",
-      "hip_fit_label": null,
-      "sleeve_length_label": null,
-      "garment_length_label": null,
-      "unwearable_reason": null,
-      "body_measurements_used": {
-        "height_cm": 175.5,
-        "weight_kg": 68.0,
-        "shoulder_width_cm": 44.2,
-        "chest_cm": 96.5,
-        "waist_cm": 80.3
-      }
-    }
-  ],
-  "created_at": "2026-03-16T12:00:00Z"
-}
-```
-
-> `viewer_token`은 비로그인(게스트) 생성 요청에서만 반환한다.
-> 이후 `GET /api/v1/image-fitting-sessions/{id}` 또는 `/analyses`를 호출할 때
-> `X-Image-Fitting-Viewer-Token` 헤더 또는 `viewer_token` 쿼리 파라미터로 전달할 수 있다.
-> `generated_images[].image_url`은 응답 시마다 새로 서명되며, DB에는 object key만 저장된다.
-
-**에러:**
-- `400 VALIDATION_ERROR`: 키/성별/사진 형식 등 입력 검증 실패
-- `403 FORBIDDEN`: 게스트 또는 타 사용자 세션에 대해 `body_data_consent = true` 요청
-- `404 NOT_FOUND`: 해당 의류 없음
-- `409 CONFLICT`: `image_fit_status != 'available'`인 의류에 2D 시착 요청
-- `422 UNPROCESSABLE_ENTITY`: 전신 인식 실패, 측면 사진 불일치 등 파이프라인 사전 조건 미충족
-
----
-
-### GET /api/v1/image-fitting-sessions/{id}
-
-저장된 2D 이미지 시착 세션 상세 조회.
-
-- **인증**: JWT Bearer 또는 게스트 `viewer_token`
-- 본인 세션 또는 `manager|admin`, 혹은 해당 세션 생성 시 발급된 guest `viewer_token`만 조회 가능
-- 응답 시 `generated_images[].image_url`과 관련 preview URL은 fresh signed URL로 재발급된다.
-
-**응답 (200 OK):** `POST /api/v1/image-fitting-sessions` 응답과 동일 형식
-
-**에러:**
-- `403 FORBIDDEN`: 타 사용자 세션 접근 또는 잘못된 `viewer_token`
-- `404 NOT_FOUND`: 해당 ID의 세션 없음
-
----
-
-### GET /api/v1/image-fitting-sessions/{id}/analyses
-
-특정 2D 이미지 시착 세션의 사이즈별 분석 결과만 조회한다.
-
-- **인증**: JWT Bearer 또는 게스트 `viewer_token`
-- 본인 세션 또는 `manager|admin`, 혹은 해당 세션 생성 시 발급된 guest `viewer_token`만 조회 가능
-
-**응답 (200 OK):**
-```json
-[
-  {
-    "id": "b80e8400-e29b-41d4-a716-446655440201",
-    "garment_id": "550e8400-e29b-41d4-a716-446655440001",
-    "garment_size_id": "770e8400-e29b-41d4-a716-446655440010",
-    "size": "M",
-    "is_wearable": true,
-    "overall_fit_label": "semi-fitted",
-    "shoulder_ease_cm": 2.8,
-    "chest_ease_cm": 3.5,
-    "waist_ease_cm": 1.0,
-    "hip_ease_cm": null,
-    "thigh_ease_cm": null,
-    "shoulder_fit_label": "fitted",
-    "chest_fit_label": "semi-fitted",
-    "waist_fit_label": "close fitting",
-    "hip_fit_label": null,
-    "sleeve_length_label": null,
-    "garment_length_label": null,
-    "unwearable_reason": null,
-    "body_measurements_used": {
-      "height_cm": 175.5,
-      "weight_kg": 68.0,
-      "shoulder_width_cm": 44.2,
-      "chest_cm": 96.5,
-      "waist_cm": 80.3
-    },
-    "created_at": "2026-03-16T12:00:05Z"
-  }
-]
-```
-
-**에러:**
-- `403 FORBIDDEN`: 타 사용자 세션 접근 또는 잘못된 `viewer_token`
-- `404 NOT_FOUND`: 해당 ID의 세션 없음
-
----
-
-### GET /api/v1/image-fitting-sessions (user)
-
-현재 로그인 사용자의 2D 이미지 시착 이력 조회.
-
-- **인증**: JWT Bearer
-
-**쿼리 파라미터:**
-
-| 파라미터 | 타입 | 필수 | 기본값 | 설명 |
-|----------|------|------|--------|------|
-| page | integer | X | 1 | 페이지 번호 |
-| per_page | integer | X | 20 | 페이지당 항목 수 |
-
-**응답 (200 OK):**
-```json
-{
-  "items": [
-    {
-      "id": "a80e8400-e29b-41d4-a716-446655440199",
-      "garment": {
-        "id": "550e8400-e29b-41d4-a716-446655440001",
-        "name": "기본 티셔츠",
-        "thumbnail_url": "/assets/thumbnails/top_tshirt_white.jpg"
-      },
-      "measurement_method": "silhouette_side",
-      "accuracy_grade": "standard",
-      "preview_image_url": "https://signed.example.com/image-fit/generated/m-session-m-thumb.png",
-      "preview_image_expires_at": "2026-03-16T12:15:00Z",
-      "created_at": "2026-03-16T12:00:00Z"
-    }
-  ],
-  "total": 4,
-  "page": 1,
-  "per_page": 20
-}
-```
-
-> `preview_image_url`도 응답 시마다 새로 서명된다.
-
-**에러:**
-- `401 UNAUTHORIZED`: 로그인 필요
-
----
-
-## 17. 부록 — Post-MVP SDK 설정 API (SDK Configs)
+## 16. 부록 — Post-MVP SDK 설정 API (SDK Configs)
 
 > 본 장은 Launch MVP 구현 범위에 포함되지 않는다. `sdk_configs`는 후속 임베드/파트너 연동을 위한
 > 확장 스키마이므로, 실제 런칭 계약은 1~15장을 기준으로 판단한다.
@@ -2251,6 +1716,14 @@ SDK 설정 목록 조회. vendor/manager/admin 권한 필요.
 
 ---
 
+### GET /api/v1/sdk/configs/{config_id} (vendor|manager|admin)
+
+SDK 설정 단건 조회.
+
+**응답 (200 OK):** `GET /api/v1/sdk/configs`의 단일 객체 형식
+
+---
+
 ### PUT /api/v1/sdk/configs/{id} (vendor|manager|admin)
 
 SDK 설정 수정. vendor/manager/admin 권한 필요.
@@ -2310,6 +1783,66 @@ Origin: https://modernwear.co.kr
 - `401 UNAUTHORIZED`: 유효하지 않은 API 키
 - `403 FORBIDDEN`: 허용되지 않은 오리진
 
+**응답 예시:**
+```json
+{
+  "valid": true,
+  "brand_id": "aa0e8400-e29b-41d4-a716-446655440001",
+  "brand_name": "모던웨어",
+  "client_name": "ever-web-sdk",
+  "permissions": ["garment_catalog"],
+  "rate_limit": 1000
+}
+```
+
+---
+
+### GET /api/v1/sdk/usage (vendor|manager|admin)
+
+SDK 사용량 통계 조회. 현재 구현 경로가 활성 상태다.
+
+---
+
+### GET /api/v1/sdk/public/garments
+
+SDK API 키 기반 의류 목록 조회. `page`, `size`, `category`, `search`를 지원한다.
+
+---
+
+### GET /api/v1/sdk/public/garments/{garment_id}
+
+SDK API 키 기반 의류 상세 조회. 공개 이미지, sizes, variants, fabric_physics를 반환한다.
+
+---
+
+### POST /api/v1/sdk/public/garments
+
+SDK API 키 기반 의류 생성. 권한은 `garment_manage`가 필요하다.
+
+---
+
+### POST /api/v1/sdk/public/garments/{garment_id}/images
+
+SDK API 키 기반 의류 이미지 업로드. multipart 필드 이름은 `files`이다.
+
+---
+
+### GET /api/v1/sdk/public/garments/{garment_id}/sizes
+
+SDK API 키 기반으로 특정 의류의 사이즈 차트를 조회한다.
+
+---
+
+### GET /api/v1/sdk/public/garments/{garment_id}/variants
+
+SDK API 키 기반으로 특정 의류의 변형 목록을 조회한다.
+
+---
+
+### POST /api/v1/sdk/public/garments/{garment_id}/generate-3d
+
+SDK API 키 기반으로 내부 `generate-3d`를 요청한다. 권한은 `garment_manage`가 필요하다.
+
 ---
 
 ## 부록. API 사용 예시
@@ -2331,33 +1864,33 @@ BRAND_ID=$(curl -s -X POST /api/v1/brands \
   | jq -r '.id')
 
 # 3. 상품 등록 (brand_id 필수)
-GARMENT_ID=$(curl -s -X POST /api/v1/garments \
+GARMENT_ID=$(curl -s -X POST /api/v1/garment/ \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d "{\"brand_id\":\"$BRAND_ID\",\"name\":\"기본 티셔츠\",\"category\":\"top\"}" \
   | jq -r '.id')
 
 # 4. 상품 이미지 업로드 (정면 필수 / 후면 선택, 디테일 선택)
-curl -s -X POST /api/v1/garments/$GARMENT_ID/images \
+curl -s -X POST /api/v1/garment/$GARMENT_ID/images \
   -H "Authorization: Bearer $TOKEN" \
-  -F "files[]=@front.jpg" \
+  -F "files=@front.jpg" \
   -F "image_type=front"
 
-curl -s -X POST /api/v1/garments/$GARMENT_ID/images \
+curl -s -X POST /api/v1/garment/$GARMENT_ID/images \
   -H "Authorization: Bearer $TOKEN" \
-  -F "files[]=@back.jpg" \
+  -F "files=@back.jpg" \
   -F "image_type=back"
 
 # 5. 3D 에셋 생성 요청 (Post-Launch/internal 참고)
-curl -s -X POST /api/v1/garments/$GARMENT_ID/generate-3d \
+curl -s -X POST /api/v1/garment/$GARMENT_ID/generate-3d \
   -H "Authorization: Bearer $TOKEN"
 
 # 6. 생성 결과 재조회
-curl -s /api/v1/garments/$GARMENT_ID \
+curl -s /api/v1/garment/$GARMENT_ID \
   -H "Authorization: Bearer $TOKEN"
 
 # 7. 사이즈 변형 등록 (서버가 garment_sizes upsert 후 variant 연결)
-curl -s -X POST /api/v1/garments/$GARMENT_ID/variants \
+curl -s -X POST /api/v1/garment/$GARMENT_ID/variants \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"color":"white","size_label":"M","shoulder_width_cm":44.0,"chest_width_cm":96.0,"total_length_cm":68.0,"sleeve_length_cm":22.0}'
@@ -2375,25 +1908,21 @@ TOKEN=$(curl -s -X POST /api/v1/auth/login \
   | jq -r '.access_token')
 
 # 2. 의류 목록 조회
-curl -s /api/v1/garments?category=top \
+curl -s /api/v1/garment/?category=top \
   -H "Authorization: Bearer $TOKEN"
 
 # 3. 의류 상세 + 변형 확인
-curl -s /api/v1/garments/550e8400.../variants \
+curl -s /api/v1/garment/550e8400.../variants \
   -H "Authorization: Bearer $TOKEN"
 
-# 4. 바디 프리셋 조회
-curl -s /api/v1/body-presets?base_gender=male \
-  -H "Authorization: Bearer $TOKEN"
-
-# 5. 피팅 세션 시작
+# 4. 피팅 세션 시작
 SESSION_ID=$(curl -s -X POST /api/v1/fitting-sessions \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{"garment_id":"...","variant_id":"...","body_preset_id":"..."}' \
+  -d '{"garment_id":"...","variant_id":"..."}' \
   | jq -r '.id')
 
-# 6. 피팅 세션 종료 (소요 시간 기록)
+# 5. 피팅 세션 종료 (소요 시간 기록)
 curl -s -X PUT /api/v1/fitting-sessions/$SESSION_ID \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
@@ -2404,36 +1933,14 @@ curl -s -X PUT /api/v1/fitting-sessions/$SESSION_ID \
 
 ### 신체 측정 + 핏 평가 플로우
 
+> body-measurements API는 활성 상태이다. fit-evaluations API 라우터는 아직 미구현이다.
+
 ```bash
 # 1. 로그인
-TOKEN=$(curl -s -X POST /api/v1/auth/login \
-  -H "Content-Type: application/json" \
-  -d '{"email":"user@example.com","password":"pass123!"}' \
-  | jq -r '.access_token')
-
-# 2. 피팅 세션 시작 (로그인 + 서버 저장 동의)
-SESSION_ID=$(curl -s -X POST /api/v1/fitting-sessions \
-  -H "Authorization: Bearer $TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"garment_id":"...","variant_id":"...","depth_distance_m":1.85,"body_data_consent":true}' \
-  | jq -r '.id')
-
-# 3. 신체 측정 결과 저장
-MEASUREMENT_ID=$(curl -s -X POST /api/v1/body-measurements \
-  -H "Authorization: Bearer $TOKEN" \
-  -H "Content-Type: application/json" \
-  -d "{\"session_id\":\"$SESSION_ID\",\"measurement_method\":\"silhouette_bmi\",\"shoulder_width_cm\":44.2,\"chest_circumference_cm\":96.5,\"waist_circumference_cm\":80.3,\"hip_circumference_cm\":95.8,\"height_cm\":175.5,\"arm_length_left_cm\":60.2,\"arm_length_right_cm\":60.5,\"inseam_left_cm\":78.5,\"inseam_right_cm\":78.3,\"torso_length_cm\":42.8,\"neck_to_hip_cm\":58.1,\"accuracy_grade\":\"standard\",\"confidence_score\":0.92}" \
-  | jq -r '.id')
-
-# 4. 핏 평가 수행 및 저장
-curl -s -X POST /api/v1/fit-evaluations \
-  -H "Authorization: Bearer $TOKEN" \
-  -H "Content-Type: application/json" \
-  -d "{\"measurement_id\":\"$MEASUREMENT_ID\",\"garment_size_id\":\"...\",\"accuracy_grade\":\"standard\",\"shoulder_diff_cm\":2.8,\"chest_diff_cm\":3.5}"
-
-# 5. 의류별 즉석 핏 평가 (전 사이즈 비교)
-curl -s -X POST /api/v1/garments/550e8400.../evaluate-fit \
-  -H "Authorization: Bearer $TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"shoulder_width_cm":44.2,"chest_circumference_cm":96.5,"waist_circumference_cm":80.3,"hip_circumference_cm":95.8}'
+# 2. 피팅 세션 시작 (body_data_consent: true)
+# 3. POST /api/v1/body-measurements — 신체 측정 저장 (ACTIVE)
+# 4. GET /api/v1/body-measurements/{id} — 신체 측정 조회 (ACTIVE)
+# 5. GET /api/v1/fitting-sessions/{session_id}/measurements — 세션별 측정 이력 (ACTIVE)
+# 6. POST /api/v1/fit-evaluations — 핏 평가 저장 (API 미구현, ORM 활성)
+# 7. POST /api/v1/garment/{id}/evaluate-fit — 즉석 핏 평가 (API 미구현)
 ```

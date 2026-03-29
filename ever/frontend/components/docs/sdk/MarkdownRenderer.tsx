@@ -6,7 +6,17 @@ import remarkGfm from "remark-gfm";
 import rehypeSlug from "rehype-slug";
 import { Check, Copy } from "lucide-react";
 
-export default function MarkdownRenderer({ content }: { content: string }) {
+interface MarkdownRendererProps {
+  content: string;
+  /** Pre-highlighted code blocks from server-side Shiki processing.
+   *  Key format: `${lang}:::${code}` -> highlighted HTML string. */
+  highlightedBlocks?: Record<string, string>;
+}
+
+export default function MarkdownRenderer({
+  content,
+  highlightedBlocks = {},
+}: MarkdownRendererProps) {
   return (
     <article className="prose prose-slate max-w-none font-pretendard">
       <ReactMarkdown
@@ -26,10 +36,13 @@ export default function MarkdownRenderer({ content }: { content: string }) {
             const isBlock = match;
 
             if (isBlock) {
+              const code = String(children).replace(/\n$/, "");
+              const highlightKey = `${language}:::${code}`;
               return (
                 <CodeBlock
                   language={language}
-                  code={String(children).replace(/\n$/, "")}
+                  code={code}
+                  highlightedHtml={highlightedBlocks[highlightKey]}
                 />
               );
             }
@@ -54,15 +67,44 @@ export default function MarkdownRenderer({ content }: { content: string }) {
 interface CodeBlockProps {
   language: string;
   code: string;
+  /** Pre-highlighted HTML from server-side Shiki. Undefined for unsupported languages. */
+  highlightedHtml?: string;
 }
 
-function CodeBlock({ language, code }: CodeBlockProps) {
-  const [copied, setCopied] = useState(false);
+function fallbackCopyText(text: string): boolean {
+  const textarea = document.createElement("textarea");
+  textarea.value = text;
+  textarea.style.position = "fixed";
+  textarea.style.opacity = "0";
+  document.body.appendChild(textarea);
+  textarea.select();
+  try {
+    return document.execCommand("copy");
+  } catch {
+    return false;
+  } finally {
+    document.body.removeChild(textarea);
+  }
+}
 
-  const handleCopy = () => {
-    navigator.clipboard.writeText(code);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+function CodeBlock({ language, code, highlightedHtml }: CodeBlockProps) {
+  const [copied, setCopied] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      if (fallbackCopyText(code)) {
+        setCopied(true);
+        setTimeout(() => setCopied(false), 2000);
+      } else {
+        setCopyFailed(true);
+        setTimeout(() => setCopyFailed(false), 2000);
+      }
+    }
   };
 
   return (
@@ -75,15 +117,31 @@ function CodeBlock({ language, code }: CodeBlockProps) {
           className="flex items-center gap-1.5 hover:text-black/70 transition-colors"
           aria-label="Copy code"
         >
-          {copied ? <Check size={16} /> : <Copy size={16} />}
-          <span className="text-base">{copied ? "Copied!" : "copy"}</span>
+          {copyFailed ? (
+            <Copy size={16} className="text-red-600" />
+          ) : copied ? (
+            <Check size={16} />
+          ) : (
+            <Copy size={16} />
+          )}
+          <span className={`text-base ${copyFailed ? "text-red-600" : ""}`}>
+            {copyFailed ? "복사 실패" : copied ? "Copied!" : "copy"}
+          </span>
         </button>
       </div>
       {/* Code body (Beige) */}
       <div className="p-4 bg-[#F4EFE6] text-black overflow-x-auto">
-        <pre className="m-0 bg-transparent p-0">
-          <code>{code}</code>
-        </pre>
+        {highlightedHtml ? (
+          <div
+            className="shiki-container [&>pre]:m-0 [&>pre]:bg-transparent [&>pre]:p-0 [&_code]:font-d2coding"
+            dangerouslySetInnerHTML={{ __html: highlightedHtml }}
+          />
+        ) : (
+          /* Fallback: plain text for unsupported languages (CA3) */
+          <pre className="m-0 bg-transparent p-0">
+            <code>{code}</code>
+          </pre>
+        )}
       </div>
     </div>
   );

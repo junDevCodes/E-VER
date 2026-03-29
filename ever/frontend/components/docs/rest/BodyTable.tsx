@@ -12,9 +12,10 @@ interface BodyTableProps {
   rows: BodyTableRow[];
   files?: Record<string, File | null>;
   onFileChange?: (key: string, file: File | null) => void;
+  fileAccept?: string;
 }
 
-export default function BodyTable({ rows, files, onFileChange }: BodyTableProps) {
+export default function BodyTable({ rows, files, onFileChange, fileAccept }: BodyTableProps) {
   const inputRefs = useRef<Record<string, HTMLInputElement | null>>({});
 
   const handleButtonClick = (key: string) => {
@@ -50,7 +51,7 @@ export default function BodyTable({ rows, files, onFileChange }: BodyTableProps)
                   <input
                     ref={(el) => { inputRefs.current[row.key] = el; }}
                     type="file"
-                    accept="image/*"
+                    accept={fileAccept ?? "image/*"}
                     className="hidden"
                     onChange={(e) => handleFileSelect(row.key, e)}
                   />

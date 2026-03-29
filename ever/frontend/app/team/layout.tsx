@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
+import { useEffect } from "react";
 import TopNavBar from "@/components/common/TopNavBar";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { hasVendorAccess } from "@/lib/auth/rbac";
@@ -26,8 +27,33 @@ export default function TeamLayout({
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
-  const { user } = useAuth();
+  const router = useRouter();
+  const { user, isAuthenticated, isReady } = useAuth();
   const isVendor = hasVendorAccess(user);
+
+  const isTeamRoot = pathname === "/team";
+  const needsRedirect = isReady && !isAuthenticated && !isTeamRoot;
+
+  useEffect(() => {
+    if (needsRedirect) {
+      router.replace("/team");
+    }
+  }, [needsRedirect, router]);
+
+  if (!isReady) {
+    return (
+      <div className="flex flex-col min-h-screen w-full bg-[#F0EBD8] dark:bg-[#DCD5C3]">
+        <TopNavBar />
+        <main className="flex-1 relative flex items-center justify-center">
+          <div className="h-8 w-8 animate-spin rounded-full border-4 border-secondary border-t-primary" />
+        </main>
+      </div>
+    );
+  }
+
+  if (needsRedirect) {
+    return null;
+  }
 
   return (
     <div className="flex flex-col min-h-screen w-full bg-[#F0EBD8] dark:bg-[#DCD5C3]">

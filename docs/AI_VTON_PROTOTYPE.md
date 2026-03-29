@@ -4,6 +4,8 @@
 > **최종 갱신**: 2026-03-17
 > **적용 범위**: T-Pose 정규화 → TRELLIS.2 3D 생성 → SAM3DBody 아바타 생성 → FLUX.2 이미지 VTON → 백엔드 연동
 > **운영 환경**: Google Colab (NVIDIA Blackwell 102GB / A100 80GB / RTX PRO 6000 96GB)
+> **상태**: historical prototype. 현재 코드베이스의 활성 경로는 `docs/ASSET_PIPELINE.md`, `docs/API_SPECIFICATION.md`, `docs/COLAB_HTTP_CONTRACT.md`를 따른다.
+> **주의**: 본 문서의 T-Pose/SAM3DBody/Gradio 중심 설명은 현재 운영 스택과 다르며, 프로토타입 검토 기록으로만 보존한다.
 
 ---
 

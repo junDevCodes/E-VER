@@ -177,6 +177,18 @@ Colab에서는 source build이므로 autotune cache 수동 설정 필요.
 - `to_glb(vertices, faces, ...)` 외부 mesh 수용 가능 (remesh=False 권장)
 - `MeshWithVoxel.query_vertex_attrs()` 내장 trilinear sampling 메서드 존재
 
+## Pipeline Contract (Upstream/Downstream)
+
+Trellis is the first stage of the 3-stage asset pipeline:
+
+| Direction | Stage | Contract |
+|-----------|-------|----------|
+| **Upstream** (input) | Garment photo | Single RGBA image, 1024x1024+, white/transparent background, clothing only (no person) |
+| **This stage** | Trellis 2 | Image -> textured static GLB (MeshWithVoxel, PBR materials) |
+| **Downstream** (output) | UniRig | Expects self-contained GLB with embedded textures. No skeleton/skinning required (UniRig adds these). UV seams must be intact. |
+
+> **SPARSE_CONV_BACKEND**: Must be `flex_gemm` (not `spconv`). spconv corrupts `intersected` flags in the shape decoder, producing dust instead of mesh. See "Key Decisions" section for root cause analysis.
+
 ## Risks
 
 | Risk | Prob | Impact | Mitigation |

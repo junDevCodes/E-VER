@@ -5,9 +5,9 @@ from __future__ import annotations
 import uuid
 from enum import Enum
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field
 
-from app.schemas.garment import ALLOWED_SIZES, AssetStatus
+from app.schemas.garment import AssetStatus
 
 
 class Generate3DAssetStatus(str, Enum):
@@ -20,30 +20,12 @@ class Generate3DAssetStatus(str, Enum):
 
 
 class Generate3DRequest(BaseModel):
-    """내부 generate-3d 요청 입력이다."""
+    """내부 generate-3d 요청 입력이다.
 
-    include_measurements: bool = False
-    target_fit_types: list[str] = Field(default_factory=lambda: ["M"])
+    VTON 전신 이미지가 이미 업로드된 상태에서 3D 생성을 트리거한다.
+    """
 
-    @field_validator("target_fit_types")
-    @classmethod
-    def validate_target_fit_types(cls, value: list[str]) -> list[str]:
-        """목표 사이즈 목록을 검증한다."""
-        if not value:
-            raise ValueError("target_fit_types는 최소 1개 이상이어야 합니다.")
-
-        normalized = [item.strip() for item in value if item.strip()]
-        if len(normalized) != len(value):
-            raise ValueError("target_fit_types에 빈 값은 허용되지 않습니다.")
-
-        invalid = sorted({item for item in normalized if item not in ALLOWED_SIZES})
-        if invalid:
-            raise ValueError(
-                "target_fit_types는 "
-                f"{', '.join(sorted(ALLOWED_SIZES))} 중 하나여야 합니다."
-            )
-
-        return normalized
+    pass
 
 
 class Generate3DStatusResponse(BaseModel):

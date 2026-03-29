@@ -1,8 +1,9 @@
 # AR 바디 트래킹 파이프라인 설계 문서
 
-> **문서 버전**: 2.0
-> **최종 갱신**: 2026-03-18
-> **범위**: MediaPipe Pose Landmarker + Depth Anything V2 → PersonTracker → LightEstimator → PoseMapper → 신체 측정 → 핏 평가 → MHR 126본 스켈레톤 리깅
+> **문서 버전**: 3.0
+> **최종 갱신**: 2026-03-27
+> **범위**: MediaPipe Pose Landmarker + Depth Anything V2 → PersonTracker → LightEstimator → PoseMapper → UniRig 52-joint 스켈레톤 구동 (masked-rigged GLB overlay)
+> **파이프라인 v2**: 본 문서는 트래킹/정렬(tracking & alignment) 전용으로 한정한다. 신체 측정, 핏 평가, 사이즈 매칭은 범위 밖이다.
 
 ---
 
@@ -10,7 +11,7 @@
 
 ### 1.1 아키텍처 요약
 
-Ever v2의 바디 트래킹 파이프라인은 5단계로 구성된다.
+Ever v2의 바디 트래킹 파이프라인은 트래킹/정렬에 집중하며, 3단계로 구성된다.
 
 ```
 웹캠 (Camera API)
@@ -29,26 +30,16 @@ MediaPipe Pose Landmarker     Depth Anything V2
   └──────────────┬──────────────┘
                  │
                  ▼
-  Body Measurer (신체 치수 계산)
-    │  keypoints + 실루엣(세그멘테이션 마스크) + depth(가능 시) → 11개 신체 치수 (cm)
-    │  카메라 거리(m) + 핀홀 카메라 역투영
-    │
-    ▼
-  Fit Evaluation Engine
-    │  신체 치수 vs 의류 실측 치수 → 핏 타입 분류
-    │  적합도(%) + 정확도(%) 산출
-    │
-    ▼
   PoseMapper 포즈→본 매핑
-    │  MHR 126본 쿼터니언 회전값 + 1-Euro 필터 (MediaPipe → MHR 직접 매핑)
+    │  MediaPipe 33 키포인트 → UniRig 52-joint 쿼터니언 회전값
+    │  + 1-Euro 필터 (MediaPipe → UniRig 직접 매핑)
     │
     ▼
   Three.js SkinnedMesh 본 업데이트
-    │  MHR 스켈레톤 기반 의류 리깅 (rigged_avatar.glb visible=false)
-    │  + 핏 평가 오버레이
+    │  UniRig 52-joint 스켈레톤 기반 masked-rigged GLB overlay
     │
     ▼
-  R3F 렌더 (카메라 배경 + 3D 오버레이 + 핏 UI)
+  R3F 렌더 (카메라 배경 + masked-rigged GLB 3D 오버레이)
 ```
 
 ### 1.2 설계 원칙
@@ -620,10 +611,10 @@ interface LightEstimator {
 
 ### 3.1 매핑 개요
 
-- MediaPipe Pose Landmarker v2 (`@mediapipe/tasks-vision`) 33 키포인트 → MHR 126본 쿼터니언 직접 매핑
-- 핵심 매핑: root(23+24 중점), c_spine0~3(11+12 중점), l/r_clavicle, l/r_uparm, l/r_lowarm, l/r_wrist, l/r_upleg, l/r_lowleg, c_head
-- twist 본 44개: 부모 본에서 보간하여 팔/몸통 회전 시 의류 자연스러운 변형
-- face 본 14개: 유지 (향후 확장), @pixiv/three-vrm 미사용
+- MediaPipe Pose Landmarker v2 (`@mediapipe/tasks-vision`) 33 키포인트 → UniRig 52-joint 쿼터니언 직접 매핑
+- 핵심 매핑: root(23+24 중점), spine 계열, l/r_shoulder, l/r_elbow, l/r_wrist, l/r_hip, l/r_knee, head
+- UniRig 52-joint 스켈레톤: Colab 파이프라인에서 자동 리깅된 masked-rigged GLB에 포함
+- @pixiv/three-vrm 미사용
 
 > **구현 파일**: `src/ar/PoseMapper.ts`, `src/lib/kalidokit/index.ts` (Tier B 솔버)
 
@@ -673,7 +664,7 @@ interface FaceRotation {
 ### 3.5 출력 형식
 
 > **쿼터니언 출력**: Kalidokit Tier B 솔버는 내부적으로 쿼터니언(`{x,y,z,w}`)을 계산하여
-> MHR 스켈레톤 본에 직접 적용한다. Euler 표현은 디버그/로깅 용도로만 변환.
+> UniRig 52-joint 스켈레톤 본에 직접 적용한다. Euler 표현은 디버그/로깅 용도로만 변환.
 
 ```typescript
 type Quaternion = { x: number; y: number; z: number; w: number };
@@ -708,11 +699,11 @@ interface PoseRigResult {
 ```typescript
 import { PoseMapper } from '@/ar/PoseMapper';
 
-// PoseMapper: MediaPipe v2 키포인트 → MHR 126본 쿼터니언 직접 변환
+// PoseMapper: MediaPipe v2 키포인트 → UniRig 52-joint 쿼터니언 직접 변환
 // Kalidokit(v1 API, deprecated)을 대체한 Tier B 직접 쿼터니언 솔버
 // - v2 `result.landmarks[0]` (NormalizedLandmark[]) 직접 수용
 // - 본별 1-Euro 필터 내장 (지터 제거)
-// - MHR 주요 본 직접 매핑 (VRM Humanoid 미사용)
+// - UniRig 주요 본 직접 매핑 (VRM Humanoid 미사용)
 
 const poseMapper = new PoseMapper();
 
@@ -751,385 +742,61 @@ function mapPoseToBones(
 
 #### 구현 파일
 
-- `src/ar/PoseMapper.ts` — MHR 본 매핑 + solvePose() 엔트리포인트
+- `src/ar/PoseMapper.ts` — UniRig 52-joint 본 매핑 + solvePose() 엔트리포인트
 - `src/lib/kalidokit/index.ts` — Tier B 쿼터니언 계산 로직 + 1-Euro 필터
 
 ---
 
-## 4. MHR 아바타 및 Two-Phase Hybrid Fitting
+## 4. UniRig 스켈레톤 타겟 및 WebAR 구동
 
-### 4.1 MHR 스켈레톤 채택 근거
+### 4.1 UniRig 52-joint 스켈레톤 채택 근거
 
-| 항목 | SMPL | VRM (three-vrm) | **MHR (SAM3DBody GLB)** |
+| 항목 | SMPL | VRM (three-vrm) | **UniRig 52-joint** |
 |------|------|-----------------|------------------------|
-| 라이선스 | 학술/상업 별도 라이선스 | MIT (three-vrm) | SAM3DBody 자체 제작 |
-| 본 구조 | 자체 정의 (24본) | VRMHumanoid (55본) | **MHR 126본** (twist 44 + face 14 포함) |
-| PoseMapper 호환 | 별도 매핑 필요 | VRMHumanoid 매핑 | **MediaPipe → MHR 직접 매핑** |
-| 의류 리깅 | shape blending 필요 | 별도 바인딩 필요 | **POLYINTERP_NEAREST weight transfer** |
+| 라이선스 | 학술/상업 별도 라이선스 | MIT (three-vrm) | 자동 리깅 파이프라인 생성 |
+| 본 구조 | 자체 정의 (24본) | VRMHumanoid (55본) | **UniRig 52-joint** |
+| PoseMapper 호환 | 별도 매핑 필요 | VRMHumanoid 매핑 | **MediaPipe → UniRig 직접 매핑** |
+| 의류 리깅 | shape blending 필요 | 별도 바인딩 필요 | **Colab 파이프라인에서 사전 리깅 (UniRig 자동)** |
 | 런타임 | WASM shape blending | glTF 확장 로드 | **GLTFLoader 직접 로드 (GLB)** |
 | 웹 호환 | 별도 WASM 포팅 필요 | three-vrm 의존 | **Three.js 표준 GLB (의존성 없음)** |
 
-**결론**: MHR 126본 스켈레톤(`rigged_avatar.glb`)은 PoseMapper에서 MediaPipe 키포인트를 직접 매핑할 수 있으며, twist 본 44개로 팔/몸통 회전 시 의류 자연스러운 변형을 제공한다. `@pixiv/three-vrm` 의존성 없이 Three.js 표준 `GLTFLoader`로 직접 로드하므로 번들 크기와 유지보수 부담을 줄인다. 의류 GLB에 대한 Weight Transfer는 `rigged_avatar.glb`로부터 `POLYINTERP_NEAREST` 방식으로 수행한다.
+**결론**: UniRig 52-joint 스켈레톤은 Colab 파이프라인(External VTON → Trellis.2 → UniRig → Masking AI)에서 자동 리깅된 masked-rigged GLB에 포함된다. PoseMapper에서 MediaPipe 키포인트를 직접 매핑할 수 있으며, `@pixiv/three-vrm` 의존성 없이 Three.js 표준 `GLTFLoader`로 직접 로드한다.
 
 > **본 조작 규칙**: 본 스켈레톤 조작은 회전(rotation)만 허용한다. 본 스케일(scale) 및 위치(position) 변경은 금지한다. (root 본의 위치 이동만 예외)
 
-### 4.2 Two-Phase Hybrid Fitting
+### 4.2 MediaPipe → UniRig 매핑 계약
 
-기존 body presets 12종 시스템을 폐기하고, SAM3DBody의 `shape_params`를 활용한 Two-Phase Hybrid Fitting으로 전환한다.
+PoseMapper는 MediaPipe 33 키포인트를 UniRig 52-joint 스켈레톤의 본 회전으로 변환한다. 핵심 매핑 테이블:
 
-#### Phase 1: Coarse Fitting (shape_params 캐시 기반)
+| MediaPipe 키포인트 | UniRig Joint | 설명 |
+|-------------------|-------------|------|
+| 23, 24 (힙 중점) | root | 루트 본 (위치 + 회전) |
+| 11, 12 (어깨 중점) | spine_01~03 | 척추 체인 |
+| 0 (코) + 눈/귀 | head | 머리 회전 |
+| 11, 13 | l_shoulder, l_elbow | 왼쪽 팔 체인 |
+| 12, 14 | r_shoulder, r_elbow | 오른쪽 팔 체인 |
+| 15, 16 | l_wrist, r_wrist | 손목 (P1 확장) |
+| 23, 25, 27 | l_hip, l_knee, l_ankle | 왼쪽 다리 체인 |
+| 24, 26, 28 | r_hip, r_knee, r_ankle | 오른쪽 다리 체인 |
 
-SAM3DBody에서 사전 생성한 body shape 변형을 캐시로 관리한다. 사용자의 `BodyMeasurement` 결과에서 가장 근접한 shape_params 세트를 선택하여 `rigged_avatar.glb`의 mesh에 적용한다.
+### 4.3 Masked-Rigged GLB의 WebAR 구동 방식
 
-```typescript
-interface ShapeParamsCache {
-  id: string;                    // 캐시 엔트리 ID
-  gender: 'M' | 'F';
-  shapeParams: Float32Array;     // SAM3DBody shape parameter vector
-  measurements: {                // 해당 shape의 주요 치수 (cm)
-    shoulder: number;
-    chest: number;
-    waist: number;
-    hip: number;
-    height: number;
-  };
-}
-
-// 캐시에서 최적 shape_params 선택 (가중 L2 최소화)
-function selectBestShape(
-  measured: BodyMeasurements,
-  gender: 'M' | 'F',
-  cache: ShapeParamsCache[]
-): ShapeParamsCache {
-  const candidates = cache.filter(c => c.gender === gender);
-  return candidates.reduce((best, entry) => {
-    const score =
-      1.5 * (measured.shoulder - entry.measurements.shoulder) ** 2 +
-      1.2 * (measured.chest   - entry.measurements.chest)    ** 2 +
-      1.0 * (measured.waist   - entry.measurements.waist)    ** 2 +
-      0.8 * (measured.hip     - entry.measurements.hip)      ** 2;
-    return score < best.score ? { ...entry, score } : best;
-  }, { ...candidates[0], score: Infinity });
-}
-```
-
-#### Phase 2: Fine Fitting (런타임 미세 보정)
-
-Phase 1에서 선택된 coarse body에 대해, 측정값과의 잔차(residual)를 morph로 미세 보정한다. (본 스케일 변경은 금지 — rotation only 원칙 적용)
+masked-rigged GLB는 Colab 파이프라인에서 배경이 제거되고 UniRig 52-joint로 리깅된 의류 3D 모델이다. 브라우저에서의 구동 흐름:
 
 ```
-BodyMeasurer.measure()
-  → { measurements, accuracy_grade }
-    → selectBestShape(measurements, gender, shapeParamsCache)
-      → { shapeParams, residualDelta }
-        → applyShapeToAvatar(rigged_avatar, shapeParams)
-          → applyResidualMorph(residualDelta)
-            → Weight Transfer → 의류 SkinnedMesh 업데이트
+1. CDN/Nginx에서 masked-rigged GLB 다운로드 (Draco + KTX2 압축)
+2. Three.js GLTFLoader로 SkinnedMesh + Skeleton 로드
+3. 매 프레임: PoseMapper 출력 (52-joint 쿼터니언) → skeleton.bones 업데이트
+4. 카메라 피드 배경 위에 masked GLB를 overlay 렌더링
 ```
 
-#### FitType 3-variant 폐기
+> **사전 리깅 원칙**: 의류 GLB는 Colab에서 UniRig에 의해 자동 리깅된다. 런타임에서는 별도 리깅/weight 계산 없이 skeleton bone rotation만 업데이트한다.
 
-FitType(slim/regular/oversize) 시스템은 폐기되었다. 사이즈별 독립 GLB(S~3XL)를 사용하며, 의류 에셋은 사이즈마다 개별 GLB 파일로 관리한다. (archive.md §13 참조)
+### 4.4 Depth Anything V2 활용 (P2, 트래킹 보조)
 
-### 4.2.1 Shape 선택 및 폴백 규칙
+> **⚠️ P2 기능**: Depth Anything V2 통합은 P2 단계 구현 예정. MVP에서는 depth 없이 운영한다.
 
-BodyMeasurer 측정 결과로부터 최적 SAM3DBody shape_params를 자동 선택한다.
-
-> **구현 파일**: `src/ar/ShapeSelector.ts` (미구현 — 셸)
-
-#### 폴백 규칙
-
-| 측정 품질 | Shape 선택 방식 |
-|---------|----------------|
-| premium (±1cm) | 가중 L2 최소화 + Phase 2 미세 보정 |
-| standard (±2cm) | 가중 L2 + Phase 2 보정 (잔차 허용 범위 확대) |
-| estimate (±5cm) | 성별 기본 shape 고정 (남성: M 기준 / 여성: M 기준) — 수동 변경 허용 |
-| 측정 불가 | UI에서 사용자 직접 선택 |
-
-### 4.3 Depth 기반 정밀 신체 측정 알고리즘
-
-> **⚠️ P2 기능**: Depth Anything V2 통합은 P2 단계 구현 예정. MVP에서는 Path 2(실루엣+BMI) 및 Path 3(키포인트) 경로만 활성화되며, `depthMap` 파라미터는 `null`로 전달된다. 아래 코드는 **목표 설계(P2 완성형)**를 기술한다.
-
-Depth Anything V2 Metric Depth의 절대 거리(m)와 MediaPipe 33 키포인트를 결합하여 사용자의 실제 신체 치수를 센티미터 단위로 계산한다.
-
-#### 핀홀 카메라 모델 기반 역투영
-
-카메라 초점 거리(focal length)와 depth 값을 이용하여 픽셀 거리를 실세계 거리로 변환한다.
-
-#### 카메라 Focal Length 획득
-
-핀홀 카메라 모델 역투영에 필수적인 focal length는 다음 순서로 획득한다:
-
-1. **MediaStreamTrack.getCapabilities()** (지원 시):
-   `focalLength` 속성이 있으면 직접 사용
-   > **⚠️ 브라우저 미지원 현황**: 2026-03 기준, `focalLength`를 반환하는 브라우저는 없음.
-   > Chrome `getCapabilities()`는 `width`, `height`, `frameRate` 등만 반환하며,
-   > `focalLength`는 ImageCapture API 스펙에만 존재하고 실제 구현체 없음.
-   > **→ 실질적으로 옵션 2(기본값 폴백)가 MVP 기본 경로.**
-2. **기본값 폴백**: 일반적인 스마트폰 웹캠의 focal length 기본값 사용
-   - 스마트폰 전면 카메라: ~3.5mm (35mm 환산 ~28mm)
-   - 노트북 웹캠: ~3.6mm (35mm 환산 ~60mm)
-   - 화각(FOV)에서 역산: `f = (imageWidth / 2) / tan(FOV / 2)`
-3. **사용자 캘리브레이션**: 알려진 크기의 기준 물체(A4 용지, 신용카드 등)를
-   카메라에 비춰 focal length를 역산하는 선택적 캘리브레이션 단계
-
-> **MVP 전략**: 기본값 폴백(옵션 2)을 사용하되, 사용자가 키를 직접 입력하면
-> 해당 값으로 스케일 팩터를 보정하여 정확도를 높인다.
-
-```typescript
-interface BodyMeasurement {
-  shoulder_width_cm: number;          // 어깨너비
-  chest_circumference_cm: number;     // 가슴둘레
-  waist_circumference_cm: number;     // 허리둘레
-  hip_circumference_cm: number;       // 힙둘레
-  height_cm: number;                  // 키
-  arm_length_left_cm: number;         // 팔길이(좌)
-  arm_length_right_cm: number;        // 팔길이(우)
-  inseam_left_cm: number;             // 다리 안쪽 길이(좌)
-  inseam_right_cm: number;            // 다리 안쪽 길이(우)
-  torso_length_cm: number;            // 상체 길이
-  neck_to_hip_cm: number;             // 넥-힙 길이
-  accuracy_grade: 'premium' | 'standard' | 'estimate';  // 정확도 등급
-  confidence_score: number;           // 내부 신뢰도 점수 (0~1, 상한 0.99)
-}
-
-// Level 2 body parameter layer (3D 피팅용 보조 파라미터)
-interface BodyShapeProfile {
-  shoulder_slope: 'flat' | 'normal' | 'steep';
-  torso_profile: 'shallow' | 'balanced' | 'deep';
-  pelvis_profile: 'flat' | 'balanced' | 'prominent';
-  posture_class: 'neutral' | 'rounded_shoulder' | 'sway_back';
-}
-
-> **바디 가상화 목표**:
-> - **Level 2 (1차 목표)**: `BodyMeasurement` + `BodyShapeProfile` 조합으로 SAM3DBody shape_params 캐시에서 coarse body를 선택하고, Phase 2 미세 보정 + 의류 weight transfer를 수행한다.
-> - **Level 3 (후속 확장)**: `chest_depth`, `waist_depth`, `hip_depth` 같은 depth-derived 파라미터와 단면 형상 추정을 추가해 개인화된 3D 바디 보정을 강화하고, garment deformation도 함께 고도화한다.
-> - **피팅 원칙**: 목표는 가상 공간 연출이 아니라 실시간 영상 위에서 실제 착용처럼 보이는 시각적 사실성이다. 따라서 garment-only 변형보다 body-first fitting을 우선한다.
-> - **로드맵 원칙**: Level 2에서는 신체가 큰 실루엣을 담당하고 의류가 여유량/길이감을 담당한다. 이후 Level 3에서 신체 사실성과 의류 사실성을 동시에 높이는 방향으로 확장한다.
-> - **shape_params 원칙**: SAM3DBody shape_params 캐시는 Level 2/초기 Level 3에서 coarse body 선택용 근사 구조로 사용한다. 후속 고도화 단계에서는 캐시보다 depth-derived body parameter와 morph coefficient의 비중이 더 커진다.
-> - **Level 2 shape 원칙**: shape_params 캐시는 `base_gender(2: female/male)`를 기본 축으로 운영한다. posture와 extreme 체형은 Phase 2 residual adjustment로 우선 흡수한다.
-> - **초기 shape 제작 원칙**: 모든 조합을 한 번에 만들지 않고, `female/male` 각각 대표 shape부터 제작한다. 측정 안정화와 morph coefficient 검증이 진행되면 캐시 엔트리 수를 점진적으로 늘린다.
-> - **초기 검증 원칙**: 런타임 검증은 남성 캐주얼 의류를 우선하고, 여성도 캐주얼 룩 중심으로 시작한다. 단, shape_params 자체는 특정 카테고리에 종속되지 않도록 범용형으로 유지한다.
-> - **검증 단계 원칙**: 1차는 상의 단독 피팅(A안)으로 시작하고, 2차에서 상의+하의 동시 피팅(B안)으로 확장한다.
-> - **Level 3 우선순위**: `occlusion/compositing -> lighting/contact shadow -> body refinement(depth-derived parameter) -> garment deformation refinement` 순서로 진행한다. 합성 이질감 제거가 near-photoreal 인상에 가장 큰 영향을 주기 때문이다.
-
-> **병렬 개발 원칙**:
-> - `BodyMeasurement`와 `BodyShapeProfile`를 공통 계약으로 먼저 고정한다.
-> - `ShapeSelector`와 `GarmentScaler`는 초기에는 mock 측정값과 대표 shape_params로 개발한다.
-> - 이후 측정 정확도가 높아져도 계약 구조는 유지하고 파라미터 값만 정교화한다.
-
-> **비전 담당 경계**:
-> - 1차 책임 범위는 `카메라 입력 -> Pose/Person Lock/QualityGate -> BodyMeasurement/BodyShapeProfile 산출`까지로 둔다.
-> - `shape 선택`, `body mesh morph`, `garment adjustment`는 후속 파이프라인 계약만 정의하고, 소유권은 백엔드/데이터 측으로 분리한다.
-
-> API 저장 시 필드 매핑(예시):
-> - `accuracy` → `measurement_accuracy`
-> - 내부 신뢰도 필드 canonical 이름은 `confidence_score`를 사용한다.
-
-function measureBody(
-  landmarks: NormalizedLandmark[],
-  worldLandmarks: WorldLandmark[],
-  depthMap: Float32Array,
-  depthWidth: number,
-  depthHeight: number,
-  cameraFocalLength: number,
-  imageWidth: number,
-  imageHeight: number
-): BodyMeasurement {
-  // 1. 카메라-사용자 절대 거리 추출 (m)
-  const userDistance = extractUserDistance(depthMap, depthWidth, depthHeight, landmarks);
-
-  // 2. 픽셀 거리 → 실세계 거리 변환 함수
-  const pixelToRealCm = (pixelDist: number): number => {
-    return (pixelDist * userDistance * 100) / cameraFocalLength;
-  };
-
-  // 3. 어깨너비 (키포인트 11-12 픽셀 거리)
-  const shoulderPixelDist = Math.sqrt(
-    ((landmarks[11].x - landmarks[12].x) * imageWidth) ** 2 +
-    ((landmarks[11].y - landmarks[12].y) * imageHeight) ** 2
-  );
-  const shoulder_width_cm = pixelToRealCm(shoulderPixelDist);
-
-  // 4. 둘레 측정 — 3-Path 측정 경로 사용 (selectMeasurementPath 참조)
-  // Path 1 (Premium): 실루엣 너비 + depth ratio → Ramanujan II 타원 근사
-  // Path 2 (Standard): 실루엣 너비 + BMI 연속 보간 팩터
-  // Path 3 (Estimate): keypoint 너비 + 고정 depth ratio → Ramanujan II 타원 근사
-  //
-  // Ramanujan II 타원 둘레: C ≈ π(a+b)(1 + 3h/(10+√(4-3h)))
-  // h = ((a-b)/(a+b))²
-  // SRS/BodyMeasurer 기준에 맞춰 Path 1/3 모두 Ramanujan II를 사용한다
-  // a = 정면 반너비 (실루엣 또는 키포인트), b = 전후 반깊이 (depth ratio 적용)
-  //
-  // ⚠️ 키포인트 경로는 관절 중심 기반이므로 체표면 갭 오차 존재
-  // ⚠️ 실루엣 경로는 옷 두께 포함 오차 존재
-
-  // 가슴둘레 (키포인트 11-12 또는 실루엣 chest 영역)
-  const chestResult = selectMeasurementPath(
-    silhouetteWidths?.chest ?? null, depthM, chestKeypointPx, bmi, 'chest'
-  );
-  const chest_circumference_cm = chestResult.circumferenceCm;
-
-  // 허리둘레 (실루엣 waist 영역 또는 키포인트 23-24 보간)
-  const waistResult = selectMeasurementPath(
-    silhouetteWidths?.waist ?? null, depthM, waistKeypointPx, bmi, 'waist'
-  );
-  const waist_circumference_cm = waistResult.circumferenceCm;
-
-  // 힙둘레 (실루엣 hip 영역 또는 키포인트 23-24)
-  const hipResult = selectMeasurementPath(
-    silhouetteWidths?.hip ?? null, depthM, hipKeypointPx, bmi, 'hip'
-  );
-  const hip_circumference_cm = hipResult.circumferenceCm;
-
-  // 7. 키 (머리 꼭대기 ~ 발목 + 보정)
-  const headToAnkle = Math.sqrt(
-    ((landmarks[0].x - landmarks[27].x) * imageWidth) ** 2 +
-    ((landmarks[0].y - landmarks[27].y) * imageHeight) ** 2
-  );
-  const height_cm = pixelToRealCm(headToAnkle) * 1.08;
-
-  // 8. 팔길이 좌/우 (어깨→팔꿈치→손목 누적)
-  const arm_length_left_cm = pixelToRealCm(
-    distance2D(landmarks[11], landmarks[13], imageWidth, imageHeight) +
-    distance2D(landmarks[13], landmarks[15], imageWidth, imageHeight)
-  );
-  const arm_length_right_cm = pixelToRealCm(
-    distance2D(landmarks[12], landmarks[14], imageWidth, imageHeight) +
-    distance2D(landmarks[14], landmarks[16], imageWidth, imageHeight)
-  );
-
-  // 9. 인심 좌/우 (힙→무릎→발목 누적)
-  const inseam_left_cm = pixelToRealCm(
-    distance2D(landmarks[23], landmarks[25], imageWidth, imageHeight) +
-    distance2D(landmarks[25], landmarks[27], imageWidth, imageHeight)
-  );
-  const inseam_right_cm = pixelToRealCm(
-    distance2D(landmarks[24], landmarks[26], imageWidth, imageHeight) +
-    distance2D(landmarks[26], landmarks[28], imageWidth, imageHeight)
-  );
-
-  // 10. 상체 길이 (어깨 중점 → 힙 중점)
-  const shoulderMidY = (landmarks[11].y + landmarks[12].y) / 2;
-  const hipMidY = (landmarks[23].y + landmarks[24].y) / 2;
-  const torso_length_cm = pixelToRealCm(Math.abs(hipMidY - shoulderMidY) * imageHeight);
-
-  // 11. 넥-힙 길이 (코 → 힙 중점)
-  const neck_to_hip_cm = pixelToRealCm(
-    Math.abs(landmarks[0].y - hipMidY) * imageHeight
-  );
-
-  // 12. 정확도 등급 + 신뢰도 계산
-  const accuracy_grade = determineGrade(silhouetteWidths, depthM);
-  const confidence_score = calculateConfidence(landmarks);
-
-  return {
-    shoulder_width_cm, chest_circumference_cm, waist_circumference_cm,
-    hip_circumference_cm, height_cm,
-    arm_length_left_cm, arm_length_right_cm,
-    inseam_left_cm, inseam_right_cm,
-    torso_length_cm, neck_to_hip_cm,
-    accuracy_grade, confidence_score,
-  };
-}
-
-// --- 목표 설계 (Depth 통합 후, P2) ---
-function determineGrade(
-  silhouetteWidths: SilhouetteWidths | null,
-  depthM: number | null
-): 'premium' | 'standard' | 'estimate' {
-  if (silhouetteWidths !== null && depthM !== null) return 'premium';   // ±1cm (P2: Depth 통합 후 활성화)
-  if (silhouetteWidths !== null) return 'standard';                     // ±2cm
-  return 'estimate';                                                    // ±5cm
-}
-// --- 현재 MVP 구현 (BodyMeasurer.ts) ---
-// premium 경로 미도달: DepthSensor/DepthScheduler 미구현으로 depthM이 항상 null
-// user_input + silhouette → standard, pinhole_fallback → estimate
-
-function calculateConfidence(landmarks: NormalizedLandmark[]): number {
-  // 신체 측정에 필수적인 키포인트들의 visibility 기반 신뢰도
-  // 코(0), 좌우 어깨(11,12), 좌우 힙(23,24), 좌우 무릎(25,26), 좌우 발목(27,28)
-  const requiredIndices = [0, 11, 12, 23, 24, 25, 26, 27, 28];
-  const visibilitySum = requiredIndices.reduce(
-    (sum, idx) => sum + (landmarks[idx]?.visibility ?? 0), 0
-  );
-  return (visibilitySum / requiredIndices.length) * 100;
-}
-```
-
-#### Baseline 재활용 자산 (webcam-baseline → TS 포팅)
-
-| 자산 | 원본 (Python) | 포팅 대상 (TS) | 검증 기준 |
-|------|-------------|---------------|----------|
-| BMI 보정 팩터 `_lerp_bmi_factor` | service.py | `BodyMeasurer.ts` | Python↔TS ±0.01cm |
-| 타원 둘레 근사 (Ramanujan II) | service.py | `BodyMeasurer.ts` | Python↔TS ±0.01cm |
-| Depth ratio 상수 (shoulder 0.58, waist 0.65) | service.py | `BodyMeasurer.ts` | 상수 동일성 |
-| 3-Path 스케일 캘리브레이션 | service.py | `BodyMeasurer.ts` | Python↔TS ±0.01cm |
-| 품질 게이트 임계값 | contracts.py | `QualityGate.ts` | 임계값 동일성 |
-| IoU ROI 추적 | app.js:1032-1050 | `PersonTracker.ts` | IoU 결과 동일성 |
-| Luma/Blur 측정 | app.js:901-965 | `LightEstimator.ts` | 값 동일성 |
-
-#### 실루엣↔3D Depth 통합 측정
-
-웹 포팅 시 `BodyMeasurer.ts`는 Python `service.py`의 3-Path 측정 경로를 그대로 재현한다.
-
-| Path | 입력 | 출력 | 정확도 등급 |
-|------|------|------|-----------|
-| Path 1 (Premium) | 실루엣 너비 + depth ratio | 둘레(cm) — 타원 Ramanujan II 근사 | premium ±1cm |
-| Path 2 (Standard) | 실루엣 너비 only | 둘레(cm) — BMI 연속 보간 팩터 | standard ±2cm |
-| Path 3 (Estimate) | keypoint 너비 | 둘레(cm) — 고정 depth ratio 폴백 | estimate ±5cm |
-
-> **depth buffer 활용**: Depth Anything V2 결과(`depthMap: Float32Array`)를 `BodyMeasurer.ts`에 넘길 때
-> 키포인트 위치 주변 5×5 패치 중앙값으로 안정화한 후 `WEBCAM_CIRCUMFERENCE_DEPTH_RATIOS_SILHOUETTE` 상수에 곱한다.
-> 실루엣 마스크(`segmentationMask`)가 없으면 Path 3 keypoint 폴백이 자동 선택된다.
-
-```typescript
-// BodyMeasurer.ts — Path 선택 로직 (Python service.py와 동일 구조)
-function selectMeasurementPath(
-  silhouettePx: number | null,
-  depthM: number | null,
-  keypointPx: number,
-  bmi: number,
-  part: 'shoulder' | 'waist'
-): { circumferenceCm: number; grade: 'premium' | 'standard' | 'estimate' } {
-  if (silhouettePx !== null && depthM !== null) {
-    // Path 1: silhouette + depth
-    const halfDepth = silhouettePx * DEPTH_RATIOS_SILHOUETTE[part];
-    return { circumferenceCm: ellipseCircumference(silhouettePx / 2, halfDepth / 2), grade: 'premium' };
-  }
-  if (silhouettePx !== null) {
-    // Path 2: silhouette only + BMI factor
-    const factor = lerpBmiFactor(bmi);
-    return { circumferenceCm: silhouettePx * factor * PIXEL_TO_CM, grade: 'standard' };
-  }
-  // Path 3: keypoint fallback
-  const halfDepth = keypointPx * DEPTH_RATIOS[part];
-  return { circumferenceCm: ellipseCircumference(keypointPx / 2, halfDepth / 2), grade: 'estimate' };
-}
-```
-
-#### 카메라 인트린식 확장
-
-- `getCapabilities()` → focal length 1차 시도 → FOV 역산 폴백
-- 광각 렌즈 barrel distortion 보정 (Brown-Conrady 모델, 모바일 전면 카메라)
-- 센서 크기/크롭 팩터 반영
-
-#### 포즈 품질 확장
-
-- 연속 각도 추정 (정면 0°~측면 90°)
-- 체형 분류: 어깨/힙 비율 (삼각형/역삼각형/직사각형)
-- 의류 착용 보정: 외투 두께 오프셋
-
-### 4.4 Size Matching Algorithm
-
-**개요**: 사용자의 신체 측정 결과와 의류 사이즈 차트를 비교하여 최적 사이즈(S~3XL)를 추천하고, 4부위 가중 매칭(어깨 0.35, 가슴 0.35, 소매 0.15, 총장 0.15)으로 confidence를 산출하는 엔진이다. FitType 3-variant 시스템은 폐기되었으며, 사이즈별 독립 GLB를 사용한다. (archive.md §13 참조)
-
-| 매칭 부위 | 가중치 | 허용 오차 (사이즈 차트 역산) | 비고 |
-|----------|--------|---------------------------|------|
-| 어깨너비 | 0.35 | ±0.75cm | 사이즈 간 최소 gap 1.5cm |
-| 가슴둘레 | 0.35 | ±1.25cm | 최고 판별력 (2.5cm/size) |
-| 소매길이 | 0.15 | ±0.5cm | 오프셋 보정 필요 (신뢰도 낮음) |
-| 총장 | 0.15 | ±0.75cm | 오프셋 보정 필요 (신뢰도 낮음) |
+Depth Anything V2는 트래킹 보조 목적으로만 활용한다. 카메라-사용자 거리 추정으로 의류 GLB의 z축 스케일/위치를 보정하는 데 사용할 수 있다. 신체 치수 측정 용도의 depth 활용은 본 문서 범위 밖이다.
 
 ---
 
@@ -1143,9 +810,9 @@ function selectMeasurementPath(
 │                                                                      │
 │  [프레임 캡처] ──┬──▶ [MediaPipe 추론] ──▶ [스무딩] ──┐              │
 │                  │                                     │              │
-│                  └──▶ [Depth 추론(1~5Hz)] ──────────────┤              │
+│                  └──▶ [Depth 추론(1~5Hz, P2)] ─────────┤              │
 │                                                        ▼              │
-│                              [신체 측정] ──▶ [핏 평가] ──▶ [본 업데이트] │
+│                              [PoseMapper] ──▶ [본 업데이트 + 렌더]     │
 │       ↑                                                               │
 │       │                                                               │
 │       └─────── 포즈 30~60Hz + Depth 1~5Hz (저주기 결합) ─────────────┘  │
@@ -1160,13 +827,11 @@ function selectMeasurementPath(
 | MediaPipe 추론 | < 12ms | GPU delegate 사용 시 |
 | Depth Anything V2 추론(저주기) | 15~50ms | 1~5Hz로 실행, rAF 프레임과 분리(WebGPU/WebGL) |
 | 스무딩 필터 | < 0.5ms | 1-Euro Filter (EMA 수준 비용, 적응형 컷오프) |
-| 신체 측정 계산 | < 1ms | depth + 키포인트 연산 |
-| 핏 평가 계산 | < 0.5ms | 치수 비교 + 핏 분류 |
-| PoseMapper 매핑 | < 0.5ms | 쿼터니언 계산 + 1-Euro 필터 (13개 본) |
-| 본 업데이트 + 렌더 | < 3ms | Three.js 씬 그래프 갱신 + 핏 오버레이 |
+| PoseMapper 매핑 | < 0.5ms | 쿼터니언 계산 + 1-Euro 필터 (UniRig 52-joint) |
+| 본 업데이트 + 렌더 | < 3ms | Three.js 씬 그래프 갱신 (masked-rigged GLB overlay) |
 | PersonTracker (기준 사용자 선택) | < 0.5ms | IoU 계산 + 특징 벡터 비교 |
 | LightEstimator (조명 추정, 1Hz) | < 0.3ms | 1Hz 실행 시 프레임당 평균 < 0.01ms |
-| **총계(포즈 루프 기준)** | **< 21ms** | **Depth는 별도 저주기 작업으로 결합. PersonTracker + LightEstimator 포함** |
+| **총계(포즈 루프 기준)** | **< 18ms** | **Depth는 별도 저주기 작업으로 결합. PersonTracker + LightEstimator 포함** |
 
 > **디바이스별 FPS 목표**:
 >
@@ -1387,41 +1052,23 @@ MediaPipe Pose + Depth Anything V2 + Three.js 렌더러가 동일 GPU를 공유�
 > **SRS NFR-002-07과 동일**. `AdaptiveTracker.checkPerformance()`에서 FPS 히스토리 기반으로 레벨 전이 판정.
 > **현재 미구현** — Level 0-1 판정 로직 우선 구현 예정.
 
-### 5.7 카메라 해상도 → 측정 품질 등급 (LINK-01)
+### 5.7 의류 GLB 로드 → 본 구동 흐름
 
-QualityGate에서 카메라 해상도에 따라 달성 가능한 최대 accuracy_grade를 제한한다.
-
-| 카메라 해상도 | 최대 등급 | 근거 |
-|-------------|----------|------|
-| ≥ 1280×720 (HD) | standard (±2cm) | 실루엣 해상도 충분, 키포인트 정밀 |
-| 640×480 ~ 1279×719 | estimate (±5cm) | 키포인트 추출 가능하나 실루엣 정밀도 부족 |
-| < 640×480 | 측정 불가 | QualityGate reject → 수동 입력 유도 |
-| ≥ 1280×720 + Depth (P2) | premium (±1cm) | Depth + 실루엣 교차검증 |
-
-> **구현 위치**: `QualityGate.ts` — `checkResolution()` 메서드에서 `videoWidth × videoHeight` 확인 후 grade cap 적용.
-
-> **교차검증 임계값 이중 체계 참고**: 교차검증 임계값은 두 가지 표현이 있다: (1) 비율 기반 — 편차 <5% 수용, 5-15% 부위별 판정, >15% 거부 (archive §6), (2) 절대값 기반 — <6cm 수용, 6-12cm 부위별, >12cm 거부 (archive §11). 최종 임계값은 실측 캘리브레이션(archive §16) 후 확정.
-
-### 5.8 Shape 선택 → 의류 스케일링 흐름 (LINK-02)
-
-측정 결과로부터 의류 렌더링까지의 데이터 흐름:
+masked-rigged GLB 로드로부터 렌더링까지의 데이터 흐름:
 
 ```
-BodyMeasurer.measure()
-  → { measurements, accuracy_grade }
-    → ShapeSelector.selectBestShape(measurements, gender, shapeParamsCache)
-      → { shapeParams, residualDelta }
-        → applyShapeToAvatar(rigged_avatar.glb, shapeParams)
-          → POLYINTERP_NEAREST weight transfer → 의류 SkinnedMesh
-            → MHR 126본 스켈레톤 구동 → Three.js 씬 업데이트
+CDN/Nginx에서 masked-rigged GLB 다운로드
+  → GLTFLoader.loadAsync()
+    → SkinnedMesh + UniRig 52-joint Skeleton 추출
+      → PoseMapper 출력 (52-joint 쿼터니언) → skeleton.bones 업데이트
+        → Three.js WebGL 2.0 렌더링 (카메라 배경 + GLB overlay)
 ```
 
 | 단계 | 입력 | 출력 | 구현 파일 | 상태 |
 |------|------|------|----------|------|
-| 측정 | 키포인트 + 실루엣 | BodyMeasurement | `BodyMeasurer.ts` | ✅ |
-| Shape 선택 | BodyMeasurement + gender | shapeParams | `ShapeSelector.ts` | ❌ 미구현 |
-| 의류 스케일링 | shapeParams + garmentMesh | 스케일된 mesh | `GarmentWarper.ts` | ⚠️ TPS만 구현 |
-| 본 바인딩 | rigged_avatar.glb + garment GLB | SkinnedMesh | `BodyMeshManager.ts` | ⚠️ GLB 로딩만 |
+| GLB 로드 | masked-rigged GLB URL | SkinnedMesh + Skeleton | `GarmentLoader.ts` | 구현 예정 |
+| 포즈 매핑 | MediaPipe landmarks | UniRig 52-joint 쿼터니언 | `PoseMapper.ts` | 구현 중 |
+| 본 업데이트 | 쿼터니언 배열 | Three.js bone rotation | `BodyTracker.ts` | 구현 중 |
 
 ---
 
@@ -1535,48 +1182,39 @@ class DepthCalibrator {
 
 ---
 
-## 7. Three.js 본 리깅 통합 (MHR 126본)
+## 7. Three.js 본 리깅 통합 (UniRig 52-joint)
 
-### 7.1 MHR 스켈레톤 구조
+### 7.1 UniRig 스켈레톤 구조
 
-SAM3DBody에서 생성한 `rigged_avatar.glb`는 MHR(MetaHuman Rig) 126본 스켈레톤을 사용한다. 주요 본 68개(구동 대상) + twist 본 44개(부모 보간) + face 본 14개(향후 확장)로 구성된다. `@pixiv/three-vrm`은 사용하지 않으며, Three.js 표준 `GLTFLoader`로 직접 로드한다.
+Colab 파이프라인(External VTON → Trellis.2 → UniRig → Masking AI)에서 자동 리깅된 masked-rigged GLB는 UniRig 52-joint 스켈레톤을 사용한다. `@pixiv/three-vrm`은 사용하지 않으며, Three.js 표준 `GLTFLoader`로 직접 로드한다.
 
 ```
 root (루트)
-├── c_spine0
-│   ├── c_spine1
-│   │   ├── c_spine2
-│   │   │   └── c_spine3
-│   │   │       ├── c_head
-│   │   │       ├── l_clavicle
-│   │   │       │   └── l_uparm
-│   │   │       │       ├── l_uparm_twist_01  (twist 보간)
-│   │   │       │       └── l_lowarm
-│   │   │       │           ├── l_lowarm_twist_01  (twist 보간)
-│   │   │       │           └── l_wrist
-│   │   │       └── r_clavicle
-│   │   │           └── r_uparm
-│   │   │               ├── r_uparm_twist_01  (twist 보간)
-│   │   │               └── r_lowarm
-│   │   │                   ├── r_lowarm_twist_01  (twist 보간)
-│   │   │                   └── r_wrist
-├── l_upleg
-│   ├── l_upleg_twist_01  (twist 보간)
-│   └── l_lowleg
-│       └── l_foot
-│           └── l_toes
-└── r_upleg
-    ├── r_upleg_twist_01  (twist 보간)
-    └── r_lowleg
-        └── r_foot
-            └── r_toes
+├── spine_01
+│   ├── spine_02
+│   │   ├── spine_03
+│   │   │   ├── head
+│   │   │   ├── l_shoulder
+│   │   │   │   └── l_elbow
+│   │   │   │       └── l_wrist
+│   │   │   │           └── l_hand
+│   │   │   └── r_shoulder
+│   │   │       └── r_elbow
+│   │   │           └── r_wrist
+│   │   │               └── r_hand
+├── l_hip
+│   └── l_knee
+│       └── l_ankle
+│           └── l_foot
+└── r_hip
+    └── r_knee
+        └── r_ankle
+            └── r_foot
 ```
 
-> **twist 본 (44개)**: `l_uparm_twist_01`, `l_lowarm_twist_01`, `l_upleg_twist_01`, `c_spine0_twist` 등. 부모 본의 회전을 보간(slerp 0.5)하여 팔/다리/몸통 회전 시 mesh 꼬임을 방지한다.
->
-> **face 본 (14개)**: `c_jaw`, `l_eye`, `r_eye`, `l_brow_*`, `r_brow_*` 등. 현재 구동 대상 아님, 향후 표정 연동 확장용으로 유지한다.
+> **UniRig 52-joint**: UniRig 자동 리깅 파이프라인에서 생성된 스켈레톤으로, 의류 메쉬에 최적화된 joint 배치를 제공한다. 정확한 joint 이름과 계층은 UniRig 출력에 따라 달라질 수 있으며, PoseMapper의 매핑 테이블에서 런타임에 대응한다.
 
-### 7.2 MHR 모델 로드 및 본 업데이트
+### 7.2 masked-rigged GLB 로드 및 본 업데이트
 
 ```typescript
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader';
@@ -1585,48 +1223,42 @@ import * as THREE from 'three';
 // GLB 모델 로드 (VRMLoaderPlugin 미사용)
 const loader = new GLTFLoader();
 
-// MHR 아바타 경로: assets/optimized/rigged_avatar.glb
-const gltf = await loader.loadAsync('assets/optimized/rigged_avatar.glb');
-const avatarScene = gltf.scene;
-
-// rigged_avatar는 visible=false로 설정 (오클루전 전용 또는 weight transfer 소스)
-avatarScene.visible = false;
+// masked-rigged GLB 경로: assets/garments/{variant_id}.glb (UniRig 52-joint)
+const gltf = await loader.loadAsync(`assets/garments/${variantId}.glb`);
+const garmentScene = gltf.scene;
 
 // 스켈레톤 추출
 let skeleton: THREE.Skeleton | null = null;
-avatarScene.traverse((child) => {
+garmentScene.traverse((child) => {
   if ((child as THREE.SkinnedMesh).isSkinnedMesh) {
     skeleton = (child as THREE.SkinnedMesh).skeleton;
   }
 });
 
-// PoseMapper 출력 → MHR 본 이름 매핑 테이블
-const POSE_TO_MHR_BONE: Record<string, string> = {
+// PoseMapper 출력 → UniRig 52-joint 본 이름 매핑 테이블
+const POSE_TO_UNIRIG_JOINT: Record<string, string> = {
   // ── 주요 구동 본 ──
   Hips:          'root',
-  Spine:         'c_spine0',
-  Chest:         'c_spine2',
-  Neck:          'c_spine3',
-  Head:          'c_head',
-  LeftUpperArm:  'l_uparm',
-  LeftLowerArm:  'l_lowarm',
+  Spine:         'spine_01',
+  Chest:         'spine_02',
+  Neck:          'spine_03',
+  Head:          'head',
+  LeftUpperArm:  'l_shoulder',
+  LeftLowerArm:  'l_elbow',
   LeftHand:      'l_wrist',        // P1 확장
-  RightUpperArm: 'r_uparm',
-  RightLowerArm: 'r_lowarm',
+  RightUpperArm: 'r_shoulder',
+  RightLowerArm: 'r_elbow',
   RightHand:     'r_wrist',        // P1 확장
-  LeftUpperLeg:  'l_upleg',
-  LeftLowerLeg:  'l_lowleg',
-  LeftFoot:      'l_foot',         // P2 확장
-  RightUpperLeg: 'r_upleg',
-  RightLowerLeg: 'r_lowleg',
-  RightFoot:     'r_foot',         // P2 확장
-  // ── clavicle (P1 확장) ──
-  // LeftClavicle:  'l_clavicle',
-  // RightClavicle: 'r_clavicle',
+  LeftUpperLeg:  'l_hip',
+  LeftLowerLeg:  'l_knee',
+  LeftFoot:      'l_ankle',        // P2 확장
+  RightUpperLeg: 'r_hip',
+  RightLowerLeg: 'r_knee',
+  RightFoot:     'r_ankle',        // P2 확장
 };
 
-// MHR 스켈레톤 본 업데이트
-function updateMHRBones(
+// UniRig 스켈레톤 본 업데이트
+function updateUniRigBones(
   skeleton: THREE.Skeleton,
   poseRig: PoseRigResult
 ): void {
@@ -1636,11 +1268,11 @@ function updateMHRBones(
     boneIndex.set(bone.name, bone);
   }
 
-  for (const [poseName, mhrBoneName] of Object.entries(POSE_TO_MHR_BONE)) {
+  for (const [poseName, unirigJointName] of Object.entries(POSE_TO_UNIRIG_JOINT)) {
     const rigData = poseRig[poseName as keyof PoseRigResult];
     if (!rigData) continue;
 
-    const bone = boneIndex.get(mhrBoneName);
+    const bone = boneIndex.get(unirigJointName);
     if (!bone) continue;
 
     // 쿼터니언 회전 적용
@@ -1650,71 +1282,16 @@ function updateMHRBones(
     }
 
     // 위치 적용 (root 본만)
-    if ('position' in rigData && mhrBoneName === 'root') {
+    if ('position' in rigData && unirigJointName === 'root') {
       const { x, y, z } = rigData.position;
       bone.position.set(x, y, z);
     }
   }
-
-  // twist 본 보간: 부모 본의 회전을 slerp(0.5)로 보간
-  updateTwistBones(skeleton, boneIndex);
 }
 
-// twist 본 보간 (부모 본 → twist 본 slerp)
-function updateTwistBones(
-  skeleton: THREE.Skeleton,
-  boneIndex: Map<string, THREE.Bone>
-): void {
-  const TWIST_PAIRS: [string, string][] = [
-    ['l_uparm',  'l_uparm_twist_01'],
-    ['r_uparm',  'r_uparm_twist_01'],
-    ['l_lowarm', 'l_lowarm_twist_01'],
-    ['r_lowarm', 'r_lowarm_twist_01'],
-    ['l_upleg',  'l_upleg_twist_01'],
-    ['r_upleg',  'r_upleg_twist_01'],
-    // ... 추가 twist 본은 동일 패턴
-  ];
-
-  const identity = new THREE.Quaternion();
-
-  for (const [parentName, twistName] of TWIST_PAIRS) {
-    const parent = boneIndex.get(parentName);
-    const twist = boneIndex.get(twistName);
-    if (!parent || !twist) continue;
-
-    // identity와 부모 회전의 중간값(slerp 0.5)으로 보간
-    twist.quaternion.copy(identity).slerp(parent.quaternion, 0.5);
-  }
-}
 ```
 
-### 7.3 Weight Transfer (POLYINTERP_NEAREST)
-
-의류 GLB 에셋은 `rigged_avatar.glb`의 MHR 126본 스켈레톤으로부터 weight transfer를 받아 리깅된다. Blender에서 `POLYINTERP_NEAREST` 방식으로 사전 바인딩하며, 런타임에서는 이미 바인딩된 의류 SkinnedMesh를 로드하여 동일한 스켈레톤에 연결한다.
-
-```typescript
-// 의류 GLB 로드 후 rigged_avatar 스켈레톤에 바인딩
-async function loadGarmentWithSkeleton(
-  garmentPath: string,
-  avatarSkeleton: THREE.Skeleton
-): Promise<THREE.SkinnedMesh[]> {
-  const gltf = await loader.loadAsync(garmentPath);
-  const meshes: THREE.SkinnedMesh[] = [];
-
-  gltf.scene.traverse((child) => {
-    if ((child as THREE.SkinnedMesh).isSkinnedMesh) {
-      const mesh = child as THREE.SkinnedMesh;
-      // 의류 mesh의 skeleton을 avatar skeleton으로 교체
-      mesh.skeleton = avatarSkeleton;
-      meshes.push(mesh);
-    }
-  });
-
-  return meshes;
-}
-```
-
-> **사전 바인딩 원칙**: 의류 GLB는 Blender에서 `rigged_avatar.glb`의 Armature를 기준으로 `POLYINTERP_NEAREST` weight transfer 후 export된다. 런타임에서는 별도 weight 계산 없이 skeleton 참조만 교체한다.
+> **사전 리깅 원칙**: 의류 GLB는 Colab에서 UniRig에 의해 자동 리깅된다. 런타임에서는 별도 리깅/weight 계산 없이 GLB 내장 skeleton의 bone rotation만 업데이트한다.
 
 ---
 
@@ -1758,5 +1335,5 @@ async function loadGarmentWithSkeleton(
 |---------|------|----------|
 | **Wawa Sensei VTuber Tutorial** | MediaPipe + Kalidokit 풀스택 튜토리얼 | 초기 설계 참고용. Kalidokit은 PoseMapper로 대체됨 |
 | Kalidokit 공식 데모 | MediaPipe v1 → 본 매핑 데모 | 쿼터니언 계산 로직 참고. v2 비호환으로 직접 솔버(PoseMapper) 채택 |
-| SAM3DBody | MHR 126본 리깅 아바타 생성 도구 | `rigged_avatar.glb` 생성, shape_params 기반 체형 변형 |
-| Three.js SkinnedMesh 예제 | GLTFLoader + Skeleton API | MHR GLB 로드 + 본 구동 참고 |
+| UniRig | 자동 리깅 파이프라인 | Colab에서 의류 3D 모델에 52-joint 스켈레톤 자동 리깅 |
+| Three.js SkinnedMesh 예제 | GLTFLoader + Skeleton API | UniRig GLB 로드 + 본 구동 참고 |

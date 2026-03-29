@@ -1,7 +1,7 @@
 # WebAR 가상 시착 서비스 최종 기획서
 
-> **문서 버전**: 1.1
-> **작성일**: 2026-03-05 (갱신: 2026-03-11)
+> **문서 버전**: 2.0
+> **작성일**: 2026-03-05 (갱신: 2026-03-27)
 > **프로젝트명**: WebAR 기반 가상 의류 시착 웹 애플리케이션
 > **개발 기간**: 2026.02.19 ~ 2026.04.03 (약 6주)
 > **팀 규모**: 6명
@@ -76,7 +76,6 @@ v1(매장 미러)은 NVIDIA GPU가 장착된 전용 디바이스를 전제로 �
 |------|------|--------|---------|-------|
 | 카탈로그 조회 | O | O | O | O |
 | 피팅 세션 생성/조회 | 본인 | 익명/자기브랜드 통계 | 전체(운영 목적) | 전체 |
-| 신체 측정/핏 평가 저장 | 본인(옵트인) | - | - | - |
 | 즐겨찾기 | 본인 | - | - | - |
 | 브랜드 생성/삭제 | - | - | - | O |
 | 의류/이미지/변형 CRUD | - | 자기 브랜드 | O | O |
@@ -91,10 +90,8 @@ v1(매장 미러)은 NVIDIA GPU가 장착된 전용 디바이스를 전제로 �
 |------|-------------|-----------|
 | 카탈로그 조회 | O | O |
 | 가상 시착 (1회성) | O (사용자 이력 저장 불가, 익명 운영 세션 로그만 내부 기록 가능) | O |
-| 신체 측정 결과 저장 | X | O (옵트인) |
-| 핏 평가 이력 조회 | X | O |
+| 피팅 세션 이력 조회 | X | O |
 | 즐겨찾기 | X | O |
-| 사이즈 추천 이력 | X | O |
 
 > 비회원도 핵심 경험(시착)은 제공하되, 데이터 저장/이력 기능은 로그인 유도.
 
@@ -104,28 +101,30 @@ v1(매장 미러)은 NVIDIA GPU가 장착된 전용 디바이스를 전제로 �
 
 ### 3.1 포함 범위
 
-- 실시간 바디 트래킹 (웹캠 기반 33개 키포인트 추적)
-- 3D 의류 가상 시착 (카메라 피드 위 3D 오버레이)
+- 실시간 바디 트래킹 (웹캠 기반 33개 키포인트 추적, MediaPipe Pose)
+- 3D 의류 가상 시착 (카메라 피드 위 마스킹된 GLB 오버레이)
+- 에셋 생성 파이프라인 (VTON → Trellis.2 → UniRig → Masking AI)
 - 의류 카탈로그 (카테고리별 의류 목록, 검색, 페이지네이션)
-- 에셋 관리 (사전 제작된 3D 에셋 업로드/연결 및 검수)
+- 에셋 관리 (파이프라인으로 생성된 3D 에셋 연결 및 검수)
 - 사용자 관리 (회원가입, 로그인, 역할 기반 권한)
 - 관리 대시보드 (카탈로그 CRUD, 통계, 모니터링)
-- 핏 기반 사이즈 추천 (신체 치수 vs 의류 치수 비교)
-- 실시간 사이즈 매칭 (추천 사이즈/accuracy_grade 오버레이, Size Matching Algorithm 기반)
 
 ### 3.2 미포함 범위
 
 - 결제 시스템
 - 재고 관리
 - 배송 추적 (외부 쇼핑몰 시스템 연동)
-- 개인 사용자의 의류 사진 업로드 기반 3D 생성/시착 (`generate-3d`, Post-Launch 실험 범위)
-- 전신 사진 업로드 기반 2D 착장 이미지 생성 기능 (`IMAGE_PIPELINE.md` 실험 범위)
-- SDK 모듈화 및 오프라인 지원 (P0 — E-VER은 SDK로 재정의됨, 외부 쇼핑몰 임베드 형태)
+- 신체 측정 API / 핏 기반 사이즈 추천 / 실시간 핏 평가 API (MVP 범위 외, 후속 확장). body_measurements, fit_evaluations ORM은 활성이나 전용 라우터 미구현
+- 개인 사용자의 의류 사진 업로드 기반 실시간 3D 생성/시착 (Post-Launch 실험 범위)
+- SDK 모듈화 및 오프라인 지원 (Post-Launch)
 
 ### 3.3 연동 대상
 
 - 온라인 의류 쇼핑몰 (REST API 연동)
-- 3D 에셋 제작 도구 (Blender, CLO3D 등에서 glTF 내보내기)
+- 외부 VTON 서비스 (dressed full-body 이미지 생성)
+- Trellis.2 Image-to-3D 서비스 (GLB 생성)
+- UniRig 자동 리깅 서비스 (52-joint 스켈레톤)
+- Masking AI 서비스 (상의 외 영역 투명 처리)
 
 ---
 
@@ -167,23 +166,21 @@ v1(매장 미러)은 NVIDIA GPU가 장착된 전용 디바이스를 전제로 �
 |------|------|
 | **ID** | FR-002 |
 | **우선순위** | 필수 (P0) |
-| **설명** | 3D 의류 모델을 사용자 실시간 영상 위에 실제로 입은 것처럼 보이도록 합성한다 |
+| **설명** | 사전 생성된 리깅+마스킹 완료 3D 의류 GLB를 사용자 실시간 영상 위에 오버레이하여 가상 시착을 제공한다 |
 
 **세부 요구사항**:
 
 | ID | 요구사항 | 수용 기준 |
 |----|---------|----------|
-| FR-002-01 | 의류 3D 모델을 MHR 126본에 리깅하여 AR 오버레이한다 | PoseMapper → MHR 스켈레톤에 SkinnedMesh 부착, 아바타는 비표시(visible=false) |
+| FR-002-01 | 리깅된 의류 GLB(UniRig 52-joint 스켈레톤)를 로드하여 AR 오버레이한다 | PoseMapper → UniRig 52-joint 스켈레톤에 SkinnedMesh 부착, 상의 외 영역은 Masking AI에 의해 투명 처리 완료 |
 | FR-002-02 | 사용자 포즈 변경 시 의류가 실시간으로 추종한다 | 포즈 변경 후 1프레임 이내 반영 |
 | FR-002-03 | 의류 변형은 SkinnedMesh 본 바인딩(P0) + Normal Map Animation(P0.5) + 런타임 물리 LBS+Spring(P0)으로 구현한다 | P0은 포즈 추종 기반 + LBS+Spring 보정, P0.5는 LBS 한계(Candy-Wrapper, 주름 부재) 보완 텍스처 디테일. P2(VAT)는 옵션. 저사양 폴백 시 P0 단독 허용 |
 | FR-002-04 | 카메라 피드 위에 3D 의류를 합성하여 표시한다 | 목표는 AR 공간 연출이 아니라 실시간 영상에서 실제 착용처럼 보이는 시각적 사실성 확보 |
-| FR-002-05 | Two-Phase Hybrid Fitting으로 의류를 조정한다 | Phase 1: 즉시 비전 측정 → 사이즈 매칭(S~3XL). Phase 2(선택): SAM3DBody 전신 사진 → 개인화 체형 보강. 정적 바디 프리셋 12종은 SAM3DBody로 대체한다. |
-| FR-002-06 | 상의+하의 동시 시착을 지원한다 | Stage B/Stretch 범위. Launch 공식 보장은 1벌이며, 최대 2개 의류 동시 렌더링은 후속 최적화 목표로 둔다 |
-| FR-002-07 | 사이즈(S~3XL)를 실시간으로 전환하여 시착한다 | 사용자가 사이즈 선택 시 해당 사이즈 독립 GLB 로드 및 표시 |
-| FR-002-08 | 실시간 사이즈 매칭 결과(추천 사이즈, accuracy_grade)를 사이드바에 오버레이한다 | 사이즈 매칭 UI가 3D 씬 위에 오버레이, 1초 간격 갱신. Size Matching Algorithm 기반 |
-| FR-002-09 | 백그라운드에서 주기적으로 신체 재측정하여 품질을 점진적으로 향상시킨다 | 최초 측정 후 5초 간격(품질 좋음일 때만) 재측정, 내부 `confidence_score` 상한 0.99, UI 표시값 최대 99% |
-| FR-002-10 | 다중 인원 상태(감지 수, 잠금 여부)를 시착 화면에 표시한다 | 기준 사용자 외 감지 시 "다른 사람이 화면에 보입니다" 경고 |
-| FR-002-11 | 추정된 조명 방향에 맞춰 3D 의류 렌더링 조명을 매칭한다 | **P0**: 고정 AmbientLight + DirectionalLight + MediaPipe segmentationMask 기반 기초 가림(Depth/Occlusion). **P1**: LightEstimator Luma 분석 → AmbientLight 강도 조절 + 방향 추정 → DirectionalLight 매칭 + Depth 합성 가림. Gate Beta = P1 구현 순서 |
+| FR-002-05 | 에셋 파이프라인은 VTON → Trellis.2 → UniRig → Masking AI 단일 선형 흐름으로 처리한다 | 외부 VTON 서비스 → Trellis.2 Image-to-3D → UniRig 자동 리깅(52-joint) → Masking AI(상의 외 투명 처리) → 최종 GLB 서빙. body_presets는 택소노미 프리셋(성별/체형 분류)으로 활성 유지 |
+| FR-002-06 | 상의 단일 시착을 Launch 공식 범위로 한다 | Launch 공식 보장은 상의 1벌이며, 상의+하의 동시 시착은 후속 확장 목표로 둔다 |
+| FR-002-07 | 사이즈를 선택하여 시착한다 | 사용자가 사이즈 선택 시 해당 사이즈의 마스킹 완료 GLB 로드 및 표시 |
+| FR-002-08 | 다중 인원 상태(감지 수, 잠금 여부)를 시착 화면에 표시한다 | 기준 사용자 외 감지 시 "다른 사람이 화면에 보입니다" 경고 |
+| FR-002-09 | 추정된 조명 방향에 맞춰 3D 의류 렌더링 조명을 매칭한다 | **P0**: 고정 AmbientLight + DirectionalLight + MediaPipe segmentationMask 기반 기초 가림(Depth/Occlusion). **P1**: LightEstimator Luma 분석 → AmbientLight 강도 조절 + 방향 추정 → DirectionalLight 매칭 + Depth 합성 가림. Gate Beta = P1 구현 순서 |
 
 ---
 
@@ -208,13 +205,13 @@ v1(매장 미러)은 NVIDIA GPU가 장착된 전용 디바이스를 전제로 �
 
 ---
 
-### FR-004: 상품 등록 및 에셋 관리
+### FR-004: 상품 등록 및 에셋 파이프라인
 
 | 항목 | 내용 |
 |------|------|
 | **ID** | FR-004 |
 | **우선순위** | 필수 (P1) |
-| **설명** | 업체가 상품을 등록하고, 사전 제작되거나 내부 생성된 3D 에셋을 연결/관리한다 |
+| **설명** | 업체가 상품을 등록하고, VTON → Trellis.2 → UniRig → Masking AI 선형 파이프라인을 통해 시착용 3D 에셋을 생성/관리한다 |
 
 **세부 요구사항**:
 
@@ -223,13 +220,15 @@ v1(매장 미러)은 NVIDIA GPU가 장착된 전용 디바이스를 전제로 �
 | FR-004-01 | 업체가 상품 기본 정보를 등록한다 | 이름, 카테고리, 소재, 핏, 브랜드 입력 |
 | FR-004-02 | 업체가 상품 이미지를 다중 업로드한다 | **정면(front) 필수 / 후면(back) 선택**, 디테일(detail) 선택, 최대 20장. 사람 착용샷은 제외하고 단일 의류 사진만 허용 |
 | FR-004-03 | 업체가 사이즈별 실측 치수를 입력한다 | 어깨너비/가슴단면/총장/허리/힙/소매/인심/밑위, 카테고리별 필수 항목 구분 |
-| FR-004-04 | 업로드된 이미지 기반으로 3D 모델을 자동 생성한다 | Image-to-3D API 호출, 비동기 처리, 상태 추적 (`pending` → `processing` → `ready`/`failed`). `processing` 내부에서는 T-Pose 정규화, TRELLIS.2 생성, 리깅, 최적화가 순차 수행될 수 있다 |
-| FR-004-05 | 생성된 3D 모델을 후처리하여 최적화한다 | Blender 리토폴로지 + gltf-transform Draco 압축 |
-| FR-004-06 | 최종 3D 에셋을 상품에 연결한다 | model_url 설정, 시착 화면에서 로드 가능 |
-| FR-004-07 | 카메라 없이도 3D 모델 뷰어로 상품을 확인한다 | 마네킹 뷰, 360도 회전 |
-| FR-004-08 | 의류 이미지(앞/뒤) + 실측 치수를 에셋 검수 기준으로 유지한다 | Launch에서는 이미지/실측 치수를 사전 제작 에셋의 품질 검수 기준으로 사용한다. 자동 `generate-3d` 경로는 Post-Launch 승격 후보로 별도 관리 |
+| FR-004-04 | 외부 VTON 서비스가 의류 착장 전신 이미지를 생성한다 | 업로드된 의류 이미지를 서버 고정 모델과 조합해 dressed full-body 이미지를 획득한다. 카탈로그 파이프라인은 `pipeline_jobs`의 `pending → processing → completed/failed`와 `garments.asset_status`의 내부 8단계를 함께 사용한다 |
+| FR-004-05 | Trellis.2가 VTON 출력 이미지를 3D GLB로 변환한다 | Trellis.2 Image-to-3D 변환, GLB with PBR 출력 |
+| FR-004-06 | UniRig가 생성된 GLB를 자동 리깅한다 | UniRig 52-joint 스켈레톤 자동 리깅, 포즈 추종 가능한 SkinnedMesh GLB 출력 |
+| FR-004-07 | Masking AI가 리깅된 GLB에서 상의 외 영역을 투명 처리한다 | 상의(upper clothing) 외 바디/하의/배경을 알파 투명 처리, WebAR 오버레이에 적합한 최종 GLB 출력 |
+| FR-004-08 | 최종 마스킹된 GLB를 상품에 연결한다 | model_url 설정, 시착 화면에서 로드 가능 |
+| FR-004-09 | 카메라 없이도 3D 모델 뷰어로 상품을 확인한다 | 마네킹 뷰, 360도 회전 |
+| FR-004-10 | gltf-transform으로 최종 GLB를 최적화한다 | Draco 압축 + KTX2 텍스처 + 최적화 |
 
-> **Launch 경계**: 카탈로그용 의류는 Launch 전에 `상품 + 이미지 + 3D 에셋`을 사전 등록한다. 개인 사용자의 의류 사진 업로드 기반 `generate-3d`는 Launch 범위에서 제외하며, 안정 GPU gateway와 async job/status 인프라 확보 후 승격한다.
+> **Launch 경계**: 카탈로그용 의류는 VTON → Trellis.2 → UniRig → Masking AI 파이프라인으로 사전 생성하여 등록한다. 파이프라인은 내부 운영 경로이며, 개인 사용자 직접 업로드 기반 실시간 생성은 Launch 범위에서 제외한다.
 
 ---
 
@@ -281,8 +280,8 @@ v1(매장 미러)은 NVIDIA GPU가 장착된 전용 디바이스를 전제로 �
 | 항목 | 내용 |
 |------|------|
 | **ID** | FR-007 |
-| **우선순위** | 중요 (P1) |
-| **설명** | 신체 측정(포즈 기반 + depth 가능 시 보강) 결과와 의류 실측 치수를 비교하여 Size Matching Algorithm으로 최적 사이즈(S~3XL)를 추천한다 |
+| **우선순위** | 후순위 (P3) — MVP 범위 외 |
+| **설명** | 신체 측정 결과와 의류 실측 치수를 비교하여 최적 사이즈를 추천한다. 신체 측정/핏 평가와 함께 후속 확장으로 분류 |
 
 **세부 요구사항**:
 
@@ -301,11 +300,10 @@ v1(매장 미러)은 NVIDIA GPU가 장착된 전용 디바이스를 전제로 �
 | 항목 | 내용 |
 |------|------|
 | **ID** | FR-008 |
-| **우선순위** | 선택 (P2) |
-| **설명** | Depth Anything V2 Metric Depth(가능 시)를 사용해 신체 측정 정확도를 보강한다. 미지원/불안정 환경에서는 자동 측정을 `silhouette_bmi`/`keypoint`로 하향하고, 추천은 `structured user_input baseline`으로 유지한다 |
+| **우선순위** | 후순위 (P3) — MVP 범위 외 |
+| **설명** | Depth Anything V2를 사용한 신체 측정 정확도 보강. 신체 측정/핏 평가 기능과 함께 후속 확장으로 분류 |
 
-> **우선순위 변경**: P1 → P2. Depth Anything V2 ONNX 웹 통합의 기술적 복잡도(100MB 모델, WebGPU/WebGL 폴백, focal length 미확보)를 고려하여 MVP 이후로 연기한다.
-> 자동 측정은 `silhouette_bmi -> keypoint` 순으로 하향하고, 자동 측정이 불가능하면 `structured user_input baseline`으로 추천을 유지한다.
+> **우선순위 변경**: P2 → P3. 새로운 파이프라인 아키텍처(VTON→Trellis→UniRig→Masking)에서는 신체 측정이 MVP 핵심 경로에 포함되지 않으므로 후속 확장으로 분류한다.
 
 **세부 요구사항**:
 
@@ -324,7 +322,7 @@ v1(매장 미러)은 NVIDIA GPU가 장착된 전용 디바이스를 전제로 �
 | 항목 | 내용 |
 |------|------|
 | **ID** | FR-009 |
-| **우선순위** | 후순위 (P3) — FitEvaluation 적합도% 시스템은 폐기, Size Matching Algorithm으로 대체 |
+| **우선순위** | 후순위 (P3) — FitEvaluation 적합도% 시스템은 폐기, Size Matching Algorithm으로 대체. fit_evaluations ORM은 활성이나 전용 API 라우터 미구현 |
 | **설명** | 신체 치수(측정 방식: `silhouette_depth`/`silhouette_bmi`/`keypoint`/`user_input`)와 의류 실측 치수를 실시간으로 비교하여 핏 적합도를 평가한다 |
 
 > FitType 3-variant(slim/regular/oversize) 기반 적합도% 평가 시스템은 폐기되었다. 대신 4부위 가중 사이즈 매칭 알고리즘(어깨 0.35, 가슴 0.35, 소매 0.15, 총장 0.15)으로 최적 사이즈(S~3XL)를 추천하고 confidence를 산출한다.
@@ -473,7 +471,7 @@ v1(매장 미러)은 NVIDIA GPU가 장착된 전용 디바이스를 전제로 �
 | ID | 요구사항 | 목표 | 비고 |
 |----|---------|------|------|
 | NFR-006-01 | 카메라 데이터 | 카메라 영상 서버 전송 금지 | 모든 추론은 클라이언트 내에서 수행 |
-| NFR-006-02 | 신체 치수/핏 평가 저장 | 사용자 명시적 동의(옵트인) 기반 | 미동의 시 서버 저장 금지(로컬 처리/표시만) |
+| NFR-006-02 | 피팅 세션 데이터 저장 | 사용자 명시적 동의(옵트인) 기반 | 미동의 시 서버 저장 금지(로컬 처리/표시만) |
 | NFR-006-03 | 스크린샷 저장 | 기본 비활성화 + 저장 시 비공개 저장소 사용 | 단기 서명 URL 또는 인증 필요 다운로드 |
 | NFR-006-04 | 보관 기간/삭제 | 보관 기간 정의 + 사용자 삭제 요청 처리 | 탈퇴/삭제 요청 시 관련 데이터 삭제 또는 익명화 |
 | NFR-006-05 | 로그/모니터링 PII | 민감정보 마스킹 | 신체치수/토큰/키 등 로그 금지 또는 마스킹 |
@@ -541,9 +539,8 @@ v1(매장 미러)은 NVIDIA GPU가 장착된 전용 디바이스를 전제로 �
 3. 카메라 권한을 허용한다 (최초 1회)
 4. 시착 화면에서 웹캠 피드 위에 3D 의류가 오버레이된다
 5. 사용자 움직임에 따라 의류가 실시간으로 추종한다
-6. 사이즈/색상을 변경하며 비교한다 (per-size 독립 GLB 로드)
-7. 사이즈 매칭 결과(추천 사이즈, accuracy_grade)를 확인한다 (Size Matching Algorithm 기반)
-8. 즐겨찾기에 추가하거나 쇼핑몰 상세 페이지로 이동한다
+6. 사이즈/색상을 변경하며 비교한다 (사이즈별 마스킹 GLB 로드)
+7. 즐겨찾기에 추가하거나 쇼핑몰 상세 페이지로 이동한다
 ```
 
 #### 시나리오 2: 업체 상품 등록 → 3D 에셋 생성
@@ -553,9 +550,13 @@ v1(매장 미러)은 NVIDIA GPU가 장착된 전용 디바이스를 전제로 �
 2. 상품 기본 정보(이름, 카테고리, 소재, 핏)를 입력한다
 3. 상품 이미지를 업로드한다 (정면 필수 / 후면 선택, 디테일 선택)
 4. 사이즈별 실측 치수를 입력한다
-5. 3D 모델 자동 생성을 요청한다 (T-Pose 정규화 → TRELLIS.2 Image-to-3D → 후처리)
-6. 생성 상태(`pending → processing → ready/failed`)를 모니터링한다
-7. 완료된 3D 에셋을 미리보기로 확인한다
+5. 3D 에셋 생성 파이프라인을 요청한다:
+   a. 외부 VTON 서비스 → dressed full-body 이미지 생성
+   b. Trellis.2 → Image-to-3D GLB 변환
+   c. UniRig → 52-joint 스켈레톤 자동 리깅
+   d. Masking AI → 상의 외 영역 투명 처리
+6. 생성 상태(`pipeline_jobs.public_status`, `garments.asset_status`)를 모니터링한다
+7. 완료된 마스킹 완료 GLB를 미리보기로 확인한다
 8. 상품을 게시한다
 ```
 
@@ -563,59 +564,63 @@ v1(매장 미러)은 NVIDIA GPU가 장착된 전용 디바이스를 전제로 �
 
 ```
 1. 사용자가 의류를 선택한다 → 피팅 세션 생성
-2. GLB 모델 다운로드 ← CDN/Nginx (Draco + KTX2 압축)
+2. 마스킹 완료 GLB 다운로드 ← CDN/Nginx (Draco + KTX2 압축, UniRig 52-joint 리깅)
 3. 카메라 스트림 시작 → MediaPipe Pose (WASM)
-4. 포즈 랜드마크 → 본 매핑 → 의류 메쉬 스키닝 + 렌더링 (30fps+)
-5. 신체 치수 측정 → 핏 평가 → UI 오버레이 갱신 (1초 간격)
+4. 포즈 랜드마크 → PoseMapper 본 매핑 → 의류 메쉬 스키닝 + 렌더링 (30fps+)
+5. Three.js가 카메라 피드 위에 투명 처리된 의류 GLB를 오버레이
 6. 세션 종료 → 소요 시간 기록
 ```
 
 #### 시나리오 3-1: 서비스 흐름 기준 핵심 파이프라인
 
-> **검토 기준**: 서비스 흐름은 아래 4단계로 본다. `PoseMapper`는 신체 측정 단계가 아니라, 측정/프리셋 선택 이후의 렌더링 단계에 속한다.
+> **검토 기준**: 서비스 흐름은 오프라인 에셋 생성과 런타임 시착의 2계층으로 본다.
 
 ```text
-1. 사용자 신체 측정
-   - MediaPipe Pose + PersonTracker + QualityGate
-   - BodyMeasurement 산출 (랜드마크 + 정면 실루엣)
-   - P2 확장: 측면 depth/전용 툴 기반 깊이 보강
+[오프라인] 에셋 생성 파이프라인 (VTON → Trellis.2 → UniRig → Masking AI)
+1. 외부 VTON 서비스
+   - 의류 이미지 입력 → dressed full-body 이미지 생성
 
-2. preset 선택 + body morph
-   - 측정치 기반 유사 preset 할당
-   - BodyShapeProfile / morph coefficient로 세부 body 조정
+2. Trellis.2 Image-to-3D
+   - VTON 출력 이미지 → 3D GLB with PBR 변환
 
-3. 의류 적용 + 포즈 반영
-   - GarmentAdjustment로 size/fit/ease allowance 반영
-   - PoseMapper로 포즈→본 회전 변환
-   - Three.js에서 body/garment를 실시간 영상 위에 합성
+3. UniRig 자동 리깅
+   - GLB → 52-joint 스켈레톤 자동 리깅 → 포즈 추종 가능 SkinnedMesh
 
-4. 핏 평가 + 세션 저장
-   - 추천 사이즈 + confidence + accuracy_grade 표시 (적합도%/핏 타입은 P3 연기)
-   - fitting session 및 측정 결과 저장
+4. Masking AI
+   - 리깅된 GLB에서 상의(upper clothing) 외 영역을 알파 투명 처리
+   - 최종 WebAR-ready GLB 출력 → CDN 서빙
+
+[런타임] WebAR 시착 세션
+1. 의류 선택 + 마스킹 완료 GLB 로드
+   - CDN에서 Draco+KTX2 압축된 마스킹 GLB 다운로드
+
+2. 포즈 추적 + 의류 오버레이
+   - MediaPipe Pose → PoseMapper → UniRig 52-joint 본 매핑
+   - Three.js가 카메라 피드 위에 투명 마스킹된 의류를 실시간 합성
+
+3. 세션 저장
+   - fitting session 기록
 ```
 
 > **설계 메모**:
-> - 1단계의 목표는 `정확한 신체 데이터 산출`
-> - 2단계의 목표는 `가장 가까운 기준 body 선택 + 연속 보정`
-> - 3단계의 목표는 `실시간 영상에서 실제 착용처럼 보이는 시각적 사실성`
-> - 4단계의 목표는 `사용자 피드백 제공 + 세션 기록`
+> - 오프라인 파이프라인의 목표는 `WebAR-ready 마스킹 리깅 GLB 사전 생성`
+> - 런타임의 목표는 `실시간 영상에서 실제 착용처럼 보이는 시각적 사실성`
 
 #### 시나리오 3-2: 3D 의류가 실제 영상에 입혀지는 방식
 
 ```text
 카메라 영상 = 배경 레이어
-body preset + body morph = 숨겨진 기준 바디 레이어
-garment mesh = body 스켈레톤에 바인딩된 의류 레이어
-PoseMapper = 사용자 포즈를 바디/의류 본 회전에 반영
-Three.js = 최종 3D 의류를 카메라 배경 위에 합성
+마스킹 완료 GLB = 상의만 보이는 투명 처리된 의류 레이어 (UniRig 52-joint 리깅)
+PoseMapper = 사용자 포즈를 의류 본 회전에 반영
+Three.js = 최종 투명 마스킹 의류를 카메라 배경 위에 합성
 ```
 
 > **핵심 메커니즘**:
 > 1. 카메라 영상은 실사 배경으로 유지된다.
-> 2. 사용자의 측정 결과로 가장 가까운 body preset을 고르고 body morph를 적용한다.
-> 3. 의류 GLB는 이 기준 바디와 같은 스켈레톤에 바인딩된다.
-> 4. PoseMapper가 사용자 포즈를 매 프레임 본 회전으로 변환한다.
-> 5. Three.js가 실사 배경 위에 body/garment 결과를 오버레이한다.
+> 2. 사전 생성된 마스킹 GLB(상의 외 투명)를 로드한다 -- 바디 프리셋/morph 불필요.
+> 3. 의류 GLB는 UniRig 52-joint 스켈레톤으로 리깅되어 있다.
+> 4. PoseMapper가 MediaPipe 키포인트를 매 프레임 52-joint 본 회전으로 변환한다.
+> 5. Three.js가 실사 배경 위에 투명 마스킹된 의류만 오버레이한다.
 
 > **Level 2에서 기대하는 사실성**:
 > - 정면/3-쿼터 시점의 상의 중심 캐주얼 룩에서는, **고사양 데스크톱 기준 거의 실사급에 근접한 라이브 피팅**을 목표로 한다.
@@ -695,34 +700,34 @@ Three.js = 최종 3D 의류를 카메라 배경 위에 합성
 
 ```
 ┌─────────────────────────────────────────────────────────────────────┐
-│                        브라우저 (Next.js + R3F)                        │
+│              [오프라인] 에셋 생성 파이프라인                           │
+│                                                                     │
+│  ┌──────────┐   ┌──────────┐   ┌──────────┐   ┌──────────────┐    │
+│  │ 외부VTON │──▶│Trellis.2 │──▶│ UniRig   │──▶│ Masking AI   │    │
+│  │ 서비스   │   │Image→3D  │   │ 52-joint │   │ 상의외 투명  │    │
+│  │(dressed  │   │ GLB+PBR  │   │ 자동리깅 │   │ 처리         │    │
+│  │ image)   │   │          │   │          │   │              │    │
+│  └──────────┘   └──────────┘   └──────────┘   └──────┬───────┘    │
+│                                                       │             │
+│                              gltf-transform 최적화 (Draco+KTX2)     │
+│                                                       │             │
+│                                                       ▼             │
+│                                              최종 마스킹 GLB        │
+│                                              → CDN 서빙             │
+└─────────────────────────────────────────────────────────────────────┘
+
+┌─────────────────────────────────────────────────────────────────────┐
+│                 [런타임] 브라우저 (Next.js + R3F)                     │
 │                                                                     │
 │  ── 렌더링 경로 (30-60Hz rAF) ──────────────────────────────────── │
 │  ┌──────────┐    ┌───────────┐    ┌───────────┐    ┌─────────────┐ │
 │  │ 웹캠     │───▶│ MediaPipe │───▶│ PoseMapper│───▶│ Three.js    │ │
-│  │ (Camera  │    │ Pose      │    │ 포즈→본   │    │ MHR 본 리깅│ │
-│  │  API)    │    │ Landmarker│    │ 매핑      │    │ + 렌더링    │ │
-│  └────┬─────┘    └─────┬─────┘    └───────────┘    └──────┬──────┘ │
-│       │                │                                   │        │
-│  ── 측정 경로 (1Hz) ──│──────────────────────────────────  │        │
-│       │                ▼                                   │        │
-│       │          ┌────────────────┐                        │        │
-│       │          │ PersonTracker  │ 실루엣 추출 + arm clip │        │
-│       │          │ QualityGate    │ 해상도/visibility 검증 │        │
-│       │          └───────┬────────┘                        │        │
-│       │                  ▼                                  │        │
-│       │    ┌──────────────────────┐                        │        │
-│       └───▶│ Body Measurer        │ 3-Path 측정 (11 치수) │        │
-│       │    │ + Depth (P2, 저주기) │                        │        │
-│       │    └────────┬─────────────┘                        │        │
-│       │             ▼                                       │        │
+│  │ (Camera  │    │ Pose      │    │ 포즈→본   │    │ 52-joint    │ │
+│  │  API)    │    │ Landmarker│    │ 매핑      │    │ 리깅+렌더링 │ │
+│  └──────────┘    └───────────┘    └───────────┘    └──────┬──────┘ │
+│                                                            │        │
 │  ┌──────────────────────────────────────────────────────┐  │        │
-│  │              Fit Evaluation Engine                    │  │        │
-│  │  사이즈 매칭 + confidence/accuracy_grade 산출 → UI 오버레이│◀─┘       │
-│  └──────────────────────────────────────────────────────┘           │
-│                                                                     │
-│  ┌──────────────────────────────────────────────────────┐          │
-│  │              Cloth Simulation Layer                   │          │
+│  │              Cloth Simulation Layer                   │  │        │
 │  │  P0: SkinnedMesh+LBS+Spring + P0.5: NormalMap + P2: VAT │       │
 │  └──────────────────────────────────────────────────────┘          │
 └────────────────────────────────────┬────────────────────────────────┘
@@ -739,7 +744,7 @@ Three.js = 최종 3D 의류를 카메라 배경 위에 합성
 │                                                                     │
 │  ┌──────────────────────┐    ┌──────────────────────┐              │
 │  │ Prometheus + Grafana │    │    에셋 스토리지      │              │
-│  │   (모니터링)         │    │  (glTF/GLB/KTX2)     │              │
+│  │   (모니터링)         │    │  (마스킹 GLB/KTX2)   │              │
 │  └──────────────────────┘    └──────────────────────┘              │
 └─────────────────────────────────────────────────────────────────────┘
 ```
@@ -749,19 +754,19 @@ Three.js = 최종 3D 의류를 카메라 배경 위에 합성
 | 영역 | 기술 | 라이선스 |
 |------|------|---------|
 | 3D 렌더링 | Three.js + react-three-fiber (R3F) | MIT |
-| 아바타 | MHR 126본 스켈레톤 (rigged_avatar.glb) + GLTFLoader 직접 로딩 | MIT (자체 구현) |
+| 의류 리깅 | UniRig 52-joint 스켈레톤 (자동 리깅된 GLB) + GLTFLoader 직접 로딩 | MIT |
 | Body Tracking | MediaPipe Pose Landmarker (MVP: Lite, P1: Lite+Heavy 캡처 전환) | Apache 2.0 |
-| 포즈→본 매핑 | PoseMapper (직접 구현, Tier B 쿼터니언 솔버) | 자체 |
+| 포즈→본 매핑 | PoseMapper (직접 구현, MediaPipe 33 키포인트 → UniRig 52-joint 쿼터니언 솔버) | 자체 |
 | 물리 엔진 | ~~Rapier.js~~ → P3 후속, MVP 미포함 | Apache 2.0 |
 | Cloth Simulation | SkinnedMesh 본 바인딩 (P0) + 런타임 물리 LBS+Spring (P0) + Normal Map Animation (P0.5) + VAT (P2) | - |
 | Depth Sensing (P2) | Depth Anything V2 Metric Depth + ONNX Runtime Web | Apache 2.0 |
 | 프론트엔드 | Next.js 15 + TypeScript + Zustand + TanStack Query + Tailwind CSS | MIT |
 | 백엔드 | Python 3.11+ / FastAPI / SQLAlchemy 2.0 + Alembic | MIT |
 | 데이터베이스 | PostgreSQL 16 + Redis 7 | PostgreSQL License / BSD-3 |
-| 에셋 전처리 | FLUX.2 Klein 9B T-Pose 정규화 + Qwen2.5-VL-3B VLM | 확인 필요 / Apache 2.0 |
-| 에셋 생성 (Post-Launch/internal) | TRELLIS.2 4B Image-to-3D (Google Colab + Gradio 또는 전용 GPU gateway) | MIT |
-| 텍스처 생성 | TRELLIS.2 direct PBR / 폴백: xatlas UV + ambientCG/FashionCLIP 또는 StableMaterials + 로고 프로젝션 | MIT / 확인 필요 |
-| 자동 리깅 | Proxy Body + Blender DATA_TRANSFER / KD-Tree 웨이트 전사 | - (자체 구현) |
+| VTON 서비스 | 외부 Virtual Try-On 서비스 (dressed full-body 이미지 생성) | 외부 서비스 |
+| 에셋 생성 | Trellis.2 Image-to-3D (GLB with PBR 출력) | MIT |
+| 자동 리깅 | UniRig (52-joint 스켈레톤 자동 리깅) | MIT |
+| 마스킹 | Masking AI (상의 외 영역 알파 투명 처리) | 자체 구현 |
 | 에셋 포맷 | glTF/GLB + Draco 압축 + KTX2 텍스처 | Apache 2.0 |
 | 인증 | JWT (PyJWT + passlib) | MIT |
 | 테스트 | Vitest + Playwright (FE) / pytest + pytest-bdd (BE) | MIT |
@@ -796,7 +801,7 @@ Three.js = 최종 3D 의류를 카메라 배경 위에 합성
 /                → Next.js 프론트엔드
 /api/v1/*        → FastAPI 백엔드 (리버스 프록시)
 /assets/*        → 에셋 정적 서빙 (GLB, 이미지)
-/admin/*         → 관리 대시보드 SPA
+/admin/*         → 관리 대시보드 웹 앱
 ```
 
 ---
@@ -805,51 +810,28 @@ Three.js = 최종 3D 의류를 카메라 배경 위에 합성
 
 ### 8.1 AR 바디 트래킹 파이프라인
 
-#### 파이프라인 구성 (병렬 2경로)
+#### 파이프라인 구성 (단일 렌더링 경로)
 
-> 렌더링 경로(30-60Hz rAF)와 측정 경로(1Hz)가 병렬 동작한다.
-> PersonTracker(실루엣 추출)와 QualityGate(품질 검증)는 측정 경로에 위치한다.
+> 런타임에서는 렌더링 경로(30-60Hz rAF)만 동작한다.
+> 신체 측정/핏 평가는 MVP 범위 외이며, 의류 GLB는 오프라인 파이프라인에서 사전 생성된다.
 
 ```
 웹캠 (Camera API)
   │
-  ├═══════════════════════════════════════════════════════════╗
-  │  ◀── 렌더링 경로 (30-60Hz rAF) ──▶                       ║
-  ▼                                                          ║
-MediaPipe Pose Landmarker (MVP: Lite)                        ║
-  │  33 키포인트 + 3D 좌표 + 월드 좌표                         ║
-  │  + segmentationMask (실루엣용)                            ║
-  ▼                                                          ║
-1-Euro Filter 적응형 스무딩                                   ║
-  │  속도 적응형 지터 제거                                     ║
-  ▼                                                          ║
-PoseMapper 포즈→본 매핑                                       ║
-  │  MHR 126본 쿼터니언 회전값                                  ║
-  ▼                                                          ║
-Three.js MHR 아바타 본 업데이트 + 의류 리깅                     ║
-  ▼                                                          ║
-R3F 렌더 (카메라 배경 + 3D 오버레이 + 핏 UI)                   ║
-                                                             ║
-  ◀── 측정 경로 (1Hz, 별도 타이머) ──▶                        ║
-  ┌──────────────────────────────────────────────────────┐   ║
-  │ PersonTracker: segmentationMask → 실루엣 너비 추출     │   ║
-  │ QualityGate: 해상도·visibility·마스크 커버리지 검증     │   ║
-  └────────────────────────┬─────────────────────────────┘   ║
-                           ▼                                  ║
-  Body Measurer (신체 치수 계산)                               ║
-    │  3-Path 측정 → 11개 신체 치수 (cm)                      ║
-    │  Path1: 실루엣+depth (premium ±1cm, P2)                ║
-    │  Path2: 실루엣+BMI (standard ±2cm, MVP)                ║
-    │  Path3: 키포인트 (estimate ±5cm, MVP)                  ║
-    ▼                                                        ║
-  Fit Evaluation Engine                                      ║
-    │  신체 치수 vs 의류 실측 치수 → 사이즈 매칭               ║
-    │  추천 사이즈 + confidence + accuracy_grade 산출          ║
-    └─────────────→ Zustand store ──→ 렌더링 경로에 반영 ═══╝
-  ┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄
-  [P2] Depth Anything V2 (1-5Hz, 저주기)
-    │  ONNX Runtime Web → depth map
-    └──→ Body Measurer에 depth 입력 (P2 활성화 시)
+  ▼
+MediaPipe Pose Landmarker (MVP: Lite)
+  │  33 키포인트 + 3D 좌표 + 월드 좌표
+  │  + segmentationMask (occlusion용)
+  ▼
+1-Euro Filter 적응형 스무딩
+  │  속도 적응형 지터 제거
+  ▼
+PoseMapper 포즈→본 매핑
+  │  UniRig 52-joint 쿼터니언 회전값
+  ▼
+Three.js 의류 GLB 본 업데이트 (마스킹 완료 GLB, 상의만 가시)
+  ▼
+R3F 렌더 (카메라 배경 + 투명 마스킹 의류 3D 오버레이)
 ```
 
 #### MediaPipe Pose Landmarker 모델 선택
@@ -908,39 +890,25 @@ R3F 렌더 (카메라 배경 + 3D 오버레이 + 핏 UI)                   ║
 | 카메라 프레임 캡처 | < 1ms | drawImage로 canvas에 복사 |
 | MediaPipe 추론 | < 12ms | GPU delegate 사용 시 |
 | 스무딩 필터 | < 0.5ms | 1-Euro Filter |
-| PoseMapper 매핑 | < 0.5ms | MHR 126본 쿼터니언 연산 (포즈 드라이브 본 중심) |
+| PoseMapper 매핑 | < 0.5ms | UniRig 52-joint 쿼터니언 연산 (포즈 드라이브 본 중심) |
 | 본 업데이트 + 렌더 | < 3ms | Three.js 씬 그래프 갱신 |
 | **렌더링 경로 합계** | **< 17ms** | **데스크톱 60fps 기준** |
 
-**측정 경로 (1Hz, 별도 타이머)**:
-
-| 단계 | 타겟 시간 | 비고 |
-|------|----------|------|
-| PersonTracker 실루엣 | < 0.5ms | segmentationMask 기반 |
-| QualityGate 검증 | < 0.1ms | 해상도 + visibility 체크 |
-| 신체 측정 계산 | < 1ms | 3-Path 측정 (11 치수) |
-| 핏 평가 계산 | < 0.5ms | 치수 비교 + 핏 분류 |
-| **측정 경로 합계** | **< 2.1ms** | **1Hz → 프레임 영향 미미** |
-
-**Depth 경로 (P2, 1-5Hz, 별도 스케줄)**:
-
-| 단계 | 타겟 시간 | 비고 |
-|------|----------|------|
-| Depth 추론 | < 40ms (WebGPU) / < 100ms (WebGL) | rAF와 분리, idle 타임 활용 |
+> **측정 경로 / Depth 경로**: 신체 측정 및 핏 평가는 MVP 범위 외이므로 런타임 측정 경로는 사용하지 않는다. 후속 확장 시 별도 타이머로 분리하여 렌더링 경로에 영향을 주지 않도록 설계한다.
 
 > **디바이스별 FPS 목표**: 데스크톱 50-60fps / 모바일 고성능 30-40fps / 모바일 중간 25-35fps
 
 ---
 
-### 8.2 PoseMapper 포즈→본 매핑 (Kalidokit 대체)
+### 8.2 PoseMapper 포즈→본 매핑
 
-PoseMapper는 MediaPipe Pose Landmarker v2의 33개 키포인트를 MHR 126본 회전값(쿼터니언)으로 직접 변환하는 자체 구현 모듈이다.
+PoseMapper는 MediaPipe Pose Landmarker v2의 33개 키포인트를 UniRig 52-joint 스켈레톤의 회전값(쿼터니언)으로 직접 변환하는 자체 구현 모듈이다.
 
 > **Kalidokit 폐기 경위**: Kalidokit은 구버전 `@mediapipe/pose` (v1 API) 기준 설계로, 본 프로젝트의 `@mediapipe/tasks-vision` (v2 API)와 호환 불가. PoC 결과 Tier A(어댑터) 탈락, **Tier B(직접 쿼터니언 솔버) 채택**.
 
-#### MHR 126본 포즈 드라이브 매핑
+#### UniRig 52-joint 포즈 드라이브 매핑
 
-> **MHR 126본 스켈레톤**(rigged_avatar.glb) 중 포즈 드라이브 대상 13본 + P1 확장 3본(UpperChest, LeftHand, RightHand) + P2 확장 2본(LeftFoot, RightFoot) = 총 18본.
+> **UniRig 52-joint 스켈레톤**에서 포즈 드라이브 대상 13본 + P1 확장 3본(UpperChest, LeftHand, RightHand) + P2 확장 2본(LeftFoot, RightFoot) = 총 18본.
 > 아래는 MVP 구현 완료 13본 (나머지 본은 LBS에 의해 자동 추종).
 
 | 본 이름 | 입력 키포인트 | 출력 | 설명 |
@@ -964,214 +932,43 @@ PoseMapper는 MediaPipe Pose Landmarker v2의 33개 키포인트를 MHR 126본 �
 
 ---
 
-### 8.3 MHR 아바타 및 바디 프리셋
+### 8.3 UniRig 52-joint 스켈레톤 및 에셋 생성 파이프라인
 
-#### MHR 126본 스켈레톤 채택 근거
+#### UniRig 52-joint 스켈레톤 채택 근거
 
-- **MHR(Meta Human Rig) 126본 직접 사용** — SAM3DBody GLB 네이밍, twist 본 44개 + face 본 14개 전체 유지
-- @pixiv/three-vrm 미사용 — GLTFLoader로 rigged_avatar.glb 직접 로딩
-- rigged_avatar.glb: 35.6MB, 19,455 vertices, 126 joints, 1 skin
-- visible=false로 GPU 비용 0, 126본 갱신 < 0.1ms/frame
+- **UniRig 52-joint 자동 리깅** -- VTON → Trellis.2에서 생성된 GLB를 UniRig가 자동으로 52-joint 스켈레톤에 리깅
+- 별도 바디 아바타(rigged_avatar.glb) 불필요 -- 의류 GLB 자체에 스켈레톤이 포함됨
+- Masking AI가 상의 외 영역을 투명 처리하므로 바디 메쉬 비표시(visible=false) 관리 불필요
+- GLTFLoader로 마스킹 완료 GLB를 직접 로딩
 - IndexedDB 캐시로 재방문 시 즉시 사용
-- 의류 리깅: Weight Transfer(POLYINTERP_NEAREST) from rigged_avatar.glb
-- Two-Phase Hybrid: Phase 1 즉시 비전 측정 → 사이즈 매칭(S~3XL), Phase 2(선택) SAM3DBody 전신 사진 → 개인화 체형 보강. 정적 바디 프리셋 12종은 SAM3DBody shape_params로 대체한다.
+- body_presets는 택소노미 프리셋(preset_id, base_gender, size_band, upper_body_silhouette, torso_or_pelvis_profile)으로 활성 유지 -- VTON 서비스가 dressed full-body 이미지를 제공하므로 개인화 shape morph는 불필요하나 분류 체계로 활용
 
-#### 바디 프리셋 구성 (대표 anchor 12종 — SAM3DBody 전환 과도기)
+#### 에셋 생성 파이프라인 상세
 
-> **원칙**: 12개는 `gender x size` 전체 격자가 아니라, Level 2를 빠르게 시작하기 위한 **taxonomy 기반 대표 anchor preset**이다. 장기적으로 SAM3DBody shape_params 기반 연속 파라미터로 대체된다.
+```text
+VTON → Trellis.2 → UniRig → Masking AI → gltf-transform → CDN
+```
 
-| preset_id | base_gender | size_band | upper_body_silhouette | torso_or_pelvis_profile | 용도 |
-|-----------|-------------|-----------|------------------------|--------------------------|------|
-| `male_xs_narrow_balanced` | male | XS | narrow | balanced | 소형 남성 기준형 |
-| `male_s_narrow_tapered` | male | S | narrow | tapered | 슬림 상체형 |
-| `male_m_balanced_balanced` | male | M | balanced | balanced | 남성 기본 기준형 |
-| `male_m_broad_balanced` | male | M | broad | balanced | 어깨 넓은 M형 |
-| `male_l_broad_full` | male | L | broad | full | 상체/몸통 볼륨형 |
-| `male_2xl_balanced_full` | male | 2XL | balanced | full | 대형 몸통형 |
-| `female_xs_narrow_balanced` | female | XS | narrow | balanced | 소형 여성 기준형 |
-| `female_s_narrow_tapered` | female | S | narrow | tapered | 슬림 상체형 |
-| `female_m_balanced_balanced` | female | M | balanced | balanced | 여성 기본 기준형 |
-| `female_m_broad_balanced` | female | M | broad | balanced | 어깨 넓은 M형 |
-| `female_l_broad_full` | female | L | broad | full | 상체/몸통 볼륨형 |
-| `female_2xl_balanced_full` | female | 2XL | balanced | full | 대형 몸통형 |
+| 단계 | 입력 | 출력 | 책임 |
+|------|------|------|------|
+| 외부 VTON | 의류 이미지 | dressed full-body 이미지 | 외부 서비스 |
+| Trellis.2 | full-body 이미지 | GLB with PBR | GPU 파이프라인 |
+| UniRig | raw GLB | 52-joint 리깅 GLB | GPU 파이프라인 |
+| Masking AI | 리깅 GLB | 상의 외 투명 처리된 GLB | GPU 파이프라인 |
+| gltf-transform | 마스킹 GLB | Draco+KTX2 최적화 GLB | 자동화 |
 
-**핵심 해석**: 동일 `base_gender + size_band` 안에서도 silhouette/profile이 다른 복수 preset이 존재할 수 있으며, 최종 선택 키는 `preset_id`다.
-
----
-
-### 8.4 핏 평가 엔진 (Fit Evaluation Engine)
-
-#### 핏 타입 정의
-
-| 코드 | 한국어 | 기준 (의류 치수 - 신체 치수) |
-|------|--------|---------------------------|
-| `slim` | 슬림핏 | 여유량 < 3cm |
-| `regular` | 레귤러핏(적정핏) | 여유량 3~8cm |
-| `oversize` | 오버핏 | 여유량 > 8cm |
-
-#### 측정 항목 (11개)
-
-- `shoulder_width_cm`: 어깨너비
-- `chest_circumference_cm`: 가슴둘레
-- `waist_circumference_cm`: 허리둘레
-- `hip_circumference_cm`: 힙둘레
-- `height_cm`: 키
-- `arm_length_left_cm`: 좌측 팔길이
-- `arm_length_right_cm`: 우측 팔길이
-- `inseam_left_cm`: 좌측 인심
-- `inseam_right_cm`: 우측 인심
-- `torso_length_cm`: 몸통길이
-- `neck_to_hip_cm`: 목-엉덩이 길이
-
-#### 신체 치수 입력 방식 (3-Path + user_input)
-
-| 방식 | 우선순위 | accuracy_grade | 설명 |
-|------|---------|---------------|------|
-| user_input | P0 (MVP) | standard (구조화 입력 경로) | 키(필수), 몸무게/체형 힌트(선택) 기반 structured input. Launch 추천 continuity 기본 경로 |
-| keypoint | P0 (MVP) | estimate (±5cm) | MediaPipe 키포인트 비율 + 고정 depth ratio (Path 3) |
-| silhouette_bmi | P0 (MVP) | standard (±2cm) | 세그멘테이션 실루엣 + BMI 연속 보간 depth ratio (Path 2). 추천 핵심 필드 자동 보강 경로이며, Launch에서는 structured user_input baseline과 병행 운영 |
-| silhouette_depth | P2 | premium (±1cm) | 실루엣 + Depth Anything V2 → Ramanujan II 타원 둘레 (Path 1) |
-
-> Launch 운영 기준: 추천은 `structured user_input baseline`으로 끊기지 않게 유지하고, 자동 측정은 위 표의 순서대로 정확도를 보강한다.
-
-#### 바디 가상화 로드맵 (Level 2 → Level 3)
-
-- **Level 2 (1차 목표)**: 11개 신체 치수 + 바디 프리셋 + coarse body parameters로 3D 피팅의 시각적 설득력을 확보한다.
-- **Level 2 fitting 원칙**: 의류 메시만 단독 변형하지 않고, `body preset 선택 -> body mesh coarse morph -> garment adjustment` 순서로 처리한다.
-- **Level 2 파라미터 후보**: `shoulder_slope`, `torso_profile`, `pelvis_profile`, `posture_class`
-- **Level 3 (후속 확장)**: depth 기반 전후 두께(`chest_depth`, `waist_depth`, `hip_depth`)와 단면 형상 파라미터를 추가해 개인화된 3D 바디 보정을 강화하고, garment deformation도 함께 고도화하여 신체 사실성과 의류 사실성을 동시에 높인다.
-- **확장 전략**: Level 2의 B안(신체는 큰 실루엣, 의류는 여유량/길이감 중심)을 먼저 안정화한 뒤, Level 3에서 C안(신체/의류 동시 고도화)으로 확장한다.
-- **taxonomy 원칙**: body preset taxonomy는 Level 2와 초기 Level 3에서 초기 바디 선택을 위한 근사 구조로 사용한다. **Level 2 taxonomy는 기본적으로 `base_gender(2: female/male)` x 최소 3축(`size_band`, `upper_body_silhouette`, `torso_or_pelvis_profile`) 조합으로 구성**하고, posture와 extreme 체형은 residual morph로 우선 처리한다. 향후 실측 기반의 상세 body morph가 가능해지면 taxonomy의 역할은 초기화값 제공으로 축소하고, 최종 바디 형상은 연속적인 body parameter와 morph coefficient가 직접 결정한다.
-- **preset rollout 원칙**: 초기 제작은 전체 조합 완성이 아니라 대표 preset 우선 전략으로 진행한다. `female/male` 각각에서 대표 `size_band`와 대표 silhouette/profile 조합을 먼저 제작하고, 나머지 조합은 residual morph와 후속 preset 확장으로 보완한다.
-- **설계 원칙**: 측정치 계층(11개 치수)과 바디 파라미터 계층(coarse/depth-derived)을 분리해, 추천 시스템과 3D 피팅 파이프라인이 같은 입력을 공유하되 독립적으로 확장되도록 한다.
-- **협업 원칙**: 바디 추정 안정화와 의류 적용 개발은 순차가 아니라 병렬로 진행한다. `BodyMeasurement`, `BodyShapeProfile`, `preset_id`, `GarmentScaler` 입력 계약을 먼저 고정하고, 초기에는 mock 데이터와 대표 preset으로 의류 적용 파이프라인을 개발한다.
-
-#### 역할 분담 원칙 (임베디드 비전 / 백엔드 / 데이터)
+#### 역할 분담 원칙
 
 | 영역 | 1차 책임 | 핵심 산출물 | 비고 |
 |------|---------|-----------|------|
-| 카메라 입력, Pose, Person Lock, QualityGate | 임베디드 비전 | `BodyMeasurement`, `BodyShapeProfile`, `accuracy_grade`, `confidence_score` | 측정 성공률/지연/FPS 책임 |
-| 측정 결과 계약, 세션 저장, 사용자 신체 프로필 저장, preset/garment 메타데이터 API | 백엔드 | REST API, preset 조회 API, fitting session 저장, 사용자 신체 프로필 저장, asset 메타데이터 | AR 시각화 알고리즘 자체보다 인터페이스/오케스트레이션 책임 |
-| preset taxonomy, body morph 규칙, garment adjustment 규칙, extreme preset 설계 | 데이터 | preset 정의표, morph coefficient 테이블, fit/ease allowance 룰셋 | taxonomy는 과도기 구조이며 장기적으로는 morph coefficient 중심으로 축소 가능 |
-| body mesh coarse morph, garment adjustment 런타임 적용 | 백엔드+데이터 협업 | `preset_id -> body morph params -> garment adjustment params` | 프론트 런타임 적용 기준 계약 우선 고정 |
-
-> **업무 경계**: 임베디드 비전은 "카메라 입력 → 신체 데이터 산출"까지를 1차 책임으로 하고, 백엔드/데이터는 "신체 데이터 → body preset/body morph/garment adjustment → 시각화 규칙"을 1차 책임으로 한다. 단, 인터페이스 정의(`BodyMeasurement`, `BodyShapeProfile`, `preset_id`, `BodyMorphResult`, `GarmentAdjustmentInput`)는 공동으로 고정한다.
-
-#### 인터페이스 고정안 (Level 2 기준)
-
-```typescript
-interface BodyMeasurement {
-  shoulder_width_cm: number;
-  chest_circumference_cm: number;
-  waist_circumference_cm: number;
-  hip_circumference_cm: number;
-  height_cm: number;
-  arm_length_left_cm: number;
-  arm_length_right_cm: number;
-  inseam_left_cm: number;
-  inseam_right_cm: number;
-  torso_length_cm: number;
-  neck_to_hip_cm: number;
-  accuracy_grade: 'premium' | 'standard' | 'estimate';
-  confidence_score: number;
-}
-
-interface BodyShapeProfile {
-  shoulder_slope: 'flat' | 'normal' | 'steep';
-  torso_profile: 'shallow' | 'balanced' | 'deep';
-  pelvis_profile: 'flat' | 'balanced' | 'prominent';
-  posture_class: 'neutral' | 'rounded_shoulder' | 'sway_back';
-}
-
-interface PresetSelectorOutput {
-  preset_id: string;
-  preset_score: number;
-  size_band: 'XS' | 'S' | 'M' | 'L' | 'XL' | '2XL' | 'FREE';
-}
-
-// note: preset_id는 Level 2/초기 Level 3의 초기 바디 선택용 키이며,
-// 장기적으로는 continuous body parameter space의 초기화값 역할로 축소된다.
-// Level 2 최소 taxonomy 구조: base_gender(2) x size_band x upper_body_silhouette x torso_or_pelvis_profile
-// 초기 제작 전략: female/male 각각 대표 preset부터 우선 제작 후 점진 확장
-
-interface BodyMorphResult {
-  torso_scale: number;
-  chest_scale: number;
-  waist_scale: number;
-  hip_scale: number;
-  shoulder_adjust: number;
-  posture_adjust: 'neutral' | 'rounded_shoulder' | 'sway_back';
-}
-
-interface GarmentAdjustmentInput {
-  garment_id: string;
-  size: 'XS' | 'S' | 'M' | 'L' | 'XL' | '2XL' | 'FREE';
-  // fit_type 폐기 — per-size 독립 GLB(S~3XL)로 대체, Size Matching Algorithm이 최적 사이즈 결정
-  preset_id: string;
-  morph: BodyMorphResult;
-}
-```
-
-| 계약 | 1차 생산자 | 1차 소비자 | 용도 |
-|------|-----------|-----------|------|
-| `BodyMeasurement` | 임베디드 비전 | 데이터, 백엔드 | 측정 원천 데이터 |
-| `BodyShapeProfile` | 임베디드 비전 | 데이터 | body preset/body morph 입력 |
-| `PresetSelectorOutput` | 데이터 | 백엔드, 렌더링 파이프라인 | 기준 바디 선택 |
-| `BodyMorphResult` | 데이터 | 백엔드, 렌더링 파이프라인 | 신체 메시 coarse morph |
-| `GarmentAdjustmentInput` | 백엔드+데이터 | 렌더링 파이프라인 | 의류 미세 조정 입력 |
-
-#### 초기 대표 preset 세트 제안 (논의 초안)
-
-> **목표**: 전체 조합 완성이 아니라, Level 2를 빠르게 시작할 수 있는 대표 body anchor를 우선 제작한다.
-> **권장 초기 수량**: `female 6 + male 6 = 총 12개`
-> **preset_id 규칙**: `{base_gender}_{size_band}_{upper_body_silhouette}_{torso_or_pelvis_profile}`
-
-| preset_id | base_gender | size_band | upper_body_silhouette | torso_or_pelvis_profile | 용도 |
-|-----------|-------------|-----------|------------------------|--------------------------|------|
-| `female_s_narrow_tapered` | female | S | narrow | tapered | 슬림 상체 기본형 |
-| `female_m_balanced_balanced` | female | M | balanced | balanced | 여성 기본 기준형 |
-| `female_l_broad_full` | female | L | broad | full | 상체/몸통 볼륨형 |
-| `female_m_broad_balanced` | female | M | broad | balanced | 어깨 넓은 균형형 |
-| `female_m_balanced_full` | female | M | balanced | full | 복부/골반 볼륨형 |
-| `female_l_balanced_balanced` | female | L | balanced | balanced | 중대형 기준형 |
-| `male_s_narrow_tapered` | male | S | narrow | tapered | 슬림 남성 기본형 |
-| `male_m_balanced_balanced` | male | M | balanced | balanced | 남성 기본 기준형 |
-| `male_l_broad_full` | male | L | broad | full | 상체 볼륨형 |
-| `male_m_broad_tapered` | male | M | broad | tapered | V-shape 기준형 |
-| `male_l_balanced_full` | male | L | balanced | full | 복부 볼륨형 |
-| `male_m_balanced_tapered` | male | M | balanced | tapered | 균형형-슬림 토르소 |
-
-> **선정 원칙**:
-> - 각 성별에서 `M balanced balanced`를 기준 anchor로 둔다.
-> - `S narrow tapered`, `L broad/full`로 양 끝단 실루엣을 먼저 커버한다.
-> - 나머지 3개는 서비스에서 자주 등장할 중간형(V-shape, broad upper, full torso/hip)을 보강한다.
-> - `posture_class`, extreme 체형, 세부 pelvis 차이는 초기 preset 증가보다 residual morph에서 우선 흡수한다.
-
-| 대표 preset 유형 | 포함 이유 | 예시 |
-|------------------|----------|------|
-| 기준 anchor | 각 성별의 중앙 기준 body. 다른 preset/morph의 비교 기준점 | `female_m_balanced_balanced`, `male_m_balanced_balanced` |
-| 소형 슬림형 | 작은 체격 + taper 체형 커버 | `female_s_narrow_tapered`, `male_s_narrow_tapered` |
-| 대형 볼륨형 | large body + broad/full 볼륨 extreme anchor | `female_l_broad_full`, `male_l_broad_full` |
-| 상체 확장형 | broad shoulder/V-shape 계열 상의 핏 보정 | `female_m_broad_balanced`, `male_m_broad_tapered` |
-| torso/full형 | 복부/골반/몸통 볼륨 차이 보강 | `female_m_balanced_full`, `male_l_balanced_full` |
-| 대형 표준/중간형 | large standard 또는 중간 메움 anchor | `female_l_balanced_balanced`, `male_m_balanced_tapered` |
-
-> **요약 기준**:
-> - 각 성별 6개는 `기준형 1 + 소형/대형 extreme 2 + 상체형/몸통형 차이 2 + 중간 메움 1` 구조로 구성한다.
-> - 목적은 전체 체형 완성이 아니라, Level 2에서 residual morph가 안정적으로 붙을 수 있는 대표 body anchor를 먼저 확보하는 것이다.
-> - **서비스 원칙**: 의류 범위가 아직 고정되지 않았으므로 초기 preset 구성은 여성/남성 비율을 대칭으로 유지하고, 특정 상품군에 치우치지 않는 범용형 구조를 우선한다.
-> - **테스트 원칙**: 내부 검증은 남성 캐주얼 의류를 우선 사용하되, 여성도 스커트/원피스보다 캐주얼 룩 기준으로 먼저 검증한다. 단, preset 설계 자체는 장기 서비스 범위를 고려해 범용성을 유지한다.
-> - **검증 단계 원칙**: 1차는 상의 단독 피팅(A안)으로 시작하고, body morph/preset/garment adjustment가 안정화되면 2차에서 상의+하의 동시 피팅(B안)으로 확장한다.
-
-> **확장 순서**:
-> 1. `XL`, `XS` 밴드 추가
-> 2. `prominent pelvis` 전용 preset 보강
-> 3. extreme preset group(`athletic_v`, `curvy_a`, `plus_round`) 추가
-> 4. 후속 단계에서 preset 의존도를 낮추고 continuous morph coefficient 비중 확대
+| 카메라 입력, Pose, Person Lock | 프론트엔드 | MediaPipe 키포인트, PoseMapper 본 회전값 | 실시간 FPS 책임 |
+| 에셋 파이프라인 오케스트레이션 | 백엔드 | VTON→Trellis→UniRig→Masking 작업 상태 관리, 최종 GLB URL | 파이프라인 안정성 책임 |
+| 카탈로그/세션/사용자 API | 백엔드 | REST API, fitting session 저장, asset 메타데이터 | 인터페이스/데이터 책임 |
+| Masking AI 모델 | AI/데이터 | 상의 영역 세그멘테이션 + 알파 마스킹 | 마스킹 품질 책임 |
 
 #### Stage A 검증 범위: 상의 단독 피팅
 
-> **목표**: body morph / preset / garment adjustment / PoseMapper의 핵심 정합 문제를 상의 단독에서 먼저 검증한다.
+> **목표**: UniRig 리깅 + Masking AI + PoseMapper의 핵심 정합 문제를 상의 단독에서 먼저 검증한다.
 > **검증 순서**: `A안(상의 단독)` 안정화 후 `B안(상의+하의 동시)`로 확장한다.
 
 | 우선순위 | 카테고리 | 이유 | 검증 포인트 |
@@ -1191,13 +988,14 @@ interface GarmentAdjustmentInput {
 
 | 항목 | 실패 조건 (권장) | 의미 |
 |------|------------------|------|
-| 어깨선 정합 | 어깨 seam이 실제 어깨 기준선에서 눈에 띄게 이탈 | preset/body morph 오차 |
-| 목/카라 정합 | 목둘레가 뜨거나 목을 과도하게 침범 | neck/chest scale 또는 rig 문제 |
-| torso 실루엣 | 가슴/허리 여유량이 fit_type 의도와 다르게 보임 | garment adjustment 실패 |
-| 소매 길이/회전 | 소매 끝단이 손목 기준에서 지속적으로 어긋남, 팔 회전 시 twist 과다 | arm scale 또는 PoseMapper/weight 문제 |
-| 밑단 위치 | 밑단이 torso/hip 기준에서 과도하게 뜨거나 내려감 | torso_length/neck_to_hip 반영 실패 |
-| 관통/클리핑 | 빠른 포즈 변경 시 body 관통이 빈번하게 보임 | collision margin/body morph 문제 |
-| 시간 안정성 | 정지 자세에서도 지터 또는 fit_type 시각 변화가 눈에 띔 | smoothing/measurement stability 문제 |
+| 어깨선 정합 | 어깨 seam이 실제 어깨 기준선에서 눈에 띄게 이탈 | UniRig 리깅/PoseMapper 매핑 오차 |
+| 목/카라 정합 | 목둘레가 뜨거나 목을 과도하게 침범 | 리깅 또는 마스킹 문제 |
+| torso 실루엣 | 가슴/허리 여유량이 의도와 다르게 보임 | VTON/Trellis 생성 품질 문제 |
+| 소매 길이/회전 | 소매 끝단이 손목 기준에서 지속적으로 어긋남, 팔 회전 시 twist 과다 | UniRig weight 또는 PoseMapper 매핑 문제 |
+| 밑단 위치 | 밑단이 torso/hip 기준에서 과도하게 뜨거나 내려감 | VTON/Trellis 생성 스케일 문제 |
+| 관통/클리핑 | 빠른 포즈 변경 시 클리핑이 빈번하게 보임 | UniRig collision margin 문제 |
+| 시간 안정성 | 정지 자세에서도 지터가 눈에 띔 | smoothing/PoseMapper stability 문제 |
+| 마스킹 품질 | 상의 외 영역(바디/하의)이 투명 처리되지 않고 보임 | Masking AI 세그멘테이션 실패 |
 | 성능 | 데스크톱 목표 FPS 미달이 지속되거나, 모바일 폴백 없이 프레임 급락 | 실시간 운영 불가 |
 
 #### Stage A 합격 기준 (수치화 권장안)
@@ -1209,7 +1007,7 @@ interface GarmentAdjustmentInput {
 | 어깨/목/밑단 정합 | 어깨선/카라/밑단의 지속 오차가 `2cm equivalent` 이내 | `3cm equivalent` 이내 | 시각 기준선 + 내부 리뷰 병행 |
 | 소매 정합 | 손목 기준 소매 끝단 오차 `<= 3cm equivalent` | `<= 4cm equivalent` | 정지/팔 들기 동작 포함 |
 | 관통/클리핑 | 눈에 띄는 관통 프레임 비율 `< 2%`, 연속 관통 `> 10프레임` 금지 | `< 5%` | 빠른 포즈 전환 구간 포함 |
-| fit 안정성 | 동일 garment/preset/pose에서 10초 내 fit_type/preset 재선택 `<= 1회` | `<= 1회` | 측정 재갱신 포함 |
+| 포즈 안정성 | 동일 garment/pose에서 10초 내 시각적 떨림/불안정 없음 | 없음 | 스무딩 적용 기준 |
 | 내부 사실성 평가 | P0 카테고리 평균 `>= 4.0/5`, 최저 카테고리 `>= 3.5/5` | 평균 `>= 3.5/5` | 5점 척도 내부 리뷰 |
 
 > **A → B 전환 기준 (권장)**:
@@ -1260,7 +1058,7 @@ interface GarmentAdjustmentInput {
 | 상의 밑단과 하의 허리선이 지속 충돌/이격 | torso_length, waist/hip morph, garment margin 문제 |
 | 걷기/무릎 들기 시 팬츠 관통이 빈번 | lower body rig/margin 문제 |
 | 상하의 동시 렌더 시 FPS 급락 | 2벌 동시 운영 불가 |
-| 골반/힙 볼륨이 preset 의도와 다르게 보임 | lower body morph 부족 |
+| 골반/힙 볼륨이 의도와 다르게 보임 | VTON/Trellis 생성 또는 Masking 품질 문제 |
 
 > **Stage B 기본 포즈 세트**:
 > - 정면 중립 자세
@@ -1277,7 +1075,7 @@ interface GarmentAdjustmentInput {
 | 허리선/밑단 정합 | 상의 밑단-하의 허리선의 지속 오차 `<= 3cm equivalent` | `<= 4cm equivalent` | 정면/3-쿼터 기준 |
 | 하의 길이/인심 정합 | 팬츠 길이/무릎 추종 오차 `<= 4cm equivalent` | `<= 5cm equivalent` | 한 발 전진 + 경량 squat 포함 |
 | 상하의 간섭/관통 | 눈에 띄는 상하의 간섭 또는 body clipping `< 3% frames` | `< 7% frames` | 연속 실패 `> 15프레임` 금지 |
-| lower-body 안정성 | 10초 동작 구간에서 preset/fit_type 재선택 `<= 1회` | `<= 1회` | 걷기/회전 포함 |
+| lower-body 안정성 | 10초 동작 구간에서 포즈 추종 떨림/불안정 없음 | 없음 | 걷기/회전 포함 |
 | 내부 사실성 평가 | P0 조합 평균 `>= 3.8/5`, 최저 조합 `>= 3.3/5` | 평균 `>= 3.3/5` | 5점 척도 내부 리뷰 |
 
 > **Stage B 통과 기준 (권장)**:
@@ -1285,24 +1083,20 @@ interface GarmentAdjustmentInput {
 > - 2벌 동시 렌더링 시 허리선/골반/인심 정합이 반복적으로 무너지지 않을 것
 > - Stage B 통과 후 재킷/아우터, 원피스/스커트, robustness test로 확장한다.
 
-#### 핏 평가 UI 오버레이
+#### 시착 UI 오버레이
+
+> 신체 측정/핏 평가 사이드바는 MVP 범위 외이다. MVP에서는 의류 정보 + 사이즈 선택 UI만 제공한다.
 
 ```
 ┌──────────────────────────────────────────────────────────┐
 │  ┌─────────────────┐                                     │
-│  │ 핏 평가 사이드바 │     [3D 시착 씬]                    │
+│  │ 의류 정보       │     [3D 시착 씬]                    │
+│  │                 │     (마스킹 GLB 오버레이)             │
+│  │ 사이즈: M       │                                     │
+│  │ [S] [M] [L]    │                                     │
 │  │                 │                                     │
-│  │ 추천: M (87%)   │                                     │
-│  │ 등급: Standard  │                                     │
-│  │                 │                                     │
-│  │                 │                                     │
-│  │ ▼ 상세 보기     │                                     │
-│  │ ┌─────────────┐ │                                     │
-│  │ │ 어깨 +2.8cm │ │                                     │
-│  │ │ 가슴 +3.5cm │ │                                     │
-│  │ │ 허리 -0.3cm │ │                                     │
-│  │ │ 힙   +4.2cm │ │                                     │
-│  │ └─────────────┘ │                                     │
+│  │ 색상 선택       │                                     │
+│  │ [색1] [색2]     │                                     │
 │  └─────────────────┘                                     │
 └──────────────────────────────────────────────────────────┘
 ```
@@ -1310,10 +1104,8 @@ interface GarmentAdjustmentInput {
 | 요소 | 스타일 | 설명 |
 |------|--------|------|
 | 사이드바 배경 | 반투명 (rgba(0,0,0,0.7)) | 3D 씬 위 오버레이 |
-| 추천 사이즈 뱃지 | 최적 사이즈(S~3XL) + confidence% | Size Matching Algorithm 결과 |
-| confidence 표시 | Size Matching confidence% 뱃지 | 적합도% 게이지는 P3 연기, confidence 수치로 대체 |
-| 등급 표시 | Premium(±1cm) / Standard(±2cm) / Estimate(±5cm) | accuracy_grade 뱃지 |
-| 치수 차이 | 양수=초록(여유), 음수=빨강(타이트) | 색상으로 구분 |
+| 사이즈 선택 | 사이즈별 버튼 | 선택 시 해당 사이즈 마스킹 GLB 로드 |
+| 색상 선택 | 색상별 썸네일 | 텍스처 교체 방식 |
 
 ---
 
@@ -1327,8 +1119,8 @@ interface GarmentAdjustmentInput {
 │                                                             │
 │  P0 (MVP): SkinnedMesh 본 바인딩                             │
 │    → PoseMapper 본 회전으로 의류 SkinnedMesh 변형              │
-│    → MHR 126본 아바타 스켈레톤에 의류 바인딩                    │
-│    → 사이즈별(S~3XL) 독립 GLB 로드                            │
+│    → UniRig 52-joint 스켈레톤에 의류 바인딩 (자동 리깅)        │
+│    → 마스킹 완료 GLB 로드 (상의 외 투명 처리)                  │
 │                                                             │
 │  P0 (핵심): 런타임 물리 (LBS + Spring 보정)                   │
 │    → SkinnedMesh LBS + 소매/밑단 Spring 보정                 │
@@ -1367,7 +1159,7 @@ interface GarmentAdjustmentInput {
 
 #### 사이즈별 독립 GLB 파라미터
 
-> FitType 3-variant(slim/regular/oversize) 기반 분류는 폐기되었다. 대신 사이즈별(S~3XL) 독립 GLB를 사용하며, 4부위 가중 사이즈 매칭 알고리즘으로 최적 사이즈를 추천한다.
+> 사이즈별 독립 GLB를 사용한다. 각 사이즈별로 VTON → Trellis.2 → UniRig → Masking AI 파이프라인을 거쳐 개별 마스킹 GLB를 생성한다.
 
 | 사이즈 | 독립 GLB | 충돌 마진 | 노멀맵 강도 | 비고 |
 |--------|----------|----------|-----------|------|
@@ -1435,39 +1227,31 @@ SkinnedMesh만              SkinnedMesh만
 #### 전체 워크플로우
 
 ```
-내부/후속 에셋 생성 파이프라인 (Launch 공식 사용자 경로 아님)
-    │ Launch 카탈로그는 이 파이프라인으로 미리 생성한 결과 또는 사전 제작 GLB를 사용
-    │ 개인 사용자 의류 업로드 기반 `generate-3d`는 Post-Launch 실험 범위
-    ↓
 업체 상품 등록 (관리 대시보드)
     │ 상품 사진 업로드 (정면 필수 / 후면 선택, 디테일 선택)
     │ 사이즈별 실측 치수 입력
-    │ 사이즈별 독립 GLB 정의 (S~3XL)
     ↓
-T-Pose 정규화 (FLUX.2 Klein 9B + Qwen2.5-VL, Google Colab + Gradio)
-    │ VLM 자동 분석 (캡셔닝 + 방향 감지 + 로고 감지)
-    │ In-context conditioned generation으로 T-Pose 변환
-    │ 출력: 정면/후면 T-Pose 이미지 (1536×1024 PNG, 흰색 배경)
+Step 1: 외부 VTON 서비스
+    │ 의류 이미지 → dressed full-body 이미지 생성
     ↓
-Image-to-3D 생성 (TRELLIS.2 4B, Google Colab + Gradio)
-    │ 입력: 정면 T-Pose 이미지 1장(주 shape 입력) + 후면 이미지 참조
-    │ 출력: GLB with PBR (Albedo + Normal + Roughness + Metallic)
-    │ [폴백] Hunyuan3D-2mini-Turbo — OBJ 형상만 출력 (품질 열위)
+Step 2: Trellis.2 Image-to-3D
+    │ VTON 출력 이미지 → GLB with PBR (Albedo + Normal + Roughness + Metallic)
     ↓
-후처리 자동화 (Blender 헤드리스 + Python)
-    │ Blender DECIMATE 데시메이션 (20k face 중간 산출물 → 최종 10k 이하)
-    │ xatlas UV 언랩 + 폴백 PBR 텍스처 생성 + 로고 프로젝션
-    │ Proxy Body + DATA_TRANSFER 자동 리깅 (MHR 126본 기준)
-    │ 사이즈 검증: 메쉬 치수 vs 입력 치수 ±2cm 이내
-    │ 사이즈별 독립 GLB 생성: S~3XL 각 사이즈 개별 리깅
+Step 3: UniRig 자동 리깅
+    │ raw GLB → 52-joint 스켈레톤 자동 리깅
+    │ 포즈 추종 가능한 SkinnedMesh GLB 출력
     ↓
-gltf-transform (자동화)
+Step 4: Masking AI
+    │ 리깅된 GLB에서 상의(upper clothing) 외 영역을 알파 투명 처리
+    │ 바디/하의/배경 → 투명, 상의만 가시
+    ↓
+Step 5: gltf-transform 최적화
     │ Draco 압축 + KTX2 텍스처 + 최적화
     ↓
-최종 GLB → CDN 서빙 → 브라우저 로드
+최종 마스킹 GLB → CDN 서빙 → 브라우저 로드
 ```
 
-> **상세 문서 참조**: 에셋 파이프라인 전체 설계 → `docs/ASSET_PIPELINE.md`, AI 에셋 생성 상세 설계 → `docs/AI_VTON_PROTOTYPE.md`
+> **상세 문서 참조**: 에셋 파이프라인 전체 설계 → `docs/ASSET_PIPELINE.md`
 
 #### Step 0: 업체 상품 등록
 
@@ -1476,10 +1260,8 @@ gltf-transform (자동화)
 | 구분 | 이미지 타입 | 설명 |
 |------|-----------|------|
 | 필수 | 정면(front) | 1장 이상. 사람 착용샷 불가, 단일 의류 사진만 허용 |
-| 선택 | 후면(back) | 1장 선택. 미제공 시 T-Pose 변환에서 정면 기반으로 자동 생성 |
+| 선택 | 후면(back) | 1장 선택. 미제공 시 VTON에서 정면 기반으로 처리 |
 | 선택 | 디테일(detail) | 로고, 버튼, 지퍼, 프린트, 스티치 등 특징 부위 |
-
-> 상의는 소매를 좌우로 최대한 펼친 **T-pose 유사 실루엣**으로 촬영하는 것을 권장한다.
 
 **사이즈별 실측 치수 입력:**
 
@@ -1491,48 +1273,45 @@ gltf-transform (자동화)
 | 아우터 (outer) | 어깨너비, 가슴단면, 총장, 소매길이 |
 | 액세서리 (accessory) | 해당 치수만 |
 
-#### Step 0.5: T-Pose 정규화
+#### Step 1: 외부 VTON 서비스
 
 | 항목 | 설명 |
 |------|------|
-| 목적 | 다양한 촬영 조건의 의류 사진 → 표준 T-Pose 이미지 정규화 → Image-to-3D 생성 |
-| T-Pose 정규화 모델 | FLUX.2 Klein 9B + Qwen2.5-VL-3B-Instruct (캡셔닝 + 방향 감지 + 로고 감지) |
-| T-Pose 입력 | 단일 의류 사진 정면 + 후면. 상의는 소매를 최대한 펼친 T-pose 유사 배치 권장 |
-| T-Pose 출력 | 정규화 이미지 2장 (1536×1024 PNG, 흰색 배경) |
-| 3D 생성 방식 | Image-to-3D + 풀 PBR (TRELLIS.2 셀프호스트) |
-| 3D 출력 포맷 | GLB (Albedo + Normal + Roughness + Metallic PBR 맵 포함) |
-| GPU 요구 | T-Pose: VRAM 35GB+ / TRELLIS.2: VRAM 24GB+ |
-| 소요 시간 | T-Pose: 이미지 1장당 약 10~15초 / TRELLIS.2: 3초(512³) ~ 60초(1536³) |
-| 상태 추적 | `pending` → `processing` → `ready` / `failed` |
-| 서빙 구조 | T-Pose / TRELLIS.2 각각 Google Colab Gradio endpoint로 제공 |
-| 라이선스 | TRELLIS.2: MIT (상업 이용 가능) |
+| 목적 | 의류 이미지를 기반으로 dressed full-body 이미지를 생성 |
+| 입력 | 단일 의류 사진 (정면) |
+| 출력 | dressed full-body 이미지 (전신 착장 합성 이미지) |
+| 처리 방식 | 외부 VTON API 호출, 비동기 처리 |
+| 상태 추적 | `pipeline_jobs.public_status` + `garments.asset_status` 내부 8단계 |
 
-> 상세: `docs/ASSET_PIPELINE.md` Step 0.5, `docs/AI_VTON_PROTOTYPE.md` §2
-
-#### Step 1: Image-to-3D + PBR 생성 (TRELLIS.2)
+#### Step 2: Trellis.2 Image-to-3D
 
 | 항목 | 설명 |
 |------|------|
-| 기본 모델 | TRELLIS.2 4B (`microsoft/TRELLIS.2-4B`) |
-| 폴백 모델 | Hunyuan3D-2mini-Turbo (`tencent/Hunyuan3D-2mini`, 품질 열위) — TRELLIS.2 장애 시 대안 |
-| 입력 | cutout/RGBA 단일 이미지 1장. MVP에서는 **정면 T-Pose 이미지**를 주 shape 입력으로 사용하고, 후면 이미지는 후처리/QA 참조로 유지 |
-| 출력 포맷 | GLB with PBR (Albedo + Normal + Roughness + Metallic) / OBJ 메쉬 형상만 (Hunyuan3D 폴백 시) |
-| GPU 요구 | 24GB+ VRAM (TRELLIS.2) / ~5GB (Hunyuan3D 폴백) |
-| 처리 방식 | Post-Launch/internal 실험 경로에서 async job 또는 운영자 트리거 파이프라인으로 처리 |
+| 모델 | Trellis.2 (`microsoft/TRELLIS.2-4B`) |
+| 입력 | VTON 서비스에서 생성된 dressed full-body 이미지 |
+| 출력 포맷 | GLB with PBR (Albedo + Normal + Roughness + Metallic) |
+| GPU 요구 | 24GB+ VRAM |
+| 라이선스 | MIT (상업 이용 가능) |
 
-#### Step 2: 후처리 자동화 (Blender 헤드리스 + Python)
+#### Step 3: UniRig 자동 리깅
 
-1. **리토폴로지**: QuadriFlow (목표 삼각형: 모바일 3,000~8,000 / 데스크톱 8,000~15,000)
-2. **UV 언랩 + 텍스처 베이킹**: 고폴리 → 저폴리 노멀맵 베이킹. 기본 경로: TRELLIS.2가 직접 출력한 PBR 텍스처 유지. 폴백 경로: xatlas UV 자동 생성 + ambientCG/FashionCLIP 또는 StableMaterials 기반 PBR 맵 생성 + 정면 이미지 로고 프로젝션
-3. **자동 리깅**: Robust Weight Transfer (SIGGRAPH Asia 2023)
-   - MHR 126본 아바타(rigged_avatar.glb) → 의류 본 웨이트 자동 전사
-   - 2단계: 고신뢰 전사 → 라플라시안 인페인팅
-   - 폴백: Blender Auto Weights → UniRig
-4. **관절 노멀맵 베이킹**: 팔꿈치·무릎·허리 관절별 주름 노멀맵 2-4장 사전 베이킹 (P0.5 Normal Map Animation용)
-5. **사이즈 검증**: 메쉬 바운딩 박스 치수 vs 입력 치수 ±2cm 이내
-6. **사이즈별 독립 GLB 생성**: 사이즈별(S~3XL) 개별 리깅. MVP에서는 대표 사이즈(M 또는 L)부터 제작 후 순차 확장
+| 항목 | 설명 |
+|------|------|
+| 목적 | Trellis.2에서 생성된 raw GLB에 52-joint 스켈레톤을 자동 리깅 |
+| 입력 | raw GLB (리깅 없음) |
+| 출력 | 52-joint 스켈레톤이 바인딩된 SkinnedMesh GLB |
+| 스켈레톤 | UniRig 52-joint (포즈 추종 가능) |
 
-#### Step 3: 에셋 최적화
+#### Step 4: Masking AI
+
+| 항목 | 설명 |
+|------|------|
+| 목적 | 리깅된 GLB에서 상의(upper clothing) 외 영역을 투명 처리하여 WebAR 오버레이에 적합하게 만든다 |
+| 입력 | UniRig 리깅 완료 GLB |
+| 출력 | 상의만 가시, 바디/하의/배경은 알파 투명 처리된 GLB |
+| 효과 | 카메라 피드 위에 의류만 자연스럽게 오버레이 가능 |
+
+#### Step 5: 에셋 최적화
 
 - Draco 메쉬 압축 (크기 80~90% 감소)
 - KTX2 텍스처 압축 (GPU 네이티브 디코딩, 메모리 75% 절약)
@@ -1546,7 +1325,7 @@ gltf-transform (자동화)
 | 상의/아우터 (데스크톱) | 6,000~10,000 | 2048x2048 | < 5MB |
 | 하의/원피스 (모바일) | 3,000~8,000 | 1024x1024 | < 2MB |
 | 하의/원피스 (데스크톱) | 6,000~10,000 | 2048x2048 | < 5MB |
-| 바디 아바타 (.glb, rigged_avatar) | 19,455 vertices, 126 joints | — | ~35.6MB (IndexedDB 캐시) |
+| 마스킹 의류 GLB (UniRig 리깅) | 목표 10k 이하 삼각형, 52 joints | 2048x2048 | < 5MB (Draco+KTX2 압축) |
 | 액세서리 | 1,000~3,000 | 512x512 | < 1MB |
 
 #### 텍스처 채널 (glTF 2.0 PBR)
@@ -1576,33 +1355,35 @@ gltf-transform (자동화)
 
 ```
 assets/
-├── raw/                        # TRELLIS.2 원본 출력 (raw mesh / GLB export 산출물) — Git 미추적
-├── blender/                    # Blender 프로젝트/템플릿/스크립트
+├── raw/                        # 파이프라인 중간 산출물 — Git 미추적
+│   ├── vton/                   # VTON 서비스 출력 이미지
+│   ├── trellis/                # Trellis.2 raw GLB 출력
+│   ├── unirig/                 # UniRig 리깅 완료 GLB
+│   └── masked/                 # Masking AI 출력 GLB
 ├── optimized/                  # 최종 런타임 에셋 (압축 GLB — Git 추적)
-│   ├── garments/               # 의류 GLB ({garment_id}/{variant_id}.glb)
-│   ├── body-presets/           # 바디 아바타 GLB (rigged_avatar.glb)
+│   ├── garments/               # 마스킹 완료 의류 GLB ({garment_id}/{variant_id}.glb)
 │   ├── textures/               # 공유 텍스처 (KTX2)
 │   └── vat/                    # VAT 베이킹 데이터
 └── scripts/                    # 변환/검증 자동화 스크립트
 ```
 
-### 8.6b T-Pose 정규화 파이프라인
+### 8.6b Masking AI 파이프라인
 
-> **상세 문서**: `docs/AI_VTON_PROTOTYPE.md`
-
-에셋 파이프라인 Step 0.5는 의류 사진을 표준 T-Pose 이미지로 정규화해 TRELLIS.2 입력 품질을 안정화하는 단계로 설계한다.
+Masking AI는 에셋 파이프라인의 최종 단계로, UniRig에서 리깅된 GLB에서 상의(upper clothing) 영역만 남기고 나머지를 투명 처리한다.
 
 | 항목 | 내용 |
 |------|------|
-| 용도 | 의류 사진 → T-Pose 정규화 (TRELLIS.2 입력 품질 표준화) |
-| 핵심 모델 | FLUX.2 Klein 9B + Qwen2.5-VL-3B-Instruct |
-| 처리 구조 | Post-Launch/internal GPU pipeline 기준. Launch 공식 사용자 경로에는 포함하지 않음 |
+| 용도 | 리깅된 full-body GLB → 상의 외 영역 알파 투명 처리 → WebAR-ready GLB |
+| 핵심 기술 | 3D 메쉬 세그멘테이션 + 알파 마스킹 |
+| 처리 구조 | 내부 GPU pipeline (에셋 생성 시 오프라인 처리) |
+| 입력 | UniRig 52-joint 리깅 완료 GLB |
+| 출력 | 상의만 가시, 바디/하의/배경 투명 처리된 GLB |
 
 ---
 
-### 8.7 Depth 기반 신체 측정 (P2)
+### 8.7 Depth 기반 신체 측정 (P3, MVP 범위 외)
 
-> **스코프 조정**: MVP에서는 P2로 하향하고, 추천은 `structured user_input baseline`으로 유지한다. 자동 측정은 `silhouette_bmi -> keypoint` 순으로 폴백한다.
+> **스코프 조정**: 새로운 파이프라인 아키텍처(VTON→Trellis→UniRig→Masking)에서는 신체 측정이 MVP 핵심 경로에 포함되지 않으므로 P3로 하향한다. 아래 내용은 후속 확장 참조용으로 보존한다.
 
 #### Depth Anything V2 모델 스펙
 
@@ -1655,10 +1436,11 @@ assets/
 | garment_images | 상품 이미지 (다각도: front/back/side 등) |
 | garment_sizes | 의류 사이즈별 실측 치수 (어깨, 가슴, 허리, 힙 등) |
 | garment_variants | 의류 변형 (색상, 사이즈별 독립 GLB, garment_sizes 참조) |
-| body_presets | 바디 프리셋 (taxonomy 기반 representative anchor, SAM3DBody shape_params로 전환 예정) |
-| fitting_sessions | 피팅 세션 로그 |
-| body_measurements | 신체 측정 결과 (11개 치수, 측정 방식, accuracy_grade) |
-| fit_evaluations | 핏 평가 결과 (~~핏 타입, 적합도~~ 추천 사이즈, confidence, accuracy_grade, 항목별 차이). 핏 타입/적합도% P3 연기 |
+| fitting_sessions | 피팅 세션 로그 (body_preset_id, body_profile_id, measurement_id FK 포함) |
+| body_presets | 택소노미 프리셋 (preset_id, base_gender, size_band, upper_body_silhouette, torso_or_pelvis_profile) — 활성 |
+| body_measurements | 세션별 신체 측정 저장 — 활성 |
+| fit_evaluations | 핏 평가 결과 (ORM 활성, 전용 API 라우터 미구현) |
+| pipeline_jobs | 에셋 생성 파이프라인 작업 상태 (VTON→Trellis→UniRig→Masking 각 단계 상태 추적) |
 | favorites | 의류 즐겨찾기 (users ↔ garments N:M) |
 | sdk_configs | SDK 설정 (API 키, 도메인 제한) |
 | refresh_tokens | Refresh Token 관리 (회전/폐기) |
@@ -1669,15 +1451,16 @@ assets/
 brands ──< garments ──< garment_images
                │
                ├──< garment_sizes ──< garment_variants
-               │                          └──< fit_evaluations
                │
 users ──< favorites >── garments
 
 users ──< fitting_sessions >── garment_variants
                │
-               ├── body_presets (참조)
-               │
-               └──< body_measurements ──< fit_evaluations
+               ├── body_preset_id → body_presets (택소노미 프리셋)
+               ├── measurement_id → body_measurements (세션별 측정)
+               └──< body_measurements ──< fit_evaluations (ORM 활성, API 미구현)
+
+garments ──< pipeline_jobs (VTON→Trellis→UniRig→Masking 작업 상태)
 
 users ──< refresh_tokens
 brands ──< sdk_configs ──< fitting_sessions (선택)
@@ -1730,9 +1513,8 @@ brands ──< sdk_configs ──< fitting_sessions (선택)
 4. 카메라 권한 요청 + getUserMedia
 5. MediaPipe WASM + Lite 모델 로드       ← ~10MB, IndexedDB 캐시
 6. Three.js + R3F 씬 초기화
-7. MHR 아바타(rigged_avatar.glb) 로드     ← ~35.6MB (IndexedDB 캐시 후 0)
-8. 의류 GLB 로드 (선택된 아이템)          ← 1-2MB
-9. [피팅 화면 인터랙티브]                 ← TTI < 5초 (2회차 캐시 히트 시 < 3초)
+7. 마스킹 완료 의류 GLB 로드 (선택된 아이템, UniRig 52-joint 리깅)  ← 2-5MB
+8. [피팅 화면 인터랙티브]                 ← TTI < 5초 (2회차 캐시 히트 시 < 3초)
 ```
 
 > **프로그레스 UX**: 각 단계별 진행률을 Skeleton UI + 프로그레스 바로 표시.
@@ -1787,8 +1569,9 @@ brands ──< sdk_configs ──< fitting_sessions (선택)
 | MediaPipe WASM | 초기 로드 시 모델 다운로드 필요 (~10MB) | Service Worker 캐싱으로 완화 |
 | WebGPU 지원 | Chrome/Edge만 안정 지원 (2026.02 기준) | 폴백 전략 필수 |
 | iOS Safari | WebGPU 제한적, 성능/메모리 제약 | Depth 비활성화 + P0 중심 폴백 + UI 가이드 |
-| 정면 영상 한계 | 단안 카메라로 전후 깊이 측정 불가 | 둘레 치수(가슴/허리/힙)는 타원 근사 추정치 |
-| MediaPipe v2 API | Kalidokit(v1 API) 비호환으로 폐기 | PoseMapper(Tier B 직접 솔버)로 대체 완료 |
+| 에셋 파이프라인 의존성 | VTON/Trellis/UniRig/Masking 외부 서비스 의존 | 에셋 사전 생성 필수, 런타임에는 CDN 서빙만 |
+| UniRig 52-joint 제약 | 52-joint 스켈레톤으로 표현 가능한 포즈 범위 제한 | 극단적 포즈(깊은 스쿼트, 점프)에서 정합 한계 |
+| Masking AI 품질 | 복잡한 의류/배경에서 세그멘테이션 오차 가능 | QA 검수 프로세스 필요 |
 
 ### 12.2 비즈니스 제약
 
@@ -1798,7 +1581,7 @@ brands ──< sdk_configs ──< fitting_sessions (선택)
 | 팀 규모 | 6명 |
 | 라이선스 | 런타임 의존성은 MIT/Apache 2.0/BSD 계열 우선. 상용 도구는 약관 검토 후 사용 |
 | 카메라 프라이버시 | 카메라 영상 서버 전송 금지 (클라이언트 사이드 처리) |
-| GPU 서버 | TRELLIS.2 3D 생성은 Colab A100 또는 VRAM 24GB+급 GPU가 필요하다. Launch 공식 경로는 아니며, Post-Launch/internal 파이프라인에서만 사용한다 |
+| GPU 서버 | 에셋 생성 파이프라인(Trellis.2 + UniRig + Masking AI)은 VRAM 24GB+급 GPU가 필요하다. 에셋은 사전 생성되어 CDN에서 서빙되며, 런타임에는 GPU 서버 불필요 |
 
 ---
 
@@ -1810,8 +1593,8 @@ brands ──< sdk_configs ──< fitting_sessions (선택)
 |---------|--------|------|
 | P0 | 필수 | MVP에 반드시 포함 (시착 핵심 기능) |
 | P1 | 중요 | 제품 완성도에 필요 (관리 기능) |
-| P2 | 선택 | 시간 허용 시 구현 (Depth 신체 측정, 소셜 로그인 등) |
-| P3 | 스코프 아웃 | MVP 이후 후속 작업 (SDK 모듈화, 오프라인 지원 등) |
+| P2 | 선택 | 시간 허용 시 구현 (소셜 로그인, VAT 프리베이크 등) |
+| P3 | 스코프 아웃 | MVP 이후 후속 작업 (SDK 모듈화, 오프라인 지원, 핏 평가 API 등). fit_evaluations ORM은 활성, 전용 라우터 미구현 |
 
 ### 13.2 기능별 우선순위 요약
 
@@ -1820,12 +1603,12 @@ brands ──< sdk_configs ──< fitting_sessions (선택)
 | FR-001 실시간 바디 트래킹 | **P0** |
 | FR-002 가상 시착 | **P0** |
 | FR-003 의류 카탈로그 | **P0** |
-| FR-009 실시간 핏 평가 | **P3** (FitEvaluation 폐기 → Size Matching Algorithm으로 대체) |
-| FR-004 상품 등록 및 에셋 관리 | P1 |
+| FR-004 상품 등록 및 에셋 파이프라인 (VTON→Trellis→UniRig→Masking) | **P0** |
 | FR-005 사용자 관리 | P1 |
 | FR-006 관리 대시보드 | P1 |
-| FR-007 핏 기반 사이즈 추천 | P1 |
-| FR-008 Depth 기반 신체 측정 | P2 |
+| FR-007 핏 기반 사이즈 추천 | P3 (MVP 범위 외, 후속 확장) |
+| FR-008 Depth 기반 신체 측정 | P3 (MVP 범위 외) |
+| FR-009 실시간 핏 평가 | P3 (MVP 범위 외) |
 | FR-010 SDK 및 오프라인 지원 | P3 (스코프 아웃) |
 
 ### 13.3 Cloth Simulation 우선순위
@@ -1853,17 +1636,16 @@ brands ──< sdk_configs ──< fitting_sessions (선택)
 | SDF | Signed Distance Field. 충돌 감지에 사용되는 거리 필드 |
 | 1-Euro Filter | 입력 신호의 속도에 따라 컷오프 주파수를 적응적으로 조절하는 저역통과 필터. 저속 시 강한 스무딩(지터 제거), 고속 시 약한 스무딩(지연 최소화). Casiez et al., CHI 2012 |
 | SkinnedMesh | 본 리깅이 적용된 3D 메쉬. 본 변환에 따라 변형 |
-| VRM | pixiv에서 유지보수하는 3D 아바타 표준 포맷 (glTF 확장). **본 프로젝트에서는 VRM 미사용, MHR 126본 스켈레톤(rigged_avatar.glb)으로 대체** |
-| PoseMapper | MediaPipe Pose Landmarker v2 키포인트 → MHR 126본 쿼터니언 직접 변환 모듈 (Kalidokit 대체, Tier B 솔버) |
+| VRM | pixiv에서 유지보수하는 3D 아바타 표준 포맷 (glTF 확장). **본 프로젝트에서는 VRM 미사용, UniRig 52-joint 스켈레톤으로 대체** |
+| PoseMapper | MediaPipe Pose Landmarker v2 키포인트 → UniRig 52-joint 쿼터니언 직접 변환 모듈 (Kalidokit 대체, Tier B 솔버) |
+| UniRig | 3D 메쉬에 52-joint 스켈레톤을 자동으로 리깅하는 도구. Trellis.2에서 생성된 raw GLB를 포즈 추종 가능한 SkinnedMesh로 변환 |
+| Masking AI | 리깅된 GLB에서 상의(upper clothing) 영역만 남기고 나머지를 알파 투명 처리하는 파이프라인 단계. WebAR 오버레이에 적합한 최종 GLB를 생성 |
+| VTON | Virtual Try-On. 의류 이미지를 기반으로 dressed full-body 이미지를 생성하는 외부 서비스 |
 | Depth Anything V2 | 단안 카메라 영상으로부터 depth map을 추정하는 모델. Metric Depth는 절대 스케일(미터)을 목표로 함 |
-| Fit Type (핏 타입) | ~~폐기~~ — 기존 slim/regular/oversize 3-variant 분류는 폐기. 대신 4부위 가중 사이즈 매칭 알고리즘(S~3XL)으로 대체. 사이즈별 독립 GLB 사용 |
-| 적합도 (Suitability) | ~~폐기~~ — P3 연기. P0에서는 Size Matching Algorithm의 confidence(%)로 대체 |
-| accuracy_grade | 신체 측정 정확도 등급. premium(±1cm, 실루엣+depth), standard(±2cm, 실루엣 또는 구조화된 user_input), estimate(±5cm, 키포인트) |
+| Fit Type (핏 타입) | MVP 범위 외. 후속 확장에서 사이즈 추천 기능과 함께 도입 예정 |
+| accuracy_grade | MVP 범위 외. 후속 확장에서 신체 측정 기능과 함께 도입 예정 |
 | PBR | Physically Based Rendering. 물리 기반 렌더링 (Albedo + Normal + Roughness + Metallic) |
-| TRELLIS.2 4B | Microsoft의 Image-to-3D 생성 모델 (MIT 라이선스). 풀 PBR GLB 직접 출력을 기본 경로로 사용하며, Google Colab Gradio endpoint로 서빙한다 |
-| Hunyuan3D-2mini-Turbo | Tencent의 Image-to-3D 생성 모델 (폴백용). Shape-only OBJ 출력, 품질 열위 |
-| Proxy Body 리깅 | 웨이터타이트 캡슐/실린더 프록시 바디 생성 → bone heat 성공 → DATA_TRANSFER modifier로 의류 메쉬에 웨이트 전사하는 자동 리깅 기법 |
-| StableMaterials | 폴백 메쉬 경로에서 사용하는 PBR 맵 생성 모델. Tier 1 ambientCG/FashionCLIP 경로가 부족할 때 보완용으로 사용 |
+| Trellis.2 | Microsoft의 Image-to-3D 생성 모델 (MIT 라이선스). VTON 출력 이미지를 GLB with PBR로 변환하는 에셋 파이프라인 핵심 단계 |
 | LBS | Linear Blend Skinning. 본 가중치 기반 메쉬 변형. Candy-Wrapper 효과 등 고유 한계 존재 |
 | R3F | react-three-fiber. React 컴포넌트 모델과 Three.js의 선언적 통합 라이브러리 |
 

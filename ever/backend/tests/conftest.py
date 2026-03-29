@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 BACKEND_ROOT = Path(__file__).resolve().parent.parent
+TEST_SQLITE_PATH = BACKEND_ROOT / ".pytest-test.db"
 
 if str(BACKEND_ROOT) not in sys.path:
     sys.path.insert(0, str(BACKEND_ROOT))
@@ -31,12 +32,10 @@ from sqlalchemy.ext.asyncio import (
     AsyncSession,
     create_async_engine,
 )
-from sqlalchemy.pool import StaticPool
 
+import app.services.auth as auth_service
 import app.services.pipeline as pipeline_service
 from app.core.config import (
-    AVATAR_ASSETS_DIR,
-    AVATAR_SOURCE_DIR,
     BODY_PRESET_ASSETS_DIR,
     GARMENTS_ASSETS_DIR,
     GLB_DIR,
@@ -83,11 +82,10 @@ def _create_test_engine() -> AsyncEngine:
         return create_async_engine(test_database_url, echo=False, future=True)
 
     return create_async_engine(
-        "sqlite+aiosqlite:///:memory:",
+        f"sqlite+aiosqlite:///{TEST_SQLITE_PATH.as_posix()}",
         echo=False,
         future=True,
         connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
     )
 
 
@@ -116,6 +114,9 @@ def event_loop() -> Iterator[asyncio.AbstractEventLoop]:
 @pytest_asyncio.fixture(scope="session")
 async def test_engine() -> AsyncIterator[AsyncEngine]:
     """테스트용 비동기 엔진을 준비한다."""
+    if TEST_SQLITE_PATH.exists():
+        TEST_SQLITE_PATH.unlink()
+
     engine = _create_test_engine()
 
     async with engine.begin() as connection:
@@ -127,6 +128,9 @@ async def test_engine() -> AsyncIterator[AsyncEngine]:
         await connection.run_sync(Base.metadata.drop_all)
 
     await engine.dispose()
+
+    if TEST_SQLITE_PATH.exists():
+        TEST_SQLITE_PATH.unlink()
 
 
 @pytest_asyncio.fixture
@@ -184,6 +188,19 @@ async def async_session(
             _restart_savepoint,
         )
         await session.close()
+
+
+@pytest_asyncio.fixture(autouse=True)
+async def _비동기_이메일_발송_비활성화(
+    monkeypatch: pytest.MonkeyPatch,
+) -> AsyncIterator[None]:
+    """테스트 중 인증 메일 발송을 no-op으로 고정한다."""
+
+    async def _fake_send_email(**_: Any) -> None:
+        return None
+
+    monkeypatch.setattr(auth_service.email_service, "send_email", _fake_send_email)
+    yield
 
 
 @pytest_asyncio.fixture(autouse=True)
@@ -251,16 +268,6 @@ def cleanup_files() -> Iterator[None]:
             p.name for p in GARMENTS_ASSETS_DIR.iterdir() if p.is_dir()
         }
 
-    # avatar 디렉토리의 기존 하위 디렉토리/파일 목록 기록
-    avatar_dirs_with_existing: dict[Path, set[str]] = {}
-    for avatar_dir in (AVATAR_ASSETS_DIR, AVATAR_SOURCE_DIR):
-        if avatar_dir.exists():
-            avatar_dirs_with_existing[avatar_dir] = {
-                p.name for p in avatar_dir.iterdir()
-            }
-        else:
-            avatar_dirs_with_existing[avatar_dir] = set()
-
     yield
 
     for directory, original_names in existing_files.items():
@@ -273,18 +280,6 @@ def cleanup_files() -> Iterator[None]:
         for path in GARMENTS_ASSETS_DIR.iterdir():
             if path.is_dir() and path.name not in garments_existing_dirs:
                 shutil.rmtree(path, ignore_errors=True)
-
-    # 테스트 중 생성된 avatar 디렉토리/파일 정리
-    for avatar_dir, original_names in avatar_dirs_with_existing.items():
-        if not avatar_dir.exists():
-            continue
-        for path in avatar_dir.iterdir():
-            if path.name in original_names:
-                continue
-            if path.is_dir():
-                shutil.rmtree(path, ignore_errors=True)
-            else:
-                path.unlink(missing_ok=True)
 
 
 @pytest.fixture(autouse=True)
