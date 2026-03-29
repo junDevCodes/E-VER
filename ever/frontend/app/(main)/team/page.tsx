@@ -11,7 +11,6 @@ import SdkInstallGuide from "@/components/team/SdkInstallGuide";
 
 type ModalView = "none" | "login" | "signup";
 
-/* ── 비로그인 상태: 서비스 소개 + 로그인 유도 ────────────────────── */
 function GuestView({ onLogin }: { onLogin: () => void }) {
   return (
     <div className="flex flex-col items-center justify-center gap-8 px-6 py-20 text-center">
@@ -70,7 +69,6 @@ function GuestView({ onLogin }: { onLogin: () => void }) {
   );
 }
 
-/* ── 로그인(일반 user): 업체 등록 ───────────────────────── */
 function UserView({
   userName,
   accessToken,
@@ -136,9 +134,7 @@ function UserView({
           />
         </div>
 
-        {error && (
-          <p className="text-base text-red-600">{error}</p>
-        )}
+        {error && <p className="text-base text-red-600">{error}</p>}
 
         <button
           type="button"
@@ -153,7 +149,6 @@ function UserView({
   );
 }
 
-/* ── vendor 이상: API 키 관리 + SDK 가이드 ──────────────────── */
 function VendorView() {
   return (
     <div className="flex flex-col gap-6 px-6 py-12 pb-32">
@@ -163,7 +158,6 @@ function VendorView() {
   );
 }
 
-/* ── 페이지 루트 ─────────────────────────────────────────────── */
 export default function TeamPage() {
   const { user, accessToken, isAuthenticated, isReady, refresh } = useAuth();
   const [modal, setModal] = useState<ModalView>("none");
