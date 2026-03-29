@@ -10,3 +10,4 @@ FROM nginx:1.25-alpine AS dev
 
 FROM nginx:1.25-alpine AS prod
 COPY conf.d/prod.conf /etc/nginx/conf.d/default.conf
+
