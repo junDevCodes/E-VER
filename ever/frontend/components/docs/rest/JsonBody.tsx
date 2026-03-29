@@ -114,7 +114,7 @@ function ValueRenderer({
       <div className="flex items-center py-1 leading-4">
         {prefix}
         <PrimitiveEditor value={value} onChange={onChange} />
-        <span className="text-ink-black font-bold leading-4">,</span>
+        <span className="text-ink-black dark:text-[var(--text-primary)] font-bold leading-4">,</span>
         {suffix}
       </div>
     );
@@ -154,7 +154,7 @@ function ObjectBlock({
 }) {
   return (
     <div className="flex flex-col">
-      <span className="text-ink-black font-bold leading-4">
+      <span className="text-ink-black dark:text-[var(--text-primary)] font-bold leading-4">
         {prefix}
         {"{"}
       </span>
@@ -164,13 +164,13 @@ function ObjectBlock({
             value={val}
             onChange={(v) => onChange({ ...value, [key]: v })}
             prefix={
-              <span className="text-ink-black font-bold leading-4">{`"${key}": `}</span>
+              <span className="text-ink-black dark:text-[var(--text-primary)] font-bold leading-4">{`"${key}": `}</span>
             }
           />
         </div>
       ))}
       <div className="flex items-center leading-4">
-        <span className="text-ink-black font-bold leading-4">{"}"}</span>
+        <span className="text-ink-black dark:text-[var(--text-primary)] font-bold leading-4">{"}"}</span>
         {suffix}
       </div>
     </div>
@@ -208,7 +208,7 @@ function ArrayBlock({
   const itemSuffix = (i: number) => (
     <span className="inline-flex items-center">
       {i < value.length - 1 && (
-        <span className="text-ink-black font-bold leading-4">,</span>
+        <span className="text-ink-black dark:text-[var(--text-primary)] font-bold leading-4">,</span>
       )}
       <button
         type="button"
@@ -247,7 +247,7 @@ function ArrayBlock({
 
   return (
     <div className="flex flex-col">
-      <span className="text-ink-black font-bold leading-4">
+      <span className="text-ink-black dark:text-[var(--text-primary)] font-bold leading-4">
         {prefix}
         {"["}
       </span>
@@ -261,7 +261,7 @@ function ArrayBlock({
         </div>
       ))}
       <div className="flex items-center gap-2 leading-4">
-        <span className="text-ink-black font-bold leading-4">{"]"}</span>
+        <span className="text-ink-black dark:text-[var(--text-primary)] font-bold leading-4">{"]"}</span>
         {suffix}
       </div>
     </div>
@@ -278,8 +278,8 @@ export default function JsonBody({
 }) {
   return (
     <div className="flex flex-col gap-4">
-      <h3 className="text-2xl font-bold text-ink-black font-sans">Body</h3>
-      <div className="w-full bg-eggshell-white/50 border border-ink-black/15 rounded-lg p-6 flex flex-col font-d2coding text-base leading-4 overflow-x-auto">
+      <h3 className="text-2xl font-bold text-ink-black dark:text-[var(--text-primary)] font-sans">Body</h3>
+      <div className="w-full bg-eggshell-white/50 dark:bg-[var(--bg-secondary)] border border-ink-black/15 dark:border-[var(--border-primary)] rounded-lg p-6 flex flex-col font-d2coding text-base leading-4 overflow-x-auto">
         <ValueRenderer value={value} onChange={onChange} />
       </div>
     </div>

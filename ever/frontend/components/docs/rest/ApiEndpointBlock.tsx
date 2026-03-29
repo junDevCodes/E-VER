@@ -38,7 +38,7 @@ export default function ApiEndpointBlock({
           onExecute={onExecute}
         />
 
-        <div className="text-ink-black font-sans font-semibold text-base leading-relaxed">
+        <div className="text-ink-black dark:text-[var(--text-primary)] font-sans font-semibold text-base leading-relaxed">
           {description}
         </div>
 

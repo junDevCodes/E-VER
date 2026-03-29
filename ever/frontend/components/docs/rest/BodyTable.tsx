@@ -32,14 +32,14 @@ export default function BodyTable({ rows, files, onFileChange, texts, onTextChan
 
   return (
     <div className="flex flex-col gap-4">
-      <h3 className="text-2xl font-bold text-ink-black font-sans">Body</h3>
+      <h3 className="text-2xl font-bold text-ink-black dark:text-[var(--text-primary)] font-sans">Body</h3>
 
-      <table className="w-full border-collapse border border-ink-black/15 text-base text-ink-black">
+      <table className="w-full border-collapse border border-ink-black/15 dark:border-[var(--border-primary)] text-base text-ink-black dark:text-[var(--text-primary)]">
         <thead>
-          <tr className="bg-eggshell-white/50">
-            <th className="border border-ink-black/15 px-4 py-4 text-center font-bold">Key</th>
-            <th className="border border-ink-black/15 px-4 py-4 text-center font-bold">Value</th>
-            <th className="border border-ink-black/15 px-4 py-4 text-center font-bold w-[30%]">Description</th>
+          <tr className="bg-eggshell-white/50 dark:bg-[var(--bg-secondary)]">
+            <th className="border border-ink-black/15 dark:border-[var(--border-primary)] px-4 py-4 text-center font-bold">Key</th>
+            <th className="border border-ink-black/15 dark:border-[var(--border-primary)] px-4 py-4 text-center font-bold">Value</th>
+            <th className="border border-ink-black/15 dark:border-[var(--border-primary)] px-4 py-4 text-center font-bold w-[30%]">Description</th>
           </tr>
         </thead>
         <tbody>
@@ -47,10 +47,10 @@ export default function BodyTable({ rows, files, onFileChange, texts, onTextChan
             const selectedFile = files?.[row.key];
             return (
               <tr key={row.key}>
-                <td className="border border-ink-black/15 px-4 py-4 text-center font-semibold">
+                <td className="border border-ink-black/15 dark:border-[var(--border-primary)] px-4 py-4 text-center font-semibold">
                   {row.key}
                 </td>
-                <td className="border border-ink-black/15 px-4 py-4 text-center">
+                <td className="border border-ink-black/15 dark:border-[var(--border-primary)] px-4 py-4 text-center">
                   {row.type === "file" && (
                     <>
                       <input
@@ -78,7 +78,7 @@ export default function BodyTable({ rows, files, onFileChange, texts, onTextChan
                     <select
                       value={texts?.[row.key] ?? row.options[0] ?? ""}
                       onChange={(e) => onTextChange?.(row.key, e.target.value)}
-                      className="border border-ink-black/15 rounded px-3 py-2 text-sm outline-none bg-white"
+                      className="border border-ink-black/15 dark:border-[var(--border-primary)] rounded px-3 py-2 text-sm outline-none bg-white dark:bg-[var(--bg-secondary)] dark:text-[var(--text-primary)]"
                     >
                       {row.options.map((opt) => (
                         <option key={opt} value={opt}>
@@ -92,11 +92,11 @@ export default function BodyTable({ rows, files, onFileChange, texts, onTextChan
                       type="text"
                       value={texts?.[row.key] ?? row.valueLabel ?? ""}
                       onChange={(e) => onTextChange?.(row.key, e.target.value)}
-                      className="border border-ink-black/15 rounded px-3 py-2 text-sm outline-none w-full"
+                      className="border border-ink-black/15 dark:border-[var(--border-primary)] rounded px-3 py-2 text-sm outline-none w-full dark:bg-[var(--bg-secondary)] dark:text-[var(--text-primary)]"
                     />
                   )}
                 </td>
-                <td className="border border-ink-black/15 px-4 py-4 text-center font-semibold w-[30%]">
+                <td className="border border-ink-black/15 dark:border-[var(--border-primary)] px-4 py-4 text-center font-semibold w-[30%]">
                   {row.description}
                 </td>
               </tr>

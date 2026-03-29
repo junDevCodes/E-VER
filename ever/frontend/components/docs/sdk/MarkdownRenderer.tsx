@@ -18,7 +18,7 @@ export default function MarkdownRenderer({
   highlightedBlocks = {},
 }: MarkdownRendererProps) {
   return (
-    <article className="prose prose-slate max-w-none font-pretendard">
+    <article className="prose prose-slate dark:prose-invert max-w-none font-pretendard">
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         rehypePlugins={[rehypeSlug]}

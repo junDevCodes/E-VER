@@ -69,8 +69,8 @@ export default function TableOfContents({ content }: TableOfContentsProps) {
                 onClick={(e) => handleClick(e, heading.id)}
                 className={`block transition-colors font-bold wrap-break-word w-full ${fontSizeClass} ${
                   isActive
-                    ? "text-ink-black"
-                    : "text-ink-black/50 hover:text-ink-black"
+                    ? "text-ink-black dark:text-[var(--text-primary)]"
+                    : "text-ink-black/50 dark:text-[var(--text-secondary)] hover:text-ink-black dark:hover:text-[var(--text-primary)]"
                 }`}
               >
                 {heading.text}

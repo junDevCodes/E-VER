@@ -22,7 +22,7 @@ export default function TopNavBar() {
 
       <Link
         href="/"
-        className="flex items-center gap-1 px-3 py-1.5 rounded-lg text-base font-semibold text-ink-black/70 transition-colors hover:bg-primary/10 hover:text-ink-black"
+        className="flex items-center gap-1 px-3 py-1.5 rounded-lg text-base font-semibold text-ink-black/70 dark:text-[var(--text-secondary)] transition-colors hover:bg-primary/10 hover:text-ink-black dark:hover:text-[var(--text-primary)]"
       >
         <svg width="16" height="16" viewBox="0 0 16 16" fill="none" className="shrink-0">
           <path d="M10 12L6 8l4-4" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />

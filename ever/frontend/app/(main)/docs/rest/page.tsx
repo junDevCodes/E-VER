@@ -83,7 +83,7 @@ export default function RestDocsPage() {
       >
         <div className="flex flex-col gap-20 w-full max-w-[1400px]">
           {/* ─────────── Auth ─────────── */}
-          <h2 className="text-2xl font-bold text-ink-black border-b pb-2">Auth</h2>
+          <h2 className="text-2xl font-bold text-ink-black dark:text-[var(--text-primary)] border-b dark:border-[var(--border-primary)] pb-2">Auth</h2>
 
           <ApiEndpointBlock
             method="POST"
@@ -131,7 +131,7 @@ export default function RestDocsPage() {
           </ApiEndpointBlock>
 
           {/* ─────────── Garment ─────────── */}
-          <h2 className="text-2xl font-bold text-ink-black border-b pb-2">Garment</h2>
+          <h2 className="text-2xl font-bold text-ink-black dark:text-[var(--text-primary)] border-b dark:border-[var(--border-primary)] pb-2">Garment</h2>
 
           <ApiEndpointBlock
             method="GET"
@@ -227,7 +227,7 @@ export default function RestDocsPage() {
           </ApiEndpointBlock>
 
           {/* ─────────── SDK Config ─────────── */}
-          <h2 className="text-2xl font-bold text-ink-black border-b pb-2">SDK Config</h2>
+          <h2 className="text-2xl font-bold text-ink-black dark:text-[var(--text-primary)] border-b dark:border-[var(--border-primary)] pb-2">SDK Config</h2>
 
           <ApiEndpointBlock
             method="POST"
@@ -323,7 +323,7 @@ export default function RestDocsPage() {
           </ApiEndpointBlock>
 
           {/* ─────────── Brand ─────────── */}
-          <h2 className="text-2xl font-bold text-ink-black border-b pb-2">Brand</h2>
+          <h2 className="text-2xl font-bold text-ink-black dark:text-[var(--text-primary)] border-b dark:border-[var(--border-primary)] pb-2">Brand</h2>
 
           <ApiEndpointBlock
             method="GET"
