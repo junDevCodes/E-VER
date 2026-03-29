@@ -212,8 +212,9 @@ pipeline {
                             sh """
                                 cp -f docker-compose.yml docker-compose.prod.yml \$HOST_PROJECT_DIR/
 
-                                # Jenkins credential → .env 배치 (docker-compose 변수 보간용)
-                                install -m 644 "\$BACKEND_ENV_FILE" \$HOST_PROJECT_DIR/.env
+                                # Jenkins credential → backend/.env 배치
+                                mkdir -p \$HOST_PROJECT_DIR/backend
+                                install -m 644 "\$BACKEND_ENV_FILE" \$HOST_PROJECT_DIR/backend/.env
 
                                 # Prometheus 설정을 항상 동기화
                                 # → exporter 추가/변경 시 prometheus.yml도 함께 배포되도록 보장
