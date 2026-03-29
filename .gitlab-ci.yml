@@ -1,3 +1,7 @@
+variables:
+  # CI에서 GLB 등 대형 LFS 오브젝트 다운로드 불필요 → 체크아웃 시 스킵
+  GIT_LFS_SKIP_SMUDGE: "1"
+
 stages:
   - validate
   - review
