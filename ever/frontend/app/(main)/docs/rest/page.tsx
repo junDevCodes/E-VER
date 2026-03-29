@@ -1,5 +1,6 @@
 "use client";
 
+import { useState, useCallback } from "react";
 import ApiEndpointBlock from "@/components/docs/rest/ApiEndpointBlock";
 import JsonBody from "@/components/docs/rest/JsonBody";
 import BodyTable from "@/components/docs/rest/BodyTable";
@@ -39,6 +40,12 @@ export default function RestDocsPage() {
   });
 
   const garmentImageApi = useApiTester();
+  const [garmentImageTexts, setGarmentImageTexts] = useState<Record<string, string>>({
+    image_type: "front",
+  });
+  const handleGarmentImageTextChange = useCallback((key: string, value: string) => {
+    setGarmentImageTexts((prev) => ({ ...prev, [key]: value }));
+  }, []);
 
   const generate3dApi = useApiTester({
     initialJsonBody: {
@@ -186,11 +193,13 @@ export default function RestDocsPage() {
           >
             <BodyTable
               rows={[
-                { key: "files", description: "(의류 이미지)", valueLabel: "클릭하여 이미지 삽입" },
-                { key: "image_type", description: "(front 또는 back)", valueLabel: "front" },
+                { key: "files", type: "file", description: "(의류 이미지)", valueLabel: "클릭하여 이미지 삽입" },
+                { key: "image_type", type: "select", description: "(front 또는 back)", options: ["front", "back"] },
               ]}
               files={garmentImageApi.files}
               onFileChange={garmentImageApi.setFile}
+              texts={garmentImageTexts}
+              onTextChange={handleGarmentImageTextChange}
             />
           </ApiEndpointBlock>
 

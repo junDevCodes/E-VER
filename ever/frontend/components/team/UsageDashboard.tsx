@@ -9,7 +9,7 @@ import {
   type SdkUsageResponse,
 } from "@/lib/api/sdk";
 
-/* ── 목 데이터 (API 실패 시 폴백) ─────────────────────────── */
+/* ── 타입 & 매핑 유틸 ────────────────────────────────────── */
 
 interface DailyUsage {
   date: string;
@@ -21,28 +21,6 @@ interface EndpointUsage {
   calls: number;
   avgLatencyMs: number;
 }
-
-function generateMockDailyUsage(days: number): DailyUsage[] {
-  const result: DailyUsage[] = [];
-  const now = new Date();
-  for (let i = days - 1; i >= 0; i--) {
-    const d = new Date(now);
-    d.setDate(d.getDate() - i);
-    result.push({
-      date: d.toISOString().slice(0, 10),
-      calls: Math.floor(Math.random() * 180) + 20,
-    });
-  }
-  return result;
-}
-
-const MOCK_ENDPOINTS: EndpointUsage[] = [
-  { endpoint: "GET /sdk/public/garments", calls: 1842, avgLatencyMs: 45 },
-  { endpoint: "GET /sdk/public/garments/:id", calls: 963, avgLatencyMs: 38 },
-  { endpoint: "GET /sdk/public/garments/:id/sizes", calls: 724, avgLatencyMs: 32 },
-  { endpoint: "GET /sdk/public/garments/:id/variants", calls: 518, avgLatencyMs: 41 },
-  { endpoint: "POST /sdk/validate", calls: 2105, avgLatencyMs: 12 },
-];
 
 function mapApiToDaily(stats: DailyUsageStat[]): DailyUsage[] {
   return stats.map((s) => ({ date: s.date, calls: s.count }));
@@ -146,7 +124,7 @@ export default function UsageDashboard() {
       const data = await getUsageStats(token, r);
       setApiData(data);
     } catch {
-      setFetchError("사용량 데이터를 불러올 수 없습니다. 샘플 데이터를 표시합니다.");
+      setFetchError("사용량 데이터를 불러올 수 없습니다.");
       setApiData(null);
     } finally {
       setLoading(false);
@@ -161,19 +139,21 @@ export default function UsageDashboard() {
 
   const dailyData = useMemo(() => {
     if (apiData) return mapApiToDaily(apiData.daily);
-    return generateMockDailyUsage(range === "7d" ? 7 : 30);
-  }, [apiData, range]);
+    return [];
+  }, [apiData]);
 
   const endpointData = useMemo(() => {
     if (apiData) return mapApiToEndpoints(apiData.by_endpoint);
-    return MOCK_ENDPOINTS;
+    return [];
   }, [apiData]);
 
-  const totalCalls = apiData
-    ? apiData.total_requests
-    : dailyData.reduce((s, d) => s + d.calls, 0);
+  const totalCalls = apiData ? apiData.total_requests : 0;
   const avgDaily = Math.round(totalCalls / Math.max(dailyData.length, 1));
-  const peakDay = dailyData.reduce((a, b) => (b.calls > a.calls ? b : a), dailyData[0]);
+  const peakDay = dailyData.length > 0
+    ? dailyData.reduce((a, b) => (b.calls > a.calls ? b : a), dailyData[0])
+    : null;
+
+  const isLoading = loading && !!accessToken;
 
   return (
     <div className="flex flex-col gap-6 px-6 py-8 max-w-4xl mx-auto">
@@ -207,45 +187,40 @@ export default function UsageDashboard() {
 
       {/* 에러 */}
       {fetchError && (
-        <div className="flex items-center gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-5 py-4">
-          <span className="text-amber-500 text-lg" aria-hidden="true">!</span>
-          <div>
-            <p className="text-sm font-semibold text-amber-700">데이터 로드 실패</p>
-            <p className="text-xs text-amber-600 mt-0.5">{fetchError}</p>
-          </div>
+        <div className="text-center py-2 text-xs text-amber-600 bg-amber-50 rounded-lg border border-amber-200 px-4">
+          {fetchError}
         </div>
       )}
 
-      {/* 로딩: 스켈레톤 UI */}
-      {loading ? (
+      {isLoading ? (
         <>
-          {/* 요약 카드 스켈레톤 */}
+          {/* 요약 카드 skeleton */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             {Array.from({ length: 3 }).map((_, i) => (
               <div
                 key={i}
                 className="rounded-2xl border border-secondary/70 bg-white/90 p-5 animate-pulse"
               >
-                <div className="h-3 w-16 rounded bg-secondary/50" />
-                <div className="mt-3 h-7 w-28 rounded bg-secondary/50" />
+                <div className="h-3 w-16 rounded bg-ink-black/10 mb-3" />
+                <div className="h-7 w-28 rounded bg-ink-black/10" />
               </div>
             ))}
           </div>
 
-          {/* 일별 차트 스켈레톤 */}
+          {/* 일별 차트 skeleton */}
           <section className="rounded-2xl border border-secondary/70 bg-white/90 p-6 animate-pulse">
-            <div className="mb-4 h-5 w-28 rounded bg-secondary/50" />
-            <div className="h-56 w-full rounded-lg bg-secondary/30" />
+            <div className="h-5 w-28 rounded bg-ink-black/10 mb-4" />
+            <div className="h-56 w-full rounded bg-ink-black/5" />
           </section>
 
-          {/* 엔드포인트 테이블 스켈레톤 */}
+          {/* 엔드포인트 테이블 skeleton */}
           <section className="rounded-2xl border border-secondary/70 bg-white/90 p-5 animate-pulse">
-            <div className="mb-3 h-4 w-32 rounded bg-secondary/50" />
+            <div className="h-4 w-32 rounded bg-ink-black/10 mb-3" />
             <div className="space-y-3">
               {Array.from({ length: 5 }).map((_, i) => (
-                <div key={i} className="flex items-center gap-4">
-                  <div className="h-4 flex-1 rounded bg-secondary/40" />
-                  <div className="h-4 w-16 rounded bg-secondary/40" />
+                <div key={i} className="flex justify-between">
+                  <div className="h-4 w-48 rounded bg-ink-black/8" />
+                  <div className="h-4 w-16 rounded bg-ink-black/8" />
                 </div>
               ))}
             </div>
@@ -300,9 +275,9 @@ export default function UsageDashboard() {
                       <td className="py-2.5 text-right font-semibold text-ink-black">
                         {ep.calls.toLocaleString()}
                       </td>
-                      {endpointData.some((e) => e.avgLatencyMs > 0) && (
+                      {ep.avgLatencyMs > 0 && (
                         <td className="py-2.5 text-right text-ink-black/60">
-                          {ep.avgLatencyMs > 0 ? `${ep.avgLatencyMs}ms` : "-"}
+                          {ep.avgLatencyMs}ms
                         </td>
                       )}
                     </tr>
@@ -312,13 +287,6 @@ export default function UsageDashboard() {
             </div>
           </section>
         </>
-      )}
-
-      {/* 안내 */}
-      {!apiData && !loading && (
-        <p className="text-xs text-ink-black/40 text-center">
-          현재 샘플 데이터입니다. API 연동 후 실제 사용량이 표시됩니다.
-        </p>
       )}
     </div>
   );
