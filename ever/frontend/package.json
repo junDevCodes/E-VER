@@ -43,7 +43,7 @@
   "packageManager": "pnpm@9.15.9",
   "private": true,
   "scripts": {
-    "build": "next build",
+    "build": "next build --webpack",
     "dev": "next dev",
     "lint": "eslint",
     "sdk:use-tarball": "node ./scripts/use-sdk-tarball.mjs",

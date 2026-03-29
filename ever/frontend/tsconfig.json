@@ -24,11 +24,17 @@
     "skipLibCheck": true,
     "strict": true
   },
-  "exclude": ["node_modules", ".next", "tests/e2e/**/*"],
+  "exclude": [
+    "node_modules",
+    ".next",
+    "tests/**/*",
+    "**/__tests__/**/*"
+  ],
   "include": [
     "next-env.d.ts",
     "**/*.ts",
     "**/*.tsx",
+    "**/*.d.ts",
     "**/*.mts",
     ".next/types/**/*.ts",
     ".next/dev/types/**/*.ts"

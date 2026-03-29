@@ -17,7 +17,6 @@ import {
   usePoseTracker as useSdkPoseTracker,
   useWebcam as useSdkWebcam,
   updateTrackedModelTransform,
-  computeFrameRateIndependentBlendFactor,
 } from '@ssafy-mhk/e-ver'
 import * as THREE from 'three'
 
@@ -43,6 +42,7 @@ import {
   createMockSilhouetteWidths,
   isE2EMockMode,
 } from '@/lib/ar/testing/e2e'
+import { computeFrameRateIndependentBlendFactor } from '@/lib/ar/frameSmoothing'
 import { useAppStore, type AppState } from '@/lib/ar/store'
 import DebugPosePlayer from './DebugPosePlayer'
 import PoseLandmarkOverlay from './PoseLandmarkOverlay'
