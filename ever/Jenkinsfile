@@ -143,7 +143,16 @@ pipeline {
                 ]) {
                     dir('ever') {
                         sh '''
-                            cp "$FRONTEND_ENV_FILE" frontend/.env
+                            install -m 644 "$FRONTEND_ENV_FILE" frontend/.env
+
+                            # ── 디버그: 파일 권한 및 실행 사용자 확인 ──
+                            if [ "${CI_DEBUG:-false}" = "true" ]; then
+                                echo "[DEBUG] whoami: $(whoami)"
+                                echo "[DEBUG] frontend/.env permissions:"
+                                ls -la frontend/.env
+                                echo "[DEBUG] workspace dir:"
+                                ls -la frontend/
+                            fi
 
                             docker build \
                                 --target prod \

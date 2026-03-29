@@ -27,7 +27,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className={`${pretendard.variable} ${d2coding.variable}`}>
+    <html lang="en" className={`${pretendard.variable} ${d2coding.variable}`} style={{ colorScheme: 'light' }}>
       <body
         className={`font-pretendard antialiased bg-white`}
       >
