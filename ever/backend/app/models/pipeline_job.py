@@ -38,7 +38,7 @@ class PipelineJob(Base):
             name="ck_pipeline_jobs_subject_type",
         ),
         CheckConstraint(
-            "pipeline_kind IN ('catalog_3d', 'personal_vton')",
+            "pipeline_kind IN ('catalog_3d', 'personal_vton', 'catalog_fixed_model_vton')",
             name="ck_pipeline_jobs_pipeline_kind",
         ),
         CheckConstraint(
@@ -60,24 +60,32 @@ class PipelineJob(Base):
         default=uuid.uuid4,
     )
     subject_type: Mapped[str] = mapped_column(
-        String(30), nullable=False,
+        String(30),
+        nullable=False,
     )
     subject_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
     pipeline_kind: Mapped[str] = mapped_column(
-        String(30), nullable=False,
+        String(30),
+        nullable=False,
     )
 
     # 외부 노출용 요약 상태
     public_status: Mapped[str] = mapped_column(
-        String(30), nullable=False, default="pending",
+        String(30),
+        nullable=False,
+        default="pending",
     )
 
     # 세밀한 단계 추적
     current_stage: Mapped[str] = mapped_column(
-        String(30), nullable=False, default="trellis",
+        String(30),
+        nullable=False,
+        default="trellis",
     )
     current_stage_status: Mapped[str] = mapped_column(
-        String(30), nullable=False, default="pending",
+        String(30),
+        nullable=False,
+        default="pending",
     )
 
     # 외부 서비스 추적
@@ -86,7 +94,10 @@ class PipelineJob(Base):
 
     # 재시도
     attempt_count: Mapped[int] = mapped_column(
-        Integer, nullable=False, default=0, server_default="0",
+        Integer,
+        nullable=False,
+        default=0,
+        server_default="0",
     )
 
     # JSON manifests

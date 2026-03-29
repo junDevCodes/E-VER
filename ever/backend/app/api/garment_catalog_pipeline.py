@@ -13,11 +13,13 @@ from app.core.config import get_settings
 from app.core.exceptions import NotFoundError, ServiceUnavailableError
 from app.database import get_db
 from app.models.garment import Garment
+from app.schemas.garment import AssetStatus
 from app.schemas.garment_catalog_pipeline import (
     CatalogArtifactResponse,
     CatalogAssetsResponse,
     CatalogPipelineStatusResponse,
 )
+from app.services import garment as garment_service
 from app.services import garment_catalog_pipeline as catalog_svc
 from app.services import garment_generated_artifact as artifact_service
 from app.services import pipeline_job as job_service
@@ -52,12 +54,55 @@ async def run_catalog_pipeline(
     if garment is None:
         raise NotFoundError("의류를 찾을 수 없습니다.")
 
+    # 헬스체크: GPU 서비스가 꺼져있으면 즉시 503
+    from app.services.colab_api import check_health
+
+    services_to_check = [
+        ("Trellis", settings.trellis_api_url, settings.trellis_api_key),
+        ("UniRig", settings.unirig_api_url, settings.unirig_api_key),
+        ("Masking", settings.masking_api_url, settings.masking_api_key),
+    ]
+    if not skip_vton:
+        services_to_check.insert(
+            0, ("VTON", settings.vton_flux_api_url, settings.vton_flux_api_key)
+        )
+
+    for name, url, key in services_to_check:
+        if not url:
+            raise ServiceUnavailableError(f"{name} 서비스 URL이 설정되지 않았습니다.")
+        try:
+            await check_health(url, key, timeout_seconds=5)
+        except Exception:
+            raise ServiceUnavailableError(
+                f"{name} 서비스가 응답하지 않습니다. 서비스를 확인해주세요."
+            )
+
     parsed_paths = None
     if skip_vton and size_image_paths:
         parsed_paths = {k: Path(v) for k, v in _json.loads(size_image_paths).items()}
 
+    job = await job_service.create_job(
+        db,
+        subject_type="garment",
+        subject_id=garment_id,
+        pipeline_kind="catalog_fixed_model_vton",
+        current_stage="vton",
+        input_manifest={
+            "garment_id": str(garment_id),
+            "skip_vton": skip_vton,
+        },
+    )
+    await garment_service.update_garment_stage(
+        db,
+        garment_id,
+        AssetStatus.TRELLIS_PENDING,
+        asset_error_message=None,
+    )
+    await db.commit()
+
     catalog_svc.start_catalog_pipeline(
         garment_id,
+        job_id=job.id,
         skip_vton=skip_vton,
         size_image_paths=parsed_paths,
     )
@@ -70,7 +115,10 @@ async def run_catalog_pipeline(
     }
 
 
-@router.get("/{garment_id}/catalog-pipeline/status", response_model=CatalogPipelineStatusResponse)
+@router.get(
+    "/{garment_id}/catalog-pipeline/status",
+    response_model=CatalogPipelineStatusResponse,
+)
 async def get_catalog_pipeline_status(
     garment_id: uuid.UUID,
     db: Annotated[AsyncSession, Depends(get_db)],
@@ -109,9 +157,15 @@ async def get_catalog_pipeline_status(
         current_stage=latest.current_stage if latest else None,
         current_stage_status=latest.current_stage_status if latest else None,
         error_detail=latest.error_detail if latest else None,
-        recommended_size=latest.output_manifest.get("recommended_size") if latest and latest.output_manifest else None,
-        total_sizes=latest.output_manifest.get("total_sizes") if latest and latest.output_manifest else None,
-        succeeded=latest.output_manifest.get("succeeded") if latest and latest.output_manifest else None,
+        recommended_size=latest.output_manifest.get("recommended_size")
+        if latest and latest.output_manifest
+        else None,
+        total_sizes=latest.output_manifest.get("total_sizes")
+        if latest and latest.output_manifest
+        else None,
+        succeeded=latest.output_manifest.get("succeeded")
+        if latest and latest.output_manifest
+        else None,
         artifacts=artifacts,
     )
 

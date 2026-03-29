@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useAuth } from "@/components/auth/AuthProvider";
 import {
@@ -10,6 +10,7 @@ import {
   listGarments,
   deleteGarment,
   getCatalogPipelineStatus,
+  requestCatalogPipeline,
   type GarmentResponse,
   type CatalogPipelineStatus,
   type CatalogArtifact,
@@ -84,6 +85,28 @@ export default function GarmentCatalog() {
   useEffect(() => {
     void fetchList();
   }, [fetchList]);
+
+  const [retryVersionById, setRetryVersionById] = useState<Record<string, number>>({});
+
+  const handleRetry = useCallback(
+    async (id: string) => {
+      if (!accessToken) return;
+      try {
+        await requestCatalogPipeline(accessToken, id);
+        setRetryVersionById((current) => ({
+          ...current,
+          [id]: (current[id] ?? 0) + 1,
+        }));
+      } catch (e) {
+        alert(
+          e instanceof GarmentApiError
+            ? e.message
+            : "GPU 서비스가 응답하지 않습니다.",
+        );
+      }
+    },
+    [accessToken],
+  );
 
   const handleDelete = useCallback(
     async (id: string, name: string) => {
@@ -190,6 +213,8 @@ export default function GarmentCatalog() {
                 key={item.id}
                 item={item}
                 onDelete={handleDelete}
+                onRetry={handleRetry}
+                retryVersion={retryVersionById[item.id] ?? 0}
               />
             ))}
           </div>
@@ -251,42 +276,111 @@ const ASSET_STATUS_PROGRESS: Record<string, { progress: number; label: string }>
   ready: { progress: 100, label: "준비 완료" },
 };
 
-function PipelineProgress({ garmentId, assetStatus, accessToken }: { garmentId: string; assetStatus: string; accessToken: string | null }) {
+const CATALOG_POLL_INTERVAL_MS = 2000;
+
+function shouldPollCatalogStatus(status: CatalogPipelineStatus | null): boolean {
+  return status?.public_status === "pending" || status?.public_status === "processing";
+}
+
+function buildPendingCatalogStatus(
+  garmentId: string,
+  previousStatus: CatalogPipelineStatus | null,
+): CatalogPipelineStatus {
+  return {
+    garment_id: garmentId,
+    job_id: previousStatus?.job_id ?? null,
+    public_status: "pending",
+    current_stage: previousStatus?.current_stage ?? "vton",
+    current_stage_status: "pending",
+    error_detail: null,
+    recommended_size: previousStatus?.recommended_size ?? null,
+    total_sizes: previousStatus?.total_sizes ?? null,
+    succeeded: previousStatus?.succeeded ?? null,
+    artifacts: previousStatus?.artifacts ?? [],
+  };
+}
+
+function resolveCatalogAssetStatus(
+  assetStatus: string,
+  catalogStatus: CatalogPipelineStatus | null,
+): string {
+  if (!catalogStatus || catalogStatus.public_status === "none") {
+    return assetStatus;
+  }
+
+  if (catalogStatus.public_status === "completed") {
+    return "ready";
+  }
+
+  if (catalogStatus.public_status === "failed") {
+    return "rigging_failed";
+  }
+
+  if (["unirig", "masking"].includes(catalogStatus.current_stage ?? "")) {
+    return "rigging_in_progress";
+  }
+
+  return "trellis_pending";
+}
+
+function PipelineProgress({
+  garmentId,
+  assetStatus,
+  accessToken,
+  requestVersion,
+  onStatusChange,
+}: {
+  garmentId: string;
+  assetStatus: string;
+  accessToken: string | null;
+  requestVersion: number;
+  onStatusChange: (status: CatalogPipelineStatus | null) => void;
+}) {
   const [status, setStatus] = useState<CatalogPipelineStatus | null>(null);
+  const statusRef = useRef<CatalogPipelineStatus | null>(null);
 
   const needsPolling = !["ready", "uploaded"].includes(assetStatus);
 
-  // 1회 조회 + 처리 중이면 폴링
   useEffect(() => {
     if (!accessToken) return;
-    let active = true;
-    let intervalId: ReturnType<typeof setInterval> | null = null;
 
-    const fetchOnce = async () => {
-      try {
-        const s = await getCatalogPipelineStatus(accessToken, garmentId);
-        if (!active) return;
-        setStatus(s);
-        // processing이면 폴링 시작
-        if (s.public_status === "processing") {
-          intervalId = setInterval(async () => {
-            try {
-              const s2 = await getCatalogPipelineStatus(accessToken, garmentId);
-              if (!active) return;
-              setStatus(s2);
-              if (s2.public_status !== "processing" && intervalId) {
-                clearInterval(intervalId);
-                intervalId = null;
-              }
-            } catch { /* ignore */ }
-          }, 5000);
-        }
-      } catch { /* ignore */ }
+    let active = true;
+    let timeoutId: ReturnType<typeof setTimeout> | null = null;
+
+    const updateStatus = (nextStatus: CatalogPipelineStatus | null) => {
+      statusRef.current = nextStatus;
+      setStatus(nextStatus);
+      onStatusChange(nextStatus);
     };
 
-    void fetchOnce();
-    return () => { active = false; if (intervalId) clearInterval(intervalId); };
-  }, [garmentId, accessToken]);
+    if (requestVersion > 0) {
+      updateStatus(buildPendingCatalogStatus(garmentId, statusRef.current));
+    }
+
+    const poll = async () => {
+      try {
+        const nextStatus = await getCatalogPipelineStatus(accessToken, garmentId);
+        if (!active) return;
+
+        updateStatus(nextStatus);
+        if (shouldPollCatalogStatus(nextStatus)) {
+          timeoutId = setTimeout(poll, CATALOG_POLL_INTERVAL_MS);
+        }
+      } catch {
+        if (!active) return;
+        if (shouldPollCatalogStatus(statusRef.current)) {
+          timeoutId = setTimeout(poll, CATALOG_POLL_INTERVAL_MS);
+        }
+      }
+    };
+
+    void poll();
+
+    return () => {
+      active = false;
+      if (timeoutId) clearTimeout(timeoutId);
+    };
+  }, [accessToken, garmentId, onStatusChange, requestVersion]);
 
   const hasCatalog = status && status.public_status !== "none";
   const glbCount = hasCatalog ? status.artifacts.filter((a: CatalogArtifact) => a.artifact_type === "glb").length : 0;
@@ -307,8 +401,8 @@ function PipelineProgress({ garmentId, assetStatus, accessToken }: { garmentId: 
     );
   }
 
-  // catalog pipeline 처리 중
-  if (hasCatalog && status.public_status === "processing") {
+  // catalog pipeline 대기/처리 중
+  if (hasCatalog && ["pending", "processing"].includes(status.public_status)) {
     const stage = status.current_stage ?? "";
     const progress = STAGE_PROGRESS[stage] ?? 10;
     const label = `${STAGE_LABELS[stage] ?? stage} ${status.current_stage_status === "running" ? "진행 중..." : "대기"}`;
@@ -358,13 +452,19 @@ function PipelineProgress({ garmentId, assetStatus, accessToken }: { garmentId: 
 function GarmentCard({
   item,
   onDelete,
+  onRetry,
+  retryVersion,
 }: {
   item: GarmentResponse;
   onDelete: (id: string, name: string) => void;
+  onRetry: (id: string) => void;
+  retryVersion: number;
 }) {
   const { accessToken } = useAuth();
+  const [catalogStatus, setCatalogStatus] = useState<CatalogPipelineStatus | null>(null);
   const categoryLabel = CATEGORY_LABEL_MAP[item.category] ?? item.category;
-  const isProcessing = !["ready", "uploaded"].includes(item.asset_status) || item.asset_status === "uploaded";
+  const showRetry = catalogStatus?.public_status === "failed";
+  const displayStatus = resolveCatalogAssetStatus(item.asset_status, catalogStatus);
 
   return (
     <div className="rounded-2xl border border-secondary/70 bg-white/90 p-5 flex flex-col gap-3">
@@ -375,7 +475,7 @@ function GarmentCard({
           </h3>
           <p className="text-xs text-ink-black/50 mt-0.5">{categoryLabel}</p>
         </div>
-        <StatusBadge status={item.asset_status} />
+        <StatusBadge status={displayStatus} />
       </div>
 
       {item.description && (
@@ -384,7 +484,23 @@ function GarmentCard({
         </p>
       )}
 
-      <PipelineProgress garmentId={item.id} assetStatus={item.asset_status} accessToken={accessToken} />
+      <PipelineProgress
+        garmentId={item.id}
+        assetStatus={item.asset_status}
+        accessToken={accessToken}
+        requestVersion={retryVersion}
+        onStatusChange={setCatalogStatus}
+      />
+
+      {showRetry && (
+        <button
+          type="button"
+          onClick={() => onRetry(item.id)}
+          className="w-full rounded-xl bg-tertiary/10 px-4 py-2 text-xs font-semibold text-tertiary transition-colors hover:bg-tertiary/20"
+        >
+          실패 지점부터 재시도
+        </button>
+      )}
 
       <div className="flex items-center gap-2 mt-auto pt-2 border-t border-secondary/30">
         <span className="text-xs text-ink-black/35">

@@ -31,6 +31,8 @@ from app.core.config import (
 )
 from app.models.garment import Garment
 from app.models.garment_size import GarmentSize
+from app.schemas.garment import AssetStatus
+from app.services import garment as garment_service
 from app.services import garment_generated_artifact as artifact_service
 from app.services import pipeline_job as job_service
 from app.services import vton_flux
@@ -97,23 +99,28 @@ def _build_garment_json_for_analyze(
     }
     category_id = cat_map.get(garment.category, "shirts")
 
-    return json.dumps({
-        "category_id": category_id,
-        "nickname": garment.name or "",
-        "sizes": size_dict,
-    })
+    return json.dumps(
+        {
+            "category_id": category_id,
+            "nickname": garment.name or "",
+            "sizes": size_dict,
+        }
+    )
 
 
 async def _get_front_image_path(
-    db: AsyncSession, garment_id: uuid.UUID,
+    db: AsyncSession,
+    garment_id: uuid.UUID,
 ) -> Path | None:
     """garment front 이미지 경로를 반환한다 (read-only)."""
     from app.services.garment import get_front_image_path
+
     return await get_front_image_path(db, garment_id)
 
 
 async def _get_garment_sizes(
-    db: AsyncSession, garment_id: uuid.UUID,
+    db: AsyncSession,
+    garment_id: uuid.UUID,
 ) -> list[GarmentSize]:
     stmt = select(GarmentSize).where(GarmentSize.garment_id == garment_id)
     result = await db.execute(stmt)
@@ -126,7 +133,9 @@ async def _get_garment_sizes(
 async def _advance_job(job_id: uuid.UUID, stage: str, status: str) -> None:
     try:
         async with database.async_session_factory() as db:
-            await job_service.advance_stage(db, job_id, stage=stage, stage_status=status)
+            await job_service.advance_stage(
+                db, job_id, stage=stage, stage_status=status
+            )
             await db.commit()
     except Exception:
         logger.debug("job advance 실패: %s", job_id, exc_info=True)
@@ -156,6 +165,7 @@ async def _complete_job(job_id: uuid.UUID, output: dict | None = None) -> None:
 async def run_catalog_pipeline(
     garment_id: uuid.UUID,
     *,
+    job_id: uuid.UUID | None = None,
     skip_vton: bool = False,
     size_image_paths: dict[str, Path] | None = None,
 ) -> uuid.UUID:
@@ -173,26 +183,77 @@ async def run_catalog_pipeline(
     from app.services.unirig import run_unirig_pipeline
 
     settings = get_settings()
-    job_id: uuid.UUID | None = None
 
     try:
-        # ── 0. 준비 ──
+        # ── 0. 헬스체크 ──
+        from app.services.colab_api import check_health
+
+        settings = get_settings()
+        failed_services = []
+        for name, url, key in [
+            ("VTON", settings.vton_flux_api_url, settings.vton_flux_api_key),
+            ("Trellis", settings.trellis_api_url, settings.trellis_api_key),
+            ("UniRig", settings.unirig_api_url, settings.unirig_api_key),
+            ("Masking", settings.masking_api_url, settings.masking_api_key),
+        ]:
+            if not skip_vton or name != "VTON":
+                if not url:
+                    failed_services.append(f"{name} (URL 미설정)")
+                    continue
+                try:
+                    await check_health(url, key, timeout_seconds=5)
+                except Exception as e:
+                    failed_services.append(f"{name} ({e})")
+
+        if failed_services:
+            msg = "GPU 서비스 헬스체크 실패: " + ", ".join(failed_services)
+            logger.error(msg)
+            raise RuntimeError(msg)
+
+        logger.info("헬스체크 통과: 모든 GPU 서비스 정상")
+
+        # ── 1. 준비 ──
         async with database.async_session_factory() as db:
             garment = await db.get(Garment, garment_id)
             if garment is None:
                 raise ValueError(f"garment을 찾을 수 없습니다: {garment_id}")
+
+            await garment_service.update_garment_stage(
+                db,
+                garment_id,
+                AssetStatus.TRELLIS_PENDING,
+                asset_error_message=None,
+            )
 
             sizes = await _get_garment_sizes(db, garment_id)
             if not sizes:
                 # 사이즈 없으면 기본 M/L/XL 자동 생성
                 logger.info("사이즈 없음, 기본 M/L/XL 생성: garment=%s", garment_id)
                 default_sizes = [
-                    GarmentSize(garment_id=garment_id, size="M", fit_type="regular",
-                                shoulder_width_cm=49, chest_cm=56, total_length_cm=60),
-                    GarmentSize(garment_id=garment_id, size="L", fit_type="regular",
-                                shoulder_width_cm=51, chest_cm=58, total_length_cm=62),
-                    GarmentSize(garment_id=garment_id, size="XL", fit_type="regular",
-                                shoulder_width_cm=53, chest_cm=60, total_length_cm=64),
+                    GarmentSize(
+                        garment_id=garment_id,
+                        size="M",
+                        fit_type="regular",
+                        shoulder_width_cm=49,
+                        chest_cm=56,
+                        total_length_cm=60,
+                    ),
+                    GarmentSize(
+                        garment_id=garment_id,
+                        size="L",
+                        fit_type="regular",
+                        shoulder_width_cm=51,
+                        chest_cm=58,
+                        total_length_cm=62,
+                    ),
+                    GarmentSize(
+                        garment_id=garment_id,
+                        size="XL",
+                        fit_type="regular",
+                        shoulder_width_cm=53,
+                        chest_cm=60,
+                        total_length_cm=64,
+                    ),
                 ]
                 for s in default_sizes:
                     db.add(s)
@@ -207,22 +268,24 @@ async def run_catalog_pipeline(
             fixed_model = _resolve_fixed_model(gender)
 
             if not fixed_model["image_path"].exists():
-                raise ValueError(f"고정 모델 사진이 없습니다: {fixed_model['image_path']}")
+                raise ValueError(
+                    f"고정 모델 사진이 없습니다: {fixed_model['image_path']}"
+                )
 
-            # pipeline_job 생성
-            job = await job_service.create_job(
-                db,
-                subject_type="garment",
-                subject_id=garment_id,
-                pipeline_kind="catalog_fixed_model_vton",
-                current_stage="vton",
-                input_manifest={
-                    "garment_id": str(garment_id),
-                    "gender": gender,
-                    "sizes": [s.size for s in sizes],
-                },
-            )
-            job_id = job.id
+            if job_id is None:
+                job = await job_service.create_job(
+                    db,
+                    subject_type="garment",
+                    subject_id=garment_id,
+                    pipeline_kind="catalog_fixed_model_vton",
+                    current_stage="vton",
+                    input_manifest={
+                        "garment_id": str(garment_id),
+                        "gender": gender,
+                        "sizes": [s.size for s in sizes],
+                    },
+                )
+                job_id = job.id
             await db.commit()
 
         work_dir = CATALOG_GENERATED_DIR / str(garment_id)
@@ -231,9 +294,20 @@ async def run_catalog_pipeline(
         vton_paths: dict[uuid.UUID, tuple[GarmentSize, Path]] = {}
         recommended_size = None
 
+        # 기존 VTON 산출물 확인 — 있으면 건너뜀
+        existing_vton = {}
+        for size in sizes:
+            vton_file = work_dir / f"vton_{size.id}.jpg"
+            if not vton_file.exists():
+                vton_file = work_dir / str(size.id) / f"vton_{size.size}.jpg"
+            if vton_file.exists() and vton_file.stat().st_size > 0:
+                existing_vton[size.id] = (size, vton_file)
+
         if skip_vton and size_image_paths:
             # ── VTON 건너뛰기: 사전 제공된 이미지 사용 ──
-            logger.info("VTON 건너뛰기: %d sizes 이미지 직접 사용", len(size_image_paths))
+            logger.info(
+                "VTON 건너뛰기: %d sizes 이미지 직접 사용", len(size_image_paths)
+            )
             await _advance_job(job_id, "vton", "completed")
 
             for size in sizes:
@@ -242,7 +316,6 @@ async def run_catalog_pipeline(
                     img_path = Path(img_path_str)
                     if img_path.exists():
                         vton_paths[size.id] = (size, img_path)
-                        # VTON artifact로 저장
                         async with database.async_session_factory() as db:
                             await artifact_service.upsert_artifact(
                                 db,
@@ -256,11 +329,18 @@ async def run_catalog_pipeline(
                                 pipeline_job_id=job_id,
                             )
                             await db.commit()
+        elif len(existing_vton) == len(sizes):
+            # ── 모든 VTON 이미 존재 → 건너뜀 ──
+            logger.info("VTON 전부 존재, 건너뜀: %d sizes", len(existing_vton))
+            vton_paths = existing_vton
+            await _advance_job(job_id, "vton", "completed")
         else:
             # ── VTON 전체 흐름 ──
             await _advance_job(job_id, "vton", "running")
 
-            logger.info("카탈로그 VTON analyze: garment=%s, %d sizes", garment_id, len(sizes))
+            logger.info(
+                "카탈로그 VTON analyze: garment=%s, %d sizes", garment_id, len(sizes)
+            )
             garment_json = _build_garment_json_for_analyze(garment, sizes)
 
             analyze_result = await vton_flux.analyze_fit(
@@ -273,8 +353,7 @@ async def run_catalog_pipeline(
 
             prompts = analyze_result.get("prompts") or {}
             default_prompt = (
-                analyze_result.get("prompt")
-                or f"a person wearing a {garment.category}"
+                analyze_result.get("prompt") or f"a person wearing a {garment.category}"
             )
             recommended_size = analyze_result.get("recommended_size")
 
@@ -336,26 +415,39 @@ async def run_catalog_pipeline(
                 size_dir = work_dir / sid
                 size_dir.mkdir(parents=True, exist_ok=True)
 
-                # Trellis
                 trellis_out = size_dir / "trellis.glb"
-                logger.info("Trellis: size=%s", size.size)
-                ok = await run_trellis_pipeline(garment_id, vton_path, trellis_out)
-                if not ok or not trellis_out.exists():
-                    raise RuntimeError(f"Trellis 실패: size={size.size}")
-
-                # UniRig
                 unirig_out = size_dir / "unirig.glb"
-                logger.info("UniRig: size=%s", size.size)
-                ok = await run_unirig_pipeline(trellis_out, unirig_out)
-                if not ok or not unirig_out.exists():
-                    raise RuntimeError(f"UniRig 실패: size={size.size}")
-
-                # Masking
                 masked_out = size_dir / "final.glb"
-                logger.info("Masking: size=%s", size.size)
-                ok = await run_masking_pipeline(unirig_out, masked_out)
-                if not ok or not masked_out.exists():
-                    raise RuntimeError(f"Masking 실패: size={size.size}")
+
+                # 이미 완료된 단계 건너뛰기
+                if masked_out.exists() and masked_out.stat().st_size > 0:
+                    logger.info("이미 완료: size=%s (final.glb 존재)", size.size)
+                else:
+                    # Trellis (결과 있으면 건너뜀)
+                    if not (trellis_out.exists() and trellis_out.stat().st_size > 0):
+                        logger.info("Trellis: size=%s", size.size)
+                        ok = await run_trellis_pipeline(
+                            garment_id, vton_path, trellis_out
+                        )
+                        if not ok or not trellis_out.exists():
+                            raise RuntimeError(f"Trellis 실패: size={size.size}")
+                    else:
+                        logger.info("Trellis 건너뜀: size=%s (이미 존재)", size.size)
+
+                    # UniRig (결과 있으면 건너뜀)
+                    if not (unirig_out.exists() and unirig_out.stat().st_size > 0):
+                        logger.info("UniRig: size=%s", size.size)
+                        ok = await run_unirig_pipeline(trellis_out, unirig_out)
+                        if not ok or not unirig_out.exists():
+                            raise RuntimeError(f"UniRig 실패: size={size.size}")
+                    else:
+                        logger.info("UniRig 건너뜀: size=%s (이미 존재)", size.size)
+
+                    # Masking
+                    logger.info("Masking: size=%s", size.size)
+                    ok = await run_masking_pipeline(unirig_out, masked_out)
+                    if not ok or not masked_out.exists():
+                        raise RuntimeError(f"Masking 실패: size={size.size}")
 
                 # GLB artifact 저장
                 async with database.async_session_factory() as db:
@@ -391,16 +483,29 @@ async def run_catalog_pipeline(
 
         await _advance_job(job_id, "masking", "completed")
 
-        await _complete_job(job_id, {
-            "recommended_size": recommended_size,
-            "total_sizes": len(sizes),
-            "succeeded": succeeded,
-            "failed": len(pipeline_results) - succeeded,
-        })
+        await _complete_job(
+            job_id,
+            {
+                "recommended_size": recommended_size,
+                "total_sizes": len(sizes),
+                "succeeded": succeeded,
+                "failed": len(pipeline_results) - succeeded,
+            },
+        )
+        async with database.async_session_factory() as db:
+            await garment_service.update_garment_stage(
+                db,
+                garment_id,
+                AssetStatus.READY,
+                asset_error_message=None,
+            )
+            await db.commit()
 
         logger.info(
             "카탈로그 파이프라인 완료: garment=%s, %d/%d 성공",
-            garment_id, succeeded, len(sizes),
+            garment_id,
+            succeeded,
+            len(sizes),
         )
         return job_id
 
@@ -408,6 +513,14 @@ async def run_catalog_pipeline(
         logger.exception("카탈로그 파이프라인 실패: garment=%s", garment_id)
         if job_id:
             await _fail_job(job_id, str(exc)[:500])
+        async with database.async_session_factory() as db:
+            await garment_service.update_garment_stage(
+                db,
+                garment_id,
+                AssetStatus.RIGGING_FAILED,
+                asset_error_message=str(exc)[:500],
+            )
+            await db.commit()
         raise
 
 
@@ -417,6 +530,7 @@ async def run_catalog_pipeline(
 def start_catalog_pipeline(
     garment_id: uuid.UUID,
     *,
+    job_id: uuid.UUID | None = None,
     skip_vton: bool = False,
     size_image_paths: dict[str, Path] | None = None,
 ) -> asyncio.Task:
@@ -426,6 +540,7 @@ def start_catalog_pipeline(
         try:
             await run_catalog_pipeline(
                 garment_id,
+                job_id=job_id,
                 skip_vton=skip_vton,
                 size_image_paths=size_image_paths,
             )
