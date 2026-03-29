@@ -30,17 +30,18 @@ const SUPPORTED_SHOWCASE_GARMENT_SLUGS = new Set([
 ]);
 
 function createGarmentAsset(slug: string, name: string): GarmentAsset {
+  const modelUrl = `${GARMENT_MODEL_BASE_PATH}/${slug}.glb`;
   return {
     slug,
     name,
-    modelUrl: DEFAULT_GARMENT_MODEL_URL,
+    modelUrl,
     scaleHint: null,
     occlusionProfile: resolveForegroundOcclusionProfile({
       category: 'top',
       occlusionHint: 'upper_body',
       name,
       description: 'showcase 피팅에서 공통으로 사용하는 의류 GLB입니다.',
-      assetUrl: DEFAULT_GARMENT_MODEL_URL,
+      assetUrl: modelUrl,
     }),
   };
 }
@@ -53,8 +54,12 @@ export const DEFAULT_GARMENT_ASSET: GarmentAsset = createGarmentAsset(
 export const SHOWCASE_GARMENT_ASSETS: GarmentAsset[] = [DEFAULT_GARMENT_ASSET];
 
 export function resolveGarmentAsset(slug?: string | null): GarmentAsset {
-  if (!slug || SUPPORTED_SHOWCASE_GARMENT_SLUGS.has(slug)) {
+  if (!slug) {
     return DEFAULT_GARMENT_ASSET;
+  }
+
+  if (SUPPORTED_SHOWCASE_GARMENT_SLUGS.has(slug)) {
+    return createGarmentAsset(slug, slug);
   }
 
   return DEFAULT_GARMENT_ASSET;

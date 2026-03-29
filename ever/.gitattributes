@@ -1,0 +1,6 @@
+frontend/public/models/garments/extreme-sweatshirt-cream.glb filter=lfs diff=lfs merge=lfs -text
+frontend/public/models/garments/extreme-sweatshirt-brown.glb filter=lfs diff=lfs merge=lfs -text
+frontend/public/models/garments/extreme-sweatshirt-blue.glb filter=lfs diff=lfs merge=lfs -text
+frontend/public/models/garments/oversized-logo-hoodie.glb filter=lfs diff=lfs merge=lfs -text
+frontend/public/models/garments/extreme-sweatshirt-sage.glb filter=lfs diff=lfs merge=lfs -text
+frontend/public/models/garments/extreme-sweatshirt-lavender.glb filter=lfs diff=lfs merge=lfs -text
