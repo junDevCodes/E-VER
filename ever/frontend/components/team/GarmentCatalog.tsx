@@ -353,30 +353,6 @@ function PipelineProgress({ garmentId, assetStatus, accessToken }: { garmentId: 
 
   // ready/uploaded + catalog 없음 → 아무것도 안 보임
   return null;
-
-  return (
-    <div className="flex flex-col gap-1.5">
-      <div className="flex items-center justify-between text-xs">
-        <span className={isFailed ? "text-red-500 font-semibold" : "text-ink-black/50"}>
-          {stageLabel}
-        </span>
-        {!isFailed && <span className="text-ink-black/40">{progress}%</span>}
-      </div>
-      <div className="h-1.5 rounded-full bg-secondary/30 overflow-hidden">
-        <div
-          className={`h-full rounded-full transition-all duration-500 ${
-            isCompleted ? "bg-primary" : isFailed ? "bg-red-400" : "bg-tertiary"
-          }`}
-          style={{ width: `${progress}%` }}
-        />
-      </div>
-      {isCompleted && glbCount > 0 && (
-        <p className="text-xs text-primary/70 mt-0.5">
-          {glbCount}개 GLB 생성됨
-        </p>
-      )}
-    </div>
-  );
 }
 
 function GarmentCard({
