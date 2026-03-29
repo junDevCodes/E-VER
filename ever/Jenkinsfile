@@ -66,12 +66,20 @@ pipeline {
     stages {
         stage('Checkout') {
             steps {
-                checkout([
-                    $class: 'GitSCM',
-                    branches: scm.branches,
-                    extensions: scm.extensions + [[$class: 'GitLFSPull']],
-                    userRemoteConfigs: scm.userRemoteConfigs
-                ])
+                checkout scm
+                withCredentials([usernamePassword(
+                    credentialsId: 'yeongjin',
+                    usernameVariable: 'GIT_USER',
+                    passwordVariable: 'GIT_PASS'
+                )]) {
+                    sh '''
+                        git config credential.helper store
+                        echo "https://${GIT_USER}:${GIT_PASS}@lab.ssafy.com" > "$HOME/.git-credentials"
+                        git lfs pull
+                        rm -f "$HOME/.git-credentials"
+                        git config --unset credential.helper
+                    '''
+                }
             }
         }
 
