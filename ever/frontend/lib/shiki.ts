@@ -32,12 +32,12 @@ const SUPPORTED_LANGUAGES = [
   "xml",
 ] as const;
 
-const THEMES = { light: "github-light", dark: "github-dark" } as const;
+const THEME = "github-light";
 
 function getHighlighter(): Promise<Highlighter> {
   if (!highlighterPromise) {
     highlighterPromise = createHighlighter({
-      themes: [THEMES.light, THEMES.dark],
+      themes: [THEME],
       langs: [...SUPPORTED_LANGUAGES],
     });
   }
@@ -64,8 +64,7 @@ export async function highlightCode(
 
     return highlighter.codeToHtml(code, {
       lang,
-      themes: THEMES,
-      defaultColor: false,
+      theme: THEME,
     });
   } catch {
     // Any error: return null for plain text fallback (never throw)

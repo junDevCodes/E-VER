@@ -282,7 +282,7 @@ export default function Sidebar() {
 
   return (
     <aside
-      className="h-full bg-eggshell-white dark:bg-[var(--bg-primary)] dark:bg-blend-screen bg-[url('/images/nav-bg.svg')] bg-cover bg-center shrink-0 py-[12px] w-[248px] z-50 content-center overflow-visible relative"
+      className="h-full bg-eggshell-white dark:bg-[#DCD5C3] dark:bg-blend-multiply bg-[url('/images/nav-bg.svg')] bg-cover bg-center shrink-0 py-[12px] w-[248px] z-50 content-center overflow-visible relative"
       aria-label="주요 탐색 메뉴"
     >
       <p className="sr-only">

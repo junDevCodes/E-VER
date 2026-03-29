@@ -42,7 +42,7 @@ export default function TeamLayout({
 
   if (!isReady) {
     return (
-      <div className="flex flex-col min-h-screen w-full bg-[var(--bg-primary)]">
+      <div className="flex flex-col min-h-screen w-full bg-[#F0EBD8] dark:bg-[#DCD5C3]">
         <TopNavBar />
         <main className="flex-1 relative flex items-center justify-center">
           <div className="h-8 w-8 animate-spin rounded-full border-4 border-secondary border-t-primary" />
@@ -56,12 +56,12 @@ export default function TeamLayout({
   }
 
   return (
-    <div className="flex flex-col min-h-screen w-full bg-[var(--bg-primary)]">
+    <div className="flex flex-col min-h-screen w-full bg-[#F0EBD8] dark:bg-[#DCD5C3]">
       <TopNavBar />
       <main className="flex-1 relative">{children}</main>
       {isVendor && (
-        <nav role="navigation" aria-label="팀 하단 탐색 메뉴" className="fixed bottom-12 left-1/2 -translate-x-1/2 z-50">
-          <div className="flex items-start gap-0 bg-[var(--bg-secondary)] rounded-[10px] outline-1 outline-primary p-1.5 shadow-lg">
+        <nav className="fixed bottom-12 left-1/2 -translate-x-1/2 z-50">
+          <div className="flex items-start gap-0 bg-white dark:bg-[#C9C2B1] rounded-[10px] outline-1 outline-primary p-1.5 shadow-lg">
             {TEAM_TABS.map((tab) => (
               <Link
                 key={tab.href}
