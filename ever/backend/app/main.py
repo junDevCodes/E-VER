@@ -394,3 +394,4 @@ async def global_exception_handler(request: Request, exc: Exception) -> JSONResp
         detail="서버 내부 오류가 발생했습니다.",
         trace_id=trace_id,
     )
+
