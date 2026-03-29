@@ -9,7 +9,10 @@ import {
   ShoppingBag,
 } from "lucide-react";
 
-import type { ShowcaseProduct } from "@/components/showcase/data";
+import {
+  hasShowcaseProduct,
+  type ShowcaseProduct,
+} from "@/components/showcase/data";
 
 export function ShowcaseStage({
   title,
@@ -125,24 +128,33 @@ export function ProductGrid({
 }
 
 export function ProductCard({ product }: { product: ShowcaseProduct }) {
-  return (
-    <Link href={`/showcase/${product.slug}`} className="group block">
-      <div className="border border-[#efefef] bg-white p-3 transition hover:-translate-y-0.5 hover:shadow-[0_12px_30px_rgba(0,0,0,0.08)]">
-        <ProductArtwork
-          type={product.imageType}
-          color={product.color}
-          className="h-[148px] bg-[#f5f6f8]"
-        />
-        <div className="mt-3 space-y-1">
-          <p className="text-[9px] font-semibold tracking-[0.08em] text-[#a0a0a0]">
-            {product.brand}
-          </p>
-          <p className="text-[12px] font-medium tracking-[-0.03em] text-[#1e1e1e]">
-            {product.name}
-          </p>
-          <p className="text-[12px] font-semibold text-[#191919]">{product.price}</p>
-        </div>
+  const href = hasShowcaseProduct(product.slug) ? `/showcase/${product.slug}` : null;
+  const content = (
+    <div className="border border-[#efefef] bg-white p-3 transition hover:-translate-y-0.5 hover:shadow-[0_12px_30px_rgba(0,0,0,0.08)]">
+      <ProductArtwork
+        type={product.imageType}
+        color={product.color}
+        className="h-[148px] bg-[#f5f6f8]"
+      />
+      <div className="mt-3 space-y-1">
+        <p className="text-[9px] font-semibold tracking-[0.08em] text-[#a0a0a0]">
+          {product.brand}
+        </p>
+        <p className="text-[12px] font-medium tracking-[-0.03em] text-[#1e1e1e]">
+          {product.name}
+        </p>
+        <p className="text-[12px] font-semibold text-[#191919]">{product.price}</p>
       </div>
+    </div>
+  );
+
+  if (!href) {
+    return <div className="group block opacity-85">{content}</div>;
+  }
+
+  return (
+    <Link href={href} className="group block">
+      {content}
     </Link>
   );
 }

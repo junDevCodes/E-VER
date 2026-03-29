@@ -4,6 +4,7 @@ import {
   EverClient,
   EverFittingScene,
   EverTrackedGarment,
+  resolvePoseTrackingConfidence,
   useBodyPresetSelection,
   useEverFitting,
   useEverGeneration,
@@ -17,5 +18,6 @@ describe("public API", () => {
     expect(typeof useEverGeneration).toBe("function");
     expect(typeof useEverFitting).toBe("function");
     expect(typeof useBodyPresetSelection).toBe("function");
+    expect(typeof resolvePoseTrackingConfidence).toBe("function");
   });
 });

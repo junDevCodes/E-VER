@@ -4,6 +4,7 @@ import React from 'react';
 import {
   formatAccuracyGrade,
   formatConfidenceScore,
+  formatFitDescription,
   formatMeasuredAt,
   formatMeasurementMethod,
 } from '@/lib/ar/measurement/measurementMetadata';
@@ -195,11 +196,11 @@ export function MeasurementPanel({
             <div>
               <p className="text-xs tracking-[0.24em] text-cyan-100/72">추천 사이즈</p>
               <div className="mt-2 flex items-end gap-2">
-              <span className="text-3xl font-semibold leading-none">
-                <span data-testid="measurement-size-result">{sizeRecommendation.size}</span>
+                <span className="text-3xl font-semibold leading-none">
+                  <span data-testid="measurement-size-result">{sizeRecommendation.size}</span>
                 </span>
                 <span className="pb-1 text-base text-cyan-100/78">
-                  {sizeRecommendation.fitDescription}
+                  {formatFitDescription(sizeRecommendation.fitDescription)}
                 </span>
               </div>
             </div>

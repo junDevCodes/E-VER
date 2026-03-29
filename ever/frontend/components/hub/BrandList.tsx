@@ -15,6 +15,13 @@ interface Brand {
   created_at: string;
 }
 
+interface BrandListResponse {
+  items: Brand[];
+  total: number;
+  page: number;
+  per_page: number;
+}
+
 /** 공개 업체 목록 — 비인증 접근 가능 */
 export default function BrandList() {
   const [brands, setBrands] = useState<Brand[]>([]);
@@ -30,8 +37,8 @@ export default function BrandList() {
           signal: controller.signal,
         });
         if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
-        const data: Brand[] = await res.json();
-        setBrands(data.filter((b) => b.is_active)); // eslint-disable-line react-hooks/set-state-in-effect
+        const data: BrandListResponse = await res.json();
+        setBrands(data.items ?? []); // eslint-disable-line react-hooks/set-state-in-effect
         setError(null); // eslint-disable-line react-hooks/set-state-in-effect
       } catch (err) {
         if ((err as Error).name === "AbortError") return;

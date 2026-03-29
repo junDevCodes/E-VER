@@ -69,7 +69,7 @@ const HERO_SLIDES: HeroSlide[] = [
       "에디토리얼 스타일과 기술적 혁신의 만남을 확인해 보세요.",
     ],
     primaryCta: {
-      href: "/showcase/lab",
+      href: "/showcase/oversized-logo-hoodie/fit",
       label: "가상 피팅 시작하기",
       className:
         "inline-flex min-w-[168px] items-center justify-center bg-[#111111] px-6 py-4 text-[11px] font-semibold tracking-[0.08em] text-white transition hover:bg-[#1f1f1f]",

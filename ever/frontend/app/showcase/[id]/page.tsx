@@ -1,5 +1,6 @@
 import { getShowcaseProduct } from "@/components/showcase/data";
 import { ShowcaseProductDetailPage } from "@/components/showcase/ShowcaseProductDetailPage";
+import { notFound } from "next/navigation";
 
 export default async function ShowcaseDetailPage({
   params,
@@ -8,6 +9,10 @@ export default async function ShowcaseDetailPage({
 }) {
   const { id } = await params;
   const product = getShowcaseProduct(id);
+
+  if (!product) {
+    notFound();
+  }
 
   return <ShowcaseProductDetailPage product={product} />;
 }

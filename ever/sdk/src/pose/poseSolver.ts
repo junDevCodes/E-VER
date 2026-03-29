@@ -13,6 +13,7 @@ import { LANDMARK } from "../types/pose";
 
 const _quaternion = new THREE.Quaternion();
 const _euler = new THREE.Euler();
+const REQUIRED_TORSO_BONES = ["Hips", "Spine"] as const;
 
 function createZeroRotation(): JointRotation {
   return { x: 0, y: 0, z: 0 };
@@ -62,6 +63,19 @@ function getHipCenter(landmarks: PoseLandmarkLike[]): { x: number; y: number; z:
   };
 }
 
+export function canSolvePoseTorso(
+  landmarks: PoseLandmarkLike[],
+  coordinateSpace: LandmarkCoordinateSpace = "normalized",
+): boolean {
+  if (landmarks.length < 33) {
+    return false;
+  }
+
+  return REQUIRED_TORSO_BONES.every((boneName) =>
+    computeBoneRotationFromLandmarks(boneName, landmarks, _quaternion, coordinateSpace),
+  );
+}
+
 export function solvePose(
   landmarks: PoseLandmarkLike[],
   worldLandmarks?: PoseLandmarkLike[] | null,
@@ -74,6 +88,10 @@ export function solvePose(
     worldLandmarks && worldLandmarks.length >= 33 ? worldLandmarks : landmarks;
   const coordinateSpace: LandmarkCoordinateSpace =
     worldLandmarks && worldLandmarks.length >= 33 ? "world" : "normalized";
+
+  if (!canSolvePoseTorso(rotationSource, coordinateSpace)) {
+    return null;
+  }
 
   return {
     hips: {

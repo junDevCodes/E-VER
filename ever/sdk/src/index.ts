@@ -51,6 +51,7 @@ export * from "./pose/landmarkerFactory";
 export * from "./pose/segmentation";
 export * from "./pose/boneMapping";
 export * from "./pose/facingDetector";
+export * from "./pose/trackingConfidence";
 export * from "./pose/yawFreezeController";
 export * from "./pose/yawDirectionStabilizer";
 export * from "./pose/frameSmoothing";

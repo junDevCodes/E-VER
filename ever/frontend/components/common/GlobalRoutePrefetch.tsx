@@ -4,33 +4,16 @@ import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 
 import { LINKS } from "@/components/common/constants";
-import { showcaseProducts } from "@/components/showcase/data";
 
-const PRIORITY_ROUTES = Array.from(
+// 홈 진입 시 AR/MediaPipe 경로까지 한꺼번에 프리페치하면
+// 대용량 청크가 선로딩되어 첫 화면 체감이 무거워진다.
+const LIGHTWEIGHT_PREFETCH_ROUTES = Array.from(
   new Set([
     ...LINKS.map(({ href }) => href),
     "/auth/verified",
-    "/docs/rest",
-    "/fit-test",
     "/login",
     "/showcase",
     "/signup",
-    "/team",
-    "/team/garments",
-    "/team/garments/new",
-    "/team/usage",
-    "/vision-harness",
-  ]),
-);
-
-const BACKGROUND_ROUTES = Array.from(
-  new Set([
-    "/showcase/lab",
-    ...showcaseProducts.flatMap(({ slug }) => [
-      `/showcase/${slug}`,
-      `/showcase/${slug}/fit`,
-      `/showcase/${slug}/fit/side-hide`,
-    ]),
   ]),
 );
 
@@ -38,20 +21,10 @@ export default function GlobalRoutePrefetch() {
   const router = useRouter();
 
   useEffect(() => {
-    const prefetched = new Set<string>();
-    const queue = [...BACKGROUND_ROUTES];
+    const queue = [...LIGHTWEIGHT_PREFETCH_ROUTES];
     let cancelled = false;
     let idleHandle: number | null = null;
     let timeoutHandle: number | null = null;
-
-    const prefetchRoute = (href: string) => {
-      if (cancelled || prefetched.has(href)) {
-        return;
-      }
-
-      prefetched.add(href);
-      router.prefetch(href);
-    };
 
     const flushQueue = (deadline?: IdleDeadline) => {
       idleHandle = null;
@@ -73,7 +46,7 @@ export default function GlobalRoutePrefetch() {
           break;
         }
 
-        prefetchRoute(href);
+        router.prefetch(href);
         processed += 1;
       }
 
@@ -93,10 +66,6 @@ export default function GlobalRoutePrefetch() {
 
       timeoutHandle = window.setTimeout(() => flushQueue(), 200);
     };
-
-    for (const href of PRIORITY_ROUTES) {
-      prefetchRoute(href);
-    }
 
     schedule();
 

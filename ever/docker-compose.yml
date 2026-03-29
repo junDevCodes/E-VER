@@ -10,10 +10,18 @@ services:
   # ─── Frontend: Next.js Standalone ───
   frontend:
     build:
-      context: .
-      dockerfile: frontend/Dockerfile
+      context: ./frontend
+      dockerfile: Dockerfile
+      additional_contexts:
+        sdk_tarballs: ./sdk/.tarballs
     image: ever-frontend:latest
     container_name: ever-frontend
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3000/ >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
     networks:
       - app_frontend
     restart: unless-stopped
@@ -31,8 +39,10 @@ services:
     networks:
       - app_frontend
     depends_on:
-      - backend
-      - frontend
+      backend:
+        condition: service_healthy
+      frontend:
+        condition: service_healthy
     restart: unless-stopped
 
   # ─── FastAPI: REST API ───

@@ -15,6 +15,7 @@ import {
 } from "../pose/landmarkerFactory";
 import { solvePose } from "../pose/poseSolver";
 import { closeSegmentationMasks, getSegmentationMaskData, scaleSilhouetteWidths } from "../pose/segmentation";
+import { resolvePoseTrackingConfidence } from "../pose/trackingConfidence";
 import { DEFAULT_SMOOTHING, type PoseLandmarkLike, type PoseRig, type PoseState } from "../types/pose";
 import { DEFAULT_LOCKED_PERSON_ID, type TrackingRuntimeState } from "../types/tracking";
 import { LandmarkSmoother, normalizeLandmarks, smoothPoseRig } from "../pose/smoothing";
@@ -331,20 +332,14 @@ export const usePoseTracker = (
                 ? normalizeLandmarks(rawWorldLandmarks)
                 : null;
               const solvedPose = solvePose(smoothedLandmarks, worldLandmarks);
-              const confidence =
-                smoothedLandmarks.reduce(
-                  (sum, landmark) => sum + (landmark.visibility ?? 0),
-                  0,
-                ) / smoothedLandmarks.length;
+              const confidence = resolvePoseTrackingConfidence(smoothedLandmarks);
               const poseRig =
-                confidence >= minTrackingConfidence
-                  ? solvedPose
-                    ? smoothPoseRig(
-                        prevPoseRigRef.current,
-                        solvedPose,
-                        DEFAULT_SMOOTHING.rotationAlpha,
-                      )
-                    : prevPoseRigRef.current
+                confidence >= minTrackingConfidence && solvedPose
+                  ? smoothPoseRig(
+                      prevPoseRigRef.current,
+                      solvedPose,
+                      DEFAULT_SMOOTHING.rotationAlpha,
+                    )
                   : null;
               const isTracking = poseRig !== null;
               let nextSilhouetteWidths: SilhouetteWidths | null = null;
@@ -397,7 +392,7 @@ export const usePoseTracker = (
                   detectedPersonCount,
                   isTracking,
                   lockedPersonId: DEFAULT_LOCKED_PERSON_ID,
-                  meanVisibility: selectedCandidate?.meanVisibility ?? confidence,
+                  meanVisibility: confidence,
                   frameWidth,
                   frameHeight,
                   updatedAt: now,
@@ -425,7 +420,7 @@ export const usePoseTracker = (
                   detectedPersonCount,
                   isTracking: false,
                   lockedPersonId: selectedCandidate ? DEFAULT_LOCKED_PERSON_ID : null,
-                  meanVisibility: selectedCandidate?.meanVisibility ?? confidence,
+                  meanVisibility: confidence,
                   frameWidth,
                   frameHeight,
                   updatedAt: now,

@@ -2,11 +2,13 @@
 
 import Image from "next/image";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { ChevronLeft, ChevronRight, Heart, Search, Share2, ShoppingBag } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import {
-  colorOptions,
+  getShowcaseColorVariants,
+  hasShowcaseProduct,
   recommendedProducts,
   sizeOptions,
   type ShowcaseProduct,
@@ -203,47 +205,65 @@ function DetailMediaPreview({
 }
 
 function StyledWithCard({ product }: { product: ShowcaseProduct }) {
-  return (
-    <Link href={`/showcase/${product.slug}`} className="group block">
-      <div className="space-y-3">
-        <div className="relative h-[220px] overflow-hidden bg-[#f6f7f8]">
-          {product.imageSrc ? (
-            <Image
-              src={product.imageSrc}
-              alt={product.name}
-              fill
-              className="object-contain p-4 transition duration-300 group-hover:scale-[1.02]"
-            />
-          ) : (
-            <ProductArtwork
-              type={product.imageType}
-              color={product.color}
-              className="h-full w-full bg-[#f6f7f8]"
-            />
-          )}
-        </div>
-        <div className="space-y-1">
-          <p className="text-[9px] font-medium tracking-[0.08em] text-[#9aa1ab]">
-            {product.brand}
-          </p>
-          <p className="text-[12px] font-medium tracking-[-0.03em] text-[#1e2328]">
-            {product.name}
-          </p>
-          <p className="text-[11px] font-semibold text-[#111]">{product.price}</p>
-        </div>
+  const href = hasShowcaseProduct(product.slug) ? `/showcase/${product.slug}` : null;
+  const content = (
+    <div className="space-y-3">
+      <div className="relative h-[220px] overflow-hidden bg-[#f6f7f8]">
+        {product.imageSrc ? (
+          <Image
+            src={product.imageSrc}
+            alt={product.name}
+            fill
+            className="object-contain p-4 transition duration-300 group-hover:scale-[1.02]"
+          />
+        ) : (
+          <ProductArtwork
+            type={product.imageType}
+            color={product.color}
+            className="h-full w-full bg-[#f6f7f8]"
+          />
+        )}
       </div>
+      <div className="space-y-1">
+        <p className="text-[9px] font-medium tracking-[0.08em] text-[#9aa1ab]">
+          {product.brand}
+        </p>
+        <p className="text-[12px] font-medium tracking-[-0.03em] text-[#1e2328]">
+          {product.name}
+        </p>
+        <p className="text-[11px] font-semibold text-[#111]">{product.price}</p>
+      </div>
+    </div>
+  );
+
+  if (!href) {
+    return <div className="block opacity-85">{content}</div>;
+  }
+
+  return (
+    <Link href={href} className="group block">
+      {content}
     </Link>
   );
 }
 
 export function ShowcaseProductDetailPage({ product }: { product: ShowcaseProduct }) {
+  const router = useRouter();
   const detailMedia = buildDetailMedia(product);
-  const [selectedMediaId, setSelectedMediaId] = useState(detailMedia[0]?.id ?? "primary-image");
+  const firstMediaId = detailMedia[0]?.id ?? "primary-image";
+  const [selectedMediaId, setSelectedMediaId] = useState(firstMediaId);
   const [selectedSize, setSelectedSize] = useState("M");
-  const [selectedColor, setSelectedColor] = useState(product.color);
+  const variantProducts = useMemo(
+    () => getShowcaseColorVariants(product),
+    [product],
+  );
   const fitHref = `/showcase/${product.slug}/fit?size=${encodeURIComponent(
     selectedSize
-  )}&color=${encodeURIComponent(selectedColor)}`;
+  )}&color=${encodeURIComponent(product.color)}`;
+
+  useEffect(() => {
+    setSelectedMediaId(firstMediaId);
+  }, [firstMediaId]);
 
   const selectedMedia =
     detailMedia.find((item) => item.id === selectedMediaId) ?? detailMedia[0];
@@ -339,28 +359,30 @@ export function ShowcaseProductDetailPage({ product }: { product: ShowcaseProduc
                   색상
                 </p>
                 <span className="text-[10px] tracking-[0.08em] text-[#b0b6be]">
-                  선택된 색상 1개
+                  사용 가능한 색상 {variantProducts.length}개
                 </span>
               </div>
               <div className="flex gap-2.5">
-                {[selectedColor, ...colorOptions.map((option) => option.value).slice(0, 3)].map(
-                  (color, index) => {
-                    const isActive = color === selectedColor && index === 0;
+                {variantProducts.map((variant, index) => (
+                  <button
+                    key={variant.slug}
+                    type="button"
+                    onClick={() => {
+                      if (variant.slug === product.slug) {
+                        return;
+                      }
 
-                    return (
-                      <button
-                        key={`${color}-${index}`}
-                        type="button"
-                        onClick={() => setSelectedColor(color)}
-                        className={`h-7 w-7 rounded-full border transition ${
-                          isActive ? "border-[#111] ring-2 ring-[#111]/10" : "border-[#d8dce1]"
-                        }`}
-                        style={{ backgroundColor: color }}
-                        aria-label={`색상 ${index + 1}`}
-                      />
-                    );
-                  }
-                )}
+                      router.replace(`/showcase/${variant.slug}`);
+                    }}
+                    className={`h-7 w-7 rounded-full border transition ${
+                      variant.slug === product.slug
+                        ? "border-[#111] ring-2 ring-[#111]/10"
+                        : "border-[#d8dce1]"
+                    }`}
+                    style={{ backgroundColor: variant.color }}
+                    aria-label={`색상 ${index + 1}`}
+                  />
+                ))}
               </div>
 
               <div className="grid gap-3">

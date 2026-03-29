@@ -169,8 +169,62 @@ export const colorOptions = [
 
 export const sizeOptions = ["S", "M", "L", "XL"];
 
-export function getShowcaseProduct(slug: string) {
-  return (
-    showcaseProducts.find((product) => product.slug === slug) ?? showcaseProducts[0]
+function getShowcaseFamilyKey(product: ShowcaseProduct): string {
+  return `${product.brand}::${product.name}`;
+}
+
+export function hasShowcaseProduct(slug: string): boolean {
+  return showcaseProducts.some((product) => product.slug === slug);
+}
+
+export function getShowcaseProduct(slug: string): ShowcaseProduct | null {
+  return showcaseProducts.find((product) => product.slug === slug) ?? null;
+}
+
+export function getShowcaseProductVariants(
+  productOrSlug: ShowcaseProduct | string,
+): ShowcaseProduct[] {
+  const baseProduct =
+    typeof productOrSlug === "string"
+      ? getShowcaseProduct(productOrSlug)
+      : productOrSlug;
+
+  if (!baseProduct) {
+    return [];
+  }
+
+  const familyKey = getShowcaseFamilyKey(baseProduct);
+
+  return showcaseProducts.filter(
+    (product) => getShowcaseFamilyKey(product) === familyKey,
   );
+}
+
+export function getShowcaseColorVariants(
+  productOrSlug: ShowcaseProduct | string,
+): ShowcaseProduct[] {
+  const baseProduct =
+    typeof productOrSlug === "string"
+      ? getShowcaseProduct(productOrSlug)
+      : productOrSlug;
+
+  if (!baseProduct) {
+    return [];
+  }
+
+  const variants = getShowcaseProductVariants(baseProduct);
+  const orderedVariants = [
+    baseProduct,
+    ...variants.filter((variant) => variant.slug !== baseProduct.slug),
+  ];
+  const seenColors = new Set<string>();
+
+  return orderedVariants.filter((variant) => {
+    if (seenColors.has(variant.color)) {
+      return false;
+    }
+
+    seenColors.add(variant.color);
+    return true;
+  });
 }
