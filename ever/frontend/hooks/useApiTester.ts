@@ -9,6 +9,8 @@ export type JsonValue =
   | { [key: string]: JsonValue }
   | JsonValue[];
 
+export type MultipartValue = File | string | number | null;
+
 export type ApiResponse =
   | {
       type: "image";
@@ -28,15 +30,16 @@ export type ApiResponse =
 
 interface UseApiTesterOptions {
   initialJsonBody?: JsonValue;
+  initialMultipartBody?: Record<string, MultipartValue>;
 }
 
 interface UseApiTesterReturn {
-  files: Record<string, File | null>;
+  multipartBody: Record<string, MultipartValue>;
   jsonBody: JsonValue;
   loading: boolean;
   response: ApiResponse | null;
   error: string | null;
-  setFile: (key: string, file: File | null) => void;
+  setMultipartValue: (key: string, value: MultipartValue) => void;
   setJsonBody: (value: JsonValue) => void;
   execute: (
     method: string,
@@ -50,7 +53,9 @@ interface UseApiTesterReturn {
 export function useApiTester(
   options?: UseApiTesterOptions,
 ): UseApiTesterReturn {
-  const [files, setFiles] = useState<Record<string, File | null>>({});
+  const [multipartBody, setMultipartBody] = useState<Record<string, MultipartValue>>(
+    options?.initialMultipartBody ?? {},
+  );
   const [jsonBody, setJsonBody] = useState<JsonValue>(
     options?.initialJsonBody ?? {},
   );
@@ -58,8 +63,8 @@ export function useApiTester(
   const [response, setResponse] = useState<ApiResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const setFile = useCallback((key: string, file: File | null) => {
-    setFiles((prev) => ({ ...prev, [key]: file }));
+  const setMultipartValue = useCallback((key: string, value: MultipartValue) => {
+    setMultipartBody((prev) => ({ ...prev, [key]: value }));
   }, []);
 
   const reset = useCallback(() => {
@@ -87,8 +92,17 @@ export function useApiTester(
         }
         if (bodyType === "multipart") {
           const fd = new FormData();
-          for (const [key, file] of Object.entries(files)) {
-            if (file) fd.append(key, file);
+          for (const [key, value] of Object.entries(multipartBody)) {
+            if (value === null || value === "") {
+              continue;
+            }
+
+            if (value instanceof File) {
+              fd.append(key, value);
+              continue;
+            }
+
+            fd.append(key, String(value));
           }
           body = fd;
         } else {
@@ -137,16 +151,16 @@ export function useApiTester(
         setLoading(false);
       }
     },
-    [files, jsonBody],
+    [multipartBody, jsonBody],
   );
 
   return {
-    files,
+    multipartBody,
     jsonBody,
     loading,
     response,
     error,
-    setFile,
+    setMultipartValue,
     setJsonBody,
     execute,
     reset,

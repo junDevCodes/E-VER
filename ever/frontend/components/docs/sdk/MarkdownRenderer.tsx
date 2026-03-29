@@ -36,7 +36,7 @@ export default function MarkdownRenderer({ content }: { content: string }) {
 
             return (
               <code
-                className="bg-gray-100 dark:bg-gray-800 px-1.5 py-0.5 rounded text-base text-pink-600 dark:text-pink-400 font-d2coding"
+                className="rounded-md border border-[#A2C753]/35 bg-[#F1F5E7] px-1.5 py-0.5 text-base font-d2coding text-[#4E6224]"
                 {...props}
               >
                 {children}

@@ -38,7 +38,11 @@ export default function RestDocsPage() {
     },
   });
 
-  const garmentImageApi = useApiTester();
+  const garmentImageApi = useApiTester({
+    initialMultipartBody: {
+      image_type: "front",
+    },
+  });
 
   const generate3dApi = useApiTester({
     initialJsonBody: {
@@ -86,8 +90,8 @@ export default function RestDocsPage() {
             loading={registerApi.loading}
             response={registerApi.response}
             error={registerApi.error}
-            onExecute={() =>
-              registerApi.execute("POST", "/v1/auth/register", { "Content-Type": "application/json" }, "json")
+            onExecute={(resolvedPath) =>
+              registerApi.execute("POST", resolvedPath, { "Content-Type": "application/json" }, "json")
             }
           >
             <JsonBody value={registerApi.jsonBody} onChange={registerApi.setJsonBody} />
@@ -101,8 +105,8 @@ export default function RestDocsPage() {
             loading={loginApi.loading}
             response={loginApi.response}
             error={loginApi.error}
-            onExecute={() =>
-              loginApi.execute("POST", "/v1/auth/login", { "Content-Type": "application/json" }, "json")
+            onExecute={(resolvedPath) =>
+              loginApi.execute("POST", resolvedPath, { "Content-Type": "application/json" }, "json")
             }
           >
             <JsonBody value={loginApi.jsonBody} onChange={loginApi.setJsonBody} />
@@ -116,8 +120,8 @@ export default function RestDocsPage() {
             loading={refreshApi.loading}
             response={refreshApi.response}
             error={refreshApi.error}
-            onExecute={() =>
-              refreshApi.execute("POST", "/v1/auth/refresh", { "Content-Type": "application/json" }, "json")
+            onExecute={(resolvedPath) =>
+              refreshApi.execute("POST", resolvedPath, { "Content-Type": "application/json" }, "json")
             }
           >
             <JsonBody value={refreshApi.jsonBody} onChange={refreshApi.setJsonBody} />
@@ -134,8 +138,8 @@ export default function RestDocsPage() {
             loading={garmentListApi.loading}
             response={garmentListApi.response}
             error={garmentListApi.error}
-            onExecute={() =>
-              garmentListApi.execute("GET", "/v1/garment/", { Authorization: "Bearer {access_token}" }, "json")
+            onExecute={(resolvedPath) =>
+              garmentListApi.execute("GET", resolvedPath, { Authorization: "Bearer {access_token}" }, "json")
             }
           >
             <JsonBody value={garmentListApi.jsonBody} onChange={garmentListApi.setJsonBody} />
@@ -152,10 +156,10 @@ export default function RestDocsPage() {
             loading={garmentCreateApi.loading}
             response={garmentCreateApi.response}
             error={garmentCreateApi.error}
-            onExecute={() =>
+            onExecute={(resolvedPath) =>
               garmentCreateApi.execute(
                 "POST",
-                "/v1/garment/",
+                resolvedPath,
                 { Authorization: "Bearer {access_token}", "Content-Type": "application/json" },
                 "json",
               )
@@ -175,10 +179,10 @@ export default function RestDocsPage() {
             loading={garmentImageApi.loading}
             response={garmentImageApi.response}
             error={garmentImageApi.error}
-            onExecute={() =>
+            onExecute={(resolvedPath) =>
               garmentImageApi.execute(
                 "POST",
-                "/v1/garment/{garment_id}/images",
+                resolvedPath,
                 { Authorization: "Bearer {access_token}", "Content-Type": "multipart/form-data" },
                 "multipart",
               )
@@ -186,11 +190,11 @@ export default function RestDocsPage() {
           >
             <BodyTable
               rows={[
-                { key: "files", description: "(의류 이미지)", valueLabel: "클릭하여 이미지 삽입" },
-                { key: "image_type", description: "(front 또는 back)", valueLabel: "front" },
+                { key: "files", description: "(의류 이미지)", valueLabel: "클릭하여 이미지 삽입", valueType: "file" },
+                { key: "image_type", description: "(front 또는 back)", valueLabel: "front", valueType: "text" },
               ]}
-              files={garmentImageApi.files}
-              onFileChange={garmentImageApi.setFile}
+              values={garmentImageApi.multipartBody}
+              onValueChange={garmentImageApi.setMultipartValue}
             />
           </ApiEndpointBlock>
 
@@ -205,10 +209,10 @@ export default function RestDocsPage() {
             loading={generate3dApi.loading}
             response={generate3dApi.response}
             error={generate3dApi.error}
-            onExecute={() =>
+            onExecute={(resolvedPath) =>
               generate3dApi.execute(
                 "POST",
-                "/v1/garment/{garment_id}/generate-3d",
+                resolvedPath,
                 { Authorization: "Bearer {access_token}", "Content-Type": "application/json" },
                 "json",
               )
@@ -231,10 +235,10 @@ export default function RestDocsPage() {
             loading={sdkCreateApi.loading}
             response={sdkCreateApi.response}
             error={sdkCreateApi.error}
-            onExecute={() =>
+            onExecute={(resolvedPath) =>
               sdkCreateApi.execute(
                 "POST",
-                "/v1/sdk/configs",
+                resolvedPath,
                 { Authorization: "Bearer {access_token}", "Content-Type": "application/json" },
                 "json",
               )
@@ -251,8 +255,8 @@ export default function RestDocsPage() {
             loading={sdkListApi.loading}
             response={sdkListApi.response}
             error={sdkListApi.error}
-            onExecute={() =>
-              sdkListApi.execute("GET", "/v1/sdk/configs", { Authorization: "Bearer {access_token}" }, "json")
+            onExecute={(resolvedPath) =>
+              sdkListApi.execute("GET", resolvedPath, { Authorization: "Bearer {access_token}" }, "json")
             }
           >
             <JsonBody value={sdkListApi.jsonBody} onChange={sdkListApi.setJsonBody} />
@@ -266,8 +270,8 @@ export default function RestDocsPage() {
             loading={sdkGetApi.loading}
             response={sdkGetApi.response}
             error={sdkGetApi.error}
-            onExecute={() =>
-              sdkGetApi.execute("GET", "/v1/sdk/configs/{config_id}", { Authorization: "Bearer {access_token}" }, "json")
+            onExecute={(resolvedPath) =>
+              sdkGetApi.execute("GET", resolvedPath, { Authorization: "Bearer {access_token}" }, "json")
             }
           >
             <JsonBody value={sdkGetApi.jsonBody} onChange={sdkGetApi.setJsonBody} />
@@ -281,10 +285,10 @@ export default function RestDocsPage() {
             loading={sdkRegenerateApi.loading}
             response={sdkRegenerateApi.response}
             error={sdkRegenerateApi.error}
-            onExecute={() =>
+            onExecute={(resolvedPath) =>
               sdkRegenerateApi.execute(
                 "POST",
-                "/v1/sdk/configs/{config_id}/regenerate-key",
+                resolvedPath,
                 { Authorization: "Bearer {access_token}" },
                 "json",
               )
@@ -301,10 +305,10 @@ export default function RestDocsPage() {
             loading={sdkDeactivateApi.loading}
             response={sdkDeactivateApi.response}
             error={sdkDeactivateApi.error}
-            onExecute={() =>
+            onExecute={(resolvedPath) =>
               sdkDeactivateApi.execute(
                 "DELETE",
-                "/v1/sdk/configs/{config_id}",
+                resolvedPath,
                 { Authorization: "Bearer {access_token}" },
                 "json",
               )
@@ -324,8 +328,8 @@ export default function RestDocsPage() {
             loading={brandListApi.loading}
             response={brandListApi.response}
             error={brandListApi.error}
-            onExecute={() =>
-              brandListApi.execute("GET", "/v1/brands", {}, "json")
+            onExecute={(resolvedPath) =>
+              brandListApi.execute("GET", resolvedPath, {}, "json")
             }
           >
             <JsonBody value={brandListApi.jsonBody} onChange={brandListApi.setJsonBody} />
