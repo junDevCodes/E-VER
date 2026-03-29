@@ -143,7 +143,16 @@ pipeline {
                 ]) {
                     dir('ever') {
                         sh '''
-                            cp "$FRONTEND_ENV_FILE" frontend/.env
+                            install -m 644 "$FRONTEND_ENV_FILE" frontend/.env
+
+                            # ── 디버그: 파일 권한 및 실행 사용자 확인 ──
+                            if [ "${CI_DEBUG:-false}" = "true" ]; then
+                                echo "[DEBUG] whoami: $(whoami)"
+                                echo "[DEBUG] frontend/.env permissions:"
+                                ls -la frontend/.env
+                                echo "[DEBUG] workspace dir:"
+                                ls -la frontend/
+                            fi
 
                             docker build \
                                 --target prod \
@@ -205,33 +214,25 @@ pipeline {
             }
             steps {
                 catchError(buildResult: 'FAILURE', stageResult: 'FAILURE') {
-                    withCredentials([
-                        file(credentialsId: 'backend-env', variable: 'BACKEND_ENV_FILE')
-                    ]) {
-                        dir('ever') {
-                            sh """
-                                cp -f docker-compose.yml docker-compose.prod.yml \$HOST_PROJECT_DIR/
+                    dir('ever') {
+                        sh """
+                            cp -f docker-compose.yml docker-compose.prod.yml \$HOST_PROJECT_DIR/
 
-                                # Jenkins credential → backend/.env 배치
-                                mkdir -p \$HOST_PROJECT_DIR/backend
-                                install -m 644 "\$BACKEND_ENV_FILE" \$HOST_PROJECT_DIR/backend/.env
+                            # Prometheus 설정을 항상 동기화
+                            # → exporter 추가/변경 시 prometheus.yml도 함께 배포되도록 보장
+                            mkdir -p \$HOST_PROJECT_DIR/monitoring/prometheus
+                            cp -f monitoring/prometheus/prometheus.yml \$HOST_PROJECT_DIR/monitoring/prometheus/prometheus.yml
 
-                                # Prometheus 설정을 항상 동기화
-                                # → exporter 추가/변경 시 prometheus.yml도 함께 배포되도록 보장
-                                mkdir -p \$HOST_PROJECT_DIR/monitoring/prometheus
-                                cp -f monitoring/prometheus/prometheus.yml \$HOST_PROJECT_DIR/monitoring/prometheus/prometheus.yml
+                            # 이전 배포 실패로 남은 좀비 컨테이너 정리 (stateless만, DB/Redis 유지)
+                            docker rm -f ever-frontend ever-backend ever-nginx ever-redis-exporter ever-postgres-exporter 2>/dev/null || true
 
-                                # 이전 배포 실패로 남은 좀비 컨테이너 정리 (stateless만, DB/Redis 유지)
-                                docker rm -f ever-frontend ever-backend ever-nginx ever-redis-exporter ever-postgres-exporter 2>/dev/null || true
-
-                                cd \$HOST_PROJECT_DIR && \
-                                docker compose \
-                                    -p ${COMPOSE_PROJECT} \
-                                    -f docker-compose.yml \
-                                    -f docker-compose.prod.yml \
-                                    up -d --remove-orphans
-                            """
-                        }
+                            cd \$HOST_PROJECT_DIR && \
+                            docker compose \
+                                -p ${COMPOSE_PROJECT} \
+                                -f docker-compose.yml \
+                                -f docker-compose.prod.yml \
+                                up -d --remove-orphans
+                        """
                     }
                 }
             }
@@ -292,15 +293,47 @@ pipeline {
             }
         }
 
-        // ── 헬스체크 ──
+        // ── 헬스체크 + 롤백 ──
         stage('Health Check') {
             when {
                 expression { env.APP_REDEPLOY == 'true' }
             }
             steps {
-                retry(10) {
-                    sleep(time: 5, unit: 'SECONDS')
-                    sh 'docker exec ever-nginx wget -qO /dev/null http://backend:8000/health || exit 1'
+                script {
+                    try {
+                        retry(10) {
+                            sleep(time: 5, unit: 'SECONDS')
+                            sh 'docker exec ever-nginx wget -qO /dev/null http://backend:8000/health || exit 1'
+                        }
+                        sh 'docker exec ever-nginx wget -qO /dev/null http://frontend:3000 || echo "[WARN] Frontend unreachable"'
+                    } catch (e) {
+                        def prevBuild = BUILD_NUMBER.toInteger() - 1
+                        def canRollback = sh(
+                            script: "docker image inspect ${IMAGE_FRONTEND}:build-${prevBuild} > /dev/null 2>&1",
+                            returnStatus: true
+                        ) == 0
+
+                        if (canRollback) {
+                            echo "Rolling back to build-${prevBuild}"
+                            sh """
+                                docker tag ${IMAGE_FRONTEND}:build-${prevBuild} ${IMAGE_FRONTEND}:latest
+                                docker tag ${IMAGE_BACKEND}:build-${prevBuild} ${IMAGE_BACKEND}:latest
+                                docker tag ${IMAGE_NGINX}:build-${prevBuild} ${IMAGE_NGINX}:latest
+                            """
+                            dir('ever') {
+                                sh """
+                                    cd \$HOST_PROJECT_DIR && \
+                                    docker compose -p ${COMPOSE_PROJECT} \
+                                        -f docker-compose.yml -f docker-compose.prod.yml \
+                                        up -d --remove-orphans
+                                """
+                            }
+                            error("Rolled back to build-${prevBuild}")
+                        } else {
+                            echo "[CRITICAL] build-${prevBuild} not found. Manual recovery required."
+                            error("Deploy failed. Rollback impossible.")
+                        }
+                    }
                 }
             }
         }
