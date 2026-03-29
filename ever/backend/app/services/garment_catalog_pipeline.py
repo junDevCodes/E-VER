@@ -159,6 +159,38 @@ async def _complete_job(job_id: uuid.UUID, output: dict | None = None) -> None:
         logger.debug("job complete 실패: %s", job_id, exc_info=True)
 
 
+# ── 헬스체크 ─────────────────────────────────────────────────────
+
+
+async def _preflight_healthcheck(settings: Any, *, skip_vton: bool = False) -> None:
+    """GPU 서비스 헬스체크. 실패하면 RuntimeError."""
+    from app.services.colab_api import check_health
+
+    failed_services = []
+    for name, url, key in [
+        ("VTON", settings.vton_flux_api_url, settings.vton_flux_api_key),
+        ("Trellis", settings.trellis_api_url, settings.trellis_api_key),
+        ("UniRig", settings.unirig_api_url, settings.unirig_api_key),
+        ("Masking", settings.masking_api_url, settings.masking_api_key),
+    ]:
+        if skip_vton and name == "VTON":
+            continue
+        if not url:
+            failed_services.append(f"{name} (URL 미설정)")
+            continue
+        try:
+            await check_health(url, key, timeout_seconds=5)
+        except Exception as e:
+            failed_services.append(f"{name} ({e})")
+
+    if failed_services:
+        msg = "GPU 서비스 헬스체크 실패: " + ", ".join(failed_services)
+        logger.error(msg)
+        raise RuntimeError(msg)
+
+    logger.info("헬스체크 통과: 모든 GPU 서비스 정상")
+
+
 # ── 메인 오케스트레이터 ──────────────────────────────────────────
 
 
@@ -186,28 +218,7 @@ async def run_catalog_pipeline(
 
     try:
         # ── 0. 헬스체크 ──
-        from app.services import colab_api as _colab_api
-
-        failed_services = []
-        for name, url, key in [
-            ("VTON", settings.vton_flux_api_url, settings.vton_flux_api_key),
-            ("Trellis", settings.trellis_api_url, settings.trellis_api_key),
-            ("UniRig", settings.unirig_api_url, settings.unirig_api_key),
-            ("Masking", settings.masking_api_url, settings.masking_api_key),
-        ]:
-            if not skip_vton or name != "VTON":
-                if not url:
-                    failed_services.append(f"{name} (URL 미설정)")
-                    continue
-                try:
-                    await _colab_api.check_health(url, key, timeout_seconds=5)
-                except Exception as e:
-                    failed_services.append(f"{name} ({e})")
-
-        if failed_services:
-            msg = "GPU 서비스 헬스체크 실패: " + ", ".join(failed_services)
-            logger.error(msg)
-            raise RuntimeError(msg)
+        await _preflight_healthcheck(settings, skip_vton=skip_vton)
 
         logger.info("헬스체크 통과: 모든 GPU 서비스 정상")
 

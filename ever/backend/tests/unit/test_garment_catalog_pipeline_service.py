@@ -107,7 +107,10 @@ async def test_run_catalog_pipeline_완료시_garment_asset_status를_ready로_�
     async def shared_session_factory():
         yield async_session
 
-    monkeypatch.setattr(colab_api, "check_health", fake_check_health)
+    async def fake_preflight(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr(catalog_pipeline, "_preflight_healthcheck", fake_preflight)
     monkeypatch.setattr(catalog_pipeline, "CATALOG_GENERATED_DIR", generated_dir)
     monkeypatch.setattr(
         catalog_pipeline.database,
