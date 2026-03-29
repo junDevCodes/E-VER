@@ -12,6 +12,7 @@ import {
   getCatalogPipelineStatus,
   type GarmentResponse,
   type CatalogPipelineStatus,
+  type CatalogArtifact,
 } from "@/lib/api/garment";
 
 /* ── 상태 배지 ────────────────────────────────────────────── */

@@ -60,6 +60,7 @@ pipeline {
         IMAGE_FRONTEND  = 'ever-frontend'
         IMAGE_BACKEND   = 'ever-backend'
         IMAGE_NGINX     = 'ever-nginx'
+        DOCKER_BUILDKIT    = '1'
         GITLAB_CREDENTIALS = 'gitlab-api-token'
     }
 
@@ -293,15 +294,47 @@ pipeline {
             }
         }
 
-        // ── 헬스체크 ──
+        // ── 헬스체크 + 롤백 ──
         stage('Health Check') {
             when {
                 expression { env.APP_REDEPLOY == 'true' }
             }
             steps {
-                retry(10) {
-                    sleep(time: 5, unit: 'SECONDS')
-                    sh 'docker exec ever-nginx wget -qO /dev/null http://backend:8000/health || exit 1'
+                script {
+                    try {
+                        retry(10) {
+                            sleep(time: 5, unit: 'SECONDS')
+                            sh 'docker exec ever-nginx wget -qO /dev/null http://backend:8000/health || exit 1'
+                        }
+                        sh 'docker exec ever-nginx wget -qO /dev/null http://frontend:3000 || echo "[WARN] Frontend unreachable"'
+                    } catch (e) {
+                        def prevBuild = BUILD_NUMBER.toInteger() - 1
+                        def canRollback = sh(
+                            script: "docker image inspect ${IMAGE_FRONTEND}:build-${prevBuild} > /dev/null 2>&1",
+                            returnStatus: true
+                        ) == 0
+
+                        if (canRollback) {
+                            echo "Rolling back to build-${prevBuild}"
+                            sh """
+                                docker tag ${IMAGE_FRONTEND}:build-${prevBuild} ${IMAGE_FRONTEND}:latest
+                                docker tag ${IMAGE_BACKEND}:build-${prevBuild} ${IMAGE_BACKEND}:latest
+                                docker tag ${IMAGE_NGINX}:build-${prevBuild} ${IMAGE_NGINX}:latest
+                            """
+                            dir('ever') {
+                                sh """
+                                    cd \$HOST_PROJECT_DIR && \
+                                    docker compose -p ${COMPOSE_PROJECT} \
+                                        -f docker-compose.yml -f docker-compose.prod.yml \
+                                        up -d --remove-orphans
+                                """
+                            }
+                            error("Rolled back to build-${prevBuild}")
+                        } else {
+                            echo "[CRITICAL] build-${prevBuild} not found. Manual recovery required."
+                            error("Deploy failed. Rollback impossible.")
+                        }
+                    }
                 }
             }
         }
