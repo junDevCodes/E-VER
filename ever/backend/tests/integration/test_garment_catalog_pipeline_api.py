@@ -64,6 +64,8 @@ async def test_run_catalog_pipeline_요청이_pending_job과_processing_status�
     monkeypatch.setattr(
         catalog_api.catalog_svc, "start_catalog_pipeline", fake_start_catalog_pipeline
     )
+    from app.core.config import settings
+    monkeypatch.setattr(settings, "catalog_fixed_model_pipeline_enabled", True)
 
     response = await async_client.post(f"{BASE_URL}/{garment.id}/catalog-pipeline/run")
     body = response.json()
