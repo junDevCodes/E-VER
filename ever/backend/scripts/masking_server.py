@@ -8,7 +8,7 @@ Usage:
   python masking_server.py [--port 7860]
 
 Backend connects via:
-  MASKING_API_URL=https://zena-septate-nylah.ngrok-free.dev
+  MASKING_API_URL=https://intercavernous-precocious-macie.ngrok-free.dev
   MASKING_API_KEY=ever-pipeline-2026
 """
 import json, os, sys, shutil, tempfile, time, uuid, asyncio, threading
@@ -31,8 +31,8 @@ SERVER_PORT = int(os.environ.get("MASKING_PORT", 7860))
 WORK_DIR = Path(tempfile.gettempdir()) / "masking_jobs"
 WORK_DIR.mkdir(exist_ok=True)
 
-NGROK_AUTH_TOKEN = os.environ.get("NGROK_AUTH_TOKEN", "37GpVeGATJ99nfZTb5OsWPGyFNd_BGK8fPX54yXLK67rtwRZ")
-NGROK_DOMAIN = os.environ.get("NGROK_DOMAIN", "zena-septate-nylah.ngrok-free.dev")
+NGROK_AUTH_TOKEN = os.environ.get("NGROK_AUTH_TOKEN", "3BeEtjEp78zxBxgwBMAI6CbVc7O_tHrGCseYiwm6o1yXDpbo")
+NGROK_DOMAIN = os.environ.get("NGROK_DOMAIN", "intercavernous-precocious-macie.ngrok-free.dev")
 API_KEY = os.environ.get("MASKING_API_KEY", "ever-pipeline-2026")
 
 _tasks = {}
