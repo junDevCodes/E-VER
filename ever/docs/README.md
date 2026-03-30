@@ -1,5 +1,7 @@
 # E-VER v2 — 개발자 가이드
 
+> 상세 SSAFY 포팅 문서 묶음: `ever/docs/ssafy-porting-guide/README.md`
+
 > **도메인**: `j14m104.p.ssafy.io`
 > **기술 스택**: Nginx 1.25 + Next.js 16.1.6 + FastAPI 0.115 + PostgreSQL 16 + Redis 7 + Jenkins LTS + Prometheus + Grafana
 
