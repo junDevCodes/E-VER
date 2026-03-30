@@ -3,9 +3,8 @@ import { ArrowRight, ShieldCheck } from "lucide-react";
 import { Prism as SyntaxHighlighter } from "react-syntax-highlighter";
 import { oneDark } from "react-syntax-highlighter/dist/esm/styles/prism";
 
-const PROMO_VIDEO_URL =
-  process.env.NEXT_PUBLIC_PROMO_VIDEO_URL ||
-  "https://storage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4";
+const PROMO_VIDEO_EMBED_URL =
+  "https://www.youtube.com/embed/kZlCjpZnFq8?autoplay=1&mute=1&loop=1&playlist=kZlCjpZnFq8&playsinline=1&controls=0&rel=0&modestbranding=1";
 
 const quickStartInstallCode = `pnpm add @ssafy-mhk/e-ver`;
 
@@ -112,13 +111,18 @@ export default function Home() {
                 </p>
               </div>
               <div className="relative aspect-[16/9] min-h-[320px] md:min-h-[420px]">
-                <video
-                  className="h-full w-full object-cover opacity-82"
-                  src={PROMO_VIDEO_URL}
-                  autoPlay
-                  muted
-                  loop
-                  playsInline
+                <div className="absolute inset-0 overflow-hidden">
+                  <iframe
+                    className="pointer-events-none absolute left-1/2 top-1/2 h-[130%] w-[130%] -translate-x-1/2 -translate-y-1/2 opacity-82"
+                    src={PROMO_VIDEO_EMBED_URL}
+                    title="E-VER 가상 피팅 데모 영상"
+                    allow="autoplay; encrypted-media; picture-in-picture"
+                    referrerPolicy="strict-origin-when-cross-origin"
+                    allowFullScreen
+                  />
+                </div>
+                <div
+                  className="absolute inset-0"
                   aria-label="E-VER 가상 피팅 데모 영상"
                 />
                 <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(180deg,rgba(18,18,18,0.1)_0%,rgba(18,18,18,0.6)_100%)]" />
