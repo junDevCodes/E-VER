@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useState } from "react";
+import { Prism as SyntaxHighlighter } from "react-syntax-highlighter";
+import { oneLight } from "react-syntax-highlighter/dist/esm/styles/prism";
 
 const INSTALL_CMD = "npm install @ssafy-mhk/e-ver";
 
@@ -96,9 +98,25 @@ export default function SdkInstallGuide() {
       <div className="space-y-2">
         <span className="text-base font-semibold text-ink-black">1. 설치</span>
         <div className="flex items-center gap-2 rounded-xl bg-ink-black/[0.04] px-4 py-3">
-          <code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap text-base text-ink-black/80 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
-            {INSTALL_CMD}
-          </code>
+          <div className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
+            <SyntaxHighlighter
+              language="sh"
+              style={oneLight}
+              customStyle={{
+                margin: 0,
+                padding: 0,
+                background: "transparent",
+              }}
+              codeTagProps={{
+                style: {
+                  fontFamily: "var(--font-d2coding)",
+                  fontSize: "1rem",
+                },
+              }}
+            >
+              {INSTALL_CMD}
+            </SyntaxHighlighter>
+          </div>
           <CopyButton text={INSTALL_CMD} />
         </div>
       </div>
@@ -132,9 +150,26 @@ export default function SdkInstallGuide() {
           </span>
           <CopyButton text={QUICK_START} />
         </div>
-        <pre className="overflow-x-auto rounded-xl bg-ink-black/[0.04] px-4 py-3 text-base leading-6 text-ink-black/80">
-          {QUICK_START}
-        </pre>
+        <div className="overflow-x-auto rounded-xl bg-ink-black/[0.04] px-4 py-3 text-base leading-6">
+          <SyntaxHighlighter
+            language="tsx"
+            style={oneLight}
+            customStyle={{
+              margin: 0,
+              padding: 0,
+              backgroundColor: "transparent",
+            }}
+            codeTagProps={{
+              style: {
+                fontFamily: "var(--font-d2coding)",
+                backgroundColor: "transparent",
+              },
+            }}
+            wrapLongLines
+          >
+            {QUICK_START}
+          </SyntaxHighlighter>
+        </div>
       </div>
 
       <p className="text-xs leading-5 text-ink-black/40">

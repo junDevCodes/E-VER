@@ -94,23 +94,11 @@ export default function Home() {
           <div className="grid gap-5">
             <div className="overflow-hidden rounded-[1.75rem] border border-ink-black/10 bg-[#121212] shadow-[0_24px_60px_rgba(13,19,33,0.18)]">
               <div className="flex items-center gap-2 border-b border-white/8 px-5 py-3">
-                <span
-                  className="h-3 w-3 rounded-full bg-[#FF5F57]"
-                  aria-hidden="true"
-                />
-                <span
-                  className="h-3 w-3 rounded-full bg-[#FFBD2E]"
-                  aria-hidden="true"
-                />
-                <span
-                  className="h-3 w-3 rounded-full bg-[#28C840]"
-                  aria-hidden="true"
-                />
                 <p className="ml-3 text-base font-medium text-white/70">
                   Live fitting preview
                 </p>
               </div>
-              <div className="relative aspect-[16/9] min-h-[320px] md:min-h-[420px]">
+              <div className="relative aspect-video min-h-[320px] md:min-h-[420px]">
                 <div className="absolute inset-0 overflow-hidden">
                   <iframe
                     className="pointer-events-none absolute left-1/2 top-1/2 h-[130%] w-[130%] -translate-x-1/2 -translate-y-1/2 opacity-82"
@@ -121,7 +109,8 @@ export default function Home() {
                     allowFullScreen
                   />
                 </div>
-                <div
+                <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(180deg,rgba(18,18,18,0.1)_0%,rgba(18,18,18,0.6)_100%)]" />
+                {/* <div
                   className="absolute inset-0"
                   aria-label="E-VER 가상 피팅 데모 영상"
                 />
@@ -134,7 +123,7 @@ export default function Home() {
                     영상은 보조 자료로 유지하고, 핵심 메시지는 왼쪽에서 먼저
                     읽히도록 배치했습니다.
                   </p>
-                </div>
+                </div> */}
               </div>
             </div>
 
