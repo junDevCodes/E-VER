@@ -142,14 +142,10 @@ class Settings(BaseSettings):
     masking_download_timeout_seconds: int = 120
     masking_concurrency_limit: int = 2
 
-    # VTON FLUX 설정 (FastAPI+ngrok)
+    # VTON FLUX 설정 (Gradio share tunnel)
     vton_flux_api_url: str = ""
     vton_flux_api_key: str = ""
-    vton_flux_analyze_timeout_seconds: int = 60
-    vton_flux_submit_timeout_seconds: int = 30
-    vton_flux_poll_interval_seconds: int = 5
-    vton_flux_task_timeout_seconds: int = 600
-    vton_flux_download_timeout_seconds: int = 60
+    vton_flux_auth_user: str = "ever"
 
     # 파이프라인 스캐너/재시도 설정
     rigging_scan_interval_seconds: int = 60
