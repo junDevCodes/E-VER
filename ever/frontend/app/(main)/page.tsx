@@ -3,8 +3,9 @@ import { ArrowRight, ShieldCheck } from "lucide-react";
 import { Prism as SyntaxHighlighter } from "react-syntax-highlighter";
 import { oneDark } from "react-syntax-highlighter/dist/esm/styles/prism";
 
-const PROMO_VIDEO_EMBED_URL =
-  "https://www.youtube.com/embed/kZlCjpZnFq8?autoplay=1&mute=1&loop=1&playlist=kZlCjpZnFq8&playsinline=1&controls=0&rel=0&modestbranding=1";
+const YOUTUBE_ID = "VmVF_M0tnZM";
+
+const PROMO_VIDEO_EMBED_URL = `https://www.youtube.com/embed/${YOUTUBE_ID}?autoplay=1&mute=1&loop=1&playlist=${YOUTUBE_ID}&playsinline=1&controls=0&rel=0&modestbranding=1`;
 
 const quickStartInstallCode = `pnpm add @ssafy-mhk/e-ver`;
 
@@ -27,81 +28,54 @@ export default function App() {
 export default function Home() {
   return (
     <div className="h-full overflow-y-auto">
-      <div className="mx-auto flex w-full max-w-7xl flex-col gap-12 p-10 lg:px-10 lg:py-12">
+      <div className="mx-auto flex max-w-4xl flex-col gap-12 p-8">
         <section
           aria-labelledby="home-hero-title"
-          className="grid gap-8 rounded-4xl border border-secondary/60 bg-white/75 p-10"
+          className="grid gap-4 rounded-4xl min-w-[838px] w-fit border border-secondary/60 bg-white/75 p-10"
         >
-          <div className="flex flex-col justify-between gap-8">
-            <div className="space-y-5">
-              <div className="space-y-4">
-                <h1
-                  id="home-hero-title"
-                  className="max-w-3xl text-4xl font-black leading-[1.05] text-ink-black md:text-5xl xl:text-6xl"
-                >
-                  가상 피팅 기능을
-                  <br />웹 서비스에 바로 연결하세요
-                </h1>
-                <p className="max-w-2xl text-base leading-8 text-ink-black/72 md:text-lg">
-                  E-VER는 웹 기반 가상 피팅 경험을 제품에 붙이기 위한 SDK와
-                  API를 제공합니다.
-                </p>
-              </div>
+          <div className="flex flex-col justify-between gap-4">
+            <div className="space-y-2">
+              <h1
+                id="home-hero-title"
+                className="max-w-3xl text-2xl font-black leading-[1.05] text-ink-black md:text-3xl xl:text-4xl"
+              >
+                가상 피팅 기능을
+                <br />웹 서비스에 바로 연결하세요
+              </h1>
+              <p className="max-w-2xl text-base leading-8 text-ink-black/72 md:text-lg">
+                E-VER는 웹 기반 가상 피팅 경험을 제품에 붙이기 위한 SDK와 API를
+                제공합니다.
+              </p>
             </div>
 
-            <div className="flex flex-col gap-4 sm:flex-row">
+            <div className="flex flex-row gap-4">
               <Link
                 href="/docs/sdk"
-                className="inline-flex items-center justify-center gap-2 rounded-2xl bg-primary px-6 py-4 text-base font-bold text-ink-black transition-colors hover:bg-tertiary hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tertiary"
+                className="inline-flex items-center justify-center gap-2 rounded-2xl bg-primary px-5 py-3 text-base font-bold text-ink-black transition-colors hover:bg-tertiary hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tertiary"
               >
                 문서로 시작하기
                 <ArrowRight className="h-5 w-5" aria-hidden="true" />
               </Link>
               <Link
                 href="/showcase"
-                className="inline-flex items-center justify-center gap-2 rounded-2xl border border-ink-black/12 bg-white px-6 py-4 text-base font-bold text-ink-black transition-colors hover:border-tertiary hover:bg-eggshell-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tertiary"
+                className="inline-flex items-center justify-center gap-2 rounded-2xl border border-ink-black/12 bg-white px-5 py-3 text-base font-bold text-ink-black transition-colors hover:border-tertiary hover:bg-eggshell-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tertiary"
               >
                 쇼케이스 보기
               </Link>
             </div>
-
-            {/* <dl className="grid gap-4 sm:grid-cols-3">
-              <div className="rounded-2xl border border-secondary/55 bg-eggshell-white/80 px-5 py-4">
-                <dt className="text-base font-bold text-ink-black">
-                  대상 사용자
-                </dt>
-                <dd className="mt-2 text-base leading-6 text-ink-black/65">
-                  가상 피팅 기능을 붙이려는 프론트엔드 개발자와 서비스 운영 팀
-                </dd>
-              </div>
-              <div className="rounded-2xl border border-secondary/55 bg-eggshell-white/80 px-5 py-4">
-                <dt className="text-base font-bold text-ink-black">
-                  핵심 가치
-                </dt>
-                <dd className="mt-2 text-base leading-6 text-ink-black/65">
-                  문서, 데모, 운영 화면까지 하나의 흐름으로 연결
-                </dd>
-              </div>
-              <div className="rounded-2xl border border-secondary/55 bg-eggshell-white/80 px-5 py-4">
-                <dt className="text-base font-bold text-ink-black">첫 액션</dt>
-                <dd className="mt-2 text-base leading-6 text-ink-black/65">
-                  SDK 문서를 보고 설치한 뒤 쇼케이스에서 피팅 결과를 확인
-                </dd>
-              </div>
-            </dl> */}
           </div>
 
           <div className="grid gap-5">
             <div className="overflow-hidden rounded-[1.75rem] border border-ink-black/10 bg-[#121212] shadow-[0_24px_60px_rgba(13,19,33,0.18)]">
-              <div className="flex items-center gap-2 border-b border-white/8 px-5 py-3">
-                <p className="ml-3 text-base font-medium text-white/70">
+              <div className="flex items-center gap-2 border-b border-white/8 px-4 py-2">
+                <p className="ml-3 text-sm font-medium text-white/70">
                   Live fitting preview
                 </p>
               </div>
-              <div className="relative aspect-video min-h-[320px] md:min-h-[420px]">
-                <div className="absolute inset-0 overflow-hidden">
+              <div className="relative aspect-video min-h-[320px] md:min-h-[420px] min-w-[754px]">
+                <div className="absolute inset-0 overflow-hidden flex items-center justify-center">
                   <iframe
-                    className="pointer-events-none absolute left-1/2 top-1/2 h-[130%] w-[130%] -translate-x-1/2 -translate-y-1/2 opacity-82"
+                    className="pointer-events-none opacity-82 h-full w-full"
                     src={PROMO_VIDEO_EMBED_URL}
                     title="E-VER 가상 피팅 데모 영상"
                     allow="autoplay; encrypted-media; picture-in-picture"
