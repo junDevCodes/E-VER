@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import uuid
-from datetime import timedelta
 
 import pytest
 import pytest_asyncio
@@ -25,7 +24,7 @@ def _make_token(user: User) -> str:
     """테스트용 액세스 토큰을 생성한다."""
     return create_access_token(
         data={"sub": str(user.id), "role": user.role},
-        expires_delta=timedelta(minutes=settings.access_token_expire_minutes),
+        expires_delta=settings.access_token_expires_delta,
     )
 
 

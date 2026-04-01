@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from datetime import timedelta
 from functools import lru_cache
 from pathlib import Path
 
@@ -85,6 +86,7 @@ class Settings(BaseSettings):
     secret_key: str = "change-me-in-production"
     jwt_algorithm: str = "HS256"
     access_token_expire_minutes: int = 15
+    access_token_expire_seconds: int | None = None
     refresh_token_expire_days: int = 7
     refresh_cookie_name: str = "refresh_token"
     refresh_cookie_secure: bool = False
@@ -207,6 +209,18 @@ class Settings(BaseSettings):
     def max_upload_size_bytes(self) -> int:
         """최대 업로드 허용 바이트 크기를 반환한다."""
         return self.max_upload_size_mb * 1024 * 1024
+
+    @property
+    def access_token_ttl_seconds(self) -> int:
+        """액세스 토큰 TTL(초)을 반환한다."""
+        if self.access_token_expire_seconds is not None:
+            return self.access_token_expire_seconds
+        return self.access_token_expire_minutes * 60
+
+    @property
+    def access_token_expires_delta(self) -> timedelta:
+        """액세스 토큰 만료 timedelta를 반환한다."""
+        return timedelta(seconds=self.access_token_ttl_seconds)
 
     @property
     def smtp_enabled(self) -> bool:

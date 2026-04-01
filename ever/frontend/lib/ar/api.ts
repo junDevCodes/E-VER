@@ -141,16 +141,18 @@ export interface LoginPayload {
   password: string;
 }
 
-export interface AuthTokens {
+export interface AuthSession {
   accessToken: string;
-  refreshToken: string;
   tokenType: string;
+  expiresIn: number;
+  user: CurrentUser;
 }
 
-interface AuthTokensApiResponse {
+interface AuthSessionApiResponse {
   access_token: string;
-  refresh_token: string;
   token_type: string;
+  expires_in: number;
+  user: CurrentUser;
 }
 
 export interface CurrentUser {
@@ -160,6 +162,7 @@ export interface CurrentUser {
   nickname: string;
   role: UserRole;
   is_active: boolean;
+  email_verified: boolean;
   brand_id: string | null;
   created_at: string;
   last_login_at: string | null;
@@ -221,7 +224,10 @@ function createHeaders(
 }
 
 async function fetchApiResponse(path: string, init?: RequestInit): Promise<Response> {
-  return fetch(buildApiUrl(path), init);
+  return fetch(buildApiUrl(path), {
+    ...init,
+    credentials: init?.credentials ?? 'include',
+  });
 }
 
 async function fetchApiResponseWithFallback(
@@ -317,11 +323,12 @@ function normalizeSdkGarment(item: SdkGarmentSummary): GarmentApiItem {
   };
 }
 
-function normalizeAuthTokens(data: AuthTokensApiResponse): AuthTokens {
+function normalizeAuthSession(data: AuthSessionApiResponse): AuthSession {
   return {
     accessToken: data.access_token,
-    refreshToken: data.refresh_token,
     tokenType: data.token_type,
+    expiresIn: data.expires_in,
+    user: data.user,
   };
 }
 
@@ -527,42 +534,34 @@ export async function requestRigging(
   return (await response.json()) as { status: string; message?: string; rigged_glb_url?: string };
 }
 
-/** 사용자 로그인 토큰을 발급한다. */
-export async function loginUser(payload: LoginPayload): Promise<AuthTokens> {
-  const body = new URLSearchParams();
-  body.set('username', payload.email);
-  body.set('password', payload.password);
-
+/** 사용자 로그인 세션을 발급한다. */
+export async function loginUser(payload: LoginPayload): Promise<AuthSession> {
   const response = await fetchApiResponse('/auth/login', {
     method: 'POST',
     headers: {
-      'Content-Type': 'application/x-www-form-urlencoded',
+      'Content-Type': 'application/json',
     },
-    body,
+    body: JSON.stringify(payload),
   });
 
   if (!response.ok) {
     throw new Error(await readErrorMessage(response, '로그인에 실패했습니다.'));
   }
 
-  return normalizeAuthTokens((await response.json()) as AuthTokensApiResponse);
+  return normalizeAuthSession((await response.json()) as AuthSessionApiResponse);
 }
 
-/** refresh token으로 새 토큰 쌍을 발급받는다. */
-export async function refreshAccessToken(
-  refreshToken: string,
-): Promise<AuthTokens> {
+/** refresh cookie로 새 access token을 발급받는다. */
+export async function refreshAccessToken(): Promise<AuthSession> {
   const response = await fetchApiResponse('/auth/refresh', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ refresh_token: refreshToken }),
   });
 
   if (!response.ok) {
     throw new Error(await readErrorMessage(response, '로그인 상태를 갱신하지 못했습니다.'));
   }
 
-  return normalizeAuthTokens((await response.json()) as AuthTokensApiResponse);
+  return normalizeAuthSession((await response.json()) as AuthSessionApiResponse);
 }
 
 /** 현재 로그인 사용자를 조회한다. */
@@ -579,7 +578,7 @@ export async function fetchCurrentUser(accessToken: string): Promise<CurrentUser
 }
 
 /** 현재 사용자의 로그인 상태를 종료한다. */
-export async function logoutUser(accessToken: string): Promise<void> {
+export async function logoutUser(accessToken?: string | null): Promise<void> {
   const response = await fetchApiResponse('/auth/logout', {
     method: 'POST',
     headers: createHeaders(undefined, accessToken),

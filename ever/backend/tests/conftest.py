@@ -11,7 +11,6 @@ import sys
 import uuid
 from collections.abc import AsyncIterator, Iterator
 from contextlib import AbstractAsyncContextManager
-from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
@@ -93,7 +92,7 @@ def _build_access_token(user: User) -> str:
     """테스트 사용자의 액세스 토큰을 생성한다."""
     return create_access_token(
         data={"sub": str(user.id), "role": user.role},
-        expires_delta=timedelta(minutes=settings.access_token_expire_minutes),
+        expires_delta=settings.access_token_expires_delta,
     )
 
 
