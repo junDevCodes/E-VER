@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import MarkdownRenderer from "@/components/docs/sdk/MarkdownRenderer";
@@ -5,12 +6,23 @@ import TableOfContents from "@/components/docs/sdk/TableOfContents";
 import { highlightMarkdownCodeBlocks } from "@/lib/shiki";
 import "./scrollbar.css";
 
-export default async function SdkDocsPage() {
+export const dynamic = "force-static";
+
+const getSdkDocsPayload = cache(async () => {
   const content = await readFile(
     path.join(process.cwd(), "components/docs/sdk/content.md"),
     "utf8",
   );
   const highlightedBlocks = await highlightMarkdownCodeBlocks(content);
+
+  return {
+    content,
+    highlightedBlocks,
+  };
+});
+
+export default async function SdkDocsPage() {
+  const { content, highlightedBlocks } = await getSdkDocsPayload();
 
   return (
     <div className="flex flex-col lg:flex-row w-full h-full items-start justify-start">

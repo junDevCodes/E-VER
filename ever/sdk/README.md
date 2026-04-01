@@ -27,18 +27,6 @@ pnpm add @ssafy-mhk/e-ver
 pnpm add react react-dom three @react-three/fiber @react-three/drei @mediapipe/tasks-vision zustand
 ```
 
-이 레포에서 `ever/frontend`로 로컬 검증할 때는:
-
-```bash
-pnpm run sdk:use-tarball
-```
-
-퍼블리시된 버전으로 되돌릴 때는:
-
-```bash
-pnpm run sdk:use-version -- 1.0.4
-```
-
 ## 서버와 인증
 
 기본 API 서버는 `http://localhost:8000/api/v1`입니다.
@@ -50,11 +38,9 @@ const client = new EverClient();
 
 const publicClient = new EverClient({
   apiKey: "ever_live_xxxxxxxx",
+  baseUrl: "http://localhost:8080/api/v1",
 });
 ```
-
-- 기본 생성자: 쿠키 인증 또는 같은 오리진 환경에서 사용
-- `apiKey` 지정 시: `/sdk/public/*` 경로를 사용하는 공개 SDK 모드
 
 `useEverGeneration`도 동일하게 `apiKey`를 받을 수 있습니다.
 
@@ -69,15 +55,15 @@ const publicClient = new EverClient({
 
 ## 핵심 API
 
-| 분류 | 모듈 | 역할 |
-| --- | --- | --- |
-| Client | `EverClient` | body preset 조회/매칭, garment 생성, 이미지 업로드, `generate-3d`, polling |
-| Hook | `useEverGeneration` | 의류 생성 플로우를 훅으로 제공 |
-| Scene | `EverFittingScene` | webcam, tracking, measurement, body preset selection, garment 렌더링 통합 |
-| Scene | `EverTrackedGarment` | 준비된 의류 GLB를 추적 렌더링 |
-| Hook | `useEverFitting` | 고수준 fitting runtime 상태 제공 |
-| Hook | `useBodyPresetSelection` | 측정값 기반 body preset 자동 선택 |
-| Renderer | `EverCanvas` | 저수준 R3F canvas wrapper |
+| 분류     | 모듈                     | 역할                                                                       |
+| -------- | ------------------------ | -------------------------------------------------------------------------- |
+| Client   | `EverClient`             | body preset 조회/매칭, garment 생성, 이미지 업로드, `generate-3d`, polling |
+| Hook     | `useEverGeneration`      | 의류 생성 플로우를 훅으로 제공                                             |
+| Scene    | `EverFittingScene`       | webcam, tracking, measurement, body preset selection, garment 렌더링 통합  |
+| Scene    | `EverTrackedGarment`     | 준비된 의류 GLB를 추적 렌더링                                              |
+| Hook     | `useEverFitting`         | 고수준 fitting runtime 상태 제공                                           |
+| Hook     | `useBodyPresetSelection` | 측정값 기반 body preset 자동 선택                                          |
+| Renderer | `EverCanvas`             | 저수준 R3F canvas wrapper                                                  |
 
 ## Quick Start
 
@@ -198,7 +184,11 @@ function Generator() {
 직접 조립이 필요하면 `useEverFitting`과 `EverTrackedGarment`를 사용할 수 있습니다.
 
 ```tsx
-import { EverCanvas, EverTrackedGarment, useEverFitting } from "@ssafy-mhk/e-ver";
+import {
+  EverCanvas,
+  EverTrackedGarment,
+  useEverFitting,
+} from "@ssafy-mhk/e-ver";
 
 function CustomScene({ garmentUrl }: { garmentUrl: string }) {
   const fitting = useEverFitting({

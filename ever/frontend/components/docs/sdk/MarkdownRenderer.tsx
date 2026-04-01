@@ -133,7 +133,7 @@ function CodeBlock({ language, code, highlightedHtml }: CodeBlockProps) {
       <div className="p-4 bg-[#F4EFE6] text-black overflow-x-auto">
         {highlightedHtml ? (
           <div
-            className="shiki-container [&>pre]:m-0 [&>pre]:bg-transparent [&>pre]:p-0 [&_code]:font-d2coding"
+            className="shiki-container [&>pre]:m-0 [&>pre]:bg-transparent! [&>pre]:p-0 [&_code]:font-d2coding"
             dangerouslySetInnerHTML={{ __html: highlightedHtml }}
           />
         ) : (
