@@ -274,10 +274,17 @@ export function ShowcaseProductDetailPage({ product }: { product: ShowcaseProduc
         <div className="mx-auto flex h-[58px] max-w-[1680px] items-center justify-between px-4 md:px-8">
           <div className="flex items-end">
             <span className="text-[22px] font-extrabold uppercase leading-none tracking-[-0.08em]">
-              SSASINSAA
+              SSASINSA
             </span>
           </div>
           <div className="flex items-center gap-3 text-white/90">
+            <Link
+              href="/"
+              className="flex items-center gap-1.5 rounded-full bg-white/12 px-4 py-1.5 text-[11px] font-semibold tracking-[0.06em] text-white transition hover:bg-white/20"
+            >
+              E-VER
+              <span className="text-[9px] text-white/60">→</span>
+            </Link>
             <Search size={14} strokeWidth={1.8} />
             <Heart size={14} strokeWidth={1.8} />
             <ShoppingBag size={14} strokeWidth={1.8} />
@@ -473,7 +480,7 @@ export function ShowcaseProductDetailPage({ product }: { product: ShowcaseProduc
           <div>
             <div className="flex items-end text-[#1b1f28]">
               <span className="text-[24px] font-extrabold uppercase leading-[24px] tracking-[-1.2px]">
-                SSASINSAA
+                SSASINSA
               </span>
             </div>
             <p className="mt-5 max-w-[255px] text-[11px] leading-6">
@@ -531,7 +538,7 @@ export function ShowcaseProductDetailPage({ product }: { product: ShowcaseProduc
 
         <div className="border-t border-[#eceff3]">
           <div className="mx-auto flex max-w-[1680px] flex-col gap-3 px-4 py-5 text-[10px] tracking-[0.04em] text-[#b0b8c4] md:flex-row md:items-center md:justify-between md:px-8">
-            <p>© 2024 SSASINSAA. ALL RIGHTS RESERVED.</p>
+            <p>© 2024 SSASINSA. ALL RIGHTS RESERVED.</p>
             <div className="flex gap-6">
               <span>개인정보처리방침</span>
               <span>이용약관</span>
