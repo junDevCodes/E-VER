@@ -1,8 +1,14 @@
+import type { Metadata } from "next";
 import { notFound } from 'next/navigation'
 import Link from 'next/link'
+import { createNoIndexMetadata } from "@/lib/seo";
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
+export const metadata: Metadata = createNoIndexMetadata({
+  title: "Asset Lab",
+  description: "E-VER 내부 에셋 실험실",
+});
 
 export default function AssetLabLayout({ children }: { children: React.ReactNode }) {
   if (process.env.INTERNAL_ASSET_LAB_ENABLED !== 'true') {

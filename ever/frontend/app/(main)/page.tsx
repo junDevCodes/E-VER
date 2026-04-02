@@ -1,7 +1,17 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowRight, ShieldCheck } from "lucide-react";
 import { Prism as SyntaxHighlighter } from "react-syntax-highlighter";
 import { oneDark } from "react-syntax-highlighter/dist/esm/styles/prism";
+import JsonLdScript from "@/components/common/JsonLdScript";
+import { HOME_TITLE, createHomeJsonLd, createPageMetadata } from "@/lib/seo";
+
+export const metadata: Metadata = createPageMetadata({
+  title: HOME_TITLE,
+  description: "E-VER | 가상 피팅 기능을 웹 서비스에 바로 연결하세요",
+  path: "/",
+  keywords: ["SDK", "API", "가상 피팅 SDK"],
+});
 
 const YOUTUBE_ID = "VmVF_M0tnZM";
 
@@ -26,8 +36,11 @@ export default function App() {
 }`;
 
 export default function Home() {
+  const jsonLd = createHomeJsonLd();
+
   return (
     <div className="h-full overflow-y-auto">
+      <JsonLdScript data={jsonLd} />
       <div className="mx-auto flex max-w-4xl flex-col gap-12 p-8">
         <section
           aria-labelledby="home-hero-title"

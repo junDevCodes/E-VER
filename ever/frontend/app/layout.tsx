@@ -1,6 +1,14 @@
 import type { Metadata } from "next";
 import localFont from "next/font/local";
 import { AppProviders } from "@/components/auth/AppProviders";
+import {
+  DEFAULT_DESCRIPTION,
+  DEFAULT_KEYWORDS,
+  HOME_TITLE,
+  SITE_NAME,
+  absoluteUrl,
+  getSiteUrl,
+} from "@/lib/seo";
 import "./globals.css";
 
 const pretendard = localFont({
@@ -16,9 +24,41 @@ const d2coding = localFont({
   variable: "--font-d2coding",
 });
 
+const siteUrl = getSiteUrl();
+
 export const metadata: Metadata = {
-  title: "E-VER",
-  description: "웹 기반 가상 피팅 SDK와 API를 제공하는 E-VER 프론트엔드",
+  metadataBase: siteUrl,
+  applicationName: SITE_NAME,
+  title: {
+    default: SITE_NAME,
+    template: `%s | ${SITE_NAME}`,
+  },
+  description: DEFAULT_DESCRIPTION,
+  keywords: DEFAULT_KEYWORDS,
+  openGraph: {
+    title: HOME_TITLE,
+    description: DEFAULT_DESCRIPTION,
+    url: siteUrl,
+    siteName: SITE_NAME,
+    locale: "ko_KR",
+    type: "website",
+    images: [
+      {
+        url: absoluteUrl("/images/og-default.png"),
+        alt: SITE_NAME,
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: HOME_TITLE,
+    description: DEFAULT_DESCRIPTION,
+    images: [absoluteUrl("/images/og-default.png")],
+  },
+  robots: {
+    index: true,
+    follow: true,
+  },
 };
 
 export default function RootLayout({
@@ -28,7 +68,7 @@ export default function RootLayout({
 }>) {
   return (
     <html
-      lang="en"
+      lang="ko"
       className={`${pretendard.variable} ${d2coding.variable}`}
       style={{ colorScheme: "light" }}
     >
