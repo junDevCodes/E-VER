@@ -26,15 +26,17 @@ import {
 
 import {
   getShowcaseColorVariants,
+  getShowcaseProduct,
   hasShowcaseProduct,
   recommendedProducts,
+  resolveShowcaseGarmentModelUrl,
   sizeOptions,
+  showcaseProducts,
   type ShowcaseProduct,
 } from "@/components/showcase/data";
 import VirtualFittingScene from "@/components/home/VirtualFittingScene";
 import { ProductArtwork } from "@/components/showcase/ShowcasePrimitives";
 import { useLiveFitRecommendation } from "@/hooks/showcase/useLiveFitRecommendation";
-import { resolveGarmentModelUrl } from "@/lib/ar/garmentAssetCatalog";
 import {
   formatAccuracyGrade,
   formatConfidenceScore,
@@ -425,6 +427,7 @@ function FitCameraStage({
 }) {
   const [activeTool, setActiveTool] = useState<FitTool>("profile");
   const cameraError = useAppStore((state) => state.webcamError);
+  const garmentUrl = resolveShowcaseGarmentModelUrl(product);
 
   // 새로운 카메라 에러 발생 시 스토어 구독 콜백으로 카메라 비활성화
   useEffect(() => {
@@ -450,7 +453,7 @@ function FitCameraStage({
         }`}
       >
         <VirtualFittingScene
-          garmentUrlOverride={resolveGarmentModelUrl(product.slug)}
+          garmentUrlOverride={garmentUrl}
           enabled={isCameraOn}
           enableBackgroundMeasurement
           className="absolute inset-0"
@@ -551,7 +554,6 @@ export function ShowcaseFitPage({
 
   return (
     <ShowcaseFitPageContent
-      key={`${product.slug}:${fitRouteSuffix}:${defaultSize}:${compactSidebar ? "compact" : "full"}`}
       product={product}
       compactSidebar={compactSidebar}
       defaultSize={defaultSize}
@@ -572,6 +574,7 @@ function ShowcaseFitPageContent({
   fitRouteSuffix: string;
 }) {
   const router = useRouter();
+  const [activeProduct, setActiveProduct] = useState(product);
   const [selectedSize, setSelectedSize] = useState<ShowcaseSupportedSize>(defaultSize);
   const [isAnalysisHidden, setIsAnalysisHidden] = useState(compactSidebar);
   const [referenceHeightCm, setReferenceHeightCm] = useState(
@@ -580,10 +583,10 @@ function ShowcaseFitPageContent({
   const [weightKg, setWeightKg] = useState<number | null>(null);
   const [isCameraOn, setIsCameraOn] = useState(true);
   const variantProducts = useMemo(
-    () => getShowcaseColorVariants(product),
-    [product],
+    () => getShowcaseColorVariants(activeProduct),
+    [activeProduct],
   );
-  const selectedColor = product.color;
+  const selectedColor = activeProduct.color;
 
   const {
     measurements,
@@ -604,18 +607,87 @@ function ShowcaseFitPageContent({
   const fitHref = useMemo(
     () =>
       buildShowcaseFitHref({
-        slug: product.slug,
+        slug: activeProduct.slug,
         fitRouteSuffix,
         size: selectedSize,
         color: selectedColor,
       }),
-    [fitRouteSuffix, product.slug, selectedColor, selectedSize],
+    [activeProduct.slug, fitRouteSuffix, selectedColor, selectedSize],
   );
 
   const recommendationSet = recommendedProducts.slice(0, 3);
   const layoutClassName = isAnalysisHidden
     ? "grid gap-8 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]"
     : "grid gap-8 xl:grid-cols-[minmax(360px,0.92fr)_minmax(420px,1fr)_290px]";
+
+  useEffect(() => {
+    setActiveProduct(product);
+  }, [product]);
+
+  useEffect(() => {
+    setSelectedSize(defaultSize);
+  }, [defaultSize, product.slug]);
+
+  useEffect(() => {
+    setIsAnalysisHidden(compactSidebar);
+  }, [compactSidebar]);
+
+  useEffect(() => {
+    const handlePopState = () => {
+      const pathnameMatch = window.location.pathname.match(
+        /^\/showcase\/([^/]+)\/fit(?:\/side-hide)?$/,
+      );
+      const nextSlug = pathnameMatch?.[1];
+      const nextProduct = nextSlug ? getShowcaseProduct(nextSlug) : null;
+      const nextSize = new URLSearchParams(window.location.search).get("size");
+
+      if (nextProduct) {
+        setActiveProduct(nextProduct);
+      }
+
+      if (nextSize && isShowcaseSupportedSize(nextSize)) {
+        setSelectedSize(nextSize);
+      }
+    };
+
+    window.addEventListener("popstate", handlePopState);
+    return () => {
+      window.removeEventListener("popstate", handlePopState);
+    };
+  }, []);
+
+  useEffect(() => {
+    showcaseProducts.forEach((showcaseProduct) => {
+      router.prefetch(
+        buildShowcaseFitHref({
+          slug: showcaseProduct.slug,
+          fitRouteSuffix,
+          size: selectedSize,
+        }),
+      );
+    });
+  }, [fitRouteSuffix, router, selectedSize]);
+
+  const updateActiveProduct = (
+    nextProduct: ShowcaseProduct,
+    historyMode: "push" | "replace",
+  ) => {
+    setActiveProduct(nextProduct);
+
+    const nextHref = buildShowcaseFitHref({
+      slug: nextProduct.slug,
+      fitRouteSuffix,
+      size: selectedSize,
+      color: nextProduct.color,
+    });
+
+    if (historyMode === "push") {
+      window.history.pushState(window.history.state, "", nextHref);
+      return;
+    }
+
+    window.history.replaceState(window.history.state, "", nextHref);
+  };
 
   return (
     <div className="min-h-screen bg-white text-[#111]">
@@ -647,19 +719,19 @@ function ShowcaseFitPageContent({
           <aside className="space-y-8 xl:pr-4">
             <div className="grid items-start gap-6 md:grid-cols-[160px_minmax(0,1fr)]">
               <div className="relative aspect-[3/4.6] w-full overflow-hidden bg-[#f5f6f7]">
-                <ProductThumb product={product} className="p-4" />
+                <ProductThumb product={activeProduct} className="p-4" />
               </div>
 
               <div className="space-y-6">
                 <div className="space-y-2">
                   <p className="text-[10px] font-medium tracking-[0.16em] text-[#96a0ab]">
-                    {product.brand}
+                    {activeProduct.brand}
                   </p>
                   <h1 className="text-[32px] font-semibold uppercase leading-[0.96] tracking-[-0.08em] text-[#111317]">
-                    {product.name}
+                    {activeProduct.name}
                   </h1>
                   <p className="text-[28px] font-semibold tracking-[-0.05em] text-[#171a1f]">
-                    {product.price}
+                    {activeProduct.price}
                   </p>
                 </div>
 
@@ -673,21 +745,14 @@ function ShowcaseFitPageContent({
                         key={variant.slug}
                         type="button"
                         onClick={() => {
-                          if (variant.slug === product.slug) {
+                          if (variant.slug === activeProduct.slug) {
                             return;
                           }
 
-                          router.replace(
-                            buildShowcaseFitHref({
-                              slug: variant.slug,
-                              fitRouteSuffix,
-                              size: selectedSize,
-                              color: variant.color,
-                            }),
-                          );
+                          updateActiveProduct(variant, "replace");
                         }}
                         className={`h-7 w-7 border transition ${
-                          variant.slug === product.slug
+                          variant.slug === activeProduct.slug
                             ? "border-[#111] ring-2 ring-[#111]/10"
                             : "border-[#d7dde3]"
                         }`}
@@ -758,7 +823,7 @@ function ShowcaseFitPageContent({
                   { slug: "extreme-sweatshirt-cream", name: "Extreme sweat shirt", price: "$88.00", image: "/product/extreme-sweatshirt-cream/front.webp" },
                   { slug: "extreme-sweatshirt-lavender", name: "Extreme sweat shirt", price: "$88.00", image: "/product/extreme-sweatshirt-lavender/front.webp" },
                 ]
-                  .filter((item) => item.slug !== product.slug)
+                  .filter((item) => item.slug !== activeProduct.slug)
                   .slice(0, 3)
                   .map((item) => (
                     <Link
@@ -769,6 +834,26 @@ function ShowcaseFitPageContent({
                         size: selectedSize,
                       })}
                       className="group block"
+                      onClick={(event) => {
+                        if (
+                          event.defaultPrevented ||
+                          event.button !== 0 ||
+                          event.metaKey ||
+                          event.ctrlKey ||
+                          event.shiftKey ||
+                          event.altKey
+                        ) {
+                          return;
+                        }
+
+                        const nextProduct = getShowcaseProduct(item.slug);
+                        if (!nextProduct) {
+                          return;
+                        }
+
+                        event.preventDefault();
+                        updateActiveProduct(nextProduct, "push");
+                      }}
                     >
                       <div className="space-y-3">
                         <div className="relative aspect-[4/5] overflow-hidden bg-[#f3f4f6]">
@@ -825,7 +910,7 @@ function ShowcaseFitPageContent({
 
             <div className="flex justify-center xl:justify-start">
               <FitCameraStage
-                product={product}
+                product={activeProduct}
                 selectedColor={selectedColor}
                 isCameraOn={isCameraOn}
                 onToggleCamera={() => setIsCameraOn((current) => !current)}
@@ -836,7 +921,7 @@ function ShowcaseFitPageContent({
 
           {!isAnalysisHidden ? (
             <FitRecommendationPanel
-              product={product}
+              product={activeProduct}
               selectedSize={selectedSize}
               referenceHeightCm={referenceHeightCm}
               onReferenceHeightChange={setReferenceHeightCm}

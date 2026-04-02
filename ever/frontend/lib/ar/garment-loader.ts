@@ -11,6 +11,7 @@ import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js'
 import { type GarmentType } from './mhr-bones'
 import { validateGlbScene, findSkinnedMeshes } from './runtime-validator'
 import { disposeSceneResources } from './dispose-utils'
+import { enableGarmentCache } from './garmentCache'
 
 const DRACO_DECODER_PATH =
   'https://www.gstatic.com/draco/versioned/decoders/1.5.7/'
@@ -24,6 +25,8 @@ export interface GarmentData {
 let _loader: GLTFLoader | null = null
 
 function getLoader(): GLTFLoader {
+  enableGarmentCache()
+
   if (!_loader) {
     _loader = new GLTFLoader()
     const draco = new DRACOLoader()

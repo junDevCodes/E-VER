@@ -1,3 +1,5 @@
+import { resolveGarmentModelUrl } from "@/lib/ar/garmentAssetCatalog";
+
 export type ShowcaseProduct = {
   id: string;
   slug: string;
@@ -7,6 +9,7 @@ export type ShowcaseProduct = {
   color: string;
   imageType: "sweatshirt" | "hoodie" | "pants" | "sneakers" | "tee" | "cap";
   imageSrc?: string;
+  garmentModelUrl?: string | null;
   reviewText?: string;
   detailImages?: {
     front: string;
@@ -227,4 +230,21 @@ export function getShowcaseColorVariants(
     seenColors.add(variant.color);
     return true;
   });
+}
+
+export function resolveShowcaseGarmentModelUrl(
+  productOrSlug: ShowcaseProduct | string,
+): string {
+  const product =
+    typeof productOrSlug === "string"
+      ? getShowcaseProduct(productOrSlug)
+      : productOrSlug;
+  const explicitUrl = product?.garmentModelUrl?.trim();
+
+  if (explicitUrl) {
+    return explicitUrl;
+  }
+
+  const slug = typeof productOrSlug === "string" ? productOrSlug : productOrSlug.slug;
+  return resolveGarmentModelUrl(slug);
 }
