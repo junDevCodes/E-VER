@@ -30,18 +30,18 @@ function generateMockDailyUsage(days: number): DailyUsage[] {
     d.setDate(d.getDate() - i);
     result.push({
       date: d.toISOString().slice(0, 10),
-      calls: Math.floor(Math.random() * 290) + 10,
+      calls: Math.floor(Math.random() * 29) + 1,
     });
   }
   return result;
 }
 
 const MOCK_ENDPOINTS: EndpointUsage[] = [
-  { endpoint: "GET /sdk/public/garments", calls: 184, avgLatencyMs: 45 },
-  { endpoint: "GET /sdk/public/garments/:id", calls: 96, avgLatencyMs: 38 },
-  { endpoint: "GET /sdk/public/garments/:id/sizes", calls: 72, avgLatencyMs: 32 },
-  { endpoint: "GET /sdk/public/garments/:id/variants", calls: 51, avgLatencyMs: 41 },
-  { endpoint: "POST /sdk/validate", calls: 210, avgLatencyMs: 12 },
+  { endpoint: "GET /sdk/public/garments", calls: 18, avgLatencyMs: 45 },
+  { endpoint: "GET /sdk/public/garments/:id", calls: 9, avgLatencyMs: 38 },
+  { endpoint: "GET /sdk/public/garments/:id/sizes", calls: 7, avgLatencyMs: 32 },
+  { endpoint: "GET /sdk/public/garments/:id/variants", calls: 5, avgLatencyMs: 41 },
+  { endpoint: "POST /sdk/validate", calls: 21, avgLatencyMs: 12 },
 ];
 
 function mapApiToDaily(stats: DailyUsageStat[]): DailyUsage[] {
