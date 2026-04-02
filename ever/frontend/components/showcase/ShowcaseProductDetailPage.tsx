@@ -274,10 +274,7 @@ export function ShowcaseProductDetailPage({ product }: { product: ShowcaseProduc
         <div className="mx-auto flex h-[58px] max-w-[1680px] items-center justify-between px-4 md:px-8">
           <div className="flex items-end">
             <span className="text-[22px] font-extrabold uppercase leading-none tracking-[-0.08em]">
-              MUSINSSA
-            </span>
-            <span className="ml-1 translate-y-[-1px] text-[6px] font-semibold uppercase text-white/75">
-              FY
+              SSASINSAA
             </span>
           </div>
           <div className="flex items-center gap-3 text-white/90">
@@ -476,10 +473,7 @@ export function ShowcaseProductDetailPage({ product }: { product: ShowcaseProduc
           <div>
             <div className="flex items-end text-[#1b1f28]">
               <span className="text-[24px] font-extrabold uppercase leading-[24px] tracking-[-1.2px]">
-                MUSINSSA
-              </span>
-              <span className="ml-1 translate-y-[3px] text-[6px] font-semibold uppercase leading-[24px] text-[#1b1f28]/78">
-                FY
+                SSASINSAA
               </span>
             </div>
             <p className="mt-5 max-w-[255px] text-[11px] leading-6">
@@ -537,7 +531,7 @@ export function ShowcaseProductDetailPage({ product }: { product: ShowcaseProduc
 
         <div className="border-t border-[#eceff3]">
           <div className="mx-auto flex max-w-[1680px] flex-col gap-3 px-4 py-5 text-[10px] tracking-[0.04em] text-[#b0b8c4] md:flex-row md:items-center md:justify-between md:px-8">
-            <p>© 2024 MUSIN SSA. ALL RIGHTS RESERVED.</p>
+            <p>© 2024 SSASINSAA. ALL RIGHTS RESERVED.</p>
             <div className="flex gap-6">
               <span>개인정보처리방침</span>
               <span>이용약관</span>

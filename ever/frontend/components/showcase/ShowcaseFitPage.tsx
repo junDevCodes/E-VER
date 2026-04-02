@@ -623,10 +623,7 @@ function ShowcaseFitPageContent({
         <div className="mx-auto flex h-[58px] max-w-[1720px] items-center justify-between px-4 md:px-8">
           <Link href="/showcase" className="flex items-end">
             <span className="text-[22px] font-extrabold uppercase leading-none tracking-[-0.08em]">
-              MUSINSSA
-            </span>
-            <span className="ml-1 translate-y-[-1px] text-[6px] font-semibold uppercase text-white/75">
-              FY
+              SSASINSAA
             </span>
           </Link>
           <div className="flex items-center gap-3 text-white/90">

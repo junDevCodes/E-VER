@@ -12,13 +12,17 @@ export function ShowcaseHomePage() {
         <div className="mx-auto flex h-[68px] max-w-[1710px] items-center justify-between px-6 md:h-[76px] md:px-10">
           <div className="flex items-end text-white">
             <span className="text-[24px] font-extrabold uppercase leading-[24px] tracking-[-1.2px]">
-              MUSINSSA
-            </span>
-            <span className="ml-1 translate-y-[3px] text-[6px] font-semibold uppercase leading-[24px] text-white/78">
-              FY
+              SSASINSAA
             </span>
           </div>
           <div className="flex items-center gap-4">
+            <Link
+              href="/"
+              className="flex items-center gap-1.5 rounded-full bg-white/12 px-4 py-1.5 text-[11px] font-semibold tracking-[0.06em] text-white transition hover:bg-white/20"
+            >
+              E-VER
+              <span className="text-[9px] text-white/60">→</span>
+            </Link>
             {["Icon-2", "Icon", "Icon-1", "Icon-3"].map((name) => (
               <Image
                 key={name}
@@ -99,10 +103,7 @@ export function ShowcaseHomePage() {
           <div>
             <div className="flex items-end text-[#1b1f28]">
               <span className="text-[24px] font-extrabold uppercase leading-[24px] tracking-[-1.2px]">
-                MUSINSSA
-              </span>
-              <span className="ml-1 translate-y-[3px] text-[6px] font-semibold uppercase leading-[24px] text-[#1b1f28]/78">
-                FY
+                SSASINSAA
               </span>
             </div>
             <p className="mt-5 max-w-[255px] text-[11px] leading-6">
@@ -167,7 +168,7 @@ export function ShowcaseHomePage() {
 
         <div className="border-t border-[#eceff3]">
           <div className="mx-auto flex max-w-[1710px] flex-col gap-3 px-6 py-5 text-[10px] tracking-[0.04em] text-[#b0b8c4] md:flex-row md:items-center md:justify-between md:px-10">
-            <p>© 2024 MUSIN SSA. ALL RIGHTS RESERVED.</p>
+            <p>© 2024 SSASINSAA. ALL RIGHTS RESERVED.</p>
             <div className="flex gap-6">
               <span>개인정보처리방침</span>
               <span>이용약관</span>
