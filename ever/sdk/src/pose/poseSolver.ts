@@ -63,6 +63,32 @@ function getHipCenter(landmarks: PoseLandmarkLike[]): { x: number; y: number; z:
   };
 }
 
+function resolveRotationSource(
+  landmarks: PoseLandmarkLike[],
+  worldLandmarks?: PoseLandmarkLike[] | null,
+): {
+  rotationSource: PoseLandmarkLike[];
+  coordinateSpace: LandmarkCoordinateSpace;
+} | null {
+  const hasWorldLandmarks = Boolean(worldLandmarks && worldLandmarks.length >= 33);
+
+  if (hasWorldLandmarks && canSolvePoseTorso(worldLandmarks!, "world")) {
+    return {
+      rotationSource: worldLandmarks!,
+      coordinateSpace: "world",
+    };
+  }
+
+  if (canSolvePoseTorso(landmarks, "normalized")) {
+    return {
+      rotationSource: landmarks,
+      coordinateSpace: "normalized",
+    };
+  }
+
+  return null;
+}
+
 export function canSolvePoseTorso(
   landmarks: PoseLandmarkLike[],
   coordinateSpace: LandmarkCoordinateSpace = "normalized",
@@ -84,14 +110,13 @@ export function solvePose(
     return null;
   }
 
-  const rotationSource =
-    worldLandmarks && worldLandmarks.length >= 33 ? worldLandmarks : landmarks;
-  const coordinateSpace: LandmarkCoordinateSpace =
-    worldLandmarks && worldLandmarks.length >= 33 ? "world" : "normalized";
+  const resolvedSource = resolveRotationSource(landmarks, worldLandmarks);
 
-  if (!canSolvePoseTorso(rotationSource, coordinateSpace)) {
+  if (!resolvedSource) {
     return null;
   }
+
+  const { rotationSource, coordinateSpace } = resolvedSource;
 
   return {
     hips: {

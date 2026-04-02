@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "r
 import { OrthographicCamera, Stats } from "@react-three/drei";
 
 import type { UseBodyPresetSelectionOptions } from "../types/bodyPreset";
+import type { GarmentRenderAdjustment } from "../types/garment";
 import {
   type EverFittingOptions,
   type EverFittingRuntimeState,
@@ -42,6 +43,7 @@ export interface EverFittingSceneProps
   bodyPresetOptions?: UseBodyPresetSelectionOptions;
   className?: string;
   style?: CSSProperties;
+  garmentRenderAdjustment?: GarmentRenderAdjustment | null;
   debugMaterials?: boolean;
   showEnvironment?: boolean;
   showStats?: boolean;
@@ -93,6 +95,7 @@ export function EverFittingScene({
   bodyPresetOptions,
   className,
   style,
+  garmentRenderAdjustment = null,
   debugMaterials = false,
   showEnvironment = false,
   showStats = false,
@@ -116,6 +119,7 @@ export function EverFittingScene({
     isTracking,
     drawLandmarks,
     silhouetteWidths,
+    segmentationMaskRef,
     poseFrameWidth,
     poseFrameHeight,
     detectedPersonCount,
@@ -178,6 +182,7 @@ export function EverFittingScene({
       isTracking,
       drawLandmarks,
       silhouetteWidths,
+      segmentationMaskRef,
       poseFrameWidth,
       poseFrameHeight,
       detectedPersonCount,
@@ -211,6 +216,7 @@ export function EverFittingScene({
       fps,
       isTracking,
       drawLandmarks,
+      segmentationMaskRef,
       silhouetteWidths,
       poseFrameWidth,
       poseFrameHeight,
@@ -286,6 +292,8 @@ export function EverFittingScene({
             worldLandmarks={worldLandmarks}
             poseFrameWidth={poseFrameWidth}
             poseFrameHeight={poseFrameHeight}
+            garmentScale={finalGarmentScale}
+            renderAdjustment={garmentRenderAdjustment}
             debugMaterials={debugMaterials}
             onLoadStateChange={onGarmentLoadStateChange}
           />

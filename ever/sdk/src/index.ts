@@ -12,6 +12,7 @@ export * from "./hooks/useBodyPresetSelection";
 export * from "./api/EverClient";
 export * from "./hooks/useEverGeneration";
 export * from "./types/measurement";
+export * from "./types/garment";
 export * from "./types/pose";
 export * from "./types/tracking";
 export * from "./types/fitting";

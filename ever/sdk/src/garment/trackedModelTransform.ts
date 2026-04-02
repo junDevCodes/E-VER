@@ -17,7 +17,6 @@ const MAX_BASE_SCALE = 8;
 const MIN_ROOT_FORWARD_LENGTH = 0.0001;
 const MIN_BODY_HEIGHT_RATIO_TO_TORSO = 1.45;
 const BODY_HEIGHT_SCALE_BLEND_FACTOR = 0.35;
-const BODY_HEIGHT_SCALE_HOLD_FRAMES = 10;
 const BODY_PITCH_COMPENSATION_START = 0.08;
 const BODY_PITCH_COMPENSATION_RANGE = 0.42;
 const BODY_PITCH_COMPENSATION_WEIGHT = 0.82;
@@ -37,6 +36,12 @@ const SCALE_VELOCITY_GAIN = 6.0;
 const SCALE_VELOCITY_SMOOTHING = 0.3;
 const DEPTH_RATIO_MAX_CHANGE = 0.08;
 const MIN_DEPTH_PROXY = 0.05;
+// 정면 시점에서 MediaPipe z 좌표 노이즈로 인한 스케일 과다 보정을 방지한다.
+// 측면 시점에서는 2D 투영이 실제 길이를 과소평가하므로 depth 보정을 유지한다.
+const DEPTH_YAW_RAMP_START = 0.25;
+const DEPTH_YAW_RAMP_END = 0.7;
+const MIN_DEPTH_BLEND_AT_FRONT = 0;
+const MAX_DEPTH_LENGTH_RATIO_FRONT = 1.08;
 const MAX_BODY_TO_TORSO_SCALE_RATIO = 1.35;
 const MIN_BODY_TO_TORSO_SCALE_RATIO = 0.7;
 
@@ -77,7 +82,6 @@ export interface TrackedModelTransformScratch {
   bodyPitch: number;
   bodyRoll: number;
   stabilizedBodyHeightScale: number | null;
-  missingBodyHeightFrames: number;
   stableTorsoHeightToShoulderRatio: number | null;
   smoothedGlobalScale: number;
   hasSmoothedGlobalScale: boolean;
@@ -93,6 +97,8 @@ export interface TrackedModelTransformOptions {
   scaleX?: number;
   scaleY?: number;
   scaleZ?: number;
+  offsetX?: number;
+  offsetY?: number;
   scaleMultiplier?: number;
   depthOffset?: number;
   sourceWidth?: number;
@@ -121,7 +127,6 @@ export function createTrackedModelTransformScratch(): TrackedModelTransformScrat
     bodyPitch: 0,
     bodyRoll: 0,
     stabilizedBodyHeightScale: null,
-    missingBodyHeightFrames: 0,
     stableTorsoHeightToShoulderRatio: null,
     smoothedGlobalScale: 1,
     hasSmoothedGlobalScale: false,
@@ -203,6 +208,7 @@ export function updateTrackedModelTransform(
     trackedProjectedTorsoHeight,
     scratch.shoulderCenter.distanceTo(scratch.hipCenter),
     scratch.bodyPitch,
+    effectiveBodyYaw,
   );
   const trackedShoulderWidth = computeStableShoulderWidth({
     projectedShoulderWidth: trackedProjectedShoulderWidth,
@@ -316,11 +322,13 @@ export function updateTrackedModelTransform(
   }
 
   scratch.scaledAnchor.set(
-    fitProfile.anchor.x * globalScale,
-    fitProfile.anchor.y * globalScale,
-    fitProfile.anchor.z * globalScale,
+    fitProfile.anchor.x * scratch.scale.x,
+    fitProfile.anchor.y * scratch.scale.y,
+    fitProfile.anchor.z * scratch.scale.z,
   );
   scratch.position.copy(scratch.smoothedAnchor).sub(scratch.scaledAnchor);
+  scratch.position.x += options.offsetX ?? 0;
+  scratch.position.y += options.offsetY ?? 0;
   scratch.position.z += options.depthOffset ?? 0;
 
   return true;
@@ -399,6 +407,7 @@ function computeBodyPitchInfluence(absPitch: number): number {
 function computeDepthCompensatedLength(
   projectedLength: number,
   depthAwareLength: number,
+  bodyYaw: number = 0,
 ): number {
   if (
     projectedLength <= MIN_REFERENCE_SIZE ||
@@ -408,16 +417,35 @@ function computeDepthCompensatedLength(
     return projectedLength;
   }
 
+  // 정면에서는 z 좌표 노이즈가 크므로 depth 보정 영향을 줄이고,
+  // 측면에서는 2D 투영 보정을 위해 풀 적용한다.
+  const absYaw = Math.abs(bodyYaw);
+  const yawInfluence = clamp(
+    (absYaw - DEPTH_YAW_RAMP_START) / (DEPTH_YAW_RAMP_END - DEPTH_YAW_RAMP_START),
+    0,
+    1,
+  );
+  const effectiveMaxRatio = THREE.MathUtils.lerp(
+    MAX_DEPTH_LENGTH_RATIO_FRONT,
+    MAX_DEPTH_LENGTH_RATIO,
+    yawInfluence,
+  );
+  const effectiveBlendFactor = THREE.MathUtils.lerp(
+    MIN_DEPTH_BLEND_AT_FRONT,
+    DEPTH_LENGTH_BLEND_FACTOR,
+    yawInfluence,
+  );
+
   const clampedDepthAwareLength = clamp(
     depthAwareLength,
     projectedLength,
-    projectedLength * MAX_DEPTH_LENGTH_RATIO,
+    projectedLength * effectiveMaxRatio,
   );
 
   return THREE.MathUtils.lerp(
     projectedLength,
     clampedDepthAwareLength,
-    DEPTH_LENGTH_BLEND_FACTOR,
+    effectiveBlendFactor,
   );
 }
 
@@ -425,11 +453,27 @@ function computeStabilizedSegmentLength(
   projectedLength: number,
   depthAwareLength: number,
   bodyPitch: number,
+  bodyYaw: number = 0,
 ): number {
+  const pitchCompensated = computePitchCompensatedLength(projectedLength, bodyPitch);
+  // 정면에서는 z 노이즈로 유발된 phantom pitch가 torso height를 과도하게
+  // 부풀리므로 pitch 보정도 yaw에 비례하여 적용한다.
+  const absYaw = Math.abs(bodyYaw);
+  const yawInfluence = clamp(
+    (absYaw - DEPTH_YAW_RAMP_START) / (DEPTH_YAW_RAMP_END - DEPTH_YAW_RAMP_START),
+    0,
+    1,
+  );
+  const effectivePitchCompensated = THREE.MathUtils.lerp(
+    projectedLength,
+    pitchCompensated,
+    yawInfluence,
+  );
+
   return Math.max(
     projectedLength,
-    computePitchCompensatedLength(projectedLength, bodyPitch),
-    computeDepthCompensatedLength(projectedLength, depthAwareLength),
+    effectivePitchCompensated,
+    computeDepthCompensatedLength(projectedLength, depthAwareLength, bodyYaw),
   );
 }
 
@@ -456,7 +500,16 @@ function resolveShoulderAnchoredTorsoHeight(
       : 1;
   const observedTorsoHeightToShoulderRatio =
     trackedTorsoHeight / trackedShoulderWidth;
-  const pitchInfluence = computeBodyPitchInfluence(Math.abs(scratch.bodyPitch));
+  // 정면에서는 z 노이즈로 유발된 phantom pitch가 leanInfluence를 부풀려
+  // torso 비중을 과도하게 높이므로, pitch 영향을 yaw에 비례하여 적용한다.
+  const absYaw = Math.abs(scratch.effectiveYaw);
+  const pitchYawInfluence = clamp(
+    (absYaw - DEPTH_YAW_RAMP_START) / (DEPTH_YAW_RAMP_END - DEPTH_YAW_RAMP_START),
+    0,
+    1,
+  );
+  const attenuatedPitch = scratch.bodyPitch * pitchYawInfluence;
+  const pitchInfluence = computeBodyPitchInfluence(Math.abs(attenuatedPitch));
 
   if (scratch.stableTorsoHeightToShoulderRatio === null) {
     scratch.stableTorsoHeightToShoulderRatio =
@@ -511,7 +564,6 @@ function resolveStabilizedBodyHeightScale(
   deltaSeconds?: number,
 ): number | null {
   if (bodyHeightScale !== null) {
-    scratch.missingBodyHeightFrames = 0;
     const bodyHeightBlendFactor = computeFrameRateIndependentBlendFactor(
       BODY_HEIGHT_SCALE_BLEND_FACTOR,
       deltaSeconds,
@@ -528,17 +580,12 @@ function resolveStabilizedBodyHeightScale(
     return scratch.stabilizedBodyHeightScale;
   }
 
-  if (scratch.stabilizedBodyHeightScale === null) {
-    scratch.missingBodyHeightFrames = 0;
-    return null;
-  }
-
-  scratch.missingBodyHeightFrames += 1;
-  if (scratch.missingBodyHeightFrames > BODY_HEIGHT_SCALE_HOLD_FRAMES) {
-    scratch.stabilizedBodyHeightScale = null;
-    return null;
-  }
-
+  // 랜드마크 미감지 시에도 마지막 안정화된 바디 높이 스케일을 유지한다.
+  // constrainedBodyHeightScale 클램핑(torsoScale × 0.7 ~ 1.35)이
+  // 현재 torsoScale 범위 내로 제한하므로, 유지된 값이 범위를 벗어나지 않는다.
+  // 이전 로직은 10프레임 후 null로 전환하여 heightScale이
+  // (torsoScale × 0.55 + bodyHeightScale × 0.45) → torsoScale로 점프하면서
+  // 의류가 갑자기 커지는 버그를 유발했다.
   return scratch.stabilizedBodyHeightScale;
 }
 
@@ -645,6 +692,7 @@ function resolveTrackedBodyHeight(
     trackedBodyHeight,
     scratch.bodyTop.distanceTo(scratch.bodyBottom),
     scratch.bodyPitch,
+    scratch.effectiveYaw,
   );
 
   if (stabilizedBodyHeight <= trackedTorsoHeight * MIN_BODY_HEIGHT_RATIO_TO_TORSO) {

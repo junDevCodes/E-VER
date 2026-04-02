@@ -35,37 +35,26 @@ interface SelectLockedPoseCandidateOptions {
 const DEFAULT_BOUNDS_EXPAND_RATIO = 0.12;
 const DEFAULT_VISIBLE_LANDMARK_THRESHOLD = 0.35;
 const DEFAULT_MIN_IOU_TO_KEEP = 0.05;
+const PRIMARY_BOUNDS_INDICES = [0, 7, 8, 11, 12, 23, 24] as const;
 const TORSO_CENTER_INDICES = [11, 12, 23, 24];
 const MIN_TORSO_LANDMARKS_FOR_CHECK = 2;
 const TORSO_VISIBILITY_THRESHOLD = 0.3;
 
-export function clampNormalizedRect(rect: NormalizedRect | null): NormalizedRect | null {
-  if (!rect) {
-    return null;
-  }
-
-  const x = Math.max(0, Math.min(1, rect.x));
-  const y = Math.max(0, Math.min(1, rect.y));
-  const w = Math.max(0.01, Math.min(1 - x, rect.w));
-  const h = Math.max(0.01, Math.min(1 - y, rect.h));
-
-  return { x, y, w, h };
-}
-
-export function computeLandmarkBoundsNormalized(
+function collectBoundsFromIndices(
   landmarks: PoseLandmarkLike[],
+  indices: readonly number[] | null,
 ): NormalizedRect | null {
-  if (!Array.isArray(landmarks) || landmarks.length === 0) {
-    return null;
-  }
-
   let minX = Number.POSITIVE_INFINITY;
   let minY = Number.POSITIVE_INFINITY;
   let maxX = Number.NEGATIVE_INFINITY;
   let maxY = Number.NEGATIVE_INFINITY;
   let visibleCount = 0;
 
-  landmarks.forEach((landmark) => {
+  const targetIndices =
+    indices ?? landmarks.map((_, index) => index);
+
+  targetIndices.forEach((index) => {
+    const landmark = landmarks[index];
     if (
       !landmark ||
       typeof landmark.x !== "number" ||
@@ -98,6 +87,32 @@ export function computeLandmarkBoundsNormalized(
     w: Math.max(0.01, maxX - minX),
     h: Math.max(0.01, maxY - minY),
   });
+}
+
+export function clampNormalizedRect(rect: NormalizedRect | null): NormalizedRect | null {
+  if (!rect) {
+    return null;
+  }
+
+  const x = Math.max(0, Math.min(1, rect.x));
+  const y = Math.max(0, Math.min(1, rect.y));
+  const w = Math.max(0.01, Math.min(1 - x, rect.w));
+  const h = Math.max(0.01, Math.min(1 - y, rect.h));
+
+  return { x, y, w, h };
+}
+
+export function computeLandmarkBoundsNormalized(
+  landmarks: PoseLandmarkLike[],
+): NormalizedRect | null {
+  if (!Array.isArray(landmarks) || landmarks.length === 0) {
+    return null;
+  }
+
+  return (
+    collectBoundsFromIndices(landmarks, PRIMARY_BOUNDS_INDICES) ??
+    collectBoundsFromIndices(landmarks, null)
+  );
 }
 
 export function expandNormalizedRect(

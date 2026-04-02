@@ -50,6 +50,7 @@ export interface EverFittingResult {
   isTracking: boolean;
   drawLandmarks: ReturnType<typeof usePoseTracker>["drawLandmarks"];
   silhouetteWidths: ReturnType<typeof usePoseTracker>["silhouetteWidths"];
+  segmentationMaskRef: ReturnType<typeof usePoseTracker>["segmentationMaskRef"];
   poseFrameWidth: number;
   poseFrameHeight: number;
   detectedPersonCount: number;
@@ -209,6 +210,7 @@ export function useEverFitting(
       isTracking: tracker.isTracking,
       drawLandmarks: tracker.drawLandmarks,
       silhouetteWidths: tracker.silhouetteWidths,
+      segmentationMaskRef: tracker.segmentationMaskRef,
       poseFrameWidth: tracker.poseFrameWidth,
       poseFrameHeight: tracker.poseFrameHeight,
       detectedPersonCount: tracker.detectedPersonCount,
@@ -252,6 +254,7 @@ export function useEverFitting(
       tracker.poseFrameHeight,
       tracker.poseFrameWidth,
       tracker.poseRig,
+      tracker.segmentationMaskRef,
       tracker.silhouetteWidths,
       tracker.trackingQuality,
       tracker.worldLandmarks,

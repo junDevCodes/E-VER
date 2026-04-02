@@ -17,7 +17,10 @@ import {
   type GarmentBoneBindingMap,
 } from "./garmentFitProfile";
 
-const SLERP_SPEED = 12;
+const SLERP_BASE_SPEED = 14;
+const SLERP_MAX_SPEED = 30;
+const FAST_MOTION_ANGLE_START = THREE.MathUtils.degToRad(4);
+const FAST_MOTION_ANGLE_RANGE = THREE.MathUtils.degToRad(20);
 
 const _targetQuat = new THREE.Quaternion();
 const _landmarkQuat = new THREE.Quaternion();
@@ -90,6 +93,25 @@ function resolveMirroredSourceBoneName(boneName: string): string {
     return `Left${boneName.slice(5)}`;
   }
   return boneName;
+}
+
+
+export function resolveAdaptiveSlerpFactor(
+  delta: number,
+  angularDelta: number,
+): number {
+  const motionWeight = THREE.MathUtils.clamp(
+    (angularDelta - FAST_MOTION_ANGLE_START) / FAST_MOTION_ANGLE_RANGE,
+    0,
+    1,
+  );
+  const speed = THREE.MathUtils.lerp(
+    SLERP_BASE_SPEED,
+    SLERP_MAX_SPEED,
+    motionWeight,
+  );
+
+  return Math.min(1, delta * speed);
 }
 
 export interface PoseApplicationRefs {
@@ -277,7 +299,6 @@ export function applyLandmarkPoseToGarment(
   const { coordinateSpace = "normalized", excludeBones } = options;
   refs.clockRef.current.update();
   const delta = refs.clockRef.current.getDelta();
-  const slerpFactor = Math.min(1, delta * SLERP_SPEED);
 
   for (const [boneName, boneBindings] of bones) {
     const standardName = normalizeBoneName(boneName);
@@ -363,7 +384,10 @@ export function applyLandmarkPoseToGarment(
 
         _targetQuat.copy(restQuaternion).multiply(_landmarkQuat);
       }
-
+      const slerpFactor = resolveAdaptiveSlerpFactor(
+        delta,
+        bone.quaternion.angleTo(_targetQuat),
+      );
       bone.quaternion.slerp(_targetQuat, slerpFactor);
       bone.updateWorldMatrix(false, true);
     }
@@ -384,11 +408,14 @@ export function blendBonesToRest(
   delta: number,
   onlyBones?: Set<string>,
 ): void {
-  const speed = Math.min(1, delta * SLERP_SPEED);
   for (const [boneName, bindings] of bones) {
     const standardName = normalizeBoneName(boneName);
     if (onlyBones && !onlyBones.has(standardName)) continue;
     for (const { bone, restQuaternion } of bindings) {
+      const speed = resolveAdaptiveSlerpFactor(
+        delta,
+        bone.quaternion.angleTo(restQuaternion),
+      );
       bone.quaternion.slerp(restQuaternion, factor * speed);
     }
   }

@@ -42,7 +42,13 @@ export function computeFacingAwareShoulderWidth(
   torsoHeight: number,
   bodyYaw: number,
 ): number {
-  const clampedYaw = Math.min(Math.abs(bodyYaw), MAX_BODY_YAW_RADIANS);
+  const absYaw = Math.abs(bodyYaw);
+  // 정면에 가까울 때는 실제 shoulder 폭을 그대로 신뢰한다.
+  if (absYaw < WORLD_BLEND_YAW_START) {
+    return shoulderWidth;
+  }
+
+  const clampedYaw = Math.min(absYaw, MAX_BODY_YAW_RADIANS);
   const yawCompensation = 1 / Math.max(Math.cos(clampedYaw), MIN_YAW_COSINE);
   const widthFromYaw = shoulderWidth * yawCompensation;
   const torsoFallbackWidth = torsoHeight * MIN_SHOULDER_TO_TORSO_RATIO;

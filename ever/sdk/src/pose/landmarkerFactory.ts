@@ -17,6 +17,21 @@ export const MODEL_ASSET_PATHS = {
 
 export type ModelComplexity = keyof typeof MODEL_ASSET_PATHS;
 
+function createVisionTaskCanvas(): HTMLCanvasElement | OffscreenCanvas | undefined {
+  if (typeof OffscreenCanvas !== "undefined") {
+    return new OffscreenCanvas(1, 1);
+  }
+
+  if (typeof document !== "undefined") {
+    const canvas = document.createElement("canvas");
+    canvas.width = 1;
+    canvas.height = 1;
+    return canvas;
+  }
+
+  return undefined;
+}
+
 export async function createPoseLandmarker(
   modelAssetPath: string,
   minDetectionConfidence: number,
@@ -33,6 +48,7 @@ export async function createPoseLandmarker(
     runningMode: "VIDEO" as const,
     numPoses,
     outputSegmentationMasks,
+    canvas: createVisionTaskCanvas(),
     minPoseDetectionConfidence: minDetectionConfidence,
     minPosePresenceConfidence: minTrackingConfidence,
     minTrackingConfidence,

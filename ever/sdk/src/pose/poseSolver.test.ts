@@ -79,4 +79,22 @@ describe("poseSolver", () => {
     expect(canSolvePoseTorso(landmarks)).toBe(false);
     expect(solvePose(landmarks)).toBeNull();
   });
+
+  it("world landmark가 불안정해도 normalized torso를 풀 수 있으면 추적을 유지해야 한다", () => {
+    const landmarks = createSolvedPoseLandmarks();
+    const unstableWorldLandmarks = createSolvedPoseLandmarks();
+
+    unstableWorldLandmarks[LANDMARK.RIGHT_HIP] = {
+      ...unstableWorldLandmarks[LANDMARK.RIGHT_HIP],
+      visibility: 0.18,
+    };
+    unstableWorldLandmarks[LANDMARK.RIGHT_SHOULDER] = {
+      ...unstableWorldLandmarks[LANDMARK.RIGHT_SHOULDER],
+      visibility: 0.25,
+    };
+
+    expect(canSolvePoseTorso(landmarks)).toBe(true);
+    expect(canSolvePoseTorso(unstableWorldLandmarks, "world")).toBe(false);
+    expect(solvePose(landmarks, unstableWorldLandmarks)).not.toBeNull();
+  });
 });

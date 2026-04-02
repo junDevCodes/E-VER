@@ -6,6 +6,8 @@ import type { NormalizedLandmark } from "@mediapipe/tasks-vision";
 import * as THREE from "three";
 
 import type { PoseLandmarkLike } from "../types/pose";
+import type { GarmentRenderAdjustment } from "../types/garment";
+import type { GarmentScaleParams } from "../types/measurement";
 import {
   computeGarmentFitProfile,
   type GarmentFitProfile,
@@ -24,6 +26,8 @@ export interface EverTrackedGarmentProps {
   worldLandmarks: PoseLandmarkLike[] | null;
   poseFrameWidth: number;
   poseFrameHeight: number;
+  garmentScale?: GarmentScaleParams | null;
+  renderAdjustment?: GarmentRenderAdjustment | null;
   debugMaterials?: boolean;
   onLoadStateChange?: (state: GarmentLoadState) => void;
 }
@@ -49,6 +53,8 @@ export function EverTrackedGarment({
   worldLandmarks,
   poseFrameWidth,
   poseFrameHeight,
+  garmentScale = null,
+  renderAdjustment = null,
   debugMaterials = false,
   onLoadStateChange,
 }: EverTrackedGarmentProps) {
@@ -121,6 +127,8 @@ export function EverTrackedGarment({
         garmentRootRef={rootGroupRef}
         boneBindingMap={clothingBones}
         fitProfile={fitProfile}
+        garmentScale={garmentScale}
+        renderAdjustment={renderAdjustment}
         landmarks={normalizedLandmarks}
         worldLandmarks={normalizedWorldLandmarks}
         poseFrameWidth={poseFrameWidth}

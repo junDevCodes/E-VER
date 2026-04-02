@@ -5,6 +5,8 @@ import { clamp, normalizeAngle } from "../math";
 import { computeFrameRateIndependentBlendFactor } from "../pose/frameSmoothing";
 import { FacingDetector, type FacingState } from "../pose/facingDetector";
 import { YawFreezeController } from "../pose/yawFreezeController";
+import type { GarmentRenderAdjustment } from "../types/garment";
+import type { GarmentScaleParams } from "../types/measurement";
 import type { GarmentBoneBindingMap, GarmentFitProfile } from "./garmentFitProfile";
 import {
   createTrackedModelTransformScratch,
@@ -17,21 +19,38 @@ import {
   type PoseApplicationRefs,
 } from "./poseApplication";
 
-const HAND_EXCLUDE = new Set(["LeftHand", "RightHand"]);
+// root group이 torso 회전을 이미 담당하므로 torso 본은 rest를 유지한다.
+// shoulder는 제한적으로만 추종시켜
+// 과한 보정 없이 팔 연결감은 남긴다.
+const POSE_EXCLUDE_BONES = new Set([
+  "Hips",
+  "Spine",
+  "Chest",
+  "LeftHand",
+  "RightHand",
+]);
+const SHOULDER_BONES = new Set(["LeftShoulder", "RightShoulder"]);
 const TORSO_BONES = new Set(["Hips", "Spine", "Chest"]);
 const DISPLAY_YAW_MAX_SPEED = 20;
 const PITCH_BLEND_START = 0.436;
 const PITCH_BLEND_RANGE = 0.175;
 const SIDE_YAW_BLEND_START = 1.396;
 const SIDE_YAW_BLEND_RANGE = 0.349;
+const SHOULDER_REST_BLEND_FACTOR = 0.42;
 const ROOT_TILT_BLEND_FACTOR = 0.28;
+const ROOT_TILT_FAST_BLEND_FACTOR = 0.72;
+const ROOT_TILT_DELTA_START = THREE.MathUtils.degToRad(2);
+const ROOT_TILT_DELTA_RANGE = THREE.MathUtils.degToRad(14);
 const ROOT_PITCH_INFLUENCE = 0.55;
 const ROOT_ROLL_INFLUENCE = 0.7;
 const ROOT_PITCH_LIMIT = (24 * Math.PI) / 180;
 const ROOT_ROLL_LIMIT = (22 * Math.PI) / 180;
 
-// 위치 스무딩: 본 SLERP와의 위상 불일치 방지
+// 위치 스무딩: 빠른 이동에서는 더 빠르게 추종하되, 정지 시 잔떨림은 유지한다.
 const POSITION_BLEND_FACTOR = 0.35;
+const POSITION_FAST_BLEND_FACTOR = 0.85;
+const POSITION_DELTA_RATIO_START = 0.02;
+const POSITION_DELTA_RATIO_RANGE = 0.18;
 const ROOT_ROTATION_EULER = new THREE.Euler(0, 0, 0, 'YXZ');
 
 export interface TrackedGarmentMotionState {
@@ -53,11 +72,24 @@ export interface UpdateTrackedGarmentMotionParams {
   motionState: TrackedGarmentMotionState;
   landmarks: NormalizedLandmark[] | null;
   worldLandmarks?: NormalizedLandmark[] | null;
+  garmentScale?: GarmentScaleParams | null;
+  renderAdjustment?: GarmentRenderAdjustment | null;
   viewportWidth: number;
   viewportHeight: number;
   poseFrameWidth?: number;
   poseFrameHeight?: number;
   delta: number;
+}
+
+function resolveScaleFactor(
+  bodyScale: number | undefined,
+  renderScale: number | undefined,
+): number | undefined {
+  const resolvedBodyScale = bodyScale ?? 1;
+  const resolvedRenderScale = renderScale ?? 1;
+  const combinedScale = resolvedBodyScale * resolvedRenderScale;
+
+  return combinedScale === 1 ? undefined : combinedScale;
 }
 
 
@@ -67,6 +99,28 @@ function stepAngleToward(current: number, target: number, maxStep: number): numb
     return normalizeAngle(target);
   }
   return normalizeAngle(current + Math.sign(delta) * maxStep);
+}
+
+export function resolveAdaptiveBlendFactor(
+  baseBlendFactorAt60Fps: number,
+  maxBlendFactorAt60Fps: number,
+  motionAmount: number,
+  motionStart: number,
+  motionRange: number,
+  deltaSeconds: number,
+): number {
+  const motionWeight = clamp(
+    (motionAmount - motionStart) / Math.max(motionRange, 1e-6),
+    0,
+    1,
+  );
+  const blendFactorAt60Fps = THREE.MathUtils.lerp(
+    baseBlendFactorAt60Fps,
+    maxBlendFactorAt60Fps,
+    motionWeight,
+  );
+
+  return computeFrameRateIndependentBlendFactor(blendFactorAt60Fps, deltaSeconds);
 }
 
 export function createTrackedGarmentMotionState(): TrackedGarmentMotionState {
@@ -103,6 +157,8 @@ export function updateTrackedGarmentMotion({
   motionState,
   landmarks,
   worldLandmarks = null,
+  garmentScale = null,
+  renderAdjustment = null,
   viewportWidth,
   viewportHeight,
   poseFrameWidth,
@@ -125,6 +181,13 @@ export function updateTrackedGarmentMotion({
       sourceWidth: poseFrameWidth,
       sourceHeight: poseFrameHeight,
       worldLandmarks,
+      scaleX: resolveScaleFactor(garmentScale?.scaleX, renderAdjustment?.scaleX),
+      scaleY: resolveScaleFactor(garmentScale?.scaleY, renderAdjustment?.scaleY),
+      scaleZ: resolveScaleFactor(garmentScale?.scaleZ, renderAdjustment?.scaleZ),
+      offsetX: renderAdjustment?.offsetX,
+      offsetY: renderAdjustment?.offsetY,
+      depthOffset: renderAdjustment?.depthOffset,
+      scaleMultiplier: garmentScale?.fitEaseScale,
       deltaSeconds: delta,
     },
   );
@@ -177,14 +240,31 @@ export function updateTrackedGarmentMotion({
         garmentRoot.position.copy(scratch.position);
         motionState.hasInitialPosition = true;
       } else {
+        const positionDeltaRatio =
+          garmentRoot.position.distanceTo(scratch.position) / Math.max(bodyAxisLength, 0.001);
         garmentRoot.position.lerp(
           scratch.position,
-          computeFrameRateIndependentBlendFactor(POSITION_BLEND_FACTOR, delta),
+          resolveAdaptiveBlendFactor(
+            POSITION_BLEND_FACTOR,
+            POSITION_FAST_BLEND_FACTOR,
+            positionDeltaRatio,
+            POSITION_DELTA_RATIO_START,
+            POSITION_DELTA_RATIO_RANGE,
+            delta,
+          ),
         );
       }
 
-      const rootTiltBlendFactor = computeFrameRateIndependentBlendFactor(
+      const rootTiltDelta = Math.max(
+        Math.abs((motionState.displayPitch ?? targetPitch) - targetPitch),
+        Math.abs((motionState.displayRoll ?? targetRoll) - targetRoll),
+      );
+      const rootTiltBlendFactor = resolveAdaptiveBlendFactor(
         ROOT_TILT_BLEND_FACTOR,
+        ROOT_TILT_FAST_BLEND_FACTOR,
+        rootTiltDelta,
+        ROOT_TILT_DELTA_START,
+        ROOT_TILT_DELTA_RANGE,
         delta,
       );
       motionState.displayPitch =
@@ -217,8 +297,14 @@ export function updateTrackedGarmentMotion({
   if (facingState.zone === "front" && !isYawFrozen) {
     applyLandmarkPoseToGarment(landmarks, boneBindingMap, poseRefs, {
       coordinateSpace: "normalized",
-      excludeBones: HAND_EXCLUDE,
+      excludeBones: POSE_EXCLUDE_BONES,
     });
+    blendBonesToRest(
+      boneBindingMap,
+      SHOULDER_REST_BLEND_FACTOR,
+      delta,
+      SHOULDER_BONES,
+    );
 
     if (facingState.pitchClamped) {
       const pitchBlendFactor = clamp(
@@ -231,8 +317,14 @@ export function updateTrackedGarmentMotion({
   } else if (facingState.zone === "side" && !isYawFrozen) {
     applyLandmarkPoseToGarment(landmarks, boneBindingMap, poseRefs, {
       coordinateSpace: "normalized",
-      excludeBones: HAND_EXCLUDE,
+      excludeBones: POSE_EXCLUDE_BONES,
     });
+    blendBonesToRest(
+      boneBindingMap,
+      SHOULDER_REST_BLEND_FACTOR,
+      delta,
+      SHOULDER_BONES,
+    );
 
     const yawBlend = clamp(
       (Math.abs(stableYaw) - SIDE_YAW_BLEND_START) / SIDE_YAW_BLEND_RANGE,
