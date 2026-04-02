@@ -68,7 +68,7 @@ export function DemoTopBar({ highlighted = false }: { highlighted?: boolean }) {
 export function StoreHeader() {
   return (
     <header className="flex items-center justify-between bg-[#131313] px-6 py-3 text-white">
-      <div className="text-[12px] font-bold tracking-[0.04em]">SSASINSAA</div>
+      <div className="text-[12px] font-bold tracking-[0.04em]">SSASINSA</div>
       <div className="flex items-center gap-2.5 text-white/90">
         <Search size={12} strokeWidth={1.8} />
         <Heart size={12} strokeWidth={1.8} />
@@ -270,7 +270,7 @@ export function Footer() {
       <div className="grid gap-8 md:grid-cols-[1.2fr_1fr_1fr_1.2fr]">
         <div>
           <div className="text-[22px] font-extrabold tracking-[-0.06em] text-[#171717]">
-            SSASINSAA
+            SSASINSA
           </div>
           <p className="mt-3 max-w-[220px] text-[11px] leading-5">
             AI 기반 가상 피팅 데모 페이지로 브랜드 경험과 개인화된 쇼핑 흐름을 재현했습니다.
@@ -315,7 +315,7 @@ export function Footer() {
         </div>
       </div>
       <div className="mt-8 flex flex-wrap items-center justify-between gap-3 border-t border-[#f0f0f0] pt-5 text-[10px] tracking-[0.06em] text-[#9a9a9a]">
-        <p>© 2024 SSASINSAA. ALL RIGHTS RESERVED.</p>
+        <p>© 2024 SSASINSA. ALL RIGHTS RESERVED.</p>
         <div className="flex gap-4">
           <span>개인정보처리방침</span>
           <span>이용약관</span>
