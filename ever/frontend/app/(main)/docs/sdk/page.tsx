@@ -10,7 +10,8 @@ import { highlightMarkdownCodeBlocks } from "@/lib/shiki";
 import "./scrollbar.css";
 
 export const dynamic = "force-static";
-const sdkDocsDescription = "E-VER | SDK 설치, Quick Start, 연동 방법을 문서로 확인하세요.";
+const sdkDocsDescription =
+  "E-VER | SDK 설치, Quick Start, 연동 방법을 문서로 확인하세요.";
 export const metadata: Metadata = createPageMetadata({
   title: "SDK 문서",
   description: sdkDocsDescription,
@@ -56,7 +57,7 @@ export default async function SdkDocsPage() {
       </div>
 
       {/* Right Table of Contents Sidebar — absolute so it doesn't shift content */}
-      <div className="hidden lg:flex absolute right-0 top-0 h-full z-20">
+      <div className="hidden lg:flex h-full z-20">
         <TableOfContents content={content} />
       </div>
     </div>
