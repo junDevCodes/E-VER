@@ -176,7 +176,7 @@ export default function UsageDashboard() {
   const peakDay = dailyData.reduce((a, b) => (b.calls > a.calls ? b : a), dailyData[0]);
 
   return (
-    <div className="flex flex-col gap-6 px-6 py-8 max-w-4xl mx-auto">
+    <div className="flex flex-col gap-6 px-6 py-8 max-w-5xl mx-auto">
       {/* 헤더 */}
       <div className="flex items-end justify-between gap-4 flex-wrap">
         <div>

@@ -380,6 +380,7 @@ export default function Sidebar() {
           </div>
 
           <div className="flex w-full mb-8 px-0">
+            {renderNavButton("/showcase", DEMO_CONFIG, true)}
           </div>
         </div>
       </div>
