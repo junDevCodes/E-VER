@@ -1,7 +1,16 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowRight, ShieldCheck } from "lucide-react";
 import { Prism as SyntaxHighlighter } from "react-syntax-highlighter";
 import { oneDark } from "react-syntax-highlighter/dist/esm/styles/prism";
+import { HOME_TITLE, createPageMetadata } from "@/lib/seo";
+
+export const metadata: Metadata = createPageMetadata({
+  title: HOME_TITLE,
+  description: "E-VER | 가상 피팅 기능을 웹 서비스에 바로 연결하세요",
+  path: "/",
+  keywords: ["SDK", "API", "가상 피팅 SDK"],
+});
 
 const YOUTUBE_ID = "VmVF_M0tnZM";
 

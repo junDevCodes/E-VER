@@ -1,12 +1,20 @@
+import type { Metadata } from "next";
 import { cache } from "react";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import MarkdownRenderer from "@/components/docs/sdk/MarkdownRenderer";
 import TableOfContents from "@/components/docs/sdk/TableOfContents";
+import { createPageMetadata } from "@/lib/seo";
 import { highlightMarkdownCodeBlocks } from "@/lib/shiki";
 import "./scrollbar.css";
 
 export const dynamic = "force-static";
+export const metadata: Metadata = createPageMetadata({
+  title: "SDK 문서",
+  description: "E-VER | SDK 설치, Quick Start, 연동 방법을 문서로 확인하세요.",
+  path: "/docs/sdk",
+  keywords: ["SDK 문서", "Quick Start", "설치 가이드"],
+});
 
 const getSdkDocsPayload = cache(async () => {
   const content = await readFile(

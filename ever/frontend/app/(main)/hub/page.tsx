@@ -1,4 +1,13 @@
+import type { Metadata } from "next";
 import BrandList from "@/components/hub/BrandList";
+import { createPageMetadata } from "@/lib/seo";
+
+export const metadata: Metadata = createPageMetadata({
+  title: "파트너 허브",
+  description: "E-VER | 가상 피팅 SDK를 연동 중인 파트너 브랜드를 확인하세요.",
+  path: "/hub",
+  keywords: ["파트너", "브랜드", "허브"],
+});
 
 export default function HubPage() {
   return (
