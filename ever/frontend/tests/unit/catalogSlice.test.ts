@@ -17,6 +17,7 @@ describe('catalogSlice', () => {
     expect(state.garmentError).toBeNull();
     expect(typeof state.garmentUrl).toBe('string');
     expect(state.garmentScaleHint).toBeNull();
+    expect(state.garmentRenderAdjustment).not.toBeNull();
     expect(state.garmentOcclusionProfile).toBeDefined();
   });
 
@@ -49,5 +50,18 @@ describe('catalogSlice', () => {
     const store = createCatalogStore();
     store.getState().setGarmentScaleHint(1.5);
     expect(store.getState().garmentScaleHint).toBe(1.5);
+  });
+
+  it('setGarmentRenderAdjustment가 의류 보정값을 설정한다', () => {
+    const store = createCatalogStore();
+    store.getState().setGarmentRenderAdjustment({
+      offsetY: 0.02,
+      depthOffset: -0.01,
+    });
+
+    expect(store.getState().garmentRenderAdjustment).toEqual({
+      offsetY: 0.02,
+      depthOffset: -0.01,
+    });
   });
 });

@@ -45,26 +45,6 @@ const OCCLUSION_HINT_SET = new Set<ForegroundOcclusionHint>([
   'accessory',
 ]);
 
-const HEADWEAR_KEYWORDS = [
-  'hat',
-  'cap',
-  'beanie',
-  'visor',
-  'helmet',
-  'hood',
-  'hooded',
-  'headwear',
-  '모자',
-  '캡',
-  '비니',
-  '챙',
-  '후드',
-  '후디',
-  '두건',
-] as const;
-
-const HOOD_KEYWORDS = ['hood', 'hooded', '후드', '후디'] as const;
-
 function normalizeText(value?: string | null): string {
   return (value ?? '').trim().toLowerCase();
 }
@@ -85,114 +65,10 @@ export function normalizeOcclusionHint(
     : null;
 }
 
-function containsKeyword(text: string, keywords: readonly string[]): boolean {
-  return keywords.some((keyword) => text.includes(keyword));
-}
-
 /** 현재 의류에 필요한 전경 복원 전략을 결정한다. */
 export function resolveForegroundOcclusionProfile(
-  input: ForegroundOcclusionInput,
+  _input: ForegroundOcclusionInput,
 ): ForegroundOcclusionProfile {
-  const category = normalizeGarmentCategory(input.category);
-  const explicitHint = normalizeOcclusionHint(input.occlusionHint);
-  const searchableText = [
-    normalizeText(input.name),
-    normalizeText(input.description),
-    normalizeText(input.assetUrl),
-  ]
-    .filter(Boolean)
-    .join(' ');
-
-  const hasHeadwearHint = containsKeyword(searchableText, HEADWEAR_KEYWORDS);
-  const hasHoodHint = containsKeyword(searchableText, HOOD_KEYWORDS);
-
-  if (explicitHint === 'none') {
-    return DEFAULT_FOREGROUND_OCCLUSION_PROFILE;
-  }
-
-  if (explicitHint === 'upper_body') {
-    return {
-      restoreForeground: false,
-      preferPartSegmentation: false,
-      restoreHead: false,
-      restoreHands: false,
-      reason: 'none',
-    };
-  }
-
-  if (explicitHint === 'hooded_outer') {
-    return {
-      restoreForeground: true,
-      preferPartSegmentation: true,
-      restoreHead: true,
-      restoreHands: false,
-      reason: 'hooded-outer',
-    };
-  }
-
-  if (explicitHint === 'headwear') {
-    return {
-      restoreForeground: true,
-      preferPartSegmentation: true,
-      restoreHead: true,
-      restoreHands: false,
-      reason: 'headwear',
-    };
-  }
-
-  if (explicitHint === 'accessory') {
-    return {
-      restoreForeground: true,
-      preferPartSegmentation: true,
-      restoreHead: true,
-      restoreHands: false,
-      reason: 'accessory',
-    };
-  }
-
-  if (category === 'bottom') {
-    return DEFAULT_FOREGROUND_OCCLUSION_PROFILE;
-  }
-
-  if (category === 'accessory') {
-    return {
-      restoreForeground: true,
-      preferPartSegmentation: true,
-      restoreHead: true,
-      restoreHands: false,
-      reason: hasHeadwearHint ? 'headwear' : 'accessory',
-    };
-  }
-
-  if (category === 'outer') {
-    if (hasHoodHint || hasHeadwearHint) {
-      return {
-        restoreForeground: true,
-        preferPartSegmentation: true,
-        restoreHead: true,
-        restoreHands: false,
-        reason: hasHoodHint ? 'hooded-outer' : 'headwear',
-      };
-    }
-
-    // 후드 없는 아우터 — 손/팔 복원 비활성화 (기하학적 마스크 품질 부족)
-    return DEFAULT_FOREGROUND_OCCLUSION_PROFILE;
-  }
-
-  // 상의/드레스 — 손/팔 전용 복원은 기하학적 마스크 품질 부족으로 비활성화
-  if (category === 'top' || category === 'dress') {
-    return DEFAULT_FOREGROUND_OCCLUSION_PROFILE;
-  }
-
-  if (hasHoodHint || hasHeadwearHint) {
-    return {
-      restoreForeground: true,
-      preferPartSegmentation: true,
-      restoreHead: true,
-      restoreHands: false,
-      reason: hasHoodHint ? 'hooded-outer' : 'headwear',
-    };
-  }
-
+  // 전경 마스킹 복원은 성능 저하와 합성 품질 문제로 시착 서비스에서 전면 비활성화한다.
   return DEFAULT_FOREGROUND_OCCLUSION_PROFILE;
 }

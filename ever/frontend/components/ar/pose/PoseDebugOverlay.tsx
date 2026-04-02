@@ -1,20 +1,31 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import type { NormalizedLandmark } from '@mediapipe/tasks-vision';
+import { useEffect, useRef, type RefObject } from 'react';
+
+import {
+  drawProjectedPoseDebug,
+  projectPoseLandmarksToCanvas,
+  syncPoseDebugCanvas,
+} from '@/lib/ar/compositing/poseDebugCanvas';
 
 interface PoseDebugOverlayProps {
-  drawLandmarks: (canvas: HTMLCanvasElement) => void;
+  landmarks: NormalizedLandmark[] | null;
+  videoRef: RefObject<HTMLVideoElement | null>;
   visible: boolean;
-  fps: number;
-  confidence: number;
-  isTracking: boolean;
 }
 
 export function PoseDebugOverlay({
-  drawLandmarks,
+  landmarks,
+  videoRef,
   visible,
 }: PoseDebugOverlayProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const landmarksRef = useRef<NormalizedLandmark[] | null>(landmarks);
+
+  useEffect(() => {
+    landmarksRef.current = landmarks;
+  }, [landmarks]);
 
   useEffect(() => {
     if (!visible || !canvasRef.current) {
@@ -24,8 +35,35 @@ export function PoseDebugOverlay({
     let animationFrameId = 0;
 
     const render = (): void => {
-      if (canvasRef.current) {
-        drawLandmarks(canvasRef.current);
+      const canvas = canvasRef.current;
+      const video = videoRef.current;
+
+      if (canvas) {
+        const canvasState = syncPoseDebugCanvas(canvas);
+
+        if (canvasState) {
+          const { context, width, height } = canvasState;
+          context.clearRect(0, 0, width, height);
+
+          const currentLandmarks = landmarksRef.current;
+
+          if (
+            currentLandmarks &&
+            currentLandmarks.length > 0 &&
+            video &&
+            video.videoWidth > 0 &&
+            video.videoHeight > 0
+          ) {
+            const projectedLandmarks = projectPoseLandmarksToCanvas(
+              currentLandmarks,
+              width,
+              height,
+              video.videoWidth,
+              video.videoHeight,
+            );
+            drawProjectedPoseDebug(context, projectedLandmarks);
+          }
+        }
       }
 
       animationFrameId = requestAnimationFrame(render);
@@ -36,7 +74,22 @@ export function PoseDebugOverlay({
     return () => {
       cancelAnimationFrame(animationFrameId);
     };
-  }, [drawLandmarks, visible]);
+  }, [videoRef, visible]);
+
+  useEffect(() => {
+    if (visible) {
+      return;
+    }
+
+    const canvas = canvasRef.current;
+
+    if (!canvas) {
+      return;
+    }
+
+    const canvasState = syncPoseDebugCanvas(canvas);
+    canvasState?.context.clearRect(0, 0, canvasState.width, canvasState.height);
+  }, [visible]);
 
   if (!visible) {
     return null;
@@ -45,8 +98,7 @@ export function PoseDebugOverlay({
   return (
     <canvas
       ref={canvasRef}
-      className="pointer-events-none absolute inset-0 z-10 h-full w-full"
-      style={{ transform: 'scaleX(-1)' }}
+      className="pointer-events-none absolute inset-0 z-20 h-full w-full"
     />
   );
 }

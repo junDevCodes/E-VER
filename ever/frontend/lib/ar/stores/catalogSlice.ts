@@ -1,9 +1,7 @@
 /** 의류 카탈로그 상태 슬라이스. */
 import type { StateCreator } from 'zustand';
-import {
-  resolveForegroundOcclusionProfile,
-  type ForegroundOcclusionProfile,
-} from '@/lib/ar/compositing/occlusionProfile';
+import type { GarmentRenderAdjustment } from '@ssafy-mhk/e-ver';
+import type { ForegroundOcclusionProfile } from '@/lib/ar/compositing/occlusionProfile';
 import { DEFAULT_GARMENT_ASSET } from '@/lib/ar/garmentAssetCatalog';
 
 /** 기본 의류 GLB URL — showcase 의류 에셋 폴더의 기본 GLB를 사용한다. */
@@ -18,6 +16,8 @@ export interface CatalogSlice {
   setGarmentUrl: (url: string) => void;
   garmentScaleHint: number | null;
   setGarmentScaleHint: (scaleHint: number | null) => void;
+  garmentRenderAdjustment: GarmentRenderAdjustment | null;
+  setGarmentRenderAdjustment: (adjustment: GarmentRenderAdjustment | null) => void;
   garmentOcclusionProfile: ForegroundOcclusionProfile;
   setGarmentOcclusionProfile: (profile: ForegroundOcclusionProfile) => void;
 }
@@ -33,10 +33,9 @@ export const createCatalogSlice: StateCreator<CatalogSlice, [], [], CatalogSlice
   setGarmentUrl: (url) => set({ garmentUrl: url }),
   garmentScaleHint: null,
   setGarmentScaleHint: (scaleHint) => set({ garmentScaleHint: scaleHint }),
-  garmentOcclusionProfile: resolveForegroundOcclusionProfile({
-    category: 'top',
-    name: DEFAULT_GARMENT_ASSET.name,
-    assetUrl: DEFAULT_GARMENT_URL,
-  }),
+  garmentRenderAdjustment: DEFAULT_GARMENT_ASSET.renderAdjustment,
+  setGarmentRenderAdjustment: (adjustment) =>
+    set({ garmentRenderAdjustment: adjustment }),
+  garmentOcclusionProfile: DEFAULT_GARMENT_ASSET.occlusionProfile,
   setGarmentOcclusionProfile: (profile) => set({ garmentOcclusionProfile: profile }),
 });

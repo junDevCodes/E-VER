@@ -90,6 +90,15 @@ export interface BodyPresetMatchRequest {
   shoulder_width_cm?: number;
 }
 
+export interface GarmentRenderAdjustmentApi {
+  scale_x?: number | null;
+  scale_y?: number | null;
+  scale_z?: number | null;
+  offset_x?: number | null;
+  offset_y?: number | null;
+  depth_offset?: number | null;
+}
+
 export interface GarmentApiItem {
   id: string;
   name: string;
@@ -97,6 +106,13 @@ export interface GarmentApiItem {
   occlusion_hint?: string | null;
   description?: string | null;
   scale_hint?: number | null;
+  render_adjustment?: GarmentRenderAdjustmentApi | null;
+  render_scale_x?: number | null;
+  render_scale_y?: number | null;
+  render_scale_z?: number | null;
+  render_offset_x?: number | null;
+  render_offset_y?: number | null;
+  render_depth_offset?: number | null;
   stage?: string | null;
   status?: string | null;
   asset_status?: string | null;
@@ -298,13 +314,22 @@ function normalizeSdkBodyPreset(data: SdkBodyPreset): BodyPresetSummary {
 }
 
 function normalizeSdkGarment(item: SdkGarmentSummary): GarmentApiItem {
+  const extendedItem = item as SdkGarmentSummary & GarmentApiItem;
+
   return {
     id: item.id,
     name: item.name,
     category: item.category,
     occlusion_hint: item.occlusion_hint,
     description: item.description,
-    scale_hint: null,
+    scale_hint: extendedItem.scale_hint ?? null,
+    render_adjustment: extendedItem.render_adjustment ?? null,
+    render_scale_x: extendedItem.render_scale_x ?? null,
+    render_scale_y: extendedItem.render_scale_y ?? null,
+    render_scale_z: extendedItem.render_scale_z ?? null,
+    render_offset_x: extendedItem.render_offset_x ?? null,
+    render_offset_y: extendedItem.render_offset_y ?? null,
+    render_depth_offset: extendedItem.render_depth_offset ?? null,
     stage: item.asset_status,
     status: item.asset_status,
     asset_status: item.asset_status,

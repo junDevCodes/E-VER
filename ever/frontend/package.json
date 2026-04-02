@@ -4,7 +4,7 @@
     "@pixiv/three-vrm": "^3.5.1",
     "@react-three/drei": "^10.7.7",
     "@react-three/fiber": "^9.5.0",
-    "@ssafy-mhk/e-ver": "1.0.7",
+    "@ssafy-mhk/e-ver": "file:..\\sdk\\.tarballs\\ssafy-mhk-e-ver-1.0.8.tgz",
     "github-slugger": "^2.0.0",
     "leva": "^0.10.1",
     "lucide-react": "^0.577.0",
@@ -17,12 +17,12 @@
     "rehype-slug": "^6.0.0",
     "remark-gfm": "^4.0.1",
     "server-only": "^0.0.1",
-    "shiki": "^3.7.0",
+    "shiki": "^3.23.0",
     "three": "^0.183.2",
     "zustand": "^5.0.12"
   },
   "devDependencies": {
-    "@playwright/test": "^1.58.2",
+    "@playwright/test": "^1.59.1",
     "@tailwindcss/postcss": "^4.2.2",
     "@tailwindcss/typography": "^0.5.19",
     "@types/node": "^20.19.37",
@@ -37,7 +37,7 @@
     "raw-loader": "^4.0.2",
     "tailwindcss": "^4.2.2",
     "typescript": "^5.9.3",
-    "vitest": "^3.2.1"
+    "vitest": "^3.2.4"
   },
   "name": "frontend",
   "packageManager": "pnpm@10.33.0",

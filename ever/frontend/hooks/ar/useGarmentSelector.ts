@@ -39,6 +39,7 @@ export function useGarmentSelector(initialSelectedId: string | null = null): Use
   const garmentUrl = useAppStore((state) => state.garmentUrl);
   const setGarmentUrl = useAppStore((state) => state.setGarmentUrl);
   const setGarmentScaleHint = useAppStore((state) => state.setGarmentScaleHint);
+  const setGarmentRenderAdjustment = useAppStore((state) => state.setGarmentRenderAdjustment);
   const setGarmentOcclusionProfile = useAppStore((state) => state.setGarmentOcclusionProfile);
   const isMountedRef = useRef(true);
   const latestGarmentUrlRef = useRef(garmentUrl);
@@ -110,6 +111,7 @@ export function useGarmentSelector(initialSelectedId: string | null = null): Use
             setSelectedId,
             setGarmentUrl,
             setGarmentScaleHint,
+            setGarmentRenderAdjustment,
             setGarmentOcclusionProfile,
           );
         }
@@ -132,6 +134,7 @@ export function useGarmentSelector(initialSelectedId: string | null = null): Use
               setSelectedId,
               setGarmentUrl,
               setGarmentScaleHint,
+              setGarmentRenderAdjustment,
               setGarmentOcclusionProfile,
             );
           }
@@ -144,7 +147,7 @@ export function useGarmentSelector(initialSelectedId: string | null = null): Use
         }
       }
     },
-    [setGarmentOcclusionProfile, setGarmentScaleHint, setGarmentUrl],
+    [setGarmentOcclusionProfile, setGarmentRenderAdjustment, setGarmentScaleHint, setGarmentUrl],
   );
 
   const startPipelinePolling = useCallback(
@@ -225,10 +228,11 @@ export function useGarmentSelector(initialSelectedId: string | null = null): Use
 
     setSelectedId(selectedGarment?.id ?? '');
     setGarmentScaleHint(selectedGarment?.scaleHint ?? null);
+    setGarmentRenderAdjustment(selectedGarment?.renderAdjustment ?? null);
     setGarmentOcclusionProfile(
       selectedGarment?.occlusionProfile ?? DEFAULT_FOREGROUND_OCCLUSION_PROFILE,
     );
-  }, [garmentUrl, garments, selectedId, setGarmentOcclusionProfile, setGarmentScaleHint]);
+  }, [garmentUrl, garments, selectedId, setGarmentOcclusionProfile, setGarmentRenderAdjustment, setGarmentScaleHint]);
 
   const handleSelect = useCallback(
     (garment: GarmentItem): void => {
@@ -238,10 +242,11 @@ export function useGarmentSelector(initialSelectedId: string | null = null): Use
 
       setSelectedId(garment.id);
       setGarmentScaleHint(garment.scaleHint ?? null);
+      setGarmentRenderAdjustment(garment.renderAdjustment ?? null);
       setGarmentOcclusionProfile(garment.occlusionProfile);
       setGarmentUrl(garment.glbUrl);
     },
-    [setGarmentOcclusionProfile, setGarmentScaleHint, setGarmentUrl],
+    [setGarmentOcclusionProfile, setGarmentRenderAdjustment, setGarmentScaleHint, setGarmentUrl],
   );
 
   const handleRetry = useCallback(

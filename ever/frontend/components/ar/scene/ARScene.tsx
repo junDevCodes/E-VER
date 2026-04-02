@@ -6,8 +6,8 @@ import { Leva } from 'leva';
 import { EverFittingScene } from '@ssafy-mhk/e-ver';
 import { MeasurementPanel } from '@/components/ar/measurement/MeasurementPanel';
 import { PoseDebugOverlay } from '@/components/ar/pose/PoseDebugOverlay';
-import { ForegroundOcclusionOverlay } from '@/components/ar/scene/ForegroundOcclusionOverlay';
 import { SceneErrorBoundary } from '@/components/ar/scene/SceneErrorBoundary';
+import { SegmentationDebugOverlay } from '@/components/ar/scene/SegmentationDebugOverlay';
 import { DebugPanel } from '@/components/ar/ui/DebugPanel';
 import { useEverFittingSceneAdapter } from '@/hooks/ar/useEverFittingSceneAdapter';
 import { useAppStore } from '@/lib/ar/store';
@@ -105,11 +105,17 @@ export function ARScene({
 
   // === 스토어 상태 ===
   const debugMode = useAppStore((s) => s.debugMode);
+  const debugShowPose = useAppStore((s) => s.debugShowPose);
+  const debugShowGarment = useAppStore((s) => s.debugShowGarment);
+  const debugShowSegmentation = useAppStore((s) => s.debugShowSegmentation);
+  const setDebugShowPose = useAppStore((s) => s.setDebugShowPose);
+  const setDebugShowGarment = useAppStore((s) => s.setDebugShowGarment);
+  const setDebugShowSegmentation = useAppStore((s) => s.setDebugShowSegmentation);
   const garmentUrl = useAppStore((s) => s.garmentUrl);
   const garmentLoaded = useAppStore((s) => s.garmentLoaded);
   const garmentError = useAppStore((s) => s.garmentError);
-  const garmentOcclusionProfile = useAppStore((s) => s.garmentOcclusionProfile);
   const garmentScaleHint = useAppStore((s) => s.garmentScaleHint);
+  const garmentRenderAdjustment = useAppStore((s) => s.garmentRenderAdjustment);
   const measurementPanelOpen = useAppStore((s) => s.measurementPanelOpen);
   const setGarmentLoaded = useAppStore((s) => s.setGarmentLoaded);
   const setGarmentError = useAppStore((s) => s.setGarmentError);
@@ -130,10 +136,7 @@ export function ARScene({
     normalizedLandmarks,
     resolvedBodyPreset,
     videoRef,
-    drawLandmarks,
-    confidence,
     fps,
-    isTracking,
     config,
     isMeasuring,
     measurements,
@@ -214,22 +217,31 @@ export function ARScene({
         <SceneErrorBoundary resetKey={garmentUrl}>
           <Suspense fallback={null}>
             <EverFittingScene
-              garmentUrl={enabled && AVATAR_TRY_ON_ENABLED ? garmentUrl : null}
+              garmentUrl={
+                enabled && AVATAR_TRY_ON_ENABLED && (!debugMode || debugShowGarment)
+                  ? garmentUrl
+                  : null
+              }
               enabled={enabled}
               width={1280}
               height={720}
               mockMode={e2eMockMode}
               viewportWidth={containerSize.width}
               viewportHeight={containerSize.height}
+              // 일반 시착에서는 silhouette segmentation 비용을 끄고,
+              // 명시적 측정 패널에서만 추가 추론을 허용한다.
+              // 디버그 실루엣은 프론트엔드 자체 ImageSegmenter를 사용한다.
+              outputSegmentationMasks={measurementPanelVisible}
               measurementEnabled={measurementPipelineEnabled}
               autoStartMeasurement={measurementPanelVisible}
               fitType={selectedFitType}
               garmentScaleHint={garmentScaleHint}
+              garmentRenderAdjustment={garmentRenderAdjustment}
               bodyPresetOptions={{
                 gender: DEFAULT_BODY_GENDER,
                 renderMode: BODY_PRESET_RENDER_MODE,
               }}
-              debugMaterials={debugMode}
+              debugMaterials={false}
               showEnvironment={false}
               showStats={debugMode}
               showWebcamBackground
@@ -245,18 +257,15 @@ export function ARScene({
           </Suspense>
         </SceneErrorBoundary>
       )}
-      {!e2eMockMode &&
-        enabled &&
-        AVATAR_TRY_ON_ENABLED &&
-        garmentOcclusionProfile.restoreForeground &&
-        webcamReady &&
-        storeIsTracking ? (
-          <ForegroundOcclusionOverlay
-            videoRef={videoRef}
-            landmarks={normalizedLandmarks}
-            profile={garmentOcclusionProfile}
-          />
-        ) : null}
+      <PoseDebugOverlay
+        landmarks={normalizedLandmarks}
+        videoRef={videoRef}
+        visible={debugMode && debugShowPose && enabled}
+      />
+      <SegmentationDebugOverlay
+        videoRef={videoRef}
+        enabled={debugMode && debugShowSegmentation && enabled}
+      />
       {/* 디버그/측정 오버레이 — Portal로 body에 직접 렌더하여 z-stacking 문제 해결 */}
       {typeof document !== 'undefined' &&
         createPortal(
@@ -317,14 +326,44 @@ export function ARScene({
               </div>
             )}
 
-            {/* 포즈 디버그 오버레이 */}
-            <PoseDebugOverlay
-              drawLandmarks={drawLandmarks}
-              visible={debugMode && enabled}
-              fps={fps}
-              confidence={confidence}
-              isTracking={isTracking}
-            />
+            {/* 디버그 세부 토글 버튼 */}
+            {debugMode && (
+              <div className="pointer-events-auto absolute left-3 top-[180px] flex flex-col gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setDebugShowPose(!debugShowPose)}
+                  className={`rounded px-2.5 py-1 font-mono text-[10px] font-semibold transition-colors ${
+                    debugShowPose
+                      ? 'bg-cyan-500/80 text-white'
+                      : 'bg-black/50 text-white/60'
+                  }`}
+                >
+                  포즈
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDebugShowGarment(!debugShowGarment)}
+                  className={`rounded px-2.5 py-1 font-mono text-[10px] font-semibold transition-colors ${
+                    debugShowGarment
+                      ? 'bg-blue-500/80 text-white'
+                      : 'bg-black/50 text-white/60'
+                  }`}
+                >
+                  의류
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDebugShowSegmentation(!debugShowSegmentation)}
+                  className={`rounded px-2.5 py-1 font-mono text-[10px] font-semibold transition-colors ${
+                    debugShowSegmentation
+                      ? 'bg-pink-500/80 text-white'
+                      : 'bg-black/50 text-white/60'
+                  }`}
+                >
+                  실루엣
+                </button>
+              </div>
+            )}
 
             {/* 디버그 패널 */}
             <DebugPanel

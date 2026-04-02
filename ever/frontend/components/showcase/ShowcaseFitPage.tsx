@@ -450,6 +450,7 @@ function FitCameraStage({
         }`}
       >
         <VirtualFittingScene
+          garmentSlugOverride={product.slug}
           garmentUrlOverride={resolveGarmentModelUrl(product.slug)}
           enabled={isCameraOn}
           enableBackgroundMeasurement

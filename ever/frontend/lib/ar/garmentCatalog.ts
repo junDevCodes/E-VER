@@ -1,3 +1,4 @@
+import type { GarmentRenderAdjustment } from '@ssafy-mhk/e-ver';
 import {
   normalizePipelineStage,
   resolveApiAssetUrl,
@@ -28,6 +29,7 @@ export interface GarmentItem {
   meshUrl: string;
   fallbackGlbUrl: string;
   scaleHint: number | null;
+  renderAdjustment: GarmentRenderAdjustment | null;
   occlusionProfile: ForegroundOcclusionProfile;
   pipelineStage: PipelineStage;
   pipelineProgress: number;
@@ -47,6 +49,7 @@ export const FALLBACK_GARMENTS: GarmentItem[] = SHOWCASE_GARMENT_ASSETS.map(
     meshUrl: asset.modelUrl,
     fallbackGlbUrl: asset.modelUrl,
     scaleHint: asset.scaleHint,
+    renderAdjustment: asset.renderAdjustment,
     occlusionProfile: asset.occlusionProfile,
     pipelineStage: 'READY',
     pipelineProgress: 1,
@@ -144,12 +147,14 @@ export function syncInitialGarment(
   setSelectedId: (id: string) => void,
   setGarmentUrl: (url: string) => void,
   setGarmentScaleHint: (scaleHint: number | null) => void,
+  setGarmentRenderAdjustment: (adjustment: GarmentRenderAdjustment | null) => void,
   setGarmentOcclusionProfile: (profile: ForegroundOcclusionProfile) => void,
 ): void {
   const selectedGarment = findPreferredGarment(garments, currentGarmentUrl, selectedId);
 
   setSelectedId(selectedGarment?.id ?? '');
   setGarmentScaleHint(selectedGarment?.scaleHint ?? null);
+  setGarmentRenderAdjustment(selectedGarment?.renderAdjustment ?? null);
   setGarmentOcclusionProfile(selectedGarment?.occlusionProfile ?? resolveForegroundOcclusionProfile({}));
 
   if (selectedGarment?.glbUrl && selectedGarment.glbUrl !== currentGarmentUrl) {
@@ -163,6 +168,52 @@ function normalizeScaleHint(scaleHint?: number | null): number | null {
   }
 
   return scaleHint;
+}
+
+function normalizeAdjustmentScale(value?: number | null): number | null {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
+    return null;
+  }
+
+  return value;
+}
+
+function normalizeAdjustmentOffset(value?: number | null): number | null {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return null;
+  }
+
+  return value;
+}
+
+function normalizeRenderAdjustment(item: GarmentApiItem): GarmentRenderAdjustment | null {
+  const nestedAdjustment = item.render_adjustment;
+  const scaleX = normalizeAdjustmentScale(nestedAdjustment?.scale_x ?? item.render_scale_x);
+  const scaleY = normalizeAdjustmentScale(nestedAdjustment?.scale_y ?? item.render_scale_y);
+  const scaleZ = normalizeAdjustmentScale(nestedAdjustment?.scale_z ?? item.render_scale_z);
+  const offsetX = normalizeAdjustmentOffset(nestedAdjustment?.offset_x ?? item.render_offset_x);
+  const offsetY = normalizeAdjustmentOffset(nestedAdjustment?.offset_y ?? item.render_offset_y);
+  const depthOffset = normalizeAdjustmentOffset(
+    nestedAdjustment?.depth_offset ?? item.render_depth_offset,
+  );
+
+  const hasEffectiveScale =
+    scaleX !== null || scaleY !== null || scaleZ !== null;
+  const hasEffectiveOffset =
+    offsetX !== null || offsetY !== null || depthOffset !== null;
+
+  if (!hasEffectiveScale && !hasEffectiveOffset) {
+    return null;
+  }
+
+  return {
+    ...(scaleX !== null ? { scaleX } : {}),
+    ...(scaleY !== null ? { scaleY } : {}),
+    ...(scaleZ !== null ? { scaleZ } : {}),
+    ...(offsetX !== null ? { offsetX } : {}),
+    ...(offsetY !== null ? { offsetY } : {}),
+    ...(depthOffset !== null ? { depthOffset } : {}),
+  };
 }
 
 function hasPreferredRiggedAsset(item: GarmentItem): boolean {
@@ -221,6 +272,7 @@ export function mapApiGarment(item: GarmentApiItem): GarmentItem {
     meshUrl,
     fallbackGlbUrl,
     scaleHint: normalizeScaleHint(item.scale_hint),
+    renderAdjustment: normalizeRenderAdjustment(item),
     occlusionProfile: resolveForegroundOcclusionProfile({
       category,
       occlusionHint,

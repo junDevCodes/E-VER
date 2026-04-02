@@ -25,9 +25,16 @@ declare module '@mediapipe/tasks-vision' {
     close(): void;
   }
 
+  export type ImageSegmenterCallback = (result: ImageSegmenterResult) => void;
+
   export interface ImageSegmenter {
     close(): void;
     getLabels(): string[];
+    segmentForVideo(
+      videoFrame: HTMLVideoElement,
+      timestamp: number,
+      callback: ImageSegmenterCallback,
+    ): void;
     segmentForVideo(videoFrame: HTMLVideoElement, timestamp: number): ImageSegmenterResult;
   }
 
@@ -56,8 +63,15 @@ declare module '@mediapipe/tasks-vision' {
     createFromOptions(wasmFileset: unknown, options: unknown): Promise<PoseLandmarker>;
   };
 
+  export type PoseLandmarkerCallback = (result: PoseLandmarkerResult) => void;
+
   export interface PoseLandmarker {
     close(): void;
+    detectForVideo(
+      videoFrame: HTMLVideoElement,
+      timestamp: number,
+      callback: PoseLandmarkerCallback,
+    ): void;
     detectForVideo(videoFrame: HTMLVideoElement, timestamp: number): PoseLandmarkerResult;
   }
 

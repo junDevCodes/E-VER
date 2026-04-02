@@ -37,12 +37,22 @@ describe('personLock', () => {
   it('랜드마크로부터 정규화 바운딩 박스를 계산해야 한다', () => {
     const bounds = computeLandmarkBoundsNormalized(createLandmarks(0.2, 0.1, 0.3, 0.6));
 
-    expect(bounds).toEqual({
-      x: 0.26,
-      y: 0.13,
-      w: 0.18,
-      h: 0.57,
-    });
+    expect(bounds?.x).toBeCloseTo(0.26, 6);
+    expect(bounds?.y).toBeCloseTo(0.13, 6);
+    expect(bounds?.w).toBeCloseTo(0.18, 6);
+    expect(bounds?.h).toBeCloseTo(0.45, 6);
+  });
+
+  it('하체 landmark가 사라져도 상체 기준 바운딩은 유지되어야 한다', () => {
+    const fullBody = createLandmarks(0.2, 0.1, 0.3, 0.6);
+    const upperBodyOnly = createLandmarks(0.2, 0.1, 0.3, 0.6);
+
+    upperBodyOnly[27] = { ...upperBodyOnly[27], visibility: 0.05 };
+    upperBodyOnly[28] = { ...upperBodyOnly[28], visibility: 0.04 };
+
+    expect(computeLandmarkBoundsNormalized(upperBodyOnly)).toEqual(
+      computeLandmarkBoundsNormalized(fullBody),
+    );
   });
 
   it('IoU가 높으면 기존 잠금 대상을 유지해야 한다', () => {

@@ -1,3 +1,4 @@
+import type { GarmentRenderAdjustment } from '@ssafy-mhk/e-ver';
 import {
   resolveForegroundOcclusionProfile,
   type ForegroundOcclusionProfile,
@@ -8,17 +9,34 @@ export interface GarmentAsset {
   name: string;
   modelUrl: string;
   scaleHint: number | null;
+  renderAdjustment: GarmentRenderAdjustment | null;
   occlusionProfile: ForegroundOcclusionProfile;
 }
 
-// 쇼케이스용 GLB는 아직 백엔드/파이프라인이 아니라 frontend public 자산으로 제공한다.
-// 따라서 아래 URL은 Next.js public 루트 기준이며 실제 파일은
-// `ever/frontend/public/models/garments/<slug>.glb` 경로에 있어야 한다.
+// showcase 의류는 frontend public 자산을 직접 읽는다.
+// 실제 파일은 `public/models/garments/<slug>.glb` 경로에 있어야 한다.
 const GARMENT_MODEL_BASE_PATH = '/models/garments';
 const DEFAULT_GARMENT_SLUG = 'oversized-logo-hoodie';
 const DEFAULT_GARMENT_NAME = 'Extreme sweat shirt';
 const DEFAULT_GARMENT_MODEL_URL =
   `${GARMENT_MODEL_BASE_PATH}/${DEFAULT_GARMENT_SLUG}.glb`;
+
+const DEFAULT_TOP_RENDER_ADJUSTMENT: GarmentRenderAdjustment = {
+  offsetY: 0.018,
+  depthOffset: -0.012,
+};
+
+const SHOWCASE_RENDER_ADJUSTMENTS: Record<string, GarmentRenderAdjustment> = {
+  'oversized-logo-hoodie': {
+    offsetY: 0.022,
+    depthOffset: -0.015,
+  },
+  'extreme-sweatshirt-brown': DEFAULT_TOP_RENDER_ADJUSTMENT,
+  'extreme-sweatshirt-cream': DEFAULT_TOP_RENDER_ADJUSTMENT,
+  'extreme-sweatshirt-lavender': DEFAULT_TOP_RENDER_ADJUSTMENT,
+  'extreme-sweatshirt-sage': DEFAULT_TOP_RENDER_ADJUSTMENT,
+  'extreme-sweatshirt-blue': DEFAULT_TOP_RENDER_ADJUSTMENT,
+};
 
 const SUPPORTED_SHOWCASE_GARMENT_SLUGS = new Set([
   'oversized-logo-hoodie',
@@ -31,11 +49,13 @@ const SUPPORTED_SHOWCASE_GARMENT_SLUGS = new Set([
 
 function createGarmentAsset(slug: string, name: string): GarmentAsset {
   const modelUrl = `${GARMENT_MODEL_BASE_PATH}/${slug}.glb`;
+
   return {
     slug,
     name,
     modelUrl,
     scaleHint: null,
+    renderAdjustment: SHOWCASE_RENDER_ADJUSTMENTS[slug] ?? DEFAULT_TOP_RENDER_ADJUSTMENT,
     occlusionProfile: resolveForegroundOcclusionProfile({
       category: 'top',
       occlusionHint: 'upper_body',

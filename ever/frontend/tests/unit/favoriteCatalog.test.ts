@@ -15,6 +15,7 @@ const BASE_GARMENT: GarmentItem = {
   meshUrl: '/a.glb',
   fallbackGlbUrl: '/a.glb',
   scaleHint: null,
+  renderAdjustment: null,
   occlusionProfile: {
     restoreForeground: false,
     preferPartSegmentation: false,

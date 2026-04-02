@@ -12,6 +12,14 @@ export interface UiSlice {
   measurementPanelOpen: boolean;
   setMeasurementPanelOpen: (open: boolean) => void;
 
+  // 디버그 모드 세부 토글
+  debugShowPose: boolean;
+  setDebugShowPose: (show: boolean) => void;
+  debugShowGarment: boolean;
+  setDebugShowGarment: (show: boolean) => void;
+  debugShowSegmentation: boolean;
+  setDebugShowSegmentation: (show: boolean) => void;
+
   // 물리 시뮬레이션 제어
   physicsEnabled: boolean;
   setPhysicsEnabled: (enabled: boolean) => void;
@@ -28,6 +36,14 @@ export const createUiSlice: StateCreator<UiSlice, [], [], UiSlice> = (set) => ({
   setSidebarOpen: (open) => set({ sidebarOpen: open }),
   measurementPanelOpen: false,
   setMeasurementPanelOpen: (open) => set({ measurementPanelOpen: open }),
+
+  // 디버그 모드 세부 토글
+  debugShowPose: true,
+  setDebugShowPose: (show) => set({ debugShowPose: show }),
+  debugShowGarment: true,
+  setDebugShowGarment: (show) => set({ debugShowGarment: show }),
+  debugShowSegmentation: false,
+  setDebugShowSegmentation: (show) => set({ debugShowSegmentation: show }),
 
   physicsEnabled: true,
   setPhysicsEnabled: (enabled) => set({ physicsEnabled: enabled }),

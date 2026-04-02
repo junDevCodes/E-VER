@@ -115,15 +115,32 @@ describe('trackedModelTransform', () => {
       scratch,
     );
 
-    // 어깨-토르소 비율 보정으로 globalScale ≈ 1.3
-    // (stableTorsoHeightToShoulderRatio 초기값이 GLB 비율(2.0)에서 시작,
-    //  관측 비율(1.39)과의 차이로 토르소 높이 4→5.2 보정 → torsoScale = 1.3)
-    // smoothedXDev = lerp(1, 1.1, 0.35) ≈ 1.035
+    // 정면 기준 비율이 맞으면 루트 scale이 과도하게 커지지 않아야 한다.
     expect(updated).toBe(true);
-    expect(scratch.scale.x).toBeCloseTo(1.3 * 1.035, 1);
-    expect(scratch.scale.y).toBeCloseTo(1.3, 1);
-    expect(scratch.scale.z).toBeCloseTo(1.3, 1);
+    expect(scratch.scale.x).toBeCloseTo(1, 6);
+    expect(scratch.scale.y).toBeCloseTo(1, 6);
+    expect(scratch.scale.z).toBeCloseTo(1, 6);
     expect(scratch.position.x).toBeCloseTo(0);
+  });
+
+  it('어깨 폭이 좁으면 X축만 제한적으로 보정해야 한다', () => {
+    const scratch = createTrackedModelTransformScratch();
+    const landmarks = createLandmarks();
+
+    landmarks[LANDMARK.LEFT_SHOULDER] = { x: 0.46, y: 0.2, z: 0, visibility: 1 };
+    landmarks[LANDMARK.RIGHT_SHOULDER] = { x: 0.54, y: 0.2, z: 0, visibility: 1 };
+
+    updateTrackedModelTransform(
+      createFitProfile(),
+      landmarks,
+      10,
+      10,
+      scratch,
+    );
+
+    expect(scratch.scale.x).toBeLessThan(scratch.scale.y);
+    expect(scratch.scale.x).toBeGreaterThanOrEqual(0.9);
+    expect(scratch.scale.y).toBeCloseTo(1, 6);
   });
 
   it('추가 스케일과 깊이 오프셋을 반영해야 한다', () => {
@@ -143,11 +160,9 @@ describe('trackedModelTransform', () => {
       },
     );
 
-    // 어깨-토르소 보정 globalScale ≈ 1.3, scaleMultiplier=1.1 → 1.3*1.1=1.43
-    // smoothedXDev = lerp(1, 1.1, 0.35) ≈ 1.035
-    expect(scratch.scale.x).toBeCloseTo(1.43 * 1.035 * 1.2, 1);
-    expect(scratch.scale.y).toBeCloseTo(1.43 * 0.9, 1);
-    expect(scratch.scale.z).toBeCloseTo(1.43 * 1.3, 1);
+    expect(scratch.scale.x).toBeCloseTo(1.32, 6);
+    expect(scratch.scale.y).toBeCloseTo(0.99, 6);
+    expect(scratch.scale.z).toBeCloseTo(1.43, 6);
     expect(scratch.position.z).toBeCloseTo(0.25);
   });
 
@@ -209,11 +224,10 @@ describe('trackedModelTransform', () => {
     );
     applyTrackedModelTransform(object, scratch);
 
-    // 어깨-토르소 보정 globalScale ≈ 1.3, smoothedXDev ≈ 1.035
     expect(object.position.x).toBeCloseTo(0);
-    expect(object.scale.x).toBeCloseTo(1.3 * 1.035, 1);
-    expect(object.scale.y).toBeCloseTo(1.3, 1);
-    expect(object.scale.z).toBeCloseTo(1.3, 1);
+    expect(object.scale.x).toBeCloseTo(1, 6);
+    expect(object.scale.y).toBeCloseTo(1, 6);
+    expect(object.scale.z).toBeCloseTo(1, 6);
   });
 
   it('bodyYaw 입력이 없어도 측면 landmark 깊이에서 안정 폭 보정을 유도해야 한다', () => {
