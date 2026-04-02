@@ -4,6 +4,7 @@
  * 백엔드 /api/v1/sdk/configs 엔드포인트와 통신한다.
  * Bearer 토큰 인증이 필요하며, vendor 이상 권한만 접근 가능하다.
  */
+import { fetchWithAuthRetry } from "@/lib/api/authenticated-fetch";
 
 const API_BASE =
   process.env.NEXT_PUBLIC_EVER_API_BASE_URL?.replace(/\/+$/, "") ?? "";
@@ -74,15 +75,13 @@ async function sdkFetch<T>(
   const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
   try {
-    const response = await fetch(url, {
+    const response = await fetchWithAuthRetry(url, accessToken, {
       ...init,
       signal: controller.signal,
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${accessToken}`,
         ...init.headers,
       },
-      credentials: "include",
     });
 
     clearTimeout(timeoutId);

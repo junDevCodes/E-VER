@@ -3,17 +3,22 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import {
+  clearAuthSession,
+  persistAuthSession,
+  type AuthSession as StoredAuthSession,
+} from '@/lib/api/auth';
+import {
   fetchCurrentUser,
   loginUser,
   logoutUser,
   refreshAccessToken,
+  type AuthSession,
   type CurrentUser,
   type LoginPayload,
 } from '@/lib/ar/api';
 import {
   clearStoredAuthTokens,
   readStoredAuthTokens,
-  writeStoredAuthTokens,
 } from '@/lib/ar/authStorage';
 import { useAppStore } from '@/lib/ar/store';
 
@@ -32,24 +37,32 @@ interface UserSessionState {
 
 async function resolveAuthenticatedSession(
   accessToken: string,
-  refreshToken: string,
 ): Promise<{
   accessToken: string;
-  refreshToken: string;
+  refreshToken: null;
   user: CurrentUser;
 }> {
   try {
     const user = await fetchCurrentUser(accessToken);
-    return { accessToken, refreshToken, user };
+    return { accessToken, refreshToken: null, user };
   } catch {
-    const refreshed = await refreshAccessToken(refreshToken);
-    const user = await fetchCurrentUser(refreshed.accessToken);
+    const refreshed = await refreshAccessToken();
+    persistAuthSession(toStoredAuthSession(refreshed));
     return {
       accessToken: refreshed.accessToken,
-      refreshToken: refreshed.refreshToken,
-      user,
+      refreshToken: null,
+      user: refreshed.user,
     };
   }
+}
+
+function toStoredAuthSession(session: AuthSession): StoredAuthSession {
+  return {
+    access_token: session.accessToken,
+    token_type: session.tokenType,
+    expires_in: session.expiresIn,
+    user: session.user,
+  };
 }
 
 export function useUserSession(): UserSessionState {
@@ -79,7 +92,6 @@ export function useUserSession(): UserSessionState {
 
     void resolveAuthenticatedSession(
       storedTokens.accessToken,
-      storedTokens.refreshToken,
     )
       .then((session) => {
         if (disposed) {
@@ -90,10 +102,6 @@ export function useUserSession(): UserSessionState {
         setRefreshToken(session.refreshToken);
         setUser(session.user);
         setIsGuest(false);
-        writeStoredAuthTokens({
-          accessToken: session.accessToken,
-          refreshToken: session.refreshToken,
-        });
       })
       .catch(() => {
         if (disposed) {
@@ -101,6 +109,7 @@ export function useUserSession(): UserSessionState {
         }
 
         clearStoredAuthTokens();
+        clearAuthSession();
         setAccessToken(null);
         setRefreshToken(null);
         setUser(null);
@@ -127,23 +136,20 @@ export function useUserSession(): UserSessionState {
       setError(null);
 
       try {
-        const tokens = await loginUser(payload);
-        const currentUser = await fetchCurrentUser(tokens.accessToken);
+        const session = await loginUser(payload);
+        persistAuthSession(toStoredAuthSession(session));
+        clearStoredAuthTokens();
 
-        writeStoredAuthTokens({
-          accessToken: tokens.accessToken,
-          refreshToken: tokens.refreshToken,
-        });
-
-        setAccessToken(tokens.accessToken);
-        setRefreshToken(tokens.refreshToken);
-        setUser(currentUser);
+        setAccessToken(session.accessToken);
+        setRefreshToken(null);
+        setUser(session.user);
         setIsGuest(false);
         setBodyDataConsent(false);
         setIsReady(true);
         return true;
       } catch (loginError) {
         clearStoredAuthTokens();
+        clearAuthSession();
         setAccessToken(null);
         setRefreshToken(null);
         setUser(null);
@@ -166,6 +172,7 @@ export function useUserSession(): UserSessionState {
     const currentAccessToken = accessToken;
 
     clearStoredAuthTokens();
+    clearAuthSession();
     setAccessToken(null);
     setRefreshToken(null);
     setUser(null);
