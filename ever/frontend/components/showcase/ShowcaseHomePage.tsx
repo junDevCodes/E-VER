@@ -11,9 +11,11 @@ export function ShowcaseHomePage() {
       <header className="bg-[#1d1d1d] text-white">
         <div className="mx-auto flex h-[68px] max-w-[1710px] items-center justify-between px-6 md:h-[76px] md:px-10">
           <div className="flex items-end text-white">
-            <span className="text-[24px] font-extrabold uppercase leading-[24px] tracking-[-1.2px]">
-              SSASINSA
-            </span>
+            <Link href="/">
+              <span className="text-[24px] font-extrabold uppercase leading-[24px] tracking-[-1.2px]">
+                SSASINSA
+              </span>
+            </Link>
           </div>
           <div className="flex items-center gap-4">
             <Link
@@ -59,7 +61,11 @@ export function ShowcaseHomePage() {
 
           <div className="grid gap-x-4 gap-y-10 pt-9 md:grid-cols-6">
             {showcaseProducts.map((product) => (
-              <Link key={product.slug} href={`/showcase/${product.slug}`} className="block">
+              <Link
+                key={product.slug}
+                href={`/showcase/${product.slug}`}
+                className="block"
+              >
                 <div className="relative flex h-[164px] items-center justify-center bg-[#f7f8fb] px-3 py-3">
                   {product.imageSrc ? (
                     <Image
@@ -107,7 +113,8 @@ export function ShowcaseHomePage() {
               </span>
             </div>
             <p className="mt-5 max-w-[255px] text-[11px] leading-6">
-              AI 기반 가상 피팅이 더 쉬운 스타일 탐색과 정밀한 착장 비교를 제공합니다.
+              AI 기반 가상 피팅이 더 쉬운 스타일 탐색과 정밀한 착장 비교를
+              제공합니다.
             </p>
             <div className="mt-5 flex items-center gap-4">
               {["Icon-6", "Icon-5", "Icon-4"].map((name) => (
