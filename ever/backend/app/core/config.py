@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import ipaddress
 import os
 from functools import lru_cache
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -47,6 +49,8 @@ INTERNAL_ASSET_LAB_DIR = _resolve_path_from_env(
 )
 INTERNAL_ASSET_LAB_JOBS_DIR = INTERNAL_ASSET_LAB_DIR / "jobs"
 
+LOOPBACK_HOSTS = ("localhost", "127.0.0.1", "::1")
+
 
 def ensure_directories() -> None:
     """필요한 디렉토리가 없으면 생성한다. 앱 기동 시 호출한다."""
@@ -65,6 +69,50 @@ def ensure_directories() -> None:
         directory.mkdir(parents=True, exist_ok=True)
 
 
+def _split_csv(value: str) -> tuple[str, ...]:
+    """콤마 구분 문자열을 origin 목록으로 분리한다."""
+    return tuple(item.strip() for item in value.split(",") if item.strip())
+
+
+def _normalize_origin(origin: str) -> str | None:
+    """Origin 문자열을 scheme://host[:port] 형식으로 정규화한다."""
+    parsed = urlsplit(origin.strip())
+    if not parsed.scheme or not parsed.netloc:
+        return None
+    return f"{parsed.scheme}://{parsed.netloc}"
+
+
+def _is_loopback_hostname(hostname: str | None) -> bool:
+    """호스트가 loopback(localhost/127.0.0.1/::1)인지 확인한다."""
+    if hostname is None:
+        return False
+    if hostname in LOOPBACK_HOSTS:
+        return True
+
+    try:
+        return ipaddress.ip_address(hostname).is_loopback
+    except ValueError:
+        return False
+
+
+def _build_origin(scheme: str, hostname: str, port: int | None) -> str:
+    """개별 origin 문자열을 생성한다."""
+    host = f"[{hostname}]" if ":" in hostname and not hostname.startswith("[") else hostname
+    return f"{scheme}://{host}:{port}" if port is not None else f"{scheme}://{host}"
+
+
+def _derive_loopback_origin_aliases(origin: str) -> tuple[str, ...]:
+    """loopback origin이면 localhost/127.0.0.1/::1 별칭을 함께 허용한다."""
+    parsed = urlsplit(origin)
+    if not _is_loopback_hostname(parsed.hostname):
+        return ()
+
+    return tuple(
+        _build_origin(parsed.scheme, hostname, parsed.port)
+        for hostname in LOOPBACK_HOSTS
+    )
+
+
 class Settings(BaseSettings):
     """애플리케이션 실행 설정이다."""
 
@@ -79,6 +127,7 @@ class Settings(BaseSettings):
     host: str = "0.0.0.0"
     port: int = 8000
     frontend_origin: str = "http://localhost:3000"
+    frontend_extra_origins: str = ""
     max_upload_size_mb: int = 50
     api_version: str = "0.1.0"
     database_url: str = "sqlite+aiosqlite:///./ever.db"
@@ -227,6 +276,32 @@ class Settings(BaseSettings):
     def google_oauth_enabled(self) -> bool:
         """Google OAuth 구성 완료 여부를 반환한다."""
         return bool(self.google_oauth_client_id and self.google_oauth_client_secret)
+
+    @property
+    def allowed_frontend_origins(self) -> tuple[str, ...]:
+        """쿠키 기반 인증과 CORS에 허용할 프론트엔드 origin 목록을 반환한다."""
+        candidates = (
+            self.frontend_origin,
+            *_split_csv(self.frontend_extra_origins),
+        )
+        normalized: list[str] = []
+        seen: set[str] = set()
+
+        for candidate in candidates:
+            normalized_origin = _normalize_origin(candidate)
+            if normalized_origin is None or normalized_origin in seen:
+                continue
+            seen.add(normalized_origin)
+            normalized.append(normalized_origin)
+
+        for candidate in tuple(normalized):
+            for alias in _derive_loopback_origin_aliases(candidate):
+                if alias in seen:
+                    continue
+                seen.add(alias)
+                normalized.append(alias)
+
+        return tuple(normalized)
 
 
 @lru_cache

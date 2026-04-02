@@ -88,11 +88,7 @@ def _validate_cookie_origin(request: Request) -> None:
     if origin is None:
         return
 
-    allowed_origins = {
-        settings.frontend_origin,
-        "http://localhost",
-        "http://localhost:3000",
-    }
+    allowed_origins = set(settings.allowed_frontend_origins)
     if origin not in allowed_origins:
         raise ForbiddenError("허용되지 않은 Origin입니다.")
 

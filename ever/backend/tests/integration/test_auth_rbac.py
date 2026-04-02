@@ -63,6 +63,82 @@ async def test_refresh_cookie로_새_access_token과_refresh_cookie를_재발급
 
 
 @pytest.mark.asyncio
+async def test_refresh_cookie가_127_0_0_1_origin에서도_재발급된다(
+    async_client: AsyncClient,
+    admin_user: User,
+) -> None:
+    """loopback alias(127.0.0.1)로 접속해도 refresh가 끊기지 않아야 한다."""
+    await async_client.post(
+        "/api/v1/auth/login",
+        json={"email": "admin@ever.com", "password": "admin1234!"},
+    )
+
+    response = await async_client.post(
+        "/api/v1/auth/refresh",
+        headers={"origin": "http://127.0.0.1:3000"},
+    )
+
+    assert response.status_code == 200
+    assert "access_token" in response.json()
+
+
+@pytest.mark.asyncio
+async def test_refresh_cookie는_허용되지_않은_origin에서_403을_반환한다(
+    async_client: AsyncClient,
+    admin_user: User,
+) -> None:
+    """명시적으로 허용하지 않은 Origin에서는 refresh를 차단해야 한다."""
+    await async_client.post(
+        "/api/v1/auth/login",
+        json={"email": "admin@ever.com", "password": "admin1234!"},
+    )
+
+    response = await async_client.post(
+        "/api/v1/auth/refresh",
+        headers={"origin": "https://evil.example.com"},
+    )
+
+    assert response.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_logout_cookie가_127_0_0_1_origin에서도_정상_동작한다(
+    async_client: AsyncClient,
+    admin_user: User,
+) -> None:
+    """loopback alias(127.0.0.1)로 접속해도 로그아웃이 막히지 않아야 한다."""
+    await async_client.post(
+        "/api/v1/auth/login",
+        json={"email": "admin@ever.com", "password": "admin1234!"},
+    )
+
+    response = await async_client.post(
+        "/api/v1/auth/logout",
+        headers={"origin": "http://127.0.0.1:3000"},
+    )
+
+    assert response.status_code == 204
+
+
+@pytest.mark.asyncio
+async def test_cors_preflight가_127_0_0_1_origin을_허용한다(
+    async_client: AsyncClient,
+) -> None:
+    """cross-origin 배포에서도 loopback alias에 대한 preflight가 성공해야 한다."""
+    response = await async_client.options(
+        "/api/v1/auth/refresh",
+        headers={
+            "origin": "http://127.0.0.1:3000",
+            "access-control-request-method": "POST",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == "http://127.0.0.1:3000"
+    assert response.headers["access-control-allow-credentials"] == "true"
+
+
+@pytest.mark.asyncio
 async def test_회전된_이전_refresh_cookie는_재사용_불가하다(
     async_client: AsyncClient,
     admin_user: User,

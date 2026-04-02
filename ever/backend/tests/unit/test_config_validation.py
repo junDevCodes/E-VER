@@ -30,3 +30,33 @@ def test_masking_concurrency_limit_zero_rejected():
     """Settings rejects masking_concurrency_limit=0 (must be positive)."""
     with pytest.raises(PydanticValidationError):
         Settings(masking_concurrency_limit=0, **_BASE)
+
+
+def test_allowed_frontend_origins에_loopback_alias가_자동_포함된다():
+    """localhost 기반 origin이면 127.0.0.1, ::1 별칭도 함께 허용해야 한다."""
+    settings = Settings(
+        frontend_origin="http://localhost:3000",
+        **_BASE,
+    )
+
+    assert settings.allowed_frontend_origins == (
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+        "http://[::1]:3000",
+    )
+
+
+def test_allowed_frontend_origins는_중복과_잘못된_origin을_제거한다():
+    """추가 origin 목록에서는 유효한 값만 남기고 중복은 제거해야 한다."""
+    settings = Settings(
+        frontend_origin="https://app.example.com",
+        frontend_extra_origins=(
+            "https://app.example.com, invalid-origin, https://admin.example.com"
+        ),
+        **_BASE,
+    )
+
+    assert settings.allowed_frontend_origins == (
+        "https://app.example.com",
+        "https://admin.example.com",
+    )

@@ -151,9 +151,7 @@ async def metrics():
         data = generate_latest()
     return Response(content=data, media_type=CONTENT_TYPE_LATEST)
 
-allowed_origins = sorted(
-    {settings.frontend_origin, "http://localhost:3000", "http://localhost"}
-)
+allowed_origins = sorted(settings.allowed_frontend_origins)
 
 app.add_middleware(
     CORSMiddleware,
@@ -395,4 +393,3 @@ async def global_exception_handler(request: Request, exc: Exception) -> JSONResp
         detail="서버 내부 오류가 발생했습니다.",
         trace_id=trace_id,
     )
-
