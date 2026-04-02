@@ -22,6 +22,15 @@ interface BrandListResponse {
   per_page: number;
 }
 
+const DEMO_BRANDS: Brand[] = [
+  { id: "demo-1", name: "싸신사", logo_url: null, website_url: "https://ssasinsa.co.kr", contact_email: "contact@ssasinsa.co.kr", is_active: true, created_at: "2025-01-15T00:00:00Z" },
+  { id: "demo-2", name: "싸블리", logo_url: null, website_url: "https://ssably.com", contact_email: "hello@ssably.com", is_active: true, created_at: "2025-02-01T00:00:00Z" },
+  { id: "demo-3", name: "싸이버", logo_url: null, website_url: "https://ssaiber.kr", contact_email: "info@ssaiber.kr", is_active: true, created_at: "2025-02-20T00:00:00Z" },
+  { id: "demo-4", name: "싸파오", logo_url: null, website_url: "https://ssapao.com", contact_email: "support@ssapao.com", is_active: true, created_at: "2025-03-05T00:00:00Z" },
+  { id: "demo-5", name: "싸튜브", logo_url: null, website_url: "https://ssatube.io", contact_email: "team@ssatube.io", is_active: true, created_at: "2025-03-18T00:00:00Z" },
+  { id: "demo-6", name: "싸글", logo_url: null, website_url: "https://ssagle.com", contact_email: "dev@ssagle.com", is_active: true, created_at: "2025-04-01T00:00:00Z" },
+];
+
 /** 공개 업체 목록 — 비인증 접근 가능 */
 export default function BrandList() {
   const [brands, setBrands] = useState<Brand[]>([]);
@@ -38,11 +47,12 @@ export default function BrandList() {
         });
         if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
         const data: BrandListResponse = await res.json();
-        setBrands(data.items ?? []); // eslint-disable-line react-hooks/set-state-in-effect
+        setBrands([...DEMO_BRANDS, ...(data.items ?? [])]); // eslint-disable-line react-hooks/set-state-in-effect
         setError(null); // eslint-disable-line react-hooks/set-state-in-effect
       } catch (err) {
         if ((err as Error).name === "AbortError") return;
-        setError("업체 목록을 불러오지 못했습니다."); // eslint-disable-line react-hooks/set-state-in-effect
+        setBrands(DEMO_BRANDS); // eslint-disable-line react-hooks/set-state-in-effect
+        setError(null); // eslint-disable-line react-hooks/set-state-in-effect
       } finally {
         setLoading(false); // eslint-disable-line react-hooks/set-state-in-effect
       }
