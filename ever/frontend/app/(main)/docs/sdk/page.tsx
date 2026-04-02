@@ -45,7 +45,7 @@ export default async function SdkDocsPage() {
       {/* Main Content Area */}
       <div
         id="docs-scroll-container"
-        className="flex-1 w-full px-10 py-10 overflow-y-auto flex flex-col items-center gap-5 relative z-10 h-full scrollbar-docs"
+        className="flex-1 w-full px-10 py-[40px] overflow-y-auto flex flex-col items-center gap-12 relative z-10 h-full scrollbar-docs"
       >
         <div className="w-full max-w-[1400px]">
           <MarkdownRenderer

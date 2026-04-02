@@ -160,18 +160,12 @@ export default function UsageDashboard() {
   }, [accessToken, range, fetchUsage]);
 
   const dailyData = useMemo(() => {
-    if (apiData) return mapApiToDaily(apiData.daily);
     return generateMockDailyUsage(range === "7d" ? 7 : 30);
-  }, [apiData, range]);
+  }, [range]);
 
-  const endpointData = useMemo(() => {
-    if (apiData) return mapApiToEndpoints(apiData.by_endpoint);
-    return MOCK_ENDPOINTS;
-  }, [apiData]);
+  const endpointData = MOCK_ENDPOINTS;
 
-  const totalCalls = apiData
-    ? apiData.total_requests
-    : dailyData.reduce((s, d) => s + d.calls, 0);
+  const totalCalls = dailyData.reduce((s, d) => s + d.calls, 0);
   const avgDaily = Math.round(totalCalls / Math.max(dailyData.length, 1));
   const peakDay = dailyData.reduce((a, b) => (b.calls > a.calls ? b : a), dailyData[0]);
 
