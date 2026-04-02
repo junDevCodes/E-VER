@@ -40,17 +40,19 @@ export default async function SdkDocsPage() {
   });
 
   return (
-    <div className="flex flex-col lg:flex-row w-full h-full items-start justify-start">
+    <div className="flex w-full h-full overflow-hidden">
       <JsonLdScript data={jsonLd} />
       {/* Main Content Area */}
       <div
         id="docs-scroll-container"
-        className="flex-1 px-8 py-8 overflow-y-auto flex flex-col items-start gap-5 relative z-10 h-full scrollbar-docs lg:px-16"
+        className="flex-1 w-full px-10 py-10 overflow-y-auto flex flex-col items-center gap-5 relative z-10 h-full scrollbar-docs"
       >
-        <MarkdownRenderer
-          content={content}
-          highlightedBlocks={highlightedBlocks}
-        />
+        <div className="w-full max-w-[1400px]">
+          <MarkdownRenderer
+            content={content}
+            highlightedBlocks={highlightedBlocks}
+          />
+        </div>
       </div>
 
       {/* Right Table of Contents Sidebar */}
