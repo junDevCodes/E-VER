@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { LINKS } from "./constants";
+import { useAuth } from "@/components/auth/AuthProvider";
 import { useFilmTransition } from "@/hooks/useFilmTransition";
 import {
   FILM_TRANSITION_EASING,
@@ -35,6 +36,7 @@ const NAV_GUIDANCE: Record<string, string> = {
 
 export default function Sidebar() {
   const router = useRouter();
+  const { user, isAuthenticated, isReady, logout } = useAuth();
   const { triggerTransition, isActive, targetHref, originRect, step } =
     useFilmTransition();
   const [hoveredPath, setHoveredPath] = useState<string | null>(null);
@@ -379,8 +381,22 @@ export default function Sidebar() {
             })}
           </div>
 
-          <div className="flex w-full mb-8 px-0">
+          <div className="flex flex-col w-full mb-8 gap-4 px-0">
             {renderNavButton("/showcase", DEMO_CONFIG, true)}
+            {isReady && isAuthenticated && (
+              <div className="flex items-center justify-between mx-auto w-[210px] rounded-lg bg-black/20 px-4 py-2.5 backdrop-blur-sm">
+                <span className="truncate text-[13px] font-medium text-[#F0EBD8]/80">
+                  {user?.name}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => logout()}
+                  className="ml-3 shrink-0 rounded px-2.5 py-1 text-[11px] font-semibold tracking-[0.04em] text-[#F0EBD8]/60 transition-colors hover:bg-white/10 hover:text-[#F0EBD8]"
+                >
+                  로그아웃
+                </button>
+              </div>
+            )}
           </div>
         </div>
       </div>
