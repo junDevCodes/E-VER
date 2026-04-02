@@ -44,6 +44,74 @@ export function absoluteUrl(path = "/"): string {
   return new URL(path, getSiteUrl()).toString();
 }
 
+function getOrganizationId(): string {
+  return `${absoluteUrl("/") }#organization`;
+}
+
+export function createHomeJsonLd() {
+  const siteUrl = absoluteUrl("/");
+
+  return {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "Organization",
+        "@id": getOrganizationId(),
+        name: SITE_NAME,
+        url: siteUrl,
+        logo: {
+          "@type": "ImageObject",
+          url: absoluteUrl("/images/logo.png"),
+        },
+      },
+      {
+        "@type": "WebSite",
+        "@id": `${siteUrl}#website`,
+        url: siteUrl,
+        name: SITE_NAME,
+        description: DEFAULT_DESCRIPTION,
+        publisher: {
+          "@id": getOrganizationId(),
+        },
+      },
+    ],
+  };
+}
+
+export function createDocsJsonLd({
+  title,
+  description,
+  path,
+}: {
+  title: string;
+  description: string;
+  path: string;
+}) {
+  const pageUrl = absoluteUrl(path);
+
+  return {
+    "@context": "https://schema.org",
+    "@type": "TechArticle",
+    headline: title,
+    description,
+    url: pageUrl,
+    mainEntityOfPage: pageUrl,
+    author: {
+      "@id": getOrganizationId(),
+    },
+    publisher: {
+      "@id": getOrganizationId(),
+    },
+    about: {
+      "@type": "SoftwareApplication",
+      name: SITE_NAME,
+      applicationCategory: "BusinessApplication",
+      operatingSystem: "Web",
+      url: absoluteUrl("/"),
+    },
+  };
+}
+
 function createRobotsDirective(noIndex: boolean): Metadata["robots"] {
   if (!noIndex) {
     return {

@@ -3,7 +3,8 @@ import Link from "next/link";
 import { ArrowRight, ShieldCheck } from "lucide-react";
 import { Prism as SyntaxHighlighter } from "react-syntax-highlighter";
 import { oneDark } from "react-syntax-highlighter/dist/esm/styles/prism";
-import { HOME_TITLE, createPageMetadata } from "@/lib/seo";
+import JsonLdScript from "@/components/common/JsonLdScript";
+import { HOME_TITLE, createHomeJsonLd, createPageMetadata } from "@/lib/seo";
 
 export const metadata: Metadata = createPageMetadata({
   title: HOME_TITLE,
@@ -35,8 +36,11 @@ export default function App() {
 }`;
 
 export default function Home() {
+  const jsonLd = createHomeJsonLd();
+
   return (
     <div className="h-full overflow-y-auto">
+      <JsonLdScript data={jsonLd} />
       <div className="mx-auto flex max-w-4xl flex-col gap-12 p-8">
         <section
           aria-labelledby="home-hero-title"
