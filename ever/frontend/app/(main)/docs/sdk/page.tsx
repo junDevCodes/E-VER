@@ -10,7 +10,8 @@ import { highlightMarkdownCodeBlocks } from "@/lib/shiki";
 import "./scrollbar.css";
 
 export const dynamic = "force-static";
-const sdkDocsDescription = "E-VER | SDK 설치, Quick Start, 연동 방법을 문서로 확인하세요.";
+const sdkDocsDescription =
+  "E-VER | SDK 설치, Quick Start, 연동 방법을 문서로 확인하세요.";
 export const metadata: Metadata = createPageMetadata({
   title: "SDK 문서",
   description: sdkDocsDescription,
@@ -40,21 +41,23 @@ export default async function SdkDocsPage() {
   });
 
   return (
-    <div className="flex flex-col lg:flex-row w-full h-full items-start justify-start">
+    <div className="relative flex w-full h-full overflow-hidden">
       <JsonLdScript data={jsonLd} />
       {/* Main Content Area */}
       <div
         id="docs-scroll-container"
-        className="flex-1 px-10 py-[30px] overflow-y-auto flex flex-col items-start gap-5 relative z-10 h-full scrollbar-docs"
+        className="flex-1 w-full px-10 py-[40px] overflow-y-auto flex flex-col items-center gap-12 relative z-10 h-full scrollbar-docs"
       >
-        <MarkdownRenderer
-          content={content}
-          highlightedBlocks={highlightedBlocks}
-        />
+        <div className="flex flex-col gap-20 w-full max-w-[1400px] pb-36">
+          <MarkdownRenderer
+            content={content}
+            highlightedBlocks={highlightedBlocks}
+          />
+        </div>
       </div>
 
-      {/* Right Table of Contents Sidebar */}
-      <div className="hidden lg:flex shrink-0">
+      {/* Right Table of Contents Sidebar — absolute so it doesn't shift content */}
+      <div className="hidden lg:flex h-full z-20">
         <TableOfContents content={content} />
       </div>
     </div>

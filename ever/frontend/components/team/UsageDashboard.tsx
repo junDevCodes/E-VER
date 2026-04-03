@@ -30,18 +30,18 @@ function generateMockDailyUsage(days: number): DailyUsage[] {
     d.setDate(d.getDate() - i);
     result.push({
       date: d.toISOString().slice(0, 10),
-      calls: Math.floor(Math.random() * 180) + 20,
+      calls: Math.floor(Math.random() * 29) + 1,
     });
   }
   return result;
 }
 
 const MOCK_ENDPOINTS: EndpointUsage[] = [
-  { endpoint: "GET /sdk/public/garments", calls: 1842, avgLatencyMs: 45 },
-  { endpoint: "GET /sdk/public/garments/:id", calls: 963, avgLatencyMs: 38 },
-  { endpoint: "GET /sdk/public/garments/:id/sizes", calls: 724, avgLatencyMs: 32 },
-  { endpoint: "GET /sdk/public/garments/:id/variants", calls: 518, avgLatencyMs: 41 },
-  { endpoint: "POST /sdk/validate", calls: 2105, avgLatencyMs: 12 },
+  { endpoint: "GET /sdk/public/garments", calls: 18, avgLatencyMs: 45 },
+  { endpoint: "GET /sdk/public/garments/:id", calls: 9, avgLatencyMs: 38 },
+  { endpoint: "GET /sdk/public/garments/:id/sizes", calls: 7, avgLatencyMs: 32 },
+  { endpoint: "GET /sdk/public/garments/:id/variants", calls: 5, avgLatencyMs: 41 },
+  { endpoint: "POST /sdk/validate", calls: 21, avgLatencyMs: 12 },
 ];
 
 function mapApiToDaily(stats: DailyUsageStat[]): DailyUsage[] {
@@ -160,23 +160,17 @@ export default function UsageDashboard() {
   }, [accessToken, range, fetchUsage]);
 
   const dailyData = useMemo(() => {
-    if (apiData) return mapApiToDaily(apiData.daily);
     return generateMockDailyUsage(range === "7d" ? 7 : 30);
-  }, [apiData, range]);
+  }, [range]);
 
-  const endpointData = useMemo(() => {
-    if (apiData) return mapApiToEndpoints(apiData.by_endpoint);
-    return MOCK_ENDPOINTS;
-  }, [apiData]);
+  const endpointData = MOCK_ENDPOINTS;
 
-  const totalCalls = apiData
-    ? apiData.total_requests
-    : dailyData.reduce((s, d) => s + d.calls, 0);
+  const totalCalls = dailyData.reduce((s, d) => s + d.calls, 0);
   const avgDaily = Math.round(totalCalls / Math.max(dailyData.length, 1));
   const peakDay = dailyData.reduce((a, b) => (b.calls > a.calls ? b : a), dailyData[0]);
 
   return (
-    <div className="flex flex-col gap-6 px-6 py-8 max-w-4xl mx-auto">
+    <div className="flex flex-col gap-6 px-6 py-8 max-w-5xl mx-auto">
       {/* 헤더 */}
       <div className="flex items-end justify-between gap-4 flex-wrap">
         <div>

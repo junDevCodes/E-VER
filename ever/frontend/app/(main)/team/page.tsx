@@ -151,7 +151,7 @@ function UserView({
 
 function VendorView() {
   return (
-    <div className="flex flex-col gap-6 px-6 py-12 pb-32">
+    <div className="flex flex-col gap-6 px-6 py-8 max-w-5xl mx-auto">
       <ApiKeyManager />
       <SdkInstallGuide />
     </div>

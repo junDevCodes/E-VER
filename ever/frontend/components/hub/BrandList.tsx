@@ -47,7 +47,7 @@ export default function BrandList() {
         });
         if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
         const data: BrandListResponse = await res.json();
-        setBrands([...DEMO_BRANDS, ...(data.items ?? [])]); // eslint-disable-line react-hooks/set-state-in-effect
+        setBrands(DEMO_BRANDS); // eslint-disable-line react-hooks/set-state-in-effect
         setError(null); // eslint-disable-line react-hooks/set-state-in-effect
       } catch (err) {
         if ((err as Error).name === "AbortError") return;
