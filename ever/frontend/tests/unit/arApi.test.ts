@@ -17,6 +17,19 @@ vi.mock('@/lib/ar/authStorage', () => ({
 }));
 
 // resolveApiAssetUrl과 normalizePipelineStage는 순수 함수이므로 직접 테스트한다.
+const mockAuthUser = {
+  id: 'user-1',
+  email: 'a@b.com',
+  name: 'Alice',
+  nickname: 'Alice',
+  role: 'user' as const,
+  is_active: true,
+  email_verified: true,
+  brand_id: null,
+  created_at: '2026-01-01T00:00:00Z',
+  last_login_at: null,
+};
+
 describe('normalizePipelineStage', () => {
   it('소문자 스테이지를 대문자로 정규화한다', async () => {
     const { normalizePipelineStage } = await import('@/lib/ar/api');
@@ -201,18 +214,47 @@ describe('loginUser', () => {
     vi.restoreAllMocks();
   });
 
-  it('토큰 응답을 camelCase로 정규화한다', async () => {
+  it('현재 인증 세션 응답을 camelCase로 정규화한다', async () => {
     globalThis.fetch = mockFetch({
       access_token: 'at_123',
-      refresh_token: 'rt_456',
       token_type: 'bearer',
+      expires_in: 900,
+      user: mockAuthUser,
     });
 
     const { loginUser } = await import('@/lib/ar/api');
     const result = await loginUser({ email: 'a@b.com', password: 'pw' });
     expect(result.accessToken).toBe('at_123');
-    expect(result.refreshToken).toBe('rt_456');
     expect(result.tokenType).toBe('bearer');
+    expect(result.expiresIn).toBe(900);
+    expect(result.user.email_verified).toBe(true);
+  });
+
+  it('로그인 요청에 JSON body와 credentials: include를 사용한다', async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: () =>
+        Promise.resolve({
+          access_token: 'at_123',
+          token_type: 'bearer',
+          expires_in: 900,
+          user: mockAuthUser,
+        }),
+    });
+
+    const { loginUser } = await import('@/lib/ar/api');
+    await loginUser({ email: 'a@b.com', password: 'pw' });
+
+    expect(globalThis.fetch).toHaveBeenCalledWith(
+      'http://localhost:8000/api/v1/auth/login',
+      expect.objectContaining({
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'a@b.com', password: 'pw' }),
+      }),
+    );
   });
 
   it('실패 시 서버 에러 메시지를 포함한 에러를 던진다', async () => {
@@ -226,6 +268,54 @@ describe('loginUser', () => {
     await expect(loginUser({ email: 'a@b.com', password: 'wrong' })).rejects.toThrow(
       '이메일 또는 비밀번호가 틀립니다.',
     );
+  });
+});
+
+describe('refreshAccessToken', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('refresh cookie 기반 세션 응답을 정규화한다', async () => {
+    globalThis.fetch = mockFetch({
+      access_token: 'at_456',
+      token_type: 'bearer',
+      expires_in: 900,
+      user: mockAuthUser,
+    });
+
+    const { refreshAccessToken } = await import('@/lib/ar/api');
+    const result = await refreshAccessToken();
+    expect(result.accessToken).toBe('at_456');
+    expect(result.user.email).toBe('a@b.com');
+  });
+
+  it('refresh 요청 본문 없이 credentials: include로 호출한다', async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: () =>
+        Promise.resolve({
+          access_token: 'at_456',
+          token_type: 'bearer',
+          expires_in: 900,
+          user: mockAuthUser,
+        }),
+    });
+
+    const { refreshAccessToken } = await import('@/lib/ar/api');
+    await refreshAccessToken();
+
+    expect(globalThis.fetch).toHaveBeenCalledWith(
+      'http://localhost:8000/api/v1/auth/refresh',
+      expect.objectContaining({
+        method: 'POST',
+        credentials: 'include',
+      }),
+    );
+
+    const [, init] = vi.mocked(globalThis.fetch).mock.calls[0];
+    expect(init?.body).toBeUndefined();
   });
 });
 

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { ShowcaseHomePage } from "@/components/showcase/ShowcaseHomePage";
+import { preloadShowcaseGarments } from "@/components/showcase/showcaseGarmentPreload";
 import { createPageMetadata } from "@/lib/seo";
 
 export const metadata: Metadata = createPageMetadata({
@@ -10,5 +11,6 @@ export const metadata: Metadata = createPageMetadata({
 });
 
 export default function ShowcasePage() {
+  preloadShowcaseGarments();
   return <ShowcaseHomePage />;
 }

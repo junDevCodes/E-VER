@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Request, Response, status
@@ -48,7 +47,7 @@ def _build_token_response(user: User, access_token: str) -> TokenResponse:
     return TokenResponse(
         access_token=access_token,
         token_type="bearer",
-        expires_in=settings.access_token_expire_minutes * 60,
+        expires_in=settings.access_token_ttl_seconds,
         user=UserResponse.model_validate(user),
     )
 
@@ -57,7 +56,7 @@ def _create_user_access_token(user: User) -> str:
     """사용자 정보를 기반으로 access token을 생성한다."""
     return create_access_token(
         data={"sub": str(user.id), "role": user.role},
-        expires_delta=timedelta(minutes=settings.access_token_expire_minutes),
+        expires_delta=settings.access_token_expires_delta,
     )
 
 

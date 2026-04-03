@@ -1,6 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
 
+import { ShowcaseGarmentCacheWarmer } from "@/components/showcase/ShowcaseGarmentCacheWarmer";
 import { ProductArtwork } from "@/components/showcase/ShowcasePrimitives";
 import { ShowcaseHeroCarousel } from "@/components/showcase/ShowcaseHeroCarousel";
 import { showcaseProducts } from "@/components/showcase/data";
@@ -8,6 +9,7 @@ import { showcaseProducts } from "@/components/showcase/data";
 export function ShowcaseHomePage() {
   return (
     <div className="min-h-screen bg-white text-[#111]">
+      <ShowcaseGarmentCacheWarmer />
       <header className="bg-[#1d1d1d] text-white">
         <div className="mx-auto flex h-[68px] max-w-[1710px] items-center justify-between px-6 md:h-[76px] md:px-10">
           <div className="flex items-end text-white">

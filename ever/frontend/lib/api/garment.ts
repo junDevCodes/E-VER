@@ -4,6 +4,7 @@
  * 백엔드 /api/v1/garment 및 /api/v1/garments 엔드포인트와 통신한다.
  * JWT Bearer 인증 사용.
  */
+import { fetchWithAuthRetry } from "@/lib/api/authenticated-fetch";
 
 const API_BASE =
   process.env.NEXT_PUBLIC_EVER_API_BASE_URL?.replace(/\/+$/, "") ?? "";
@@ -151,15 +152,13 @@ async function garmentFetch<T>(
   const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
   try {
-    const response = await fetch(url, {
+    const response = await fetchWithAuthRetry(url, token, {
       ...init,
       signal: controller.signal,
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`,
         ...init.headers,
       },
-      credentials: "include",
     });
 
     clearTimeout(timeoutId);
@@ -268,14 +267,13 @@ export async function uploadGarmentImages(
   const timeoutId = setTimeout(() => controller.abort(), 60_000);
 
   try {
-    const response = await fetch(
+    const response = await fetchWithAuthRetry(
       `${GARMENT_PREFIX}/${garmentId}/images`,
+      token,
       {
         method: "POST",
-        headers: { Authorization: `Bearer ${token}` },
         body: formData,
         signal: controller.signal,
-        credentials: "include",
       },
     );
 

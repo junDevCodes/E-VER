@@ -19,8 +19,8 @@ export default defineConfig({
     setupFiles: ['./tests/general/setup.ts'],
     testTimeout: 10000,
     include: [
-      'lib/**/*.test.ts',
-      'tests/unit/**/*.test.ts',
+      'lib/**/*.test.{ts,tsx}',
+      'tests/unit/**/*.test.{ts,tsx}',
     ],
     passWithNoTests: true,
   },
